@@ -1,7 +1,8 @@
 # @fixora/domain-commerce
 
 Commerce domain module. Owning PostgreSQL schema: `commerce`. Specification:
-[docs/04-domains/07-commerce.md](../../docs/04-domains/07-commerce.md).
+[docs/04-domains/07-commerce.md](../../docs/04-domains/07-commerce.md) and, with the same authority,
+[docs/04-domains/07-commerce-amendments-1.md](../../docs/04-domains/07-commerce-amendments-1.md).
 
 > Own Fixora's financial ledger/projection for customer payments, authorizations, captures, fees, refunds, disputes, payouts, reconciliation, memberships and entitlements.
 

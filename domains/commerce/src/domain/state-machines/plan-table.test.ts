@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, test } from 'vitest';
 
-import { amendmentCommands, section7Commands } from './spec-states.test-support.js';
+import {
+  amendmentCommands,
+  movedAmendments,
+  section7Commands,
+} from './spec-states.test-support.js';
 import {
   PAYMENT_ENTRY_POINTS,
   PAYMENT_TRANSITIONS,
@@ -74,6 +78,19 @@ describe('the plan tables and the code', () => {
     ]) {
       for (const name of list) expect(commands, name).toContain(name);
     }
+  });
+
+  test('the specification is one document in two files: every amendment in the second file is linked from the first, once and in order', () => {
+    const { linked, held } = movedAmendments();
+    expect(held.length).toBeGreaterThan(0);
+    expect(linked.map((l) => l.heading)).toEqual(held);
+    for (const { heading, anchor } of linked)
+      expect(anchor).toBe(
+        heading
+          .toLowerCase()
+          .replace(/[^\w\- ]/g, '')
+          .replaceAll(' ', '-'),
+      );
   });
 
   test('the tables hold the planned number of rows, independent of the plan file', () => {

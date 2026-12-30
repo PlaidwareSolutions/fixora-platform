@@ -6,6 +6,7 @@
 **Authority:** Subordinate to the Fixora Day-4 Target Architecture & Evolution Blueprint and approved ADRs; authoritative for the detailed backend contract unless superseded.  
 **Deployment model:** Day-4 capable, Day-1 operable; initial modular monolith on Railway with PostgreSQL, Redis/BullMQ, Cloudflare R2 and Cloudflare edge.  
 **Client model:** Homeowner PWA, Technician PWA, Operations Web, Contractor Web, Management Web consume client-neutral APIs.  
+**Two files, one document (2026-12-30):** this file and [`07-commerce-amendments-1.md`](07-commerce-amendments-1.md) together are the Commerce domain document, with the same authority. Some amendments of 2026-11-24 to 2026-12-25 stand there word for word, because this file had come close to its size limit. Every one of them keeps its heading and a link here, and is as much in force as the text in this file. New amendments are added at the end of this file.  
 **Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
 
 ---
@@ -375,196 +376,79 @@ The domain foundation is complete when:
 
 # Amendment 2026-11-24: FIX-COM-001 (FD-11: the payee is the contractor company)
 
-Recorded under founder round 18 (`docs/01-business/founder-decisions/founder-round-18.md`): OD-W6-02 decided at option level as FD-11 (`FD-11-merchant-of-record.md`), and OD-W6-01 option A (correction W6-C8: the specification amendments land as dated notes with wording closed at planning). The text above is unchanged and reads together with this note. This note records decisions; where it describes the schema it says what FIX-COM-001 built, not a rule of this specification (`docs/implementation/FIX-COM-001-plan.md`).
-
-- **The payee (decided, FD-11).** The contractor sells the repair and Fixora takes a platform fee through the payment provider; the payee is the **contractor company**, not the individual technician. The payee's share is therefore not a technician's amount.
-- **Section 3, `TechnicianAmount` reads `PayeeAmount`.** The entity is the contractor company's share; it is persisted as `commerce.payee_amounts` and names the payee organization, held equal to the payment's. Day-4 section 24.1's "Technician amount" record is this entity.
-- **The fee basis (decided, ADR-0018 M-12).** The platform fee is computed from the exact price the homeowner approved for a named Service Execution scope version, and the payee's share is the rest.
-- **Built by FIX-COM-001 as the foundation's current shape, not a rule of this specification** (plan D-9, D-11 and D-29), pending OD-W6-07 (payout frequency) and OD-COM-001-01 (whether a capture may ever differ from the approved price): one fee split per capture, taken only on a capture equal to the approved price; the card processing fee the contractor absorbs (founder round 18, OD-W6-05) recorded per capture as its own amount (`commerce.processing_fees`, an entity this section does not list, added as a record of the founder's rule); one payout per payee share, paying the share less that capture's processing fee.
-- **Unchanged.** No other entity, command, query, event or state is renamed or added by this note. The query `GetTechnicianEarnings` keeps its name; what a technician may see through it is OD-W6-20 (lead-adopted option A: a technician sees their own jobs' payout status, not amounts, while the payee is the contractor company). Who carries chargeback and refund losses stays open (FD-11 follow-up F-6).
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-11-24-fix-com-001-fd-11-the-payee-is-the-contractor-company).
 
 # Amendment 2026-11-24: FIX-COM-003 (the state machines as built; outline A-1 and A-2)
 
-Recorded under founder round 18 (OD-W6-03 decided: the card is held when the technician confirms the job on site, the hold rises when extra work is approved, a named staff member presses charge in the alpha) and OD-W6-01 option A (correction W6-C8: amendments land as dated notes with wording closed at planning). The text above is unchanged and reads together with this note. It adds **no arrow** to section 5; it records how FIX-COM-003 reads and enforces it (`docs/implementation/FIX-COM-003-plan.md`).
-
-- **How section 5 is read (plan D-3).** The block is read as drawn: `\->` branches from the state above whose text covers the backslash, and the indented `-> DISPUTED` branches from `CAPTURED`, the state before the arrow at that column. The machines are exactly those arrows: eight for `Payment`, six for `Payout`. `AUTH_FAILED`, `REFUNDED`, `DISPUTED`, `PAID` and `FAILED` have no exit; every other pair is refused with `COMMERCE_INVALID_STATE_TRANSITION`.
-- **What causes each move (outline A-2; plan D-4).** The payer's `AuthorizePayment` asks for the hold; a person's `CapturePayment` asks for the charge; `EvaluatePayoutEligibility` makes a payout eligible and holds it; a person's `ReleasePayout` asks for the release. Every move into `AUTHORIZED`, `AUTH_FAILED`, `CAPTURED`, `PARTIALLY_REFUNDED`, `REFUNDED`, `DISPUTED`, `RELEASED`, `FAILED` and `PAID` needs a provider-backed fact (a recorded provider event, the provider's answer to Fixora's own call, or a reconciliation), reached through `RecordProviderEvent`, `RecordPayoutStatus`, the command that called the provider (`OpenDispute` for the provider's dispute), or `ReconcilePayment`. An unknown outcome moves nothing (section 17), a confirmation that records money must carry the provider's amount, and any refusal on such a path opens a reconciliation item. Only a change an operation produced is saved, and only onto a row still in the state it was computed from. Every payout passes `HOLD` on the way to release.
-- **The hold rises without a state (plan D-7).** A raised hold for an approved scope change is a new authorization row while the payment stays `AUTHORIZED`; whether a scope change that keeps or lowers the price changes the hold is open (OD-COM-003-02).
-- **No full refund from `CAPTURED` yet (plan D-9).** The chain reaches `REFUNDED` only through `PARTIALLY_REFUNDED`, so a single refund of the whole capture is refused until an arrow `CAPTURED -> REFUNDED` is decided (OD-COM-003-01).
-- **`SETTLED` and `REVERSED` (outline A-1; plan D-17).** Not added. Settlement is a provider fact (invariant 1) no Wave 6 step waits on; a reversal after payout needs the recovery rule that FD-11 leaves open. The states without an exit or a source (a declined capture, a refund the provider declines, a refund the provider completes after the payment became `DISPUTED`, a dispute after a partial refund, a dispute's outcome, a failed payout's retry, a reversal) are OD-COM-003-03.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-11-24-fix-com-003-the-state-machines-as-built-outline-a-1-and-a-2).
 
 # Amendment 2026-11-25: FIX-COM-006 Part 1 (the provider-call protocol, sections 13 and 17; correction W6-C8)
 
-Recorded under founder round 18 (OD-W6-01 option A: amendments land as dated notes with wording closed at planning; OD-W6-17: no provider chosen) and the provider-call record drafted for OD-W6-24 as `docs/adr/ADR-0019-provider-call-idempotency.md` (accepted by the owner on 2026-11-25, with PC-5a option B: a person confirms). The text above is unchanged and reads together with this note. It records what FIX-COM-006 Part 1 built (`docs/implementation/FIX-COM-006-plan.md`); it adds no state, arrow, entity or event.
-
-- **How a provider call is made once (section 13; ADR-0019 PC-1 to PC-6, PC-8).** Every call that may change state at the payment provider carries a Fixora operation id, sent as the provider's idempotency key where it offers one, and runs through the provider-call record of `@fixora/platform-payments`: claimed in a transaction that commits before the call, sent with no transaction open, and completed from the answer by compare-and-set in a transaction of the payments package's own; Commerce applies the resulting fact in its own later transaction (ADR-0011 unchanged). A repeated claim of an answered call returns the recorded outcome without calling again. The record keeps the amount asked, the amount answered and the provider's own time of the answer.
-- **An unknown outcome (section 17; PC-5).** A timeout, a lost or unusable answer, or a call in flight past its lease is never retried and never reported as success or failure: it is resolved only by reading the provider's own record of that operation, and what the read does not settle reaches a person through a reconciliation item (OD-W6-25).
-- **What a provider fact is (invariant 6; PC-7; revised after the FIX-COM-006 review).** The rules of FIX-COM-003 accept only a provider fact `@fixora/platform-payments` created (from the call record, a verified and deduplicated webhook, or a status read) about the subject of the move, with a Commerce source that names the same origin (the call's operation id, the provider's event id, or a reconciliation item). A fact about an object Fixora asked for (an authorization, a raised authorization, a capture, a refund, a payout) is joined inside the payments package to the call record of that ask, by the operation id or the provider reference the record holds, whatever its source, and carries the asked amount; one that cannot be joined is not applicable and becomes a reconciliation item. A dispute has no ask. A confirmation always carries the provider's amount, which must equal both the amount the move records and the asked amount, checked before an already-applied answer.
-- **A fact that settles a lost answer (ADR-0019 PC-5a, option B, decided by the owner on 2026-11-25; second review).** A fact established by a provider status read, or by a verified webhook matched to a call whose answer was lost, and every replay of such a settlement, is applied only with an operator passed to the operation as its confirmer: a person, never a job and never the payer; the transition record carries that operator. A webhook for a call whose answer was not lost needs no person.
-- **The ask under its own operation (second review).** Every confirmation names the operation id Commerce asked under (its `aggregate_operations` record); a fact whose recorded ask names another operation, or another amount, is refused (`RECORDED_ASK_MISMATCH`). A fact not yet matched to its ask is held, not applied (FIX-COM-004 keeps and re-matches it).
-
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-11-25-fix-com-006-part-1-the-provider-call-protocol-sections-13-and-17-correction-w6-c8).
 
 # Amendment 2026-11-27: FIX-COM-002 Part 1 (the payment-side commands; sections 7, 8, 11, 13 and 14; correction W6-C8)
 
-Recorded under founder round 18 (OD-W6-01 option A: amendments land as dated notes with wording closed at planning; OD-W6-03, OD-W6-04 option A, OD-W6-05 shape, OD-W6-08 option A, OD-W6-09 option A) and ADR-0019 (accepted 2026-11-25, PC-5a option B). The text above is unchanged and reads together with this note. It records what FIX-COM-002 Part 1 built (`docs/implementation/FIX-COM-002-plan.md`); it adds no state, arrow or event.
-
-- **Section 7: a command that asks the provider runs in two steps (plan D-2 to D-4); no command is added.** The ask runs in the command's transaction: the actor, the version, the policy and the FIX-COM-003 rule, the pending state, and the intent recorded under the operation id the provider will receive (`commerce.provider_call_intents`, with the same id in `commerce.aggregate_operations`). The provider is called only after that transaction commits, outside any transaction, through `@fixora/platform-payments`; its answer is applied in a later transaction of Commerce's own. A repeated request answers from the stored response and the call record, so the provider is asked at most once. An unclear answer opens a reconciliation item and is never retried.
-- **Section 8.** `GetPayment` has a payer view (amounts, holds, capture, refunds, the calls still waiting; OD-W6-19 option A, OD-SVC-006-03 option C) and a staff view (with the fee split, every call and its reconciliation items). `GetPaymentStatus` answers a work order's newest payment. Neither returns a provider reference, token or card field.
-- **Section 11.** The approved price is Service Execution's `GetApprovedScopeVersion`, read on the decision pool and never as zero (no confirmed scope, no price, a pending change: refused); the payer is the request's creator and the payee the contractor company of the live assignment (Fulfillment and Marketplace Supply); the confirming staff member's organizations are Customer & Identity's. Holds and claims (outline A-6) are read in Part 2.
-- **Section 13.** At most one live payment per work order is held by a partial unique index (a payment that failed authorization ends it). A recovered outcome (a status read that settled a lost answer) is applied only when a staff member with a recent two-factor sign-in confirms it, never the payer and never a member of the payee company (`ReconcilePayment`, ADR-0019 PC-5a option B).
-- **Composing a provider (review M1, MINOR-3).** No deployable composes a payment provider until FIX-COM-004's `ReconcilePayments` sweep exists (an unresolved intent with no reconciliation item is otherwise invisible, G-COM-002-4) and its transition writer exists (the composition refuses a provider with the pending sink, G-COM-002-3). A retried request with the same key re-runs the idempotent advance of its intent.
-- **Section 14.** `commerce.platform-fee` (`feeRateBps`, a rate in basis points) and `commerce.refund` are declared with parameters and no version: capture and refund are refused until a version is activated, and a capture's fee split is computed from the exact version its request took.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-11-27-fix-com-002-part-1-the-payment-side-commands-sections-7-8-11-13-and-14-correction-w6-c8).
 
 # Amendment 2026-11-27: FIX-COM-004 Part 1 (events, consumers and the intent sweep; sections 9, 10, 15, 16 and 20; correction W6-C8)
 
-Recorded under founder round 18 (OD-W6-01 option A: amendments land as dated notes with wording closed at planning; OD-W6-03, OD-W6-09 option A, OD-W6-17) and ADR-0019 (accepted 2026-11-25). The text above is unchanged and reads together with this note. It records what FIX-COM-004 Part 1 built (`docs/implementation/FIX-COM-004-plan.md`); it adds no state, arrow, command, query or event to the catalog.
-
-- **Section 9: eight events are published, version 1.** `PAYMENT_CREATED`, `PAYMENT_AUTHORIZED` (the first hold and each raised hold), `PAYMENT_AUTHORIZATION_FAILED`, `PAYMENT_CAPTURED`, `PAYMENT_CAPTURE_FAILED` (a capture the provider declined; the payment stays `CAPTURE_PENDING` with a reconciliation item, OD-COM-003-03), `REFUND_REQUESTED`, `REFUND_COMPLETED` and `RECONCILIATION_EXCEPTION_CREATED`, each appended through the transactional outbox in the transaction of the change, `CONFIDENTIAL`, with identifiers, closed codes, instants and amounts only (never a provider reference, a payer id, a fee or a reason text). The pending asks (`requestAuthorization`, `requestCapture`) announce nothing. `DISPUTE_OPENED`, `DISPUTE_RESOLVED` and the five payout events stay registered as pending until their producers exist (FIX-COM-004 Part 2, after FIX-COM-002 Part 2); a dispute or payout move is refused until then rather than left unpublished.
-- **Section 10: what each consumed event does.** `CLAIM_OPENED` records the payout hold of the claim's work order and `CLAIM_CLOSED` lifts exactly that claim's hold (`commerce.payout_claim_holds`; the OD-W6-16 placeholder: an open claim always holds payout); `WORK_COMPLETED` and `CUSTOMER_SIGNED_OFF` record the completion and sign-off facts payout eligibility reads (`commerce.work_order_service_facts`); `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` (version 2) and `ELIGIBILITY_BLOCK_CREATED` apply nothing: no decision lets a consumer create a payment (OD-COM-002-01) or raise a hold for the homeowner, and whether an eligibility block is a payout risk hold is OD-W6-07's (`ELIGIBILITY_BLOCK_CLEARED` is not consumed). Every consumer is idempotent: the runner's marker first, then a natural key with a compare on conflict. Claims opened before the consumer is deployed never reach it (G-COM-004-3).
-- **Section 15.** An applied provider answer that no person confirmed is audited under the registered system actor that applied it (`payment.provider-answer.apply`); a claim hold placed or released is audited under its consumer (`payout.claim-hold.place`, `payout.claim-hold.release`).
-- **Section 16: `ReconcilePayments`, part 1.** A scheduled job of `fixora-worker` advances every unresolved provider-call intent with no reconciliation item, asked more than ten minutes ago, from Fixora's own call record only: it never calls or reads the provider and never sends a call again. A call never sent and every unclear outcome becomes a reconciliation item a person resolves; a recorded answer with no Commerce step is applied (ADR-0019 PC-4). The provider-calling half (bound reads, re-settling recorded webhook events, re-joining held facts) runs on the `payments` queue with Part 2.
-- **Cross-domain hand-offs (W6-C6).** Service Execution consumes no `PAYMENT_AUTHORIZED`: OD-W6-03 does not make authorization a prerequisite to work. Commerce joins no account-erasure list: its rows hold internal identifiers, provider references and amounts, no personal data (OD-W6-14 placeholder). A cancelled work order is never charged: the approved-scope read now carries Service Execution's work-order state, and `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `CapturePayment` refuse a `CANCELLED` or `CLOSED` work order (and an unknown state) before any write, and no call is sent for one (FIX-COM-004 review fix rounds; G-COM-004-1 a; OD-COM-004-01, decided by the owner on 2026-11-28: create, hold and capture are allowed through completion and customer review and refused once the work order is closed). An answer to a call sent before the cancellation or the close is still applied, and a hold already placed is not released (no cancellation event, no release operation: G-COM-004-1 b and c). A capture the provider declines publishes `PAYMENT_CAPTURE_FAILED` once even when the intent already holds an item, which keeps its first kind (G-COM-004-5).
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-11-27-fix-com-004-part-1-events-consumers-and-the-intent-sweep-sections-9-10-15-16-and-20-correction-w6-c8).
 
 # Amendment 2026-11-28: FIX-COM-004 Part 2 (the provider webhook recorder; sections 16 and 17)
 
-Recorded under founder round 18 (OD-W6-01 option A: amendments land as dated notes with wording closed at planning; OD-W6-09 option A, OD-W6-17) and ADR-0019 (accepted 2026-11-25, PC-5a option B, PC-7, PC-9). The text above is unchanged and reads together with this note. It records what FIX-COM-004 Part 2 built (`docs/implementation/FIX-COM-004-plan.md`, Part 2); it adds no state, arrow, command, query or event to the catalog.
-
-- **Section 16: `ProcessProviderWebhook`.** Commerce's recorder of a verified payment webhook runs in the webhook receipt's own transaction (the API's `/webhooks/payments/<provider>` route, after the payments package has verified, deduplicated and normalised the delivery) and never opens another or calls a provider. It writes the `provider_events` row (the provider's own time as `occurred_at`, the ordering field; Fixora's as `received_at`) and, with it, the fact Commerce keeps (`commerce.provider_event_facts`: subject, outcome, the provider's amount, the operation id the provider echoed, the ask it joined and what was done with it; append only). A fact joined to Fixora's call is applied through the same operations as the call's own answer, under the system actor `commerce.provider-webhook`, with its events and `payment.provider-answer.apply` audit row; the same fact again is already applied. A fact that joins no call yet (a webhook ahead of its call, a refund made on the provider's dashboard) is held, never applied; a dispute, a call Commerce never asked and an intent already with a person are kept. No deployable composes the recorder until a provider is chosen (OD-W6-17) and the sweep that re-joins held facts and surfaces kept ones exists (FIX-COM-004 Part 3; G-COM-004-6).
-- **Section 17.** A fact that settles a lost answer, an unknown outcome, a declined capture or refund and a fact the rules refuse each open a reconciliation item naming the provider event; an answer that disagrees with a webhook already applied to the same call opens a `PROVIDER_ANSWER_CONFLICT` item (ADR-0019 PC-9: nothing picks one of the two). Disputes from a webhook are not opened or resolved automatically until the normalised payload can tell an opening from a resolution (G-COM-004-7; OD-W6-13 placeholder: every dispute reaches a person).
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-11-28-fix-com-004-part-2-the-provider-webhook-recorder-sections-16-and-17).
 
 # Amendment 2026-11-29: FIX-RISK-009 withdrawal, Part A (`CLAIM_CLOSED` version 2 consumed; section 10)
 
-Recorded under founder round 31 (OD-RISK-009-05 option A: "Commerce keeps one path that releases a payout hold"; `docs/01-business/founder-decisions/founder-round-31.md`) and founder round 25 (OD-RISK-009-04). The text above is unchanged and reads together with this note. It records what the withdrawal plan's Part A built (`docs/implementation/FIX-RISK-009-withdrawal-plan.md`); it adds no state, command, query or event.
-
-- **Section 10.** `commerce.claim-closed` consumes `CLAIM_CLOSED` versions 1 and 2. Version 2 adds `closed_reason` (`DECIDED`, or `WITHDRAWN_IN_ERROR` for a claim withdrawn as opened in error) and makes the two codes nullable; the consumer reads only the claim, work order and service request ids, so a decided close, a withdrawal and a version 1 close release the claim's payout hold through the same operation with the same audit row (`payout.claim-hold.release`). A close delivered before the placement still leaves nothing held. Version 1 stays listed so an event published before Trust & Risk moves to version 2 is still applied; dropping it is a later decision.
-
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-11-29-fix-risk-009-withdrawal-part-a-claim_closed-version-2-consumed-section-10).
 
 # Amendment 2026-11-29: G-COM-DEL-1, reporting half (the held report in the account-deletion run; section 10)
 
-Recorded under the founder's delegation of 2026-11-03 (specification amendments that transcribe what a change builds are merged by engineering), for the reporting half of G-COM-DEL-1 (`docs/execution/wave-5/founder-decisions-needed.md`; `docs/implementation/G-COM-DEL-1-plan.md`), in the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The text above is unchanged and reads together with this note; it adds no state, command, query, table or published event.
-
-- **Section 10, Consumed events.** `ACCOUNT_ERASURE_REQUESTED` v1, by the consumer `commerce.erasure-held-report` (system actor of the same name): once per account intent and generation it writes one audit row `account-erasure.held` on the user, whose summary (`account-erasure-held.v1`, domain `commerce`, `erased: 0`) names every `commerce` table with its retention class, `HELD` with the class's blocker as the retention registry states it. It reads and writes no `commerce` row, publishes no event and erases nothing. Composed in `fixora-worker`, which supplies the registry and the intent claim (Commerce takes no idempotency or retention package, FIX-COM-004 D-2).
-- **Not decided here.** Erasure of any Commerce record and every retention period (OD-W6-14, counsel with a CPA; FD-14). G-COM-DEL-1 stays open for its erasure half and blocks real customers.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-11-29-g-com-del-1-reporting-half-the-held-report-in-the-account-deletion-run-section-10).
 
 # Amendment 2026-12-01: FIX-COM-002 Part 2 (a person closes the reconciliation loop; sections 7, 15 and 17)
 
-Recorded under founder round 18 (OD-W6-01 option A: amendments land as dated notes with wording closed at planning; OD-W6-08 option A), OD-W6-25 option A and ADR-0019 (PC-5a option B, PC-9). The text above is unchanged and reads together with this note. It records what FIX-COM-002 Part 2 built (`docs/implementation/FIX-COM-002-plan.md`, Part 2). It adds one command, `ResolveReconciliationItem`, and no state, arrow, query or event.
-
-- **Section 7: `ResolveReconciliationItem` (G-COM-004-8).** A staff member with two factors within 15 minutes, never the payer and never a member of the payee company, resolves one open reconciliation item of a payment by id, with a reason. It is the only path for an item that `ReconcilePayment` can no longer reach: an item whose provider call is already resolved (a later answer or webhook applied it, or it was handed to a person) and an item opened about a call already applied (a `PROVIDER_ANSWER_CONFLICT` or an unknown fact naming a provider event). An item whose call is still open is refused (`INTENT_OPEN`): it is settled through `ReconcilePayment`, which closes it. It moves no money and no payment state; the item makes its one move, `OPEN` to `RESOLVED` by that person (section 17). Route `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/resolve`, permission `payment.reconcile`; the expected version is the item's.
-- **Section 7: `ReconcilePayment` `CONFIRM` of a webhook-settled fact.** A fact that a verified webhook established for a call whose answer was lost (PC-5a option B) is confirmed by the same `CONFIRM`, with Commerce's record of that webhook (`commerce.provider_events`) as the fact's source; without that record nothing is confirmed (`EVENT_NOT_RECORDED`). A read-settled fact keeps the reconciliation item as its source.
-- **Section 15.** A resolution is audited as `payment.reconciliation-item.resolve` with the reason, the item, its kind and its call's operation id; a confirmation of a webhook-settled fact adds the provider event to its `payment.reconcile.confirm` row.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-01-fix-com-002-part-2-a-person-closes-the-reconciliation-loop-sections-7-15-and-17).
 
 # Amendment 2026-12-01: FIX-COM-004 Part 3 (the provider-calling half of `ReconcilePayments`; sections 16, 17 and 20)
 
-Recorded under founder round 18 (OD-W6-01 option A: amendments land as dated notes with wording closed at planning; OD-W6-09 option A, OD-W6-17), OD-W6-25 option A and ADR-0019 (PC-5, PC-5a option B, PC-7 as amended 2026-12-01, PC-9, PC-11). The text above is unchanged and reads together with this note. It records what FIX-COM-004 Part 3 built (`docs/implementation/FIX-COM-004-plan.md`, Part 3); it adds no state, arrow, command, query or event to the catalog.
-
-- **Section 16: `ReconcilePayments`, the provider-calling half (`ReconcileProviderFacts`).** It runs on the `payments` queue of `fixora-worker` (one job per five-minute slot, one run at a time, bounded), under the system actor `commerce.reconcile-provider-facts`, outside any transaction. Each fact the recorder kept is rebuilt by the payments package only with the platform receipt of its webhook, with the match run again and the person flag recomputed. A fact joined to Fixora's call has the settlement of a lost answer run again (in the payments package's own transaction, before Commerce records anything); a fact held at receipt that joins now is applied, already applied or reconciled exactly as the recorder would, oldest `occurred_at` first; a fact about an intent already with a person joins that person's item (or, once resolved, an item of its own). A fact still held is left for ten minutes, then handed to a person. What the sweep concluded about each fact is recorded once (`commerce.provider_event_fact_sweeps`, append only); the kept fact itself never changes.
-- **Section 16: unknown calls.** With a provider composed (none is, OD-W6-17), an intent with a person whose call is unknown or lapsed is read with a read bound to that operation, at most three times an hour apart (G-COM-004-10), each read claimed and committed before it is made and its outcome recorded afterwards (`commerce.provider_call_read_attempts`, append only). A call settled by the read, or before it, goes through the record-only advance: a read-settled fact always needs a person, so the intent's item stays open for that person's confirmation and nothing moves. A call never recorded, already settled or still within its lease is never read, and nothing is ever sent.
-- **Section 16: a fact against the call's own answer (ADR-0019 PC-9).** A webhook fact joined to a call whose record already holds the call's own final answer, when Commerce has not applied that answer, is compared with it (outcome, and reference and amount when both carry one): any difference hands the intent to a person with a `PROVIDER_ANSWER_CONFLICT` item and nothing is applied. This holds for the recorder and for the sweep.
-- **Section 16: a call in flight.** An advance (and so the record-only sweep) reads a call still in flight within its lease as in progress and waits; it opens no item (G-COM-004-4).
-- **Section 17.** A fact with no payment (a dispute, a call Commerce never asked, a held fact that never joined, a fact with no receipt, a fact the sweep failed on) is recorded as awaiting a person with its reason and no reconciliation item, because `RECONCILIATION_EXCEPTION_CREATED` version 1 requires a payment (G-COM-004-9).
-- **Section 20 (retention).** Two deferred classes, `commerce-provider-event-fact-sweep` and `commerce-provider-call-read-attempt`, blocked by OD-W6-14 like every Commerce record.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-01-fix-com-004-part-3-the-provider-calling-half-of-reconcilepayments-sections-16-17-and-20).
 
 # Amendment 2026-12-01: FIX-COM-002 Part 3 (payout evaluation and person-initiated release; sections 7, 8, 9, 14, 15 and 20)
 
-Recorded under founder round 34 (OD-W6-07 option A: a payout is eligible once the work is complete with no open claim, no open dispute, no risk hold and an active payee; a person releases each eligible payout; nothing releases automatically), founder round 18 (OD-W6-01 option A: amendments land as dated notes with wording closed at planning; OD-W6-08 option A, OD-W6-09 option A, OD-W6-17) and ADR-0019 (PC-1, PC-3, PC-4, PC-5a option B, PC-8). The text above is unchanged and reads together with this note. It records what FIX-COM-002 Part 3 built (`docs/implementation/FIX-COM-002-plan.md`, Part 3). It adds no state or arrow; it builds two commands and one query of the catalog and publishes four catalogued events.
-
-- **Section 7: `EvaluatePayoutEligibility`.** A staff member with two factors within 15 minutes evaluates one `NOT_ELIGIBLE` payout. The inputs are read fresh: Commerce's own completion and sign-off records of the work order (none recorded is unknown, never "not completed"), its claim holds (any in force blocks), the payment's dispute and refund rows (any blocks), Trust & Risk's eligibility-block state of the payee contractor company on the decision pool (`BLOCKED` is a risk hold; `UNKNOWN`, a failure or no port is unknown), and the payee's recorded provider reference (the payee is active exactly when it is recorded). An eligible payout moves `NOT_ELIGIBLE -> ELIGIBLE -> HOLD` in one transaction; a payout that is not eligible does not move and the answer lists every reason. Route `POST /api/v1/manage/payouts/{payoutId}/evaluate`, permission `payout.evaluate`.
-- **Section 7: `ReleasePayout`.** A staff member with two factors within 15 minutes, never a member of the payee company, releases one `HOLD` payout with a reason. Every input and the release rule are read again, and anything not eligible is refused (`COMMERCE_PAYOUT_NOT_ELIGIBLE`). `HOLD -> RELEASE_PENDING` and the release request (`commerce.payout_release_intents`: the operation id the provider receives, the amount, the payee reference, the rule version, the person) are recorded in the request transaction; the payout provider is asked only after the commit, outside any transaction, at most once per request (ADR-0019 PC-4, PC-8). A confirmed answer moves `RELEASED`, a declined one `FAILED`; any other outcome opens one reconciliation item naming the payout and its payment, and nothing is retried. With no payout provider composed (none is, OD-W6-17) the release is refused before anything is written. **No job, consumer or sweep releases a payout:** `ReleaseEligiblePayouts` is not built (OD-W6-07 option A). Route `POST /api/v1/manage/payouts/{payoutId}/release`, permission `payout.release`.
-- **Not built (register G-COM-002-6 to 8).** Nothing creates a payout yet: its processing fee is the provider's to report and no provider is chosen, and its share needs a fee version (G-COM-002-6); no command records a payee's provider reference (G-COM-002-7); `RecordPayoutStatus`, the payout half of `ReconcilePayment`, a sweep of unresolved release requests and `PAYOUT_PAID` (G-COM-002-8, a precondition before any payout provider is composed); `EvaluatePayouts`; `RetryFailedPayout` (OD-COM-003-03).
-- **Section 8.** `GetPayout` has a staff view (`GET /api/v1/manage/payouts/{payoutId}`, permission `payment.staff-read`): the payout's amounts, state and version and each release request with its resolution and reconciliation item; never a provider or payee reference.
-- **Section 9.** `PAYOUT_ELIGIBLE`, `PAYOUT_HELD`, `PAYOUT_RELEASED` and `PAYOUT_FAILED` are published at version 1 (`CONFIDENTIAL`, aggregate `Payout`): the payout, payment and payee company ids, the payout amount and the payout state, never a provider reference, fee or reason. The release request announces nothing. `PAYOUT_PAID` stays registered as pending.
-- **Section 14.** `commerce.payout-release` (`requireCustomerSignoff`, `reviewPeriodSeconds`) is declared with no version: nothing is eligible until the owner activates a version. Option A's version is `{ requireCustomerSignoff: false, reviewPeriodSeconds: 0 }`; option B's window is a later version and a later decision.
-- **Section 15.** An evaluation is audited as `payout.eligibility.evaluate` (the reasons and the rule version), a release as `payout.release` (the reason, the operation id and the rule version), and the provider's answer applied after the commit as `payout.provider-answer.apply` under the system actor `commerce.provider-answer`.
-- **Section 20 (retention).** Two deferred classes, `commerce-payee-provider-reference` and `commerce-payout-release-intent`, blocked by OD-W6-14 like every Commerce record.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-01-fix-com-002-part-3-payout-evaluation-and-person-initiated-release-sections-7-8-9-14-15-and-20).
 
 # Amendment 2026-12-01: FIX-TECH-013 (`GetTechnicianEarnings`)
 
-Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-TECH-013-plan.md`, decisions D-2 to D-8; OD-W6-20 option A under FD-11). The text above is unchanged and reads together with this note; it adds no command, event, state or table.
-
-- **Section 8 (`GetTechnicianEarnings`, already listed; its route and answer).** Route `GET /api/v1/technician/contractors/{contractorId}/earnings` (`getMyEarnings`; the API specification's illustrative `/technician/earnings` names the company in the path, because technician keys are organization-typed), permission `technician.self.earnings.read` (organization-typed, the `technician` role only). It answers the caller's own completed jobs in that company: the work orders that the caller's `ACTIVE` technician rows there completed (Marketplace Supply and Service Execution through a Commerce port, read before Commerce's transaction; a failure is `COMMERCE_PORT_UNAVAILABLE`, no active row is the non-participant refusal), newest 50, with each payout of each job **paid to that company** and its state as Commerce records it. **Status only, never an amount** (OD-W6-20 A: the payee is the contractor company, FD-11, so the technician is never the payee): the answer names no amount, share, fee, currency, payment, payout id, provider or payee reference.
-- **Section 7.** No payout action exists for a technician.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-01-fix-tech-013-gettechnicianearnings).
 
 # Amendment 2026-12-01: FIX-CON-010 (`GetContractorPayouts`)
 
-Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-CON-010-plan.md`, decisions D-2 to D-6; OD-W6-20 option A under FD-11). The text above is unchanged and reads together with this note; it adds no command, event, state or table.
-
-- **Section 8, Query contract.** `GetContractorPayouts` (new query, authorized projection read). Route `GET /api/v1/contractors/{contractorId}/payouts` (`listContractorPayouts`, as the API specification section 16 names it), permission `contractor.payout-report.read` (organization-typed, the `contractor_admin` role only; no technician or staff role holds it). It answers the payouts **paid to that company**, newest recorded first, at most 100 with `has_more`: each payout's id, its payment's work order, its state and the time of the state, when it was recorded and **the amount paid out** (OD-W6-20 A: own-organization payout amounts and statuses). It names no payee share, processing fee, platform fee, payment, provider or reference. Commerce reads only its own tables.
-- **Section 7.** No payout action exists for a contractor company.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-01-fix-con-010-getcontractorpayouts).
 
 # Amendment 2026-12-01: G-COM-002-1 (`PreparePaymentEntry`, the payer's card entry; sections 7, 15, 18 and 20)
 
-Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/G-COM-002-1-plan.md`, decisions D-1 to D-11), ADR-0019 (PC-1, PC-4, PC-5, PC-8) and ADR-0021 (SC-2 option A, direct charges; SC-3 item 1). The text above is unchanged and reads together with this note. It adds one command and no state, arrow, query or event.
-
-- **Section 7, Command contract.** `PreparePaymentEntry` (Mutation): the payer of a `CREATED` payment, with a sign-in within the recent window (`payment.authorize`), asks for the provider's card entry. Commerce reuses the payer's customer reference recorded on the payee's provider account, or asks the provider once to create it (`createCustomerReference` with the payee's recorded provider reference: under direct charges the customer belongs to the payee's connected account), recorded first under the operation id the provider receives (`commerce.customer_reference_intents`; at most one open ask per payer, provider and payee). It then asks for a fresh entry (`createPaymentEntry`) and answers `{ payment_id, provider, entry }`: the entry kind, the provider's short-lived client handle and the provider account it belongs to (hosted fields) or the provider's page address (hosted page), and its expiry. Every provider call runs outside any transaction. It moves no payment state and writes nothing to the payment. Not idempotent by key: each call is a new entry, and the handle is never stored (PC-8). Route `POST /api/v1/payments/{paymentId}/payment-entry` (`preparePaymentEntry`, answer 201). Refusals: every non-payer answers exactly like the Authorizer's deny; a payment past `CREATED` is `COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE`; a payee with no recorded provider reference is `COMMERCE_PARTIES_UNAVAILABLE`; a provider that did not take a call is `COMMERCE_PAYMENT_ENTRY_UNAVAILABLE` (503, retryable; the same ask is sent again under the same operation id, or a new one after a final rejection); a customer call whose outcome is unknown is `COMMERCE_PAYMENT_ENTRY_HELD` (409) and is never re-sent.
-- **Section 7 (`AuthorizePayment`).** The customer reference it sends is the one recorded for the payment's payee (one per payer, provider and payee).
-- **Section 15.** The ask is audited as `payment.customer-reference.ask` and its recorded answer as `payment.customer-reference.record`, each with the operation id and never a reference, handle or address. A prepared entry writes no audit row.
-- **Section 18.** The customer reference is `CONFIDENTIAL` and never answered, logged, audited or published; the client receives no key.
-- **Section 20 (retention).** One deferred class, `commerce-customer-reference-intent`, blocked by OD-W6-14 like every Commerce record.
-- **Not built (register G-COM-002-9, which blocks live keys).** An unknown customer call has no reconciliation item kind and no staff close; it stays in the provider-call record.
-
----
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-01-g-com-002-1-preparepaymententry-the-payers-card-entry-sections-7-15-18-and-20).
 
 # Amendment 2026-12-02: FIX-COM-002 Part 4 (payout creation after a confirmed capture; sections 7, 11, 14 and 15)
 
-Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P4-D1 to P4-D7), ADR-0019 (PC-4, PC-5) and ADR-0021 (SC-3 item 4). The text above is unchanged; this amendment adds to it.
-
-- **Job `CreateCapturePayouts`.** A pass of the provider-reading job on the `payments` queue. For each capture with a provider reference and no processing fee, it reads the provider's record of that capture by its reference, outside any transaction. When the record shows exactly the captured amount, one transaction records the provider's card processing fee and creates the payout from the capture's recorded payee share, in `NOT_ELIGIBLE`. It sends no call, makes nothing eligible and releases nothing.
-- **Fail closed.** One reconciliation item of kind `PAYOUT_NOT_CREATED` and no payout when the provider's record shows another amount, when the payee share does not exceed the fee (the fee is recorded; who carries the loss is FD-11 follow-up F-6, open), or when the fee cannot be read within 24 hours of the capture. A payment holding such an item is not read again.
-- **Contract.** `PAYOUT_NOT_CREATED` joins the `kind` enum of `RECONCILIATION_EXCEPTION_CREATED` v1. No payout event is published for a creation.
-- **Audit.** `payout.create`, under the system actor `commerce.reconcile-provider-facts`, with the payout's state, version and payment id; no amount or provider reference.
-
----
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-02-fix-com-002-part-4-payout-creation-after-a-confirmed-capture-sections-7-11-14-and-15).
 
 # Amendment 2026-12-02: FIX-COM-002 Part 5 (a payout fact from a webhook; sections 7, 9 and 15)
 
-Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P5-D1 to P5-D5), ADR-0019 (PC-5a, PC-7, PC-9) and ADR-0021 (SC-6, SC-7). The text above is unchanged; this amendment adds to it.
-
-- **`ProcessProviderWebhook` and payouts.** A payout fact joined to the release's recorded call is applied under the release intent's lock: a confirmed release moves the payout to `RELEASED`, a declined one to `FAILED`, and a paid report moves a `RELEASED` payout to `PAID`. The same fact again changes nothing.
-- **To a person.** Any other payout fact opens one reconciliation item naming the payout, the event and the operation, and moves nothing: an unknown fact, one that needs confirmation, a rule refusal, a report about a payout not yet released, a failure reported after the release, or a disagreement with what was applied.
-- **Event.** `PAYOUT_PAID` version 1 is registered, with the five fields of the other payout events and `payout_state: PAID`.
-
----
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-02-fix-com-002-part-5-a-payout-fact-from-a-webhook-sections-7-9-and-15).
 
 # Amendment 2026-12-02: FIX-COM-002 Parts 6 to 8 (payout release reconciliation; sections 7, 9, 14 and 15)
 
-Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P6-D1 to P6-D3, P7-D1 to P7-D3 and P8-D1 to P8-D6), ADR-0019 (PC-5, PC-5a option B, PC-7, PC-9) and ADR-0021 (SC-6, SC-7). The text above is unchanged; this amendment adds to it.
-
-- **Job `ReconcilePayments`, payout half.** After the payment half, unresolved release requests older than 10 minutes are advanced from Fixora's call record only. A release never sent, or still pending, opens one reconciliation item and stays open; an answered call is applied. Nothing is sent.
-- **Job `ReconcileProviderFacts` and payouts.** A payout fact held at receipt is re-joined to its release and applied with the rules of `ProcessProviderWebhook`.
-- **Section 7: `ReconcilePayout` (Mutation).** The payout half of `ReconcilePayment`, for one release request. A staff member with two factors within 15 minutes, never the payer and never a member of the payee company, asks for a `READ` or gives a `CONFIRM`, with a reason. `READ` sends nothing: after the commit an unknown release call is read from the provider's own record, bound to that call. `CONFIRM` applies a fact that a read or a recorded webhook established for a lost answer: `RELEASED` or `FAILED`, the release request resolved, its reconciliation item closed by that person. Nobody sets a payout state by hand. Route `POST /api/v1/manage/payouts/{payoutId}/reconcile`, permission `payment.reconcile`; the expected version is the payout's.
-- **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm`, each with the reason and the operation id; the confirmation adds the item, the confirmer, the result and the provider event when a webhook is its source.
-- **Not built (register G-COM-002-10).** A release the provider answered `PENDING` and never reported on is not settled by a `READ`. (Superseded by the amendment of 2026-12-24 at the end.)
-
----
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-02-fix-com-002-parts-6-to-8-payout-release-reconciliation-sections-7-9-14-and-15).
 
 # Amendment 2026-12-02: FIX-COM-002 Part 9 (the `EvaluatePayouts` job; section 14)
 
-Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P9-D1 to P9-D7) and OD-W6-07 option A. The text above is unchanged; this amendment adds to it.
-
-- **Job `EvaluatePayouts`.** It runs inside each run of `ReconcilePayments`, after its sweeps. Each payout still `NOT_ELIGIBLE` is evaluated with the inputs and the rule of `EvaluatePayoutEligibility`, 100 a run. An eligible payout moves to `ELIGIBLE` and then `HOLD` in one transaction, with `PAYOUT_ELIGIBLE`, `PAYOUT_HELD` and one audit row `payout.eligibility.evaluate` under the job's system actor. A payout that is not eligible is left as it is and nothing is written.
-- **It never releases.** A held payout waits for a person's `ReleasePayout`. `ReleaseEligiblePayouts` stays not built.
-- **Fail closed.** No active release rule, or a block state that cannot be read, leaves the payout `NOT_ELIGIBLE`.
-
----
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-02-fix-com-002-part-9-the-evaluatepayouts-job-section-14).
 
 # Amendment 2026-12-02: a failed payout and its retry (owner decision; sections 5, 7, 9 and 15)
 
-Recorded on the owner's decision of 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`, statement 1: OD-COM-003-03, the failed payout) and `docs/implementation/FIX-COM-002-plan.md`, decisions P10-D1 to P10-D7. OD-W6-07 option A is unchanged: a person sends every payout. The text above is unchanged; this amendment adds to it.
-
-- **Section 5: two arrows are added to the Payout machine.**
-
-```text
-RELEASED -> FAILED -> RELEASE_PENDING
-```
-
-- **`RELEASED -> FAILED`.** The provider reports that a released payout failed (a verified report about the payout, joined to its release). `PAYOUT_FAILED` is published. A payout already `PAID` is not moved: that report reaches a person as one reconciliation item.
-- **A payout reported failed before its release was applied** is `RELEASE_PENDING -> FAILED`, the release request resolved.
-- **Section 7: `RetryFailedPayout` (Mutation).** `FAILED -> RELEASE_PENDING`. A staff member with two factors within 15 minutes, never a member of the payee company, asks again with a reason. Every input and the release rule are read again and anything not eligible is refused (`COMMERCE_PAYOUT_NOT_ELIGIBLE`). A new release request with a new operation id is recorded in the request transaction, and the provider is asked after the commit, as for `ReleasePayout`. The failed attempt keeps its own request and call record; its provider reference leaves the payout, which records the new attempt's. Route `POST /api/v1/manage/payouts/{payoutId}/retry`, permission `payout.release`. **No job, consumer or sweep retries a payout.**
-- **One open release request per payout.** A payout may carry several release requests over time, at most one of them unresolved.
-- **A report about a replaced attempt moves nothing.** A repeated failure is already applied; anything else reaches a person as one reconciliation item.
-- **Section 15.** `payout.release.retry`, with the reason, the new operation id, the operation id it retries and the release rule's name and version.
-- **Not decided.** A payout the provider reports failed after it was `PAID`; every other case of OD-COM-003-03.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-02-a-failed-payout-and-its-retry-owner-decision-sections-5-7-9-and-15).
 
 # Amendment 2026-12-02: a staff member starts a payee's provider onboarding (owner decision; sections 7 and 15)
 
@@ -580,351 +464,119 @@ Recorded on the owner's decision of 2026-12-02 (`docs/01-business/founder-decisi
 
 # Amendment 2026-12-02: disputes are recorded from the provider's reports and handled by staff (owner decision; sections 7, 9, 15 and 17)
 
-Recorded on the owner's decision of 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`, statement 2: OD-W6-13 for now) and `docs/implementation/FIX-COM-002-plan.md`, decisions P12-D1 to P12-D10. The text above is unchanged; this amendment adds to it.
-
-- **`OpenDispute` and `ResolveDispute` run from the provider's verified report**, in the webhook receipt's transaction. The payment is the one whose capture the report disputes. The first report of a dispute moves the `CAPTURED` payment to `DISPUTED` and records the dispute. A closing report resolves it and records the provider's outcome on it: `WON`, `LOST` or `OTHER`. The payment stays `DISPUTED`.
-- **A staff member handles each dispute.** Each opening and each closing opens one reconciliation item for a person (`DISPUTE_OPENED`, `DISPUTE_CLOSED`), which a staff member closes with `ResolveReconciliationItem` and a reason. The staff payment read lists the payment's disputes with their outcome.
-- **No evidence is sent.** Commerce makes no provider call about a dispute.
-- **Section 9.** `DISPUTE_OPENED` and `DISPUTE_RESOLVED` are published, version 1 (earlier text, superseded: "`DISPUTE_OPENED`, `DISPUTE_RESOLVED` ... stay registered as pending until their producers exist"): the payment, the work order, the dispute, its amount and, on the resolution, the outcome. No provider reference.
-- **What the rules refuse reaches a person and moves nothing.** A report about a payment that is not `CAPTURED`, an amount above the capture, a second dispute, a report with no amount, another outcome for a resolved dispute.
-- **Section 15.** `payment.dispute.open` and `payment.dispute.resolve`, under the webhook recorder: the payment, its states and versions, the dispute and the outcome.
-- **Not decided.** Any exit from `DISPUTED`; who carries a chargeback loss (FD-11 F-6); what a dispute does to a payout; evidence (counsel, OD-W6-13).
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-02-disputes-are-recorded-from-the-providers-reports-and-handled-by-staff-owner-decision-sections-7-9-15-and-17).
 
 # Amendment 2026-12-24: every capture carries a reason (G-COM-005-1; sections 7 and 15)
 
-Recorded on OD-W6-08 option A (founder round 18: a reason and an audit record for every money action) and `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-1. The text above is unchanged; this amendment adds to it.
-
-- **Section 7: `CapturePayment` requires a reason**, as `RefundPayment` does. Without one it is refused before anything is read, written or asked.
-- **Section 15.** The `payment.capture` audit row holds the reason. No event, log line or provider call carries it.
-- **The API.** `capturePaymentV2` requires the reason. The first version is retired in place and captures nothing.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-every-capture-carries-a-reason-g-com-005-1-sections-7-and-15).
 
 # Amendment 2026-12-24: a dispute reported before its capture (G-COM-005-2)
 
-Recorded on OD-W6-07 option A (a payout with an open dispute is not eligible) and `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2. The text above is unchanged; this amendment adds to it.
-
-- A dispute can be reported before the answer of the capture it disputes is recorded. The report is kept with the stage and the disputed charge it stated.
-- A payout is not eligible (`DISPUTE_RECORDED`) while a reported dispute of its payment's capture is not dealt with: not yet joined to the payment, or refused by the rules and still with a person. When a staff member closes that item with a reason, the report no longer counts. A report the provider declines never counts.
-- Once a capture holds the disputed charge, the provider sweep applies the kept report exactly as a live one, if the webhook receipt still exists. A failed attempt is tried again; after five, counted at least 30 minutes apart, or without a receipt, a person gets an item on the payment. Its kind is `DISPUTE_NOT_RECORDED`: the dispute may be real, so staff close it only after seeing at the provider that no dispute of the charge is open.
-- Until a capture holds the charge the report stays open and each run counts it. After one day it is listed among the facts that await a person.
-- `RefundPayment` is refused while a report waits to be joined, as it is once the payment is `DISPUTED`. Three cases differ:
-  - without a receipt, refunds wait until staff close the item;
-  - after five failures, the same;
-  - when the rules refuse the report, refunds are allowed again once the sweep has concluded it, while the payout stays refused until staff close the item.
-- **Reasons of money actions.** A reason needs a visible character and is refused when it holds a payment card number: a known number range and length, with a valid check digit, written whole or in groups. The refusal says so (`details.problem`). One rule for every command that takes a reason. It looks for card numbers only: bank account numbers, social security numbers, security codes and keys are not detected and must never be typed.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-dispute-reported-before-its-capture-g-com-005-2).
 
 # Amendment 2026-12-24: a payout the provider never reported on (G-COM-002-10; sections 7, 14 and 15)
 
-Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-COM-002-plan.md`, Part 13. The text above is unchanged except where it says so; this amendment adds to it.
-
-- **Section 7: `ReconcilePayout` also serves a silent payout.** The provider accepted it and reported neither paid nor failed. Either its release is still open, its call `PENDING`, and handed to a person, or it is `RELEASED`, however its call was settled. `READ` keeps what the provider shows for exactly that payout; the latest answer replaces the earlier one. `CONFIRM` applies what the latest read found: paid (released first, if it was not) or failed. Nobody types a result. `CONFIRM` names the read it confirms (`provider_read_id`) and is refused when a newer one replaced it.
-- **What counts.** Only a paid, failed or canceled payout with the recorded reference and the asked amount. Anything else changes nothing.
-- **Webhooks stay the ordinary flow.** One that disagrees with a read nobody has confirmed moves nothing, reaches a person and blocks the confirmation. A paid report that arrives while a failure was reported and not applied moves nothing either.
-- **A paid report before the created one** is applied as released, then paid. It no longer needs a person.
-- **Job `ReconcilePayments`.** A payout `RELEASED` for 7 days (an engineering setting) with no paid or failed report is handed to a person once. The job asks the provider nothing.
-- **Section 15.** `payout.reconcile.confirm` also records what the read found and when it was made.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-payout-the-provider-never-reported-on-g-com-002-10-sections-7-14-and-15).
 
 # Amendment 2026-12-24: a claim Commerce never heard of still holds the payout (G-COM-004-3; sections 6 and 11)
 
-- Payout eligibility asks Trust & Risk whether the work order has a claim that is not closed, beside Commerce's own record of the claim events. Either one saying yes blocks the payout (`CLAIM_OPEN`).
-- If Trust & Risk cannot answer, the claim status is unknown (`CLAIM_STATUS_UNKNOWN`) and the payout is not eligible.
-- It is asked at the evaluation, at the release or retry, and again just before the provider is called. There, no answer sends nothing, opens one item for a person and leaves the request open, so repeating the request asks again.
-- **Limit.** Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, no command moves the payout: it stays `RELEASE_PENDING` (G-COM-005-9).
-- **With the two-person rule (G-COM-005-4).** Just before the call, a known reason refuses first, then a dispute item closed by the person who released. Both end the request. Only when neither applies does a missing answer leave it open.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-claim-commerce-never-heard-of-still-holds-the-payout-g-com-004-3-sections-6-and-11).
 
 # Amendment 2026-12-24: the payout after a dispute has ended (G-COM-005-2; sections 5 and 7)
 
-**Status: in force for test money only, decided by a part-owner on 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition of 2026-12-24). The owners look at it again with counsel before real money; this blocks live keys.** Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "The payout after a dispute has ended". The text above is unchanged; this amendment adds to it. The provider names the outcome from the merchant's side: `WON` means the homeowner lost, `LOST` means the homeowner won.
-
-1. **While a dispute is open, its payment's payout is refused.** Unchanged.
-2. **The homeowner lost.** When the provider closes the dispute with the outcome `WON` (the charge stands), that dispute no longer refuses the payout, but only if all of these hold:
-   - a. The payment has exactly one recorded dispute, and its outcome is `WON`.
-   - b. Every dispute report Fixora holds for the payment was applied to that dispute or kept as a report about it. A report belongs to the payment through the payment itself, the disputed charge or the dispute's own reference. One report that was refused, is still waiting, lost its receipt or failed too often keeps the payout refused, even after a person closes its item. **This is deliberately strict:** a refused payout can be looked at again, a wrong one cannot be taken back.
-   - c. No report contradicts the result. None has another closing outcome, and none that shows the dispute open (opened, updated, funds withdrawn) is dated by the provider at or after the closing report. A report whose stage was not kept counts as contradicting.
-   - d. A person has closed every item about the dispute. When 2c refuses a payout after a win, one `PROVIDER_FACT_REFUSED` item tells a person, whichever report came first (G-COM-005-8). Closing an item with a reason does not by itself make a, b or c true.
-3. **The homeowner won (`LOST`).** The payout stays refused until the owner decides who bears the loss (G-COM-005-6).
-4. **Closed any other way (`OTHER`).** The payout stays refused and a person looks at it.
-5. **A second dispute that Fixora can link to the payment, or `LOST` reported after `WON`, keeps the payout refused.** One that names a new reference and a charge no capture holds is not linked, so it is not seen (G-COM-005-7). Fixora records neither: the report is refused and an item is opened, and that refused report is what 2b sees. No command lifts this refusal (G-COM-005-5).
-6. **The payment stays `DISPUTED`.** When 2 holds, and only then, the payout rule treats the payment as captured, so neither `DISPUTE_RECORDED` nor `PAYMENT_NOT_CAPTURED` is given. In every other case a `DISPUTED` payment gives both. Any other payment state still gives `PAYMENT_NOT_CAPTURED`.
-7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
-
-**Statements 2a, 2c and 5 are changed** by the amendment "disputes that the reports cannot settle" at the end (G-COM-005-5, G-COM-005-8).
-
-**Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-the-payout-after-a-dispute-has-ended-g-com-005-2-sections-5-and-7).
 
 # Amendment 2026-12-24: what staff can read about a payment (FIX-OPSW-008; section 8)
 
-Three reads for the payment workbench, all on `payment.staff-read`. No command, event, state, table or key changes. Record: `docs/implementation/FIX-OPSW-008-commerce-reads.md`.
-
-- **`GetReconciliationStatus`** is built: `GET /api/v1/manage/reconciliation-items?status=OPEN`, oldest first, at most 50, and `truncated` when more exist. An item names a payment, a payout, both or neither (G-COM-004-9).
-- **`GetPayment`, the staff view,** lists the payment's payouts (identifier, state, version, amount, time), at most 50, and `payouts_truncated`.
-- **`provider_answer`** on each provider request of the staff payment and payout views says what the provider answered: `NOT_ASKED`, `IN_PROGRESS`, `PENDING`, `NOT_APPLIED`, `UNKNOWN`, `CONFIRMED` or `DECLINED`. `UNKNOWN` is never a success or a decline, and is also the answer when the provider reported another amount than was asked. `needs_confirmation` says that a person must still confirm the answer (ADR-0019 PC-5a); it is false once the request is resolved. It is the answer to the call itself: a later report about a call already answered (`PENDING`, then a webhook) shows in the state and the resolution, for payments and payouts alike.
-- **Never answered:** a provider reference, event or text, card data, a person's name.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-what-staff-can-read-about-a-payment-fix-opsw-008-section-8).
 
 # Amendment 2026-12-24: a provider report that matches no payment (G-COM-004-9, G-COM-005-7; sections 7, 9, 16 and 17)
 
-Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implementation/G-COM-004-9-plan.md`. The text above is unchanged and reads together with this note. It replaces, in the amendment of 2026-12-01 (FIX-COM-004 Part 3), the statement that a fact with no payment has no reconciliation item. No state, arrow, table or permission changes.
-
-- **Section 17.** The provider sweep opens one reconciliation item, naming no payment and no payout, for a report it concludes with no payment: a refund, capture, hold, raise or payout report that joins nothing after the margin, a call Commerce never asked, a dispute that names no charge, a report without its receipt and one the sweep failed on. A dispute whose charge no capture holds after a day gets one too, and stays unconcluded so a later capture still joins it. The kinds are `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`; the difference is zero, because nothing is compared.
-- **One report never opens two items.** Reports about the same provider object join its open item. A report that arrives later opens a new one.
-- **Section 7: `ResolveUnmatchedReconciliationItem`.** A staff member with two factors within 15 minutes and `payment.reconcile` closes such an item with a reason and one audit row. It changes no payment and no payout. No payment is known, so the payer and payee checks of `ResolveReconciliationItem` cannot be made.
-- **Closing an item never settles a report.** The rule that refuses a payout reads the report's own record, which names no item for a dispute that names its charge. A live dispute therefore still refuses the payout after its item is closed.
-- **Closing the last item can free a payout whose dispute has ended.** An `UNMATCHED_DISPUTE` item that is open holds the payout like the payment's own items, because its report belongs to a dispute of the payment. Whoever closed it may not release that payout (the next amendment, item 1).
-- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` is published at version 2 for every item, with `payment_id` null when no payment is known. Version 1 is retired and stays registered.
-- **Decided and built for test money:** from the moment a dispute that matches no payment is recorded, staff see a warning before they release any payout; it does not block (G-COM-005-7). It does not wait for the `UNMATCHED_DISPUTE` item, which can open a day later. It ends when a person closes that item or when a payment gets the dispute. The staff payout view answers `unmatched_dispute_open`, and the payout's page and its confirmation show it. It is decided again before live keys.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-provider-report-that-matches-no-payment-g-com-004-9-g-com-005-7-sections-7-9-16-and-17).
 
 # Amendment 2026-12-24: two people for a disputed payout (G-COM-005-4; sections 7 and 15)
 
-**Status: in force, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "two people for a disputed payout"). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Two people for a disputed payout".
-
-1. **Who is refused.** Whoever closed an item about a dispute of a payment may not release its payout (`ReleasePayout`) or retry it (`RetryFailedPayout`). The items are `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED`, and `PROVIDER_FACT_REFUSED` when the refused report is about a dispute. **Added with G-COM-004-9:** `UNMATCHED_DISPUTE`, which names no payment, when its report names a charge of the payment or is about a dispute recorded for it. It does not matter whether it was closed before or after the payment was known.
-2. **Several closers.** Each person who closed one is refused. Someone who closed none must act.
-3. **Read from the record.** The server reads who closed the item from the item itself. Every closed item has always named its closer, so items closed before this rule count too.
-4. **The answer.** `COMMERCE_PRECONDITION_NOT_MET` with `details.precondition` `SECOND_PERSON_NEEDED`. It names no person. The other release checks are made first.
-5. **Before the call.** The check is repeated just before the provider is called, for the person who released. If that person closed an item about a dispute in between, nothing is sent and a person gets a `PROVIDER_CALL_NOT_SENT` item.
-6. **Not covered.** Evaluating the payout, and confirming what the provider shows about one already sent, stay open to the same person. One person with two logins cannot be detected.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-two-people-for-a-disputed-payout-g-com-005-4-sections-7-and-15).
 
 # Amendment 2026-12-24: old operation keys expire (FIX-COM-004 Part 4; section 14)
 
-- `commerce.aggregate_operations` rows are deleted 30 days after `recorded_at` by the retention expiry job of `fixora-worker` (owner decision 2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-operation-keys-30-days.md`). It is the only Commerce table that expires: every other one is a financial or personal record and waits for OD-W6-14.
-- No second money action becomes possible: each key is a new id made in the command that records it. What stops a repeated charge, refund or payout is the version the request must name (`expected_version`), the call's own record (ADR-0019) and the state of the payment or payout, and none of them expires.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-old-operation-keys-expire-fix-com-004-part-4-section-14).
 
 # Amendment 2026-12-24: a declined charge may be tried again (OD-COM-003-03; sections 5, 7, 9, 15 and 17)
 
-**Status: in force for test money only, on a part-owner's answer of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-charge-retry.md`).** Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "A declined charge may be tried again". The text above is unchanged; this amendment adds to it.
-
-- **The invariant.** A payment has at most one successful capture, whatever order the answers and the reports arrive in. An unknown answer to any attempt blocks every further attempt.
-- **Section 5.** No state and no arrow is added. A declined capture stays `CAPTURE_PENDING`, and so does the payment while it is tried again.
-- **Section 7, Command contract.** `RetryDeclinedCapture` (Mutation): a staff member with two factors within 15 minutes, never the payer, asks for the same charge again with a reason. Route `POST /api/v1/manage/payments/{paymentId}/capture/retry`, permission `payment.capture`. **No job, consumer or sweep tries again.** Everything `CapturePayment` checks is checked again. It is the same hold and exactly the held amount, under a new operation id; earlier attempts keep their own records. It is refused unless all of these hold:
-  - a. The provider's own answer to every earlier attempt was a decline, and each was sent exactly once (`DECLINE_NOT_PROVEN`). When an earlier send of the same request failed as unavailable, the last answer says nothing about it, so the charge stays with a person. An unclear or missing answer, a rejection for another reason, and a decline learned only from a status read are not that. Neither is a report that says "declined" while the attempt is still on its way: it counts only once the attempt itself has answered the same.
-  - b. Nothing ever said that an attempt charged the card (`CHARGE_REPORTED`). Closing the alert does not change this.
-  - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
-  - d. The person did not close an alert that an earlier charge of this payment was in doubt: any alert about one, other than the plain declined one (`SECOND_PERSON_NEEDED`; OD-COM-002-05, test money only).
-  - e. The hold is still the approved price (`HOLD_NOT_CURRENT`) and was made less than 7 days ago (`HOLD_LAPSED`). Seven days is how long the chosen provider keeps a hold (ADR-0021), not a business rule.
-- **Just before the call is sent, a, b and the hold's age are checked again,** because a call can be sent later than the press (a staff `SEND_AGAIN`, or a replayed request). If one no longer holds, nothing is sent and the attempt is closed with an open item: `PROVIDER_CALL_NOT_SENT`, or the `PROVIDER_NOT_APPLIED` it already had. Once the hold has lapsed, a new try answers `HOLD_LAPSED`.
-- **The declined item.** The staff member who tries again closes it. A second decline opens its own.
-- **Section 9.** `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only, because Trust & Risk records a fraud signal for each one.
-- **Section 15.** `payment.capture.retry`: the reason, the new operation id, the one it follows, the attempt number, the closed item and the fee policy version. The platform fee is read again on each try, so the contractor's share can change if the fee rule changed in between; the audit records the version used.
-- **Section 17.** A charge reported for an attempt recorded as declined opens its own `PROVIDER_ANSWER_CONFLICT` item, also while the declined one is open. Nothing is applied. This needs a report that names its attempt. After a second try, a report that names only the hold matches no single attempt: it is kept `HELD`, stops every further try, and opens no item (G-COM-004-9).
-- **Words for people.** "The charge did not go through". Nothing says that the bank declined it unless the provider's code says so.
-- **Not decided.** Another card, what follows when the second try fails too, and what the homeowner is told. A charge that worked although its attempt reads declined: see the amendment for G-COM-005-12.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-declined-charge-may-be-tried-again-od-com-003-03-sections-5-7-9-15-and-17).
 
 # Amendment 2026-12-24: a stuck payout stays visible (G-COM-005-9; section 7)
 
-Recorded under the delegated authority of the engineering lead. Record: `docs/implementation/G-COM-005-9-plan.md`. No state, arrow, event or permission changes.
-
-- **Stuck** means: the payout is `RELEASE_PENDING` and its last release request was handed to a person as `RECONCILIATION`. No command moves it.
-- **`ResolveReconciliationItem`** refuses every item about that request (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `PAYOUT_STUCK`) until the payout has moved.
-- **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
-- **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-stuck-payout-stays-visible-g-com-005-9-section-7).
 
 # Amendment 2026-12-24: a person reads a stuck payout at the provider (G-COM-005-9; section 7)
 
-Approved by the engineering lead, for test money only. Record: `docs/implementation/G-COM-005-9-read-stuck-plan.md`. It changes "No command moves it" in the amendment above for the cases below only. No state, arrow, event or permission changes.
-
-- **`ReconcilePayout`** also serves a stuck payout when the provider named a payout for its last request. `READ` asks the provider about every payout named by the call or by a report. The finding is `PAID` when exactly one is paid with the asked amount and every other one failed, `FAILED` when every one failed, and otherwise `NOTHING`.
-- **`CONFIRM`** applies the finding the person names: `RELEASED` then `PAID`, or `FAILED`. It closes every open item of the request. It is refused (`REPORT_SINCE_READ`) when a report or a payout was added since the read. When the request's own answer was kept and never compared (Part 14 below), it is marked as compared only when it agrees with the finding.
-- **`RetryFailedPayout`** after such a `FAILED` refuses the person who confirmed it (`SECOND_PERSON_NEEDED`). It also refuses (`EARLIER_ANSWER_IN_CONFLICT`) once a later report does not say "failed", also after a person closed that report's item. The same holds once a slower read shows a payout pending or paid, or a late answer of the request names another payout. A report without a request id counts when it names a payout already held for the request.
-- **Still without a command:** another amount was paid, two payouts are paid, or a reported payout cannot be found.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-person-reads-a-stuck-payout-at-the-provider-g-com-005-9-section-7).
 
 # Amendment 2026-12-24: a second person sends a stuck payout again (G-COM-005-9; sections 7 and 14)
 
-**Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "sending a stuck payout again within 24 hours"; ADR-0019, amendment 2026-12-24, part A). Implementation record: `docs/implementation/G-COM-005-9-repeat-plan.md`. It changes "No command moves it" in the amendment "a stuck payout stays visible" for this one case. No state or arrow is added.
-
-- **Section 7, Command contract.** `RepeatPayoutRelease` (Mutation), by the rules below.
-
-1. **`RepeatPayoutRelease`** sends the same release request again, under the same operation id, when the provider was too busy or could not be reached. A staff person asks, with the reason, permission and sign-in of a release (`POST /manage/payouts/{payoutId}/repeat`).
-2. **A second person.** Whoever released cannot repeat (`SECOND_PERSON_NEEDED`); the server and the database both refuse. (Changed on 2026-12-29 for the person who released: see the amendment "who may send a payout again when its releaser judged something".) Neither person may have closed an item about a dispute of the payment, or one about two answers that disagree about the payout (OD-COM-002-04), or have confirmed that an earlier, stuck request of the payout failed (the amendment above; a confirmed failure of a payout the provider never reported on does not count). The payer and members of the paid company are refused too.
-3. **The window** ends 23 hours after the first request (`REPEAT_WINDOW_OVER`); a repeat does not restart it. The missing hour is engineering's choice.
-4. **Refused** also after any provider report about the payout, also one that names only a provider payout known for one of its requests (`PROVIDER_REPORTED`, G-COM-002-20), while an earlier request may still turn out to have paid (`EARLIER_REQUEST_UNDECIDED`, G-COM-002-19), while an earlier answer is in conflict (`EARLIER_ANSWER_IN_CONFLICT`), when the payout's last request ended in any other way (`REPEAT_NOT_APPLICABLE`), and when any release check fails.
-5. **Checked again.** Just before the claim: the release checks of point 4 (the amount, disputes, claims, risk and the rule). In the claim itself, the last moment before the call: who released, who repeats and who closed a dispute's or a conflict's item (point 2), the window (point 3), provider reports, an answer in conflict and the item (point 4), and any earlier request of the payout that may still turn out to have paid (G-COM-002-19). If a check fails, or the process stopped, nothing goes out; a person has to ask again. One repeat is sent once at most.
-6. **The result.** Taken: the ordinary release, and the item closes under the person who repeated. Not taken again: the item stays, and it may be repeated once more inside the window. Unclear: one `PROVIDER_OUTCOME_UNKNOWN` item takes over, and nothing repeats it.
-7. **No new id while an earlier attempt's outcome is unknown.** A repeat that the provider refuses, or declines without making a payout, says nothing about the first request. The payout stays `RELEASE_PENDING` with its item, never `FAILED`, so `RetryFailedPayout` stays refused. A later provider report about the payout is applied once, by the ordinary rules; it does not contradict the repeat's answer. When that report says the payout failed, `RetryFailedPayout` is allowed only if the provider's own answer to every attempt is kept and none says that a payout was made, every payout that a report or an own answer names was reported failed, by the last report about it, and none was ever reported paid (G-COM-005-19); otherwise it is refused (`EARLIER_REQUEST_UNDECIDED`). It is refused too when two or more payouts are named and the request was sent more often than that.
-8. **An older "not taken" ends nothing.** Before "not taken" is applied, the call record is read again under the request's lock. If the call was sent again since, nothing changes: that attempt's answer decides. A repeat not sent yet is ended only by the reconciliation sweep, after its margin, never by a repeated key or a person's `READ`.
-9. **Record.** `commerce.payout_release_repeats`: one row for each repeat, with the number of attempts made before it; what was asked is fixed and the result written once. The request's own row does not change. Audit: `payout.release.repeat`. Kept like every Commerce record (OD-W6-14).
-10. **What staff read** (`getPayoutAsStaff`, 2026-12-25, FIX-OPSW-008). `way_out` is `SEND_SAME_AGAIN` when points 3 and 4 allow a repeat, otherwise null. The command and the read ask one function. It is a hint about the payout: it leaves out who is reading (point 2) and the release checks, which the command makes and names. Each release request also carries `asked_by_user_id`, as a payment's requests do.
-    - **`stuck_step`** (added the same day) says in the same way what else moves the payout: `START_NEW` when `StartPayoutAgain` may make a new request, `ASK_PROVIDER` when `ReconcilePayout` can read it, `CONFIRM_FOUND` when the latest read found it paid or failed and nothing was added since, otherwise null. At most one of the two fields has a value.
-    - **An open item of a payment** (`getPaymentAsStaff`) says what it is `about`: `CUSTOMER_RECORD`, `PAYOUT` or `PAYMENT`. It names no person, identifier or provider reference.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-second-person-sends-a-stuck-payout-again-g-com-005-9-sections-7-and-14).
 
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 
-Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.
-
-- **The late answer.** When a report about a payout was applied and the provider's own answer to the release then disagrees, the payout does not change and nothing is sent. A person gets one `PROVIDER_ANSWER_CONFLICT` item. An answer that agrees, or says nothing clear, opens none. "Pending" is no result, so it opens none when it names the same payout; when it names another payout, that payout may still pay, and a person gets the item.
-- **`RetryFailedPayout` waits for that person.** While such an item is open for any release request of the payout, a retry is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_ANSWER_IN_CONFLICT`): the first payout may have been made. The check is repeated just before the provider is called; when it fails there, nothing is sent and the new request is closed with an item. That payout stays `RELEASE_PENDING`.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-payout-answer-that-contradicts-an-applied-report-fix-com-002-part-14-section-7).
 
 # Amendment 2026-12-24: an unclear customer-record or onboarding request reaches a person (G-COM-002-9, G-COM-002-11 b; section 7)
 
-Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5 and `docs/implementation/FIX-COM-002-plan.md`, decisions P15-D1 to P15-D5. It changes "Not built (register G-COM-002-9 ...)" in the amendment of 2026-12-01: the item exists, the staff command does not yet. The rest of the text above is unchanged.
-
-- **Reconciliation item.** When it is not clear whether the provider created a payer's customer record or a company's account, a person gets one item (`PROVIDER_OUTCOME_UNKNOWN`, `PROVIDER_ANSWER_CONFLICT` or `PROVIDER_CALL_MISMATCH`). While it is open, nothing new is sent. The first call's own answer is still recorded when it arrives late: a success stores the reference and ends the request, and the item stays open for a person. After a late refusal, no new request is sent until a person closes the item.
-- **`ResolveReconciliationItem`** refuses the item of an open customer-record request.
-- **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
-- **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-an-unclear-customer-record-or-onboarding-request-reaches-a-person-g-com-002-9-g-com-002-11-b-section-7).
 
 # Amendment 2026-12-24: a declined refund may be sent again (OD-COM-003-03; sections 5, 7, 8, 9, 15 and 17)
 
-**Status: in force for test money only. Lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "A declined refund may be sent again". The text above is unchanged; this amendment adds to it.
-
-- **The aim.** The homeowner gets a refund once. When something says that a refund counted as failed was paid, it counts again and a person is told.
-- **Refund status `FAILED`.** The provider declined the refund and another refund replaced it. It no longer counts against what can still be refunded. A declined refund that nobody sent again stays `REQUESTED` and counts. `FAILED` has no event of its own.
-- **Section 7, Command contract.** `RetryDeclinedRefund` (Mutation): a staff member with two factors within 15 minutes and a reason, never the payer and never a member of the company the payment pays, sends a declined refund again. Route `POST /api/v1/manage/payments/{paymentId}/refunds/{refundId}/retry`, permission `payment.refund`. In one transaction the declined refund becomes `FAILED` and a new refund for the same amount, with a new operation id, names it. **No job, consumer or sweep sends one again.** Everything `RefundPayment` checks is checked again. It is refused unless all of these hold; a, b and d are asked of this refund and of every refund it replaced:
-  - a. Nothing ever reported it as anything but declined (`REFUND_REPORTED_PAID`). Closing the alert does not change this. A report that came before the provider answered may name only the provider's reference. It counts too: once the sweep joined it to the refund, and before that when the refund's own answer names the same reference.
-  - b. The provider's own answer was a decline, and the refund was sent exactly once (`DECLINE_NOT_PROVEN`). A report, a status read, a missing answer and a rejection for another reason are not that. When an earlier attempt failed as unavailable, the last answer says nothing about it.
-  - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
-  - d. The person did not close an alert about conflicting answers to it (`SECOND_PERSON_NEEDED`).
-- **Just before the call is sent, a and b are checked again.** If one no longer holds, nothing is sent and the new refund's request is closed with an open item.
-- **Section 8.** Staff see the failed refund. Its published status stays `REQUESTED`, because a client built earlier reads a third value as a broken answer, and `failed_at` is set. A payer's payment shows only the refund that replaced it.
-- **Section 9.** The new refund publishes `REFUND_REQUESTED`.
-- **Section 15.** `payment.refund.retry`: the reason, both refund ids, both operation ids, the item closed and the policy version.
-- **Section 17: a late report.** When a refund the provider declined is then reported as paid, or as unclear, a person gets an item of its own, also while the declined one is open. If the refund was `FAILED` it becomes `REQUESTED` and counts again, in the same transaction. Nothing else is applied.
-- **Payouts are unchanged.** Any refund, a failed one too, still blocks the payout.
-- **Not decided.** No command settles a refund that counts again (G-COM-005-13). A new one that was not sent: see the amendment on withdrawing it.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-declined-refund-may-be-sent-again-od-com-003-03-sections-5-7-8-9-15-and-17).
 
 # Amendment 2026-12-24: no second hold, raise or refund while the first may still succeed (G-COM-002-14; section 7)
 
-Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 17. The text above is unchanged; this amendment adds to it.
-
-- **Refused at the request.** `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `RefundPayment` are refused (`COMMERCE_PRECONDITION_NOT_MET`) while an earlier request of the same kind is in the way. A hold is looked for on every payment of the work order, a raise and a refund on their own payment. `details.precondition` is `EARLIER_ANSWER_IN_CONFLICT` while an open `PROVIDER_ANSWER_CONFLICT` item names the earlier request, and `EARLIER_REQUEST_UNDECIDED` otherwise.
-- **When the earlier request is out of the way.** It was never sent; it succeeded and that is applied; the call itself answered, at its only attempt, that it took nothing; or, once it has ended, a person closed an item about it after the call could no longer answer, and no item about it is open. A decline that only a report states is not enough: the call may still answer that it succeeded. While a decline is reported, the call's own "succeeded" is not enough either: the two disagree, and Commerce may not have compared them yet. Times are the database's, for the call and the item alike.
-- **Checked again before the send.** The same check runs in the claim. When it fails there, nothing is sent and the request stays open; the sweep hands it to a person (`PROVIDER_CALL_NOT_SENT`).
-- **The late answer.** When a call answers "succeeded" after a report declined it, or "pending" under another reference, a person gets one `PROVIDER_ANSWER_CONFLICT` item, also when the report had not settled the call record.
-- **No answer at all.** `ReconcilePayments` opens one `PROVIDER_OUTCOME_UNKNOWN` item for an ended request that is still in the way (its call never answered for itself, or its answer was saved and not compared), unless an item about it is open already. A request sent twice whose second answer is a decline gets that item at once.
-- **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, two people end it since 2026-12-29 (last amendment; G-COM-002-16).
-- **Not covered.** A capture and a payout have rules of their own.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-no-second-hold-raise-or-refund-while-the-first-may-still-succeed-g-com-002-14-section-7).
 
 # Amendment 2026-12-25: a payout is retried only once the earlier one is settled (G-COM-002-19, OD-COM-002-04; section 7)
 
-Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 18. Test money only. The text above is unchanged; this amendment adds to it.
-
-- **`RetryFailedPayout` waits for the earlier call.** It is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_REQUEST_UNDECIDED`) while an earlier request of the payout may still turn out to have paid. A request is settled when it was never sent, when its call answered for itself (a refusal only when every attempt was answered), or when no answer can come any more, it was sent once and the provider reported the failure.
-- **What the reports say.** A payout that a report calls paid after its last reported failure is not sent again (`EARLIER_REQUEST_UNDECIDED`), also after a person closed the item about it. When the request's own call was declined, or not taken at the last of several attempts, the rule is stricter: after several attempts at least one report must say that the payout failed; a payout ever reported paid refuses, one reported made refuses unless a later report says that it failed, and so does a report that names no payout. For a request sent once and not taken, any report refuses. Reports count in the order the provider dates them, and each only for the payout it names: when a request turns out to have a second payout, the failure of one says nothing about the other. A payout the call's own answer names counts as made, also when that answer contradicts what a report had recorded. **Changed 2026-12-27 (G-COM-005-19):** after several attempts a payout that an own answer names while it says "declined" needs its own failure report too; the failure of another payout does not stand for it. And when two or more payouts are named for one request, the provider did not join its attempts: a request sent more often than payouts are named refuses, also when all of them failed and a person confirmed it, because one attempt may have made a payout nobody named.
-- **A second person.** Whoever closed a `PROVIDER_ANSWER_CONFLICT` item about the payout may not retry it (`SECOND_PERSON_NEEDED`).
-- **Checked again before the send,** and in its claim. When it fails there, nothing is sent and the new request is closed with an item (`PROVIDER_CALL_NOT_SENT`).
-- **A known failure reported again is no news.** The report that the payout failed, about the same call and with the same provider reference as one already applied, changes nothing and no longer holds back the retry. Any other report about a replaced request still goes to a person.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-25-a-payout-is-retried-only-once-the-earlier-one-is-settled-g-com-002-19-od-com-002-04-section-7).
 
 # Amendment 2026-12-25: a payout report without a request is recognised by its payout (G-COM-002-20, part 1; sections 7 and 17)
 
-Test money only. A payout report that carries no request id is about a request when it names a provider payout that the request's own answer, its call record or another report named. It counts in the check before a retry, a start again and a repeat, and it never moves a payout. The provider sweep opens one `PROVIDER_ANSWER_CONFLICT` item that names the payout, instead of an `UNMATCHED_PAYOUT` item. Closing that item does not free the retry.
-
-**Part 2, the same day (ADR-0021, amendment 2026-12-25).** A payout report can also name the request in the payout's own data at the provider. It then counts in the same check and in the item, only for a request of the company whose provider account sent it. It never applies the report. A report whose data disagrees with the echoed key or with the recorded call is joined to nothing and goes to a person.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-25-a-payout-report-without-a-request-is-recognised-by-its-payout-g-com-002-20-part-1-sections-7-and-17).
 
 # Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
 
-Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.
-
-- **`CreateCapturePayouts` keeps reading** a capture whose fee could not be read, on every run, also after its `PAYOUT_NOT_CREATED` item was opened or closed. When the provider's record shows the captured amount and a fee, the payout is set up as `NOT_ELIGIBLE`. A person releases it, after every check.
-- **Another amount, or a fee as large as the payee share, still ends it.** An item with the difference is opened and nothing is read again.
-- **The item is closed by a staff member only.** One closed while the fee is still unreadable is opened again by the next read that fails.
-- The payment is locked before the job decides, so two runs at once set up one payout.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-fee-that-could-not-be-read-is-read-again-g-com-005-9-rule-e-section-14).
 
 # Amendment 2026-12-25: a charge whose amount differs is read again on request (G-COM-005-9; section 7)
 
-Approved by the engineering lead: a recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer from them. Test money only. Record: `docs/implementation/G-COM-005-9-check-capture-again-plan.md`. It changes "nothing is read again" in the amendment above, for a staff member's request only.
-
-- **Section 7, Command contract.** `CheckCaptureAgain` (Mutation), staff, `payment.reconcile`: the provider's record of a capture that showed another amount is read once more, after the commit. The payout is set up as `NOT_ELIGIBLE` only when the amounts are equal, and the open `PAYOUT_NOT_CREATED` items are then closed under that person.
-- **`ResolveReconciliationItem`** refuses an item that shows such a difference (`AMOUNT_DIFFERS`) while no fee is recorded for the capture.
-- No state, arrow, event or permission changes.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-25-a-charge-whose-amount-differs-is-read-again-on-request-g-com-005-9-section-7).
 
 # Amendment 2026-12-24: a hold the provider did not take (G-COM-002-2; sections 5 and 7)
 
-**Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "entering a card again when Stripe did not take the request"). Implementation record: `docs/implementation/G-COM-002-2-plan.md`.
-
-1. **The rule.** When the request for a hold clearly did nothing at the provider, its payment moves `AUTHORIZATION_PENDING -> AUTH_FAILED`, and the homeowner may start a new payment. No arrow is added; the cause is new.
-2. **"Clearly" means** that the call record says so: the provider did not take the call, or no call was ever claimed ten minutes after the request. An unclear answer, a call in flight, any provider report about the request, or an item of another kind leaves the payment as it is, with a person.
-3. **A person still gets one item** (`PROVIDER_NOT_APPLIED` or `PROVIDER_CALL_NOT_SENT`), because Fixora could be wrong.
-4. **A late report of the first hold** records no hold. It gives a person one `PROVIDER_ANSWER_CONFLICT` item, and that payment can never be charged.
-5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
-6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-hold-the-provider-did-not-take-g-com-002-2-sections-5-and-7).
 
 # Amendment 2026-12-24: disputes that the reports cannot settle (G-COM-005-5, G-COM-005-8; sections 5, 7, 8 and 15)
 
-**Status: in force for test money only.** Statements 3, 5 and 6 are lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24. They are not a separate answer of the owners, and are looked at again before live keys. Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Disputes that the reports cannot settle". It changes statements 2a, 2c and 5 of "the payout after a dispute has ended"; the rest of that amendment is unchanged.
-
-**Example.** The provider says the homeowner lost a $300 dispute, and later says they won it. Fixora cannot tell which is true now. A staff member asks the provider. If it shows every dispute of that charge as `WON`, another staff member can release the payout.
-
-1. **A second dispute is recorded.** One more dispute of a `DISPUTED` payment is recorded beside the first, with its own amount, item and events. The payment's state does not move. Its amount may not be more than was captured.
-2. **Several disputes, by the reports alone.** The payout is allowed only when every recorded dispute ended `WON`, each judged by its own reports as in 2b and 2c. One dispute's win says nothing about another. A report that names a recorded dispute, but no charge that a capture holds, belongs to that dispute's payment.
-3. **Reports that contradict each other settle nothing.** Another outcome for a closed dispute, or a report that shows it open at or after its win, refuses the payout. No later report lifts that, not even `WON` after `LOST`. Only a staff check does.
-4. **The staff check.** A staff member with `payment.reconcile`, two factors and a sign-in within 15 minutes asks, with a reason, for a `DISPUTED` payment. After the commit, Fixora reads the provider's own list of every dispute of each captured charge. It sends nothing about a dispute, moves no money and no state, and publishes no event. The finding is recorded and never changed:
-
-   | Finding | What the provider showed | The payout |
-   | --- | --- | --- |
-   | `ALL_WON` | The whole list was read. It holds exactly the disputes Fixora knows, and each is won | The disputes no longer refuse it |
-   | `OPEN`, `LOST`, `OTHER` | At least one dispute has that standing | Refused |
-   | `UNKNOWN_DISPUTE` | A dispute that no report told Fixora about | Refused |
-   | `MISSING_DISPUTE` | A dispute Fixora knows is not on the list | Refused |
-   | `NOT_READ` | The list failed, changed while it was read, or was not read to its end. Also when it showed `ALL_WON` but a report that came in meanwhile does not fit that | Refused |
-
-5. **The latest check decides.** The latest is the one that started last. `ALL_WON` outranks the reports the check saw, whatever their order, and nothing else. A report received later is judged by itself: it must be about a dispute the check covered and agree with the win. Otherwise the payout is refused again, an item tells a person, and only a new check can lift it. A report received before the check but saved after it refuses the payout until a new check, and an item tells a person, also when the report agrees with the win. A check that finds anything else refuses the payout, also when the reports alone would allow it.
-6. **Two people.** Whoever asked for any check of a payment whose finding was recorded may not release, retry, repeat or start again its payout: `SECOND_PERSON_NEEDED`, as for whoever closed an item. The payer and members of the paid company may not ask for a check.
-7. **Everything else still applies.** Every item about the dispute must be closed, and every other release check must pass. The whole rule is read at evaluation, at release, on a retry and again just before the provider is called.
-8. **What staff see.** `GetPayment`, the staff view, answers `dispute_check`: the finding, its time and `allows_payout`, or `null`. `allows_payout` is false as soon as a later report takes an `ALL_WON` away. An ask whose read was lost (the server stopped in between) records nothing: an earlier check then still decides, and staff ask again. It never holds the provider's reference.
-
-- **Section 7, Command contract.** `CheckPaymentDisputes` (Mutation): statement 4. `POST /api/v1/manage/payments/{paymentId}/disputes/check`, answered 202, with the payment's expected version, an idempotency key and a reason. A payment that is not `DISPUTED` is refused (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, `NOT_DISPUTED`). A repeated key reads nothing again.
-
-**Not covered.** A dispute that ended `LOST` or `OTHER` (G-COM-005-6). A dispute whose report never arrives: the check finds it (`UNKNOWN_DISPUTE`), but only a report can record it. A payout withheld at the last check: staff start it again (`StartPayoutAgain`, G-COM-005-9). Refunds after a dispute, wording for customers, evidence sent to the provider, and anything for real money.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-disputes-that-the-reports-cannot-settle-g-com-005-5-g-com-005-8-sections-5-7-8-and-15).
 
 # Amendment 2026-12-24: starting a refused or withheld payout again (G-COM-005-9, rules C and D; section 7)
 
-**Status: in force for test money only; looked at again before live keys.** Rule C is a part-owner's answer. Rule D and point 4 are recommended options that the lead took under the part-owner's standing instruction of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Implementation record: `docs/implementation/FIX-COM-002-plan.md`, Part 20. It changes "no command moves it" in the amendments above for the cases below only.
-
-- **Section 7, Command contract.** `StartPayoutAgain` (Mutation): as points 1 to 9 say.
-
-1. **What it does.** A staff member asks for a payout again that is still `RELEASE_PENDING` because the provider clearly refused its last request (C, once the cause is fixed), or because Fixora withheld that request and never sent it (D). The payout keeps its state: no arrow is added.
-2. **A new request** is recorded under a new operation id before any call. The provider therefore cannot recognise a repeat, so the conditions below replace that protection.
-3. **Conditions.** The last request is closed without having moved the payout. Every request of the payout is one of these:
-   - **never sent:** it is closed and no provider-call record exists. This is read under the lock that a send takes, and a request's own send never claims it once it is closed;
-   - **refused** at its only attempt;
-   - **one whose payout ended as failed**, when its call answered for itself and it is settled as for `RetryFailedPayout` (G-COM-002-19). A decline or refusal counts at its only attempt and, since 2026-12-25 (G-COM-005-19), also when the call was sent more than once, every attempt has its own answer and the provider reported the payout as failed (since 2026-12-27 also when a report settled the call while the repeat was out, so that the repeat's answer is only kept beside it): decided by a part-owner on 2026-12-25 (option A), for test money only; looked at again before real money. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-25-three-answers.md`. A call that never answered for itself refuses, also when its payout was reported failed: that decision does not cover it, and no command moves such a payout yet (register G-COM-005-26, which blocks live keys). A call sent once whose answer came after a report had settled it refuses as well (a limit, G-COM-005-32).
-4. **The two kinds may mix** in one payout, for example withheld first and then refused.
-5. **Refused** (`COMMERCE_PRECONDITION_NOT_MET`): `EARLIER_ANSWER_IN_CONFLICT` while two answers about a request wait for a person; `EARLIER_REQUEST_UNDECIDED` when a request is open, unclear, never answered, or was sent more than once without an own answer to every attempt and a failure, or when a provider report speaks against what it proved, even after a person closed the alert about that report: any report about a request that was never sent or was refused; a report about a declined one that names no payout, or one that was paid or did not fail last; a report that a failed payout was paid, unless a later report about that same payout says that it failed; a report of another payout under the same request, unless that one failed last; `SECOND_PERSON_NEEDED` for whoever closed such a conflict about this payout (OD-COM-002-04) or an item about a dispute of the payment.
-6. **Every release check runs again**, at the press and just before the send. What points 3 and 5 say about the earlier requests is read once more in the claim itself. When it no longer holds, nothing is sent and a person gets an item.
-7. **The old item is closed** under the person who starts the payout again. A later report about the replaced request then opens an item of its own.
-8. **`RetryFailedPayout`** asks the same of the earlier requests when one of them ended this way. The rules of the amendment "a payout is retried only once the earlier one is settled" (G-COM-002-19) apply to `StartPayoutAgain` as well. Point 3 is stricter: a request that never answered for itself is not settled here, and neither is one that the provider was too busy to take, or could not be reached for. The last kind is sent again with `RepeatPayoutRelease`, inside its window; that command asks these rules of the requests before it as well.
-9. **Who.** As for a release: staff with two factors within 15 minutes, a reason, never a member of the payee company and never the payer. No job starts a payout again.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-starting-a-refused-or-withheld-payout-again-g-com-005-9-rules-c-and-d-section-7).
 
 # Amendment 2026-12-24: a payout evaluation that keeps failing reaches a person (FIX-COM-004; section 14)
 
-Recorded under the delegated authority of the engineering lead. Implementation record: `docs/implementation/FIX-COM-004-evaluation-alert-plan.md`. The text above is unchanged; this amendment adds to it.
-
-- **`EvaluatePayouts` now has an escalation.** When a payout cannot be evaluated five counted times in a row, at least 30 minutes apart, a person gets one open `SWEEP_ADVANCE_FAILED` item that names the payment and the payout.
-- **A look fails** when the evaluation throws, or when the only thing missing is an answer from Trust & Risk about a claim or a risk hold. A payout that waits for a known reason opens nothing.
-- **The item changes no payout.** It never releases, holds or sends money. The job keeps trying, and a later good evaluation leaves the item open for a person to close.
-- **Limit: the count is kept in the memory of one worker.** A restart counts again from none, and each worker counts for itself. A worker that restarts more often than every two hours never opens the item; a run in which an evaluation throws is then only reported as `partial`. Accepted by the engineering lead on 2026-12-24.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-payout-evaluation-that-keeps-failing-reaches-a-person-fix-com-004-section-14).
 
 # Amendment 2026-12-24: an answer nobody compared is found again (G-COM-002-13; sections 7 and 16)
 
-Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementation/G-COM-002-13-plan.md`. No state, arrow, event or permission changes.
-
-- **`ReconcilePayments`** first compares every own answer of the provider that was saved and never compared, for a hold, a raise, a charge, a refund and a payout. A contradiction opens one `PROVIDER_ANSWER_CONFLICT` item. An answer is compared once, so an item a person closed is not opened again for it. An answer that cannot be compared is counted, and the run is reported as `partial`; the others are still compared. One that still cannot be compared an hour after it was saved is handed to a person with the same item, once.
-- **A report that contradicts a saved answer** of a request still open opens the item and settles the answer with it, so there is one item for one cause.
-- **`AuthorizePayment`, `AdjustAuthorization` and `RefundPayment`** are refused with `EARLIER_ANSWER_IN_CONFLICT` also when the contradiction about the earlier request is saved and the item is not open yet. A person's check of that request counts from the moment its call answered.
-- **`RetryFailedPayout`** is refused (`EARLIER_ANSWER_IN_CONFLICT`) also when the contradicting answer is saved and the item is not open yet. Staff then see no item until the sweep has run. An answer that agrees delays nothing.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-an-answer-nobody-compared-is-found-again-g-com-002-13-sections-7-and-16).
 
 # Amendment 2026-12-24: a staff member settles an unclear customer record (G-COM-002-9; sections 7 and 15)
 
-**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`. It adds the staff command that the amendment "an unclear customer-record or onboarding request reaches a person" left out for the customer record; the next amendment adds the one for a company's account.
-
-- **Section 7, Command contract.** `RecoverCustomerRecord` (Mutation): a staff member settles the open item of a customer record whose answer was lost, by the rules below.
-- **Three actions.** `LOOK` reads the provider's records for the one that carries this request's id, and shows when it was made. `CONFIRM` looks again and stores it if the time still agrees; when the request has its answer meanwhile, it stores that one, needs no time and has no time limit. `REPEAT` sends the identical request under the same operation id, within 23 hours of the first try. None moves money.
-- **Finding nothing proves nothing.** `NONE`, `SEVERAL`, `TAKEN` (Fixora already holds the record for someone else, or another one for this homeowner, however it was stored; a `REPEAT` then sends nothing) and `UNREADABLE` change nothing: the item stays open and nothing new is sent.
-- **Who.** A staff member with the permission `payment.reconcile`, two factors, a sign-in within 15 minutes and a reason; never the payer and never a member of the company being paid. Route `POST /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record`.
-- **Result.** A stored record ends the request and closes the item under the person who acted; the homeowner can then enter a card. A stored reference is never replaced: a different answer closes this item and opens a `PROVIDER_ANSWER_CONFLICT` item, also when it arrives while a confirmation is being stored.
-- **A request that was not taken.** If the provider's own answer says so after the item was opened, nothing was made. For 23 hours the way on is `REPEAT`, under the same id, and closing the item is refused (`INTENT_OPEN`). After that, or at once when the provider refused the request, `ResolveReconciliationItem` ends the request with the item, and the homeowner's next try is a new request. Any other open request keeps its item (`INTENT_OPEN`), also one with two different answers: no command settles that one yet.
-- **Section 15.** `payment.customer-reference.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `payment.customer-reference.record`, `payment.customer-reference.conflict` when a new item replaced this one, and `payment.customer-reference.close` when the provider had refused, or never took, the request. No provider reference in any of them, nor in the answer.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-staff-member-settles-an-unclear-customer-record-g-com-002-9-sections-7-and-15).
 
 # Amendment 2026-12-24: a staff member settles an unclear company account (G-COM-002-11 b; sections 7, 8, 14 and 15)
 
-**Status: in force for test money.** Recorded on ADR-0019, amendment 2026-12-24, part B, and `docs/implementation/G-COM-002-9-plan.md`, section 6. It replaces the sentence about an onboarding item in "Event" of the amendment "an unclear customer-record or onboarding request reaches a person": the item is announced, shown and closed as follows.
-
-- **Section 7, Command contract.** `RecoverPayeeAccount` (Mutation): a staff member settles the open item of a company's account whose answer was lost, with the three actions and the rules of `RecoverCustomerRecord`.
-- **Who.** The permission `payee.onboard`, because a repeat may create the account; two factors, a sign-in within 15 minutes and a reason; never a member of that company. Route `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account`.
-- **The hosted address** comes only with the answer to a `REPEAT` that is stored. It is shown once and never stored, logged or audited. After `CONFIRM` there is none (a new one: the amendment of 2026-12-25).
-- **`ResolveUnmatchedReconciliationItem`** also closes the item of an onboarding request that has ended, for example by a late refusal, or that the provider's own answer says was not taken; that one ends with its item, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it). The company can then be asked for again. Any other open request, also one with two different answers, is refused with `INTENT_OPEN`. A member of the company is refused always.
-- **Two different answers** always open a `PROVIDER_ANSWER_CONFLICT` item, also when the first one is already stored.
-- **Section 8.** `ListReconciliationItems` names the company of an onboarding item (`payee_organization_id`).
-- **Section 14.** An onboarding item is announced by version 2 of `RECONCILIATION_EXCEPTION_CREATED`, in the item's own transaction.
-- **Section 15.** `payee.onboarding.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `.record`, `.conflict` and `.close`.
+In force, text unchanged, in [part 1 of the amendments](07-commerce-amendments-1.md#amendment-2026-12-24-a-staff-member-settles-an-unclear-company-account-g-com-002-11-b-sections-7-8-14-and-15).
 
 # Amendment 2026-12-24: a refund that was paid although its request was closed (G-COM-005-13; sections 7, 8 and 15)
 
