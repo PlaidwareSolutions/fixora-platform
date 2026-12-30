@@ -160,7 +160,9 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
     const waiting = render(
       ready({ canConfirm: false, canStart: false, current: v1, history: [v1] }),
     );
-    expect(waiting).toContain('data-testid="scope-schedule-link"');
+    expect(waiting).toMatch(
+      /The visit is on <a class="in-text"[^>]*data-testid="scope-schedule-link"/,
+    );
     // the display word never offers a control: can_start_work alone does
     const offered = render(
       ready({ canConfirm: false, canStart: true, current: v1, workInProgress: true }),
