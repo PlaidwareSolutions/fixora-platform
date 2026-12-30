@@ -143,7 +143,8 @@ export async function readNeedsTwo(
     if (isOtherCharge(intent, fact)) return true;
     // its number had carried another request, so this one was never sent: whatever was charged, it was not by it
     if (await isNumberOfOtherCharge(runtime, tx, intent)) return fact.outcome === 'CONFIRMED';
-    if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readOrder })) return true;
+    if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readOrder }))
+      return true;
     return (
       fact.outcome === 'CONFIRMED' &&
       (await chargedFeeRule(runtime, tx, intent, read.platformFee)) === undefined
