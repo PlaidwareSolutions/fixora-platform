@@ -1330,3 +1330,12 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Not this case,** because two people decided it already: a charge for the work of an unfinished job (amendment of 2026-12-28, point 1), and a charge that two people took into the record.
 - **Not decided, so it stays blocked with the open item:** what a company is paid when work was started and not completed (register G-COM-004-1, checklist Z-100). That is an owner's rule. The same goes for what is left after a dispute that gave back nothing or only a part, because no refund of such a payment is possible.
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the kind.
+
+# Amendment 2026-12-30: staff see how far a company's payment setup is (FIX-OPSW-008; section 8)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event, permission or table is new, and `StartPayeeOnboarding` is unchanged.
+
+- **Section 8, Query contract.** `GetPayeeSetup` (new query, staff): how far the setup of one contractor company at the payment provider is, so that a page offers its start only where it can work. Permission `payment.staff-read`, two factors. Refused as the start is: for a member of the company, and for a company that is not a contractor company. Route `GET /api/v1/manage/payees/{organizationId}/onboarding`.
+- **What it answers.** The company, one state and `addresses_available` (whether a setup address can be made in this environment at all, so that no page offers one where it can only be refused), never the account. `NOT_AVAILABLE`: no account, and none can be made here, because no payment provider is selected or the setup is withheld. `NOT_STARTED`: no account and no request for one. `STARTED`: a request without its final answer; the same start repeats it and makes no second account. `NEEDS_PERSON`: an open item about the account comes first. `HAS_ACCOUNT`: the account is recorded; the company may still have to finish its details.
+- **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
+- **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
