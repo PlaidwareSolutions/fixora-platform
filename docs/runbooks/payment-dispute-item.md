@@ -215,7 +215,7 @@ If the page says no, it says why in words. The codes below are the server's:
 **More than one hold, or a hold told of without its name.** One hold that is gone says nothing about another, so the page asks about every hold of the request, and two people decide:
 
 1. Look at the homeowner's holds at the provider. Cancel those of this job there, or wait until they lapse. Do not cancel a hold of another job.
-2. 23 hours after the request, press **Check with the provider**. It sends nothing to the homeowner's card.
+2. 23 hours after the request, press **Check with the provider** (while the request is still open the button is called **Ask the provider what happened**). It sends nothing to the homeowner's card.
 3. When the page shows that every hold of the request is gone, **another** person confirms it with a reason. The payment ends, and the homeowner can enter a card again.
 
 The page offers no confirmation while a hold still stands, was charged or is disputed, or while the homeowner's list holds one that names no request of Fixora. For that last one there is no way out yet: tell the commerce lead (G-COM-005-15).
