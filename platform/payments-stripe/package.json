@@ -18,7 +18,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "smoke": "node dist/smoke.js"
+    "smoke": "node dist/smoke.js",
+    "port-suite:test-mode": "tsc -p tsconfig.test-mode.json && node build/test-mode/test-support/test-mode-run.js"
   },
   "dependencies": {
     "@fixora/money": "workspace:*",
