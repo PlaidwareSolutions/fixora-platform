@@ -177,7 +177,7 @@ describe('which items are about a lost record (P-7)', () => {
     expect(mismatch).toBe(MISMATCH_CUSTOMER_ITEM);
     for (const text of [conflict, mismatch]) {
       expect(text?.before).toContain('tell the commerce lead');
-      expect(`${text?.label} ${text?.before}`).not.toMatch(/payout|refund|send it again/);
+      expect([text?.label, text?.before].join(' ')).not.toMatch(/payout|refund|send it again/);
     }
   });
 
