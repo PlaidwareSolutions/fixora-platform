@@ -1,4 +1,4 @@
--- 0186_commerce-payout-report-company.sql (G-COM-002-20, part 3; a provisional number until landing)
+-- 0187_commerce-payout-report-company.sql (G-COM-002-20, part 3; a provisional number until landing)
 -- owner: commerce
 --
 -- Which company's provider account a payout report came from. A report can name neither a request of
