@@ -418,6 +418,17 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     expect(blocked).toContain('data-testid="cannot-send-again"');
     expect(blocked).not.toContain('data-testid="handed-over"');
     expect(blocked.replace(/\s+/g, ' ')).toContain('have the provider send its report again');
+    // later on the provider can be asked: one way on, not two notes
+    const [request] = stuck(SOMEBODY).release_requests;
+    if (request === undefined) throw new Error('no request');
+    const readable = payoutPage(
+      stuck(SOMEBODY, {
+        way_out: null,
+        way_out_refused: 'JUDGED_AT_UNKNOWN_TIME',
+        release_requests: [{ ...request, outcome_step: 'ASK_PROVIDER' }],
+      }),
+    );
+    expect(readable).not.toContain('data-testid="cannot-send-again"');
     const older = stuck(SOMEBODY, { way_out: null });
     Reflect.deleteProperty(older, 'way_out_refused');
     expect(payoutPage(older)).toContain('data-testid="handed-over"');

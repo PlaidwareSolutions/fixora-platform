@@ -15,6 +15,7 @@ import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { isLaterAttemptTurnedDown } from './payout-repeat.js';
 import { mayAskAboutPayout, reportDisagreesWith } from './payout-silence.js';
 import { isProvenUnpaid, undecidedRequests } from './payout-start-again.js';
 import {
@@ -175,8 +176,8 @@ async function isTurnedDownAgain(
   if (request.reconciliationItemId === null) return false;
   const requests = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
   if (requests.at(-1)?.operationId !== request.operationId) return false;
-  const status = (await readPaymentCall(tx, request.operationId))?.status;
-  return status === 'NOT_APPLIED' || status === 'DECLINED';
+  const answer = await readPaymentCall(tx, request.operationId);
+  return isLaterAttemptTurnedDown(tx, request.operationId, answer);
 }
 
 /** How a person's `READ` of this request asks the provider. */

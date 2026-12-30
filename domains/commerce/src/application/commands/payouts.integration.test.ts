@@ -4821,6 +4821,24 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
           });
 
+          test('sent once more since the read: the list did not show what that made, so nothing is confirmed', async () => {
+            const { s, operationId } = await nobodyNamed();
+            const failed = [{ reference: po(), status: 'DECLINED' as const }];
+            const readId = await listAs(s, operationId, failed);
+            // no command sends a request in this state again; the rule does not rely on that
+            await rows(
+              `UPDATE platform.payment_provider_calls SET attempt = attempt + 1
+                WHERE operation_id = $1`,
+              [operationId],
+            );
+            expect(await why(settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId))).toBe(
+              'REPORT_SINCE_READ',
+            );
+            const again = await listAs(s, operationId, failed);
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, again);
+            expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          });
+
           test('too busy, and nobody named a payout: the same request is sent again while that is allowed; after that the list is asked', async () => {
             const { s, operationId } = await notTaken();
             expect((await app.queries.getPayoutAsStaff(s.payout.id)).way_out).toBe(
