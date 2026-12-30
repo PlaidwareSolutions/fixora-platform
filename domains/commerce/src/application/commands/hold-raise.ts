@@ -1,4 +1,4 @@
-import { compare } from '@fixora/money';
+import { type Money, compare } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { readPaymentCallStanding } from '@fixora/platform-payments';
@@ -20,7 +20,7 @@ import {
   prepareAuthorizationAdjustment,
   prepareAuthorizationReplacement,
 } from '../../domain/state-machines/payment-operations.js';
-import { isEverSaidCharged } from './ended-payments.js';
+import { isEverSaidCharged, isReplacedHoldInDoubt } from './ended-payments.js';
 import {
   earlierRequestInTheWay,
   requestInTheWay,
@@ -46,8 +46,27 @@ import {
 export type HoldAsk = ReturnType<typeof prepareAuthorizationAdjustment> & {
   /** The hold that is raised, or that the new one takes the place of. */
   readonly held: PaymentAuthorization;
-  readonly replacement?: { readonly heldRanOut: boolean };
+  readonly replacement?: DueReplacement;
 };
+
+/** Why a new hold is made, said by the two totals only: never by the card, or by whether the earlier hold ran out. */
+export type ReplacementReason = 'NEW_TOTAL' | 'HOLD_RAN_OUT';
+
+interface DueReplacement {
+  readonly reason: ReplacementReason;
+  readonly heldRanOut: boolean;
+}
+
+const reasonFor = (next: Money, earlier: Money): ReplacementReason =>
+  compare(next, earlier) > 0 ? 'NEW_TOTAL' : 'HOLD_RAN_OUT';
+
+/**
+ * G-COM-002-7: whether the company must be active for this ask. Only for a new hold of the same total after the
+ * earlier one ran out. A higher total is approved extra work under way and waits for nothing, on any card, and
+ * neither does a raise. The card entry, the question before the command and the command all ask here.
+ */
+export const needsActivePayee = ({ replacement }: HoldAsk): boolean =>
+  replacement?.reason === 'HOLD_RAN_OUT';
 
 const isMoreHeld = (intent: ProviderCallIntent): boolean =>
   intent.providerOperation === 'adjustAuthorization' ||
@@ -108,7 +127,8 @@ export async function prepareHoldRaise(
   await requireNoEarlierRequest(runtime, tx, 'replaceAuthorization', payment);
   // RH-14: with two holds the second one could be charged as well
   if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
-  return Object.freeze({ ...asked, held: replaced, replacement: { heldRanOut: ranOut } });
+  const reason = reasonFor(asked.hold.amount, replaced.amount);
+  return Object.freeze({ ...asked, held: replaced, replacement: { reason, heldRanOut: ranOut } });
 }
 
 /**
@@ -118,7 +138,8 @@ export async function prepareHoldRaise(
  * - `WAITING`: asked, there is no final answer yet, and no person was told about it;
  * - `NOT_RAISED`: the last request for this scope version ended without a confirmed raise; it may be
  *   asked again;
- * - `CHECKING`: the outcome is not clear, and an open item about it is with a person.
+ * - `CHECKING`: the outcome is not clear, and an open item about it is with a person; also while something says
+ *   that a hold was charged that a new one took the place of.
  */
 export type HoldRaise = 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING';
 
@@ -128,7 +149,7 @@ export type HoldRaise = 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING';
  * the payer is told before they ask.
  */
 export interface HoldReplacement {
-  readonly reason: 'NEW_TOTAL' | 'HOLD_RAN_OUT';
+  readonly reason: ReplacementReason;
   readonly standing: HoldRaise;
   readonly bothHoldsMayShow: boolean;
 }
@@ -156,19 +177,30 @@ export async function holdOfferOf(
   const { payment } = input;
   // no provider is composed, or the payment holds nothing that could be raised or replaced
   if (runtime.providers === undefined || payment.state !== 'AUTHORIZED') return NOTHING;
+  if (await isReplacedHoldInDoubt(runtime, tx, payment)) {
+    // RH-14: something says that a hold was charged that a new one took the place of. Nothing is asked and nothing
+    // more is charged until a person has settled it, and the payer is told so
+    const [before, last] = (await runtime.payments.listAuthorizations(tx, payment.id)).slice(-2);
+    return offerOf('CHECKING', {
+      reason:
+        before === undefined || last === undefined
+          ? 'HOLD_RAN_OUT'
+          : reasonFor(last.amount, before.amount),
+      heldRanOut: false,
+    });
+  }
   const requests = async () =>
     (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(isMoreHeld);
   try {
     const { hold, held, replacement } = await prepareHoldRaise(runtime, tx, input);
     const earlier = await requests();
-    const more = compare(hold.amount, held.amount) > 0;
-    if (more) {
+    if (replacement?.reason !== 'HOLD_RAN_OUT') {
       const asked = earlier.some((intent) => intent.scopeVersionId === hold.scopeVersionId);
-      return offerOf(asked ? 'NOT_RAISED' : 'NEEDED', replacement && { more, ...replacement });
+      return offerOf(asked ? 'NOT_RAISED' : 'NEEDED', replacement);
     }
     // the same price: only what was asked since this hold was made is about its end
     const asked = earlier.some((intent) => intent.paymentAuthorizationId === held.id);
-    return offerOf(asked ? 'NOT_RAISED' : 'NEEDED', { more, heldRanOut: true });
+    return offerOf(asked ? 'NOT_RAISED' : 'NEEDED', replacement);
   } catch (error) {
     if (!isAppError(error) || !ANSWERS.has(error.code)) throw error;
     // the other rules come first, so what is refused here for an earlier request would be needed
@@ -182,7 +214,7 @@ export async function holdOfferOf(
     const replacement =
       last?.providerOperation === 'replaceAuthorization' && held !== undefined
         ? {
-            more: compare(last.amount, held.amount) > 0,
+            reason: reasonFor(last.amount, held.amount),
             heldRanOut: isHoldLapsed(authorizations, runtime.clock()),
           }
         : undefined;
@@ -197,17 +229,14 @@ export async function holdOfferOf(
   }
 }
 
-function offerOf(
-  standing: HoldRaise,
-  replacement: { readonly more: boolean; readonly heldRanOut: boolean } | undefined,
-): HoldOffer {
+function offerOf(standing: HoldRaise, replacement: DueReplacement | undefined): HoldOffer {
   return Object.freeze({
-    raise: replacement === undefined || replacement.more ? standing : null,
+    raise: replacement?.reason === 'HOLD_RAN_OUT' ? null : standing,
     replacement:
       replacement === undefined
         ? null
         : Object.freeze({
-            reason: replacement.more ? ('NEW_TOTAL' as const) : ('HOLD_RAN_OUT' as const),
+            reason: replacement.reason,
             standing,
             bothHoldsMayShow: !replacement.heldRanOut,
           }),

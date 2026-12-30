@@ -1,9 +1,15 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { OPERATION_ID, PERSON_ID, READ_ID, intent, payment, usd } from './fixtures';
+import { OPERATION_ID, PERSON_ID, READ_ID, intent, item, payment, usd } from './fixtures';
 import type { PaymentIntent } from './offer';
-import { type ProviderRead, readInWords, readOffer, reportedInWords } from './read-offer';
+import {
+  type ProviderRead,
+  isEarlierHold,
+  readInWords,
+  readOffer,
+  reportedInWords,
+} from './read-offer';
 
 /**
  * Which charge or hold the page offers to read and confirm (FIX-OPSW-008), as a table held against the
@@ -299,6 +305,64 @@ describe('a charge that was reported after the payment had ended (FIX-COM-005)',
       expect(reportedInWords(charged, request)).toContain('was charged: $7.00');
       expect(reportedInWords(kept({ shown: 'HELD' }), request)).toContain('still on the card');
     }
+  });
+});
+
+describe('one of two holds of a payment (ADR-0023 RH-14)', () => {
+  const newHold = (overrides: Partial<PaymentIntent> = {}): PaymentIntent =>
+    intent({ command: 'AdjustAuthorization', replaces_hold: true, ...at(2), ...overrides });
+  const wrong = newHold({
+    ...closed,
+    reconciliation_item_id: 'refused',
+    provider_answer: answer('CONFIRMED', 28000),
+  });
+  const refused = item({ id: 'refused', kind: 'PROVIDER_FACT_REFUSED' });
+  const first = intent({ command: 'AuthorizePayment', resolution: 'APPLIED', ...at(1) });
+
+  it('a new hold of another amount is read and confirmed while its item is open', () => {
+    const data = payment({ intents: [first, wrong], reconciliation_items: [refused] });
+    expect(offered(data)).toBe('hold check');
+    expect(
+      offered({ ...data, intents: [first, { ...wrong, provider_read: read('DECLINED') }] }),
+    ).toBe('hold check confirm');
+    // its own answer was lost, and only a report named the amount
+    expect(offered({ ...data, intents: [{ ...wrong, provider_answer: answer('UNKNOWN') }] })).toBe(
+      'hold check',
+    );
+    // settled, or a new hold that was only declined
+    const settled = [item({ id: 'refused', kind: refused.kind, status: 'RESOLVED' })];
+    expect(offered({ ...data, reconciliation_items: settled })).toBe('nothing');
+    expect(
+      offered({
+        ...data,
+        intents: [newHold({ ...closed, provider_answer: answer('DECLINED') })],
+        reconciliation_items: [item({ kind: 'PROVIDER_DECLINED' })],
+      }),
+    ).toBe('nothing');
+  });
+
+  it('knows the earlier hold by a newer one that was made', () => {
+    const made = newHold({ resolution: 'APPLIED' });
+    expect(isEarlierHold(payment({ intents: [first, made] }), first)).toBe(true);
+    expect(isEarlierHold(payment({ intents: [first, made] }), made)).toBe(false);
+    expect(isEarlierHold(payment({ intents: [first, wrong] }), first)).toBe(false);
+  });
+
+  it('a second charge is shown and never offered to be recorded', () => {
+    const request = { ...first, provider_read: read('NOTHING') };
+    const twice = payment({
+      state: 'CAPTURED',
+      capture: { id: 'capture', amount: usd(30000), captured_at: '2026-12-21T09:00:00.000Z' },
+      intents: [request],
+      reported_charge: {
+        operation_id: request.operation_id,
+        read_by_user_id: null,
+        shown: 'CHARGED',
+        charged_amount: usd(28000),
+      },
+    });
+    expect(offered(twice)).toBe('reported check');
+    expect(reportedInWords(twice, request)).toMatch(/charged as well: \$280\.00.*commerce lead/);
   });
 });
 

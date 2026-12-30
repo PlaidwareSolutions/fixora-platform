@@ -15,6 +15,7 @@ import {
   DIFFERENCE_COPY,
   type Offer,
   PAST_COPY,
+  OTHER_HOLD_AFTER_CHARGE,
   RAN_OUT_COPY,
   RECORDED_HOLD,
   STATUS_COPY,
@@ -350,6 +351,8 @@ export function StatusSection({
         ? RAN_OUT_COPY
         : statusCopy(payment, owedBeside);
   const several = payment !== null && payment.holds.length > 1;
+  // a raise is the same hold: the bank shows no earlier one then
+  const isNewHold = payment?.holds.some((one) => one.isNewHold) === true;
   // MINOR-7: a hold is shown only while it is a hold; once the card was charged, the charge is shown
   const hold = payment !== null && payment.capture === null ? payment.holds.at(-1) : undefined;
   return (
@@ -368,9 +371,11 @@ export function StatusSection({
                 ? 'Held until it ran out'
                 : key === 'chargeChecking'
                   ? RECORDED_HOLD
-                  : several
+                  : isNewHold
                     ? 'Held now (the newest hold)'
-                    : 'Held on your card'}
+                    : several
+                      ? 'Held now (the hold was raised)'
+                      : 'Held on your card'}
             </dt>
             <dd data-testid="payment-hold-amount">{formatAmount(hold.amount)}</dd>
           </div>
@@ -384,13 +389,16 @@ export function StatusSection({
             : null}
         </dl>
       ) : null}
-      {several && hold !== undefined ? (
+      {isNewHold && hold !== undefined ? (
         <p>
           Only the newest hold counts. Your bank may still show an earlier one for a short time;
           Fixora never charges both.
         </p>
       ) : null}
       {payment === null ? null : <Charged payment={payment} />}
+      {isNewHold && payment.capture !== null ? (
+        <p data-testid="payment-other-hold">{OTHER_HOLD_AFTER_CHARGE}</p>
+      ) : null}
       {payment === null ? null : <Refunds payment={payment} />}
       {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (
@@ -518,7 +526,7 @@ export type Notice =
   | { readonly kind: 'raise_offline' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'not_available' }
+  | { readonly kind: 'not_available'; readonly about?: 'company' }
   | { readonly kind: 'offline' }
   | {
       readonly kind: 'unsettled';
@@ -545,7 +553,9 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
           : notice.kind === 'refused'
             ? COMMAND_WORDS.refused
             : notice.kind === 'not_available'
-              ? COMMAND_WORDS.notAvailable
+              ? notice.about === 'company'
+                ? COMMAND_WORDS.companyNotReady
+                : COMMAND_WORDS.notAvailable
               : notice.kind === 'offline'
                 ? COMMAND_WORDS.offline
                 : notice.kind === 'unsettled'

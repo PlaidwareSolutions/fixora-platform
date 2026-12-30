@@ -1307,6 +1307,7 @@ FAILED -> PAID
 - **Section 5: no state and no arrow is new.** The payment stays `AUTHORIZED`. The new hold is its next numbered hold, and a charge takes the newest one, as after a raise.
 - **Section 7: `AdjustAuthorization`** (the payer) now has two ways. The hold is raised where the account can do that. Otherwise, after a declined raise, and always with another card, a new hold is asked for and takes the place of the old one. The command accepts the reference of another card.
 - **Also for a hold that ran out.** A hold older than the provider keeps one (seven days) can be replaced for the same approved price. A younger one of the same price cannot (`SCOPE_VERSION_ALREADY_HELD`).
+- **The company's account (G-COM-002-7).** A new hold of the same total, once the earlier one ran out, needs an active account at the provider, as a first hold does, on any card; otherwise `COMMERCE_PAYEE_NOT_READY`. A higher total for approved extra work never waits for it, on any card.
 - **Refused** while an earlier request of the kind is open or unclear, once a charge was asked for, and once anything says that a hold of this payment was charged (`CHARGE_REPORTED`). The database holds the rule of one open replacement for each payment.
 - **Section 7, Command contract.** `ReleaseReplacedHold` (Internal): frees one replaced hold, whole and once. It has no route and no permission. It is recorded together with the new hold and sent by the regular check of the card holds. The payment does not move. When it is refused or unclear a person gets an item, and nothing waits for it.
 - **`CapturePayment`** is refused with `CHARGE_REPORTED` when anything says that a replaced hold was charged. The same is asked again just before the send.
@@ -1315,6 +1316,17 @@ FAILED -> PAID
 - **`PreparePaymentEntry`** also serves a payment that waits for a new hold, not only one without any hold.
 - **Section 8: `GetPaymentStatus`** says besides `hold_raise` why a new hold is needed and that two holds may show for a short time (`hold_replacement`).
 - **Not decided, so not built: OD-COM-001-01.** Whether staff may charge the old total when no card holds the new one, and who then carries the difference.
+
+# Amendment 2026-12-29: one of two card holds is in doubt (sections 5, 7, 8 and 15; ADR-0023 RH-14; G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It adds no command, state, event, permission or table: `ReconcilePayment` settles both cases, one person with `READ` and another with `CONFIRM`.
+
+- **A hold that a new one replaced is said to be charged.** The provider is asked about that hold, by the request that made it. What it shows is about that hold only, and so is what a confirmation sets aside: anything said about another hold of the payment still counts.
+  - **Charged:** the charge is recorded with its real amount, as in the amendments above, and every other recorded hold is freed (`ReleaseReplacedHold`), so Fixora never charges two. Refused while a charge of another hold is unclear, and when a charge is already recorded (`CAPTURE_ALREADY_RECORDED`).
+  - **Gone, or still on the card, and not charged:** the report is set aside, and the new hold can be charged. When the replaced hold is still on the card, an open item says that it has to be freed. When the newest hold is the one that is gone, the payment ends as for every hold that is gone.
+- **A new hold for another amount than asked.** It is never recorded as the hold of the payment and never charged. Once the provider shows it gone, the request ends, the earlier hold goes on, and the homeowner can ask again. When it was charged, two people record that charge. While it stands, the item stays and no other new hold is asked for.
+- **Section 8.** Staff see each such hold and can ask about it from the payment. The homeowner reads that a person is checking while a doubt lasts, and after a recorded charge that the bank may still show another hold for a short time, that a hold is not a charge, and to contact support about a second charge.
+- **Not decided, so without a command:** two charges of one job. The first is recorded; the second keeps an open item, nothing is paid out or refunded by itself, and an owner's rule is needed. Who bears the difference when the charge is lower than the approved price is OD-COM-001-01.
 
 # Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)
 
@@ -1329,3 +1341,19 @@ FAILED -> PAID
 - **What does not change.** An ordinary payment that reads `DISPUTED` has no refund, and its payout rule is the same. Who bears a lost dispute is not decided (G-COM-005-6).
 - **The payout.** Once staff asked for a check of such a payment, its payout is refused with `DISPUTE_RECORDED` unless the latest check says that nothing was given back. Without a check, closing the item lets it go as before (G-COM-005-4). While no item about the dispute is open, one item (`SWEEP_ADVANCE_FAILED`) names the payout that waits; it cannot be closed (`PAYOUT_STUCK`) until a check lets the payout go.
 - **Section 8.** Staff see `dispute_return` for such a payment, and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer is told nothing of the dispute; while it leaves open what is owed, or gave money back, a refund that did not go through is shown without the words that Fixora still owes it.
+
+# Amendment 2026-12-29: the company's account must be active at the provider (G-COM-002-7; sections 7, 9, 11, 15 and 16)
+
+Recorded as "recommended option taken under the part-owner's standing instruction", with ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active". In force for test money. The text above is unchanged except where it says so.
+
+It replaces "the payee is active exactly when it is recorded" (amendment 2026-12-01) and "the payee is active from then on" (amendment 2026-12-02, onboarding). A recorded account says only that the company has one.
+
+- **The rule.** A company is active when the provider's last answer about its account is `ACTIVE` and is no older than 15 minutes. No recent answer is unknown, and unknown allows nothing.
+- **Section 7: `PreparePaymentEntry` and `AuthorizePayment`** are refused with `COMMERCE_PAYEE_NOT_READY` otherwise. The payment stays `CREATED`. No card is asked for and nothing is held.
+- **Section 7: payouts.** `PAYEE_NOT_ACTIVE` and, new, `PAYEE_STATUS_UNKNOWN` make a payout not eligible. Just before a payout is sent the provider is asked once more, and only that answer counts. `PAYEE_NOT_ACTIVE` ends the request without sending it. `PAYEE_STATUS_UNKNOWN` ends it only when no call of it was ever recorded, so it is certain that nothing was sent. The item `PROVIDER_CALL_NOT_SENT` stays, and staff can start the payout again (`StartPayoutAgain`), with every check. A request that was tried before stays open, except for a repeat, which can be asked for again. This differs from an unanswered claim or risk read, which always leaves an untried request open.
+- **Never blocked:** `CapturePayment`, `AdjustAuthorization`, a hold that replaces one for approved extra work under way, `RefundPayment`, the release of a hold, disputes, reads, and every answer of the provider.
+- **Job.** The provider is asked on the `payments` queue about the companies whose waiting payouts lack only this answer. A payout whose company has a recent answer is evaluated right there, in a transaction of its own after the question, exactly as `EvaluatePayouts` does it: at most it goes to `HOLD`, and it is never released. The two jobs walk the payouts page by page at different places, so with several pages the answer would otherwise have run out before `EvaluatePayouts` came to the payout. `EvaluatePayouts` itself still calls no provider.
+- **Time limit.** Where somebody waits for the reply, the question gets 3 seconds (an engineering setting). After that a recent stored answer decides; just before a payout is sent it counts as no answer. An answer that comes later is stored for the next decision.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the new kind `PAYEE_NOT_READY`: one open item per company. It names no payment and no payout; the staff list names the company. Staff close it with a reason; a member of the company may not.
+- **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
+- **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.

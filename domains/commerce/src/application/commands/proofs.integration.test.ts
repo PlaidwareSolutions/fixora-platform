@@ -35,7 +35,6 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
-import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { payoutRepository } from '../../infrastructure/repositories/payout-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
@@ -52,6 +51,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seedPayeeReference,
 } from './application.test-support.js';
 
 /**
@@ -305,12 +305,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
         eventId: randomUUID(),
         occurredAt: new Date(world.now.getTime() - 3_600_000),
       });
-      await payeeReferenceRepository.recordPayeeReference(tx, {
-        payeeOrganizationId: payment.payeeOrganizationId,
-        provider: fake.providers.provider,
-        providerPayeeReference: `acct_${payment.payeeOrganizationId.slice(0, 8)}`,
-        recordedAt: world.now,
-      });
+      await seedPayeeReference(tx, payment, fake.providers.provider);
       return payout;
     });
     world.policies.set(RULE, { version: 1, values: TEST_RULE });

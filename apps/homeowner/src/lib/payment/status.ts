@@ -345,7 +345,8 @@ export const RAISE_COPY: Readonly<Record<HoldRaise, RaiseCopy>> = Object.freeze(
 
 /**
  * G-HO-013-H5-1: a new hold instead of a raise. That the bank may show two holds is said in every state, so
- * always before the person presses. Drafts like every other sentence here (OD-W6-12).
+ * always before the person presses. `checking` is also said while something reports a charge of the earlier hold,
+ * so it promises nothing about that. Drafts like every other sentence here (OD-W6-12).
  */
 export const NEW_HOLD_WORDS = Object.freeze({
   /** Only while the earlier hold still stands. */
@@ -368,8 +369,12 @@ export const NEW_HOLD_WORDS = Object.freeze({
   waiting:
     'Fixora asked the card provider for a new hold of the total above and has no final answer yet. This request never charges your card.',
   checking:
-    'Fixora did not get a clear answer about the new hold. A person at Fixora is checking it. This request never charges your card.',
+    'Something about the holds on your card is not clear yet. A person at Fixora is checking it. Until that is settled, Fixora charges nothing more, and your bank may show more than one hold. You do not need to do anything now.',
 });
+
+/** After the charge of a payment that had two holds. A draft like the words above (OD-W6-12). */
+export const OTHER_HOLD_AFTER_CHARGE =
+  'Your bank may still show another hold for this work for a short time. A hold is not a charge, and it ends by itself. If your bank shows a second charge, contact Fixora support.';
 
 /** The words for where a raise, or a new hold in its place, stands. */
 export function raiseCopyOf({ standing, newHold }: RaiseView): RaiseCopy {
@@ -400,7 +405,7 @@ export function raiseCopyOf({ standing, newHold }: RaiseView): RaiseCopy {
     case 'WAITING':
       return { text: also(words.waiting), support: false };
     case 'CHECKING':
-      return { text: also(words.checking), support: true };
+      return { text: words.checking, support: true };
   }
 }
 

@@ -51,6 +51,8 @@ export interface PaymentOptions {
   readonly state?: string;
   readonly release?: string | null;
   readonly holds?: readonly number[];
+  /** Every hold after the first took the place of the one before it; else each is a raise. */
+  readonly newHolds?: boolean;
   readonly capture?: number | null;
   readonly refunds?: readonly { minor: number; completed: boolean; notPaid?: 'OWED' | 'CLOSED' }[];
   /** The minor units charged for work that was not completed; `for` is WORK unless given, `null` when nobody decided it. */
@@ -88,6 +90,7 @@ export function paymentBody(o: PaymentOptions = {}) {
       scope_version_id: V1,
       amount: usd(minor),
       authorized_at: AT,
+      ...(o.newHolds === true && i > 0 ? { replaces_hold: true } : {}),
     })),
     capture:
       o.capture === undefined || o.capture === null

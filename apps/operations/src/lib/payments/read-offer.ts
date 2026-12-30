@@ -49,6 +49,38 @@ const newest = (intents: readonly PaymentIntent[]): PaymentIntent | undefined =>
 const wasSent = ({ provider_answer: { status } }: ProviderRequest): boolean =>
   status !== 'NOT_ASKED';
 
+/**
+ * The request for a new hold that made one of another amount than asked (ADR-0023 RH-14), while an item about it
+ * is open: the payment goes on with its earlier hold, and nothing is charged or asked for until it is settled.
+ */
+function wrongNewHold(payment: StaffPaymentResponse): PaymentIntent | undefined {
+  const request = newest(payment.intents.filter((i) => i.replaces_hold === true && wasSent(i)));
+  if (request?.resolution !== 'RECONCILIATION') return undefined;
+  const open = payment.reconciliation_items.filter((item) => item.status === 'OPEN');
+  const { status, amount } = request.provider_answer;
+  const otherAmount = status === 'CONFIRMED' && !isSameAmount(amount, request.amount);
+  const refused = open.some(
+    (item) => item.id === request.reconciliation_item_id && item.kind === 'PROVIDER_FACT_REFUSED',
+  );
+  return refused || (otherAmount && open.length > 0) ? request : undefined;
+}
+
+/** A newer hold took the place of the one that this request made (ADR-0023 RH-11). */
+export const isEarlierHold = (
+  payment: StaffPaymentResponse,
+  request: Pick<ProviderRequest, 'asked_at'>,
+): boolean =>
+  payment.intents.some(
+    (i) =>
+      i.replaces_hold === true &&
+      i.resolution === 'APPLIED' &&
+      Date.parse(i.asked_at) > Date.parse(request.asked_at),
+  );
+
+/** Another hold than the charged one was charged as well: no command records a second charge of a payment. */
+export const isSecondCharge = (payment: StaffPaymentResponse): boolean =>
+  payment.capture !== null && payment.reported_charge?.shown === 'CHARGED';
+
 function subjectOf(
   payment: StaffPaymentResponse,
 ): Pick<ReadOffer, 'subject' | 'request'> | undefined {
@@ -68,6 +100,10 @@ function subjectOf(
     const request = newest(charges.filter(wasSent));
     const otherOpen = charges.some((i) => i !== request && i.resolution === null);
     return request === undefined || otherOpen ? undefined : { subject: 'charge', request };
+  }
+  if (payment.state === 'AUTHORIZED') {
+    const request = wrongNewHold(payment);
+    return request === undefined ? undefined : { subject: 'hold', request };
   }
   if (payment.state !== 'AUTHORIZATION_PENDING') return undefined;
   const request = newest(
@@ -92,7 +128,10 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
       subject,
       request,
       check: true,
-      confirm: shown === null ? undefined : (request.provider_read ?? undefined),
+      confirm:
+        shown === null || isSecondCharge(payment)
+          ? undefined
+          : (request.provider_read ?? undefined),
     };
   }
   // applied, or its call may still answer
@@ -144,6 +183,9 @@ export function reportedInWords(
   if (reported?.shown === 'HELD') {
     return 'The provider showed the hold still on the card and not charged';
   }
+  if (reported?.shown === 'CHARGED' && isSecondCharge(payment)) {
+    return `The provider showed that this hold was charged as well: ${amountText(reported.charged_amount)}. This payment already has a charge, so a second one cannot be recorded here. Tell the commerce lead now: the customer may have paid twice`;
+  }
   if (reported?.shown === 'CHARGED') {
     return `The provider showed that this hold was charged: ${amountText(reported.charged_amount)}`;
   }
@@ -152,7 +194,7 @@ export function reportedInWords(
 
 /** What a read of a charge or a hold found; `undefined` for a request of another kind. */
 export function readInWords(
-  intent: Pick<ProviderRequest, 'command' | 'provider_read'>,
+  intent: Pick<ProviderRequest, 'command' | 'provider_read' | 'replaces_hold'>,
   subject?: ReadSubject,
 ): string | undefined {
   if (intent.provider_read === null) return undefined;
@@ -161,5 +203,7 @@ export function readInWords(
   if (intent.command === 'CapturePayment') return FOUND.charge[found];
   if (intent.command === 'ReleaseAuthorization' || intent.command === 'ReleaseReplacedHold')
     return FOUND.release[found];
-  return intent.command === 'AuthorizePayment' ? FOUND.hold[found] : undefined;
+  return intent.command === 'AuthorizePayment' || intent.replaces_hold === true
+    ? FOUND.hold[found]
+    : undefined;
 }

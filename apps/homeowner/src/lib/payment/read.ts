@@ -176,6 +176,8 @@ export interface HoldView {
   readonly sequence: number;
   readonly amount: Money;
   readonly at: string;
+  /** A new hold in place of the one before it, not a raise of it: the bank may show both for a short time. */
+  readonly isNewHold: boolean;
 }
 
 export interface RefundView {
@@ -237,7 +239,8 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     const amount = readAmount(own(item, 'amount'), currency);
     const at = own(item, 'authorized_at');
     if (!isVersion(sequence) || amount === undefined || !isInstant(at)) return bad;
-    holds.push(Object.freeze({ sequence, amount, at }));
+    const isNewHold = own(item, 'replaces_hold') === true;
+    holds.push(Object.freeze({ sequence, amount, at, isNewHold }));
   }
   holds.sort((a, b) => a.sequence - b.sequence);
 

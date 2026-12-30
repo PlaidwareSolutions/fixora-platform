@@ -1,6 +1,6 @@
 # FIX-MGMT-008 - Pricing/configuration administration
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 15 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Held in Wave 9, blocked until a price list exists (OD-W9-19, correction W9-C9): a move needs a destination wave, and no later wave has a price list either.
 **Priority:** P1
@@ -16,7 +16,7 @@
 
 > **Hold lifted 2026-12-29, for a demo price list only** (OD-W9-19; `docs/01-business/founder-decisions/owner-decision-2026-12-29-demo-price-list.md`). Plan: `docs/implementation/FIX-MGMT-008-plan.md`. **Part 1: the demo price list; no real price is approved.** The sections below that say "set by the plan" are set there; the text above is the draft as it stood.
 
-> **Part 2, not delivered yet: general business configuration (`/manage/config`).** The title and the objective below name it, and nobody approved leaving it out. This requirement is not DONE without it (G-MGMT-008-1, `docs/execution/wave-9/founder-decisions-needed.md`).
+> **Part 2: general business configuration (`/manage/config`), for one setting, the support contact.** Plan: `docs/implementation/FIX-MGMT-008-part-2-plan.md`; ADR-0024. The title and the objective below name it, and nobody approved leaving it out, so this requirement is not DONE without it (G-MGMT-008-1). The real contact is not decided (FD-15, OD-W11-09).
 
 ## Business Objective
 
@@ -77,18 +77,27 @@ As FIX-MGMT-006 once a scope exists.
 
 Part 1, for the demo price list; no real price is approved.
 
-- [ ] 1. The page shows each active trade's lowest price in force, its placeholder mark, the wider price that counts where a row has none of its own, and the trades with none.
-- [ ] 2. A draft is entered in dollars; zero, a negative amount and more than two decimals are refused before anything is sent, and the server refuses zero, less, and a currency without prices at validation, approval and activation.
-- [ ] 3. Two staff identities take the three demo prices from draft to active; the author's own approval is refused outside Development.
-- [ ] 4. An earlier price comes back as a new version through the same steps.
-- [ ] 5. A price one cent below the lowest price of its trade is refused and the exact price accepted, each trade by its own.
-- [ ] 6. Starting, stopping or going back to a price changes no agreed price and creates no payment.
-- [ ] 7. Production refuses to approve or start a placeholder, and one that is active all the same sets no minimum.
-- [ ] 8. A missing permission, an old sign-in, a changed version and a conflicting scope each show a clear message.
+- [x] 1. The page shows each active trade's lowest price in force, its placeholder mark, the wider price that counts where a row has none of its own, and the trades with none.
+- [x] 2. A draft is entered in dollars; zero, a negative amount and more than two decimals are refused before anything is sent, and the server refuses zero, less, and a currency without prices at validation, approval and activation.
+- [x] 3. Two staff identities take the three demo prices from draft to active; the author's own approval is refused outside Development.
+- [x] 4. An earlier price comes back as a new version through the same steps.
+- [x] 5. A price one cent below the lowest price of its trade is refused and the exact price accepted, each trade by its own.
+- [x] 6. Starting, stopping or going back to a price changes no agreed price and creates no payment.
+- [x] 7. Production refuses to approve or start a placeholder, and one that is active all the same sets no minimum.
+- [x] 8. A missing permission, an old sign-in, a changed version and a conflicting scope each show a clear message.
 
-Part 2, general business configuration: boxes set by its plan (G-MGMT-008-1).
+Part 2, general business configuration, for the demo support contact; no real contact is approved.
 
-**Not delivered:** Part 2; any real or approved price; whether an amount covers the card fee; what the page needs before live money (G-MGMT-008-2); fees, memberships, dispatch and diagnostic charges; a Staging run.
+- [x] 9. `/manage/config` shows the contact in use, its placeholder mark, the open change with its one next step, and the contact before.
+- [x] 10. Two staff identities take a contact from draft to active; the person who drafted it cannot approve it, in the API and in the database.
+- [x] 11. A phone number, email address or hours in the wrong form, and an example that is not marked, are refused by the page, the API and the database.
+- [x] 12. An earlier contact comes back as a new version through the same steps; every step leaves one audit row with its reason.
+- [x] 13. A changed version, a missing permission and an old sign-in are refused, each with a clear message.
+- [x] 14. Production neither approves, activates nor shows a contact marked as a placeholder.
+- [x] 15. The public read gives the phone, email, hours and mark, and nothing about who wrote or approved them.
+- [x] 16. Both support pages show the contact in use at phone width; with none, or when the read fails, they show no number and the rest of the page stays.
+
+**Not delivered:** any real or approved price or contact; a second business setting; a contact per market; whether an amount covers the card fee; what the page needs before live money (G-MGMT-008-2); fees, memberships, dispatch and diagnostic charges; a Staging run.
 
 ## Tests
 
@@ -106,7 +115,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W9-01 (W9-C9). OD-W9-19: hold lifted 2026-12-29 for demo money. G-MGMT-008-1 (open): Part 2, general business configuration. G-MGMT-008-2 (open): before live money. OD-W6-05 (open): the real amounts.
+OD-W9-01 (W9-C9). OD-W9-19: hold lifted 2026-12-29 for demo money. G-MGMT-008-1: Part 2, general business configuration, closed when it merges. FD-15 and OD-W11-09 (open): the real contact. G-MGMT-008-2 (open): before live money. OD-W6-05 (open): the real amounts.
 
 Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is invented.
 

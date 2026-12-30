@@ -165,6 +165,9 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'UNMATCHED_REFUND',
   'UNMATCHED_DISPUTE',
   'UNMATCHED_PAYOUT',
+  // G-COM-002-7: a payment or payout was stopped because the provider does not say that the company's
+  // account is active, or could not be asked (`payee-status.ts`); it names the company only
+  'PAYEE_NOT_READY',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 

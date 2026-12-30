@@ -1955,6 +1955,50 @@ export interface PayeeReferenceRepository {
   ): Promise<PayeeProviderReference | undefined>;
 }
 
+/** The provider's words about a company's account (the payments port's `PAYEE_STATUSES`). */
+export type PayeeStatusWord = 'PENDING' | 'ACTIVE' | 'RESTRICTED' | 'AUTOMATIC_PAYOUTS';
+
+/**
+ * G-COM-002-7: what the provider answered about a company's account. The reading asked for last counts,
+ * and only while it is recent; every instant is the database's.
+ */
+export interface PayeeStatusRepository {
+  /** The database's clock, to be read before the provider is asked. */
+  startReading(tx: Transaction): Promise<Date>;
+  recordReading(
+    tx: Transaction,
+    input: {
+      readonly payeeProviderReferenceId: string;
+      readonly status: PayeeStatusWord;
+      readonly askedAt: Date;
+    },
+  ): Promise<void>;
+  /** The last reading's status, or `undefined` when there is none or it is older than `maxAgeMs`. */
+  latestStatus(
+    tx: Transaction,
+    payeeProviderReferenceId: string,
+    maxAgeMs: number,
+  ): Promise<PayeeStatusWord | undefined>;
+  /** Orders whoever tells a person about one company; released when the transaction ends. */
+  lockPayeeItems(tx: Transaction, payeeOrganizationId: string, provider: string): Promise<void>;
+  /** The open item about the company's account status, if a person has one. */
+  findOpenPayeeItem(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    provider: string,
+  ): Promise<string | undefined>;
+  linkPayeeItem(
+    tx: Transaction,
+    input: {
+      readonly reconciliationItemId: string;
+      readonly payeeOrganizationId: string;
+      readonly provider: string;
+    },
+  ): Promise<void>;
+  /** The company an item is about, when it is one about an account status. */
+  payeeOfItem(tx: Transaction, reconciliationItemId: string): Promise<string | undefined>;
+}
+
 /**
  * What a person's `ReleasePayout` asked the payout provider for (P3-D7; ADR-0019 PC-1, PC-4),
  * recorded before the call under the operation id the provider receives. What was asked is fixed;

@@ -281,7 +281,7 @@ async function isUnchargedByFixora(tx: Transaction, hold: PaymentHold): Promise<
   return true;
 }
 
-/** A hold that was not recorded is read to decide the request that made it, so that one is not in the way. */
+/** The request that made the hold is not in the way: the read of that very hold is what settles it. */
 async function isAnotherRequestUndecided(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -290,9 +290,7 @@ async function isAnotherRequestUndecided(
 ): Promise<boolean> {
   for (const intent of intents) {
     if (!makesHold(intent) && intent.providerOperation !== 'adjustAuthorization') continue;
-    if (hold.rows.length === 0 && hold.madeBy.some((r) => r.operationId === intent.operationId)) {
-      continue;
-    }
+    if (hold.madeBy.some((request) => request.operationId === intent.operationId)) continue;
     if ((await requestInTheWay(runtime, tx, intent)) !== undefined) return true;
   }
   return false;

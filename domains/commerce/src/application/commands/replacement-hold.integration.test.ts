@@ -231,6 +231,10 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         'paymentMethodReference',
       );
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+      expect((await staffView()).authorizations.map((a) => a.replaces_hold)).toEqual([
+        undefined,
+        true,
+      ]);
       // the approved work is covered before anything is freed
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
       expect(await status()).toMatchObject({ hold_raise: null, hold_replacement: null });
@@ -490,6 +494,11 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       await sweep();
       expect(await itemsOf()).toEqual(['PROVIDER_DECLINED:OPEN']);
       expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      // the payer reads that a person is checking it, not that all is well
+      expect(await status()).toMatchObject({
+        hold_raise: 'CHECKING',
+        hold_replacement: { reason: 'NEW_TOTAL', standing: 'CHECKING', both_holds_may_show: true },
+      });
       const [item] = (await staffView()).reconciliation_items;
       if (item === undefined) throw new Error('no item');
       const closing = inTx((tx) =>
@@ -720,6 +729,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           shown: 'CHARGED',
           charged_amount: { amount_minor: Number(job.price.amountMinor) },
         });
+        world.now = new Date(world.now.getTime() + 1_000);
         expect(await refusal(confirm(old, STAFF))).toMatchObject({
           reason: 'SECOND_PERSON_NEEDED',
         });
@@ -742,7 +752,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(releases()).toEqual([OLD, NEW]);
         expect((await staffView()).replaced_hold_releases).toMatchObject([
           { freed: false },
-          { freed: true },
+          { amount: { amount_minor: 20_000 }, freed: true },
         ]);
         expect(await openItems()).toEqual([]);
         expect(fake.scripts.capture.callCount).toBe(0);
@@ -861,11 +871,8 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           reason: 'SECOND_PERSON_NEEDED',
         });
         await confirm(request);
-        expect(await status()).toMatchObject({
-          state: 'AUTHORIZED',
-          charge_in_doubt: false,
-          hold_replacement: { standing: 'NOT_RAISED' },
-        });
+        expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
+        expect(await status()).toMatchObject({ hold_replacement: { standing: 'NOT_RAISED' } });
       });
 
       test('it was charged: two people record it, and the earlier hold is freed, never charged', async () => {
@@ -885,7 +892,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(fake.scripts.capture.callCount).toBe(0);
       });
 
-      test('a colleague asked before and the answer comes late and unclear: a person is told', async () => {
+      test('a colleague asked before and the answer comes late and unclear: a person looks again and settles it', async () => {
         const request = await newRequest();
         const early = followUpOf(await reconcile(request, 'READ', OTHER_STAFF));
         await look(request, gone(NEW));
@@ -893,9 +900,155 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         fake.scripts.getPaymentStatus.script(succeed({ found: false } as never));
         await app.providerCalls.advance(early, { resolverUserId: OTHER_STAFF });
         expect(await openItems()).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
-        await close();
+        // the unclear answer is the newest one, so the hold is looked at once more
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        expect(await openItems()).toEqual([]);
         expect(await status()).toMatchObject({ hold_replacement: { standing: 'NOT_RAISED' } });
       });
+    });
+  });
+
+  /** G-COM-002-7: the reason of the new hold decides whether the company is asked about, never the card. */
+  describe('the company is not active, and no answer is recent', () => {
+    const CARDS = [
+      ['the same card', undefined],
+      ['another card', 'pm_other'],
+    ] as const;
+    const question = () =>
+      runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+        app.payeeStatus.askBeforeFirstHold({ actor: person(job.payerUserId), paymentId: id }),
+      );
+    const says = (state: 'ACTIVE' | 'RESTRICTED') => {
+      fake.scripts.getPayeeStatus.script(
+        succeed({ status: state, occurredAt: new Date() } as never),
+      );
+    };
+    const asked = () => fake.scripts.getPayeeStatus.callCount;
+    const entry = () => {
+      fake.scripts.createPaymentEntry.script(
+        succeed({
+          kind: 'PROVIDER_HOSTED_FIELDS',
+          entryReference: 'seti_1',
+          clientToken: 'seti_1_token',
+          accountReference: 'acct_1',
+          expiresAt: new Date(Date.now() + 1_800_000),
+        } as never),
+      );
+      return app.paymentEntry.prepare({ actor: person(job.payerUserId), paymentId: id });
+    };
+    const told = async () =>
+      (
+        await inTx((tx) =>
+          tx.query(
+            `SELECT i.kind, i.status FROM commerce.reconciliation_items i
+               JOIN commerce.payee_status_items s ON s.reconciliation_item_id = i.id
+              WHERE s.payee_organization_id = $1`,
+            [job.payeeOrganizationId],
+          ),
+        )
+      ).rows;
+    /** Every stored answer is gone, so only a fresh one can say ACTIVE; the table itself refuses this. */
+    const forget = () =>
+      inTx(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(
+          `DELETE FROM commerce.payee_status_readings r USING commerce.payee_provider_references p
+            WHERE p.id = r.payee_provider_reference_id AND p.payee_organization_id = $1`,
+          [job.payeeOrganizationId],
+        );
+        await tx.query('SET LOCAL session_replication_role = origin');
+      });
+    const lapse = () => {
+      world.now = new Date(Date.now() + HOLD_VALIDITY_MS + 60_000);
+    };
+
+    beforeEach(forget);
+
+    describe.each([
+      ['the earlier hold stands', () => undefined],
+      ['the earlier hold ran out', lapse],
+    ])('approved extra work, %s', (_when, prepare) => {
+      beforeEach(() => {
+        approveChange(world, job, NEW_TOTAL);
+        prepare();
+      });
+
+      test.each(CARDS)(
+        '%s: the new total is held; nobody is asked or told',
+        async (_card, card) => {
+          if (card !== undefined) expect(await entry()).toBeDefined();
+          await question();
+          expect((await askAndSend(made(), card)).outcome).toMatchObject({ kind: 'APPLIED' });
+          expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+          expect([asked(), await told()]).toEqual([0, []]);
+        },
+      );
+    });
+
+    describe('the same total after the hold ran out', () => {
+      beforeEach(lapse);
+
+      test.each(CARDS)(
+        '%s: refused, nothing is saved, a person is told; held once the company is active',
+        async (_card, card) => {
+          const before = await staffView();
+          if (card !== undefined) {
+            says('RESTRICTED');
+            expect((await appRejection(entry())).code).toBe('COMMERCE_PAYEE_NOT_READY');
+            expect(fake.scripts.createPaymentEntry.callCount).toBe(0);
+          }
+          says('RESTRICTED');
+          await question();
+          expect((await appRejection(ask(card))).code).toBe('COMMERCE_PAYEE_NOT_READY');
+          expect(await told()).toEqual([{ kind: 'PAYEE_NOT_READY', status: 'OPEN' }]);
+          expect(await staffView()).toEqual(before);
+          expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+          expect((await status()).hold_replacement).toMatchObject({
+            reason: 'HOLD_RAN_OUT',
+            standing: 'NEEDED',
+          });
+
+          says('ACTIVE');
+          await question();
+          expect((await askAndSend(made(NEW, job.price), card)).outcome).toMatchObject({
+            kind: 'APPLIED',
+          });
+        },
+      );
+
+      test('no recent answer: a fresh question lets an active company through; the command alone does not', async () => {
+        expect((await appRejection(ask())).code).toBe('COMMERCE_PAYEE_NOT_READY');
+        says('ACTIVE');
+        await question();
+        expect(asked()).toBe(1);
+        expect((await askAndSend(made(NEW, job.price))).outcome).toMatchObject({ kind: 'APPLIED' });
+      });
+    });
+
+    test('a raise, the release of the replaced hold and the charge wait for nothing', async () => {
+      approveChange(world, job, NEW_TOTAL);
+      await askAndSend(made());
+      fake.scripts.releaseAuthorization.script(freed());
+      await sweep();
+      fake.scripts.capture.script(made(NEW));
+      expect(await app.providerCalls.advance(followUpOf(await charge()))).toMatchObject({
+        kind: 'APPLIED',
+      });
+      expect((await staffView()).replaced_hold_releases).toMatchObject([{ resolution: 'APPLIED' }]);
+
+      compose(true);
+      job = seedJob(world);
+      await held();
+      await forget();
+      approveChange(world, job, NEW_TOTAL);
+      await question();
+      fake.scripts.adjustAuthorization.script(made(OLD));
+      expect(await app.providerCalls.advance(followUpOf(await ask()))).toMatchObject({
+        kind: 'APPLIED',
+      });
+      expect([asked(), await told()]).toEqual([0, []]);
     });
   });
 

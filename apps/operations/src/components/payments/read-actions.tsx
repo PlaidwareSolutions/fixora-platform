@@ -3,7 +3,12 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
-import { type ReadOffer, readInWords, reportedInWords } from '../../lib/payments/read-offer';
+import {
+  type ReadOffer,
+  isEarlierHold,
+  readInWords,
+  reportedInWords,
+} from '../../lib/payments/read-offer';
 import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
 import type { PaymentContext } from './payment-forms';
@@ -75,6 +80,22 @@ function ChargeActions({ context, payment, offer: { request, check, confirm } }:
   );
 }
 
+/** A new hold in place of an earlier one was made for another amount, and is gone (ADR-0023 RH-14). */
+const NEW_HOLD_AGAIN =
+  'The payment does not end: the earlier hold was not changed. The approved total is still not covered, so tell the customer to ask for the new hold again on their payment page.';
+
+/** What confirming that the wrong hold is gone does, before and after. */
+export const holdGoneWords = ({ replaces_hold }: Pick<ReadOffer['request'], 'replaces_hold'>) =>
+  replaces_hold === true
+    ? {
+        effect: `Confirming records that this new hold is gone, under your name, and closes the open items about it. ${NEW_HOLD_AGAIN}`,
+        applied: `That is recorded. ${NEW_HOLD_AGAIN}`,
+      }
+    : {
+        effect: `Confirming ends this payment, under your name, and closes the open items about the hold. ${NEW_CARD}`,
+        applied: `The payment has ended. ${NEW_CARD}`,
+      };
+
 function HoldActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
   const shown = amountText(request.amount);
   const same = { context, payment, request };
@@ -91,8 +112,7 @@ function HoldActions({ context, payment, offer: { request, check, confirm } }: R
           reportAs="confirm_hold_gone"
           title={`Confirm that the hold is gone: asked for as ${shown}`}
           found={`Asked ${when(confirm.read_at)}, the provider showed that the hold is gone. Fixora had asked for ${shown}, and the provider held another amount.`}
-          effect={`Confirming ends this payment, under your name, and closes the open items about the hold. ${NEW_CARD}`}
-          applied={`The payment has ended. ${NEW_CARD}`}
+          {...holdGoneWords(request)}
         />
       )}
       {check ? (
@@ -168,13 +188,19 @@ const PAY_WAITS =
   'No payout to the company follows from it: its pay for this job waits for a decision of the commerce lead.';
 
 /** What another staff member confirms about a hold that was reported as charged, by what the provider showed. */
-function reportedWords(
+export function reportedWords(
   payment: StaffPaymentResponse,
-  { command, amount: asked }: ReadOffer['request'],
+  request: ReadOffer['request'],
   hold: string,
 ) {
+  const { command, amount: asked } = request;
   const ended = payment.state === 'AUTH_FAILED';
   const toFree = command === 'ReleaseAuthorization';
+  const earlier = isEarlierHold(payment, request);
+  const others =
+    earlier || request.replaces_hold === true
+      ? ' Fixora then asks the provider to free every other hold of this payment, and never charges one.'
+      : '';
   // the payment waited for this hold or this charge, so it ends once the hold is gone
   const waited = command === 'CapturePayment' || payment.state === 'AUTHORIZATION_PENDING';
   const shown = payment.reported_charge?.shown ?? null;
@@ -203,7 +229,7 @@ function reportedWords(
       shown: `this hold was charged: ${charged}`,
       title: `Confirm that the hold was charged: ${charged}`,
       found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.`,
-      effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. It does not give the money back. After that, refund the customer what they do not owe: what is above ${hold}, or all of it if the job has another payment by now or nothing should have been charged, a part first and then the rest. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
+      effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it.${others} It does not give the money back. After that, refund the customer what they do not owe: what is above ${hold}, or all of it if the job has another payment by now or nothing should have been charged, a part first and then the rest. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
       applied: `The charge is recorded. Refund the customer now what they do not owe. For all of it: a part first, then the rest. ${PAY_WAITS}`,
     };
   }
@@ -222,13 +248,21 @@ function reportedWords(
     ? `The payment stays ended. ${NEW_CARD}`
     : waited
       ? `The payment ends without a charge. ${NEW_CARD}`
-      : payment.reconciliation_items.some(
-            (item) => item.kind === 'HOLD_NOT_RELEASED' && item.status === 'OPEN',
-          )
-        ? 'After that staff decide what becomes of the hold.'
-        : shown === 'HELD'
-          ? 'The payment goes on, and the card can be charged when the work is completed.'
-          : 'The payment goes on without a hold: a charge of it will be declined, and after that a check with the provider can end it.';
+      : payment.capture !== null
+        ? 'The charge that is recorded for this payment stays as it is.'
+        : isWrongNewHold(payment, request)
+          ? NEW_HOLD_AGAIN
+          : earlier
+            ? shown === 'HELD'
+              ? 'The newer hold can be charged again when the work is completed. An item stays open, because the earlier hold must still be freed at the provider.'
+              : 'The newer hold can be charged again when the work is completed.'
+            : payment.reconciliation_items.some(
+                  (item) => item.kind === 'HOLD_NOT_RELEASED' && item.status === 'OPEN',
+                )
+              ? 'After that staff decide what becomes of the hold.'
+              : shown === 'HELD'
+                ? 'The payment goes on, and the card can be charged when the work is completed.'
+                : 'The payment goes on without a hold: a charge of it will be declined, and after that a check with the provider can end it.';
   return {
     shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,
@@ -237,6 +271,12 @@ function reportedWords(
     applied: `The report is set aside. ${next}`,
   };
 }
+
+/** The new hold was never recorded, because it was made for another amount than asked. */
+const isWrongNewHold = (payment: StaffPaymentResponse, request: ReadOffer['request']): boolean =>
+  request.replaces_hold === true &&
+  request.resolution === 'RECONCILIATION' &&
+  payment.state === 'AUTHORIZED';
 
 /**
  * A charge that only a report tells of (FIX-COM-005): of a payment that had ended, so no card can be entered for
@@ -281,7 +321,11 @@ function ReportedActions({ context, payment, offer: { request, check, confirm } 
           reportAs="check_reported_charge"
           title={`Check with the provider whether the hold was charged: ${hold}`}
           about="whether this hold was charged, as something reported"
-          next="Whatever the provider shows clearly, a charge or none, another staff member confirms next."
+          next={
+            payment.capture === null
+              ? 'Whatever the provider shows clearly, a charge or none, another staff member confirms next.'
+              : 'If the provider shows that this hold was not charged, another staff member confirms that next. If it shows a second charge, tell the commerce lead.'
+          }
           found={reportedInWords(payment, request)}
         />
       ) : null}
