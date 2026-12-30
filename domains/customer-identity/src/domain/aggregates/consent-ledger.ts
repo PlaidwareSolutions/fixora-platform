@@ -10,9 +10,11 @@ import type { Transaction } from '@fixora/platform-database';
  */
 
 /**
- * The five separate choices of FD-14 statement 1 as amended on 2026-11-02: media capture, audio
- * narration, AI training and evaluation use, marketing, and the waitlist consent of OD-0011-3. Each
- * is its own record stream, never bundled with terms acceptance; seeded by `0007`.
+ * The separate choices of FD-14 statement 1: the five of the text as amended on 2026-11-02 (media
+ * capture, audio narration, AI training and evaluation use, marketing, and the waitlist consent of
+ * OD-0011-3; seeded by `0007`), and voice input by the amendment of 2026-12-29 (FIX-ID-010, seeded by
+ * the migration `identity-voice-input-consent`): having one's own speech turned into text for a form. Each is its own record stream, never
+ * bundled with terms acceptance, and none stands in for another.
  */
 export const CONSENT_TYPES = Object.freeze([
   'media_capture',
@@ -20,12 +22,25 @@ export const CONSENT_TYPES = Object.freeze([
   'ai_training_evaluation',
   'marketing',
   'waitlist',
+  'voice_input',
 ] as const);
 
 export type ConsentType = (typeof CONSENT_TYPES)[number];
 
 export function isConsentType(value: unknown): value is ConsentType {
   return typeof value === 'string' && (CONSENT_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * The types whose grant is bound to the current wording (FIX-ID-010 D-4 to D-6; G-HO-CONSENT-1): the
+ * composition names the current wording version, a grant must name the same one, and a grant of a
+ * newer wording is a new record. With no current version the type cannot be granted. The other five
+ * types keep their rules until their own change.
+ */
+export const WORDING_BOUND_CONSENT_TYPES: readonly ConsentType[] = Object.freeze(['voice_input']);
+
+export function isWordingBound(consentType: ConsentType): boolean {
+  return WORDING_BOUND_CONSENT_TYPES.includes(consentType);
 }
 
 /** The recorded statuses; `NOT_GRANTED` is the absence of a record (specification section 5). */
@@ -87,6 +102,12 @@ export interface TermsAcceptance {
   readonly recordedAt: Date;
 }
 
+/** What is effective for one key: the status, and the wording version its latest record names. */
+export interface EffectiveConsent {
+  readonly status: EffectiveConsentStatus;
+  readonly policyOrTermsVersion: string | null;
+}
+
 /**
  * The effective-consent rule (D8): among the records of exactly this key, the status of the one
  * with the highest `seq`, the append order. `effectiveAt` is never compared, so a withdrawal
@@ -97,6 +118,14 @@ export function effectiveConsent(
   records: readonly ConsentRecord[],
   key: ConsentKey,
 ): EffectiveConsentStatus {
+  return effectiveConsentRecord(records, key).status;
+}
+
+/** The same rule with the wording version of the deciding record. */
+export function effectiveConsentRecord(
+  records: readonly ConsentRecord[],
+  key: ConsentKey,
+): EffectiveConsent {
   let latest: ConsentRecord | undefined;
   for (const record of records) {
     if (
@@ -109,7 +138,10 @@ export function effectiveConsent(
     }
     if (latest === undefined || BigInt(record.seq) > BigInt(latest.seq)) latest = record;
   }
-  return latest?.status ?? 'NOT_GRANTED';
+  return Object.freeze({
+    status: latest?.status ?? 'NOT_GRANTED',
+    policyOrTermsVersion: latest?.policyOrTermsVersion ?? null,
+  });
 }
 
 export interface NewConsentRecord extends ConsentKey {
@@ -137,6 +169,8 @@ export interface ConsentLedgerRepository {
   appendConsent(tx: Transaction, input: NewConsentRecord): Promise<ConsentRecord>;
   /** `effectiveConsent` over the latest record of the key, read by `seq`. */
   readEffectiveConsent(tx: Transaction, key: ConsentKey): Promise<EffectiveConsentStatus>;
+  /** The same read with the wording version of the latest record (FIX-ID-010 D-6). */
+  readEffectiveConsentRecord(tx: Transaction, key: ConsentKey): Promise<EffectiveConsent>;
   /** Every consent record of one user, in append order. */
   listConsents(tx: Transaction, userId: string): Promise<readonly ConsentRecord[]>;
   appendTermsAcceptance(tx: Transaction, input: NewTermsAcceptance): Promise<TermsAcceptance>;

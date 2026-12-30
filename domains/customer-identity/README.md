@@ -70,8 +70,15 @@ aggregate in `src/infrastructure/repositories/` (FIX-ID-001 D5):
 - **Effective consent** (D8). Per `(user, consent type, scope, household)`, the status of the
   record with the highest `seq`; `effectiveAt` is the stated business time and never decides the
   order; no record is `NOT_GRANTED`; a record on one scope or household never counts for another.
-  The five consent types are the FD-14 keys `media_capture`, `audio_narration`,
-  `ai_training_evaluation`, `marketing` and `waitlist`, stored as keys only.
+  The six consent types are the FD-14 keys `media_capture`, `audio_narration`,
+  `ai_training_evaluation`, `marketing`, `waitlist` and `voice_input`, stored as keys only.
+- **Voice input** (FIX-ID-010). `voice_input` can be granted only under the current wording, whose
+  version a composition passes as `voiceInputWordingVersion`. None does and no environment variable
+  can, so it is closed everywhere. The draft in `voice-input-wording.draft.ts` is marked not for
+  release, is used by nothing, and its version is refused. Opening it is a reviewed change with
+  counsel's wording, in a later release than the one that brings the key: a release that does not
+  know the key cannot read the history or the export of a person who granted it, so after the first
+  grant there is no going back to one.
 - **Roles** (ADR-0012 R8 to R20). Seeded: `homeowner` (`customer`, `platform`) and
   `platform_admin` (`staff`, `platform`) with no permission link, and the household roles `owner`
   and `member`, which are never Role rows. Role keys are data, never exported constants (R10).
@@ -91,7 +98,7 @@ alreadyInState }`. Every pair outside the table is refused with `IDENTITY_TRANSI
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Account (`account.ts`)                            | `PENDING_VERIFICATION -> ACTIVE` (`VerifyUser`); `ACTIVE -> SUSPENDED` (`SuspendUser`); `SUSPENDED -> ACTIVE` (`ReinstateUser`, reason required); each non-closed state `-> CLOSED` (`CloseAccount`); `CLOSED` terminal |
 | Household invitation (`invitation.ts`)            | `CREATED -> SENT` (`MarkInvitationSent`); `SENT -> ACCEPTED`; `SENT -> EXPIRED`; `CREATED, SENT -> REVOKED`                                                                                                             |
-| Consent per key (`consent.ts`)                    | `NOT_GRANTED, WITHDRAWN -> GRANTED` (`GrantConsent`, always a new record); `GRANTED -> WITHDRAWN` (`WithdrawConsent`)                                                                                                   |
+| Consent per key (`consent.ts`)                    | `NOT_GRANTED, WITHDRAWN -> GRANTED` (`GrantConsent`, always a new record); `GRANTED -> WITHDRAWN` (`WithdrawConsent`); `voice_input` only: `GRANTED -> GRANTED` for another wording version                             |
 | Grants, assignments, memberships (`lifecycle.ts`) | `none -> active -> ended`; a membership ends only inside `CloseAccount`                                                                                                                                                 |
 | Household role (`household-invariants.ts`)        | `member -> owner` only, as the R20 promotion; no demotion, no member removal (OD-ID-003-02)                                                                                                                             |
 

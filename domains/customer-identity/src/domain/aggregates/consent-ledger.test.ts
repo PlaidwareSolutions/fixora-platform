@@ -9,6 +9,7 @@ import {
   isConsentScope,
   isConsentStatus,
   isConsentType,
+  isWordingBound,
 } from './consent-ledger.js';
 
 const USER = '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e';
@@ -42,15 +43,18 @@ const record = (
   };
 };
 
-describe('AC-05: the consent types are exactly the five of FD-14 statement 1 as amended on 2026-11-02', () => {
-  test('the closed set, in order, with the waitlist consent of OD-0011-3', () => {
+describe('AC-05: the consent types are exactly the six of FD-14 statement 1 as amended on 2026-12-29', () => {
+  test('the closed set, in order, with the waitlist consent of OD-0011-3 and voice input', () => {
     expect(CONSENT_TYPES).toEqual([
       'media_capture',
       'audio_narration',
       'ai_training_evaluation',
       'marketing',
       'waitlist',
+      'voice_input',
     ]);
+    // FIX-ID-010 D-5, D-6: the other five keep their rules until a change of their own
+    expect(CONSENT_TYPES.filter(isWordingBound)).toEqual(['voice_input']);
     expect(Object.isFrozen(CONSENT_TYPES)).toBe(true);
     for (const type of CONSENT_TYPES) expect(isConsentType(type)).toBe(true);
     for (const value of ['terms', 'media', 'MARKETING', 'location', '', undefined]) {

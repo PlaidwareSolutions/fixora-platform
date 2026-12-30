@@ -46,16 +46,23 @@ const outbox = {
 } as unknown as Outbox;
 
 describe('FIX-HOME-007 waitlist deletion operations (unit)', () => {
-  test('a consent type other than the waitlist consent is skipped before any statement (AC-12)', async () => {
-    const result = await recordConsentWithdrawalIntent({ outbox, repository: NO_REPOSITORY }, TX, {
-      actor: actor(CONSENT_WITHDRAWN_CONSUMER),
-      userId: randomUUID(),
-      consentType: 'media_capture',
-      requestedAt: new Date(),
-      entriesCutoffAt: new Date(),
-    });
-    expect(result).toBe('skipped');
-  });
+  test.each(['media_capture', 'voice_input'])(
+    'a consent type other than the waitlist consent is skipped before any statement (AC-12): %s',
+    async (consentType) => {
+      const result = await recordConsentWithdrawalIntent(
+        { outbox, repository: NO_REPOSITORY },
+        TX,
+        {
+          actor: actor(CONSENT_WITHDRAWN_CONSUMER),
+          userId: randomUUID(),
+          consentType,
+          requestedAt: new Date(),
+          entriesCutoffAt: new Date(),
+        },
+      );
+      expect(result).toBe('skipped');
+    },
+  );
 
   test('an actor other than the registered consumer is refused before any statement', async () => {
     await expect(
