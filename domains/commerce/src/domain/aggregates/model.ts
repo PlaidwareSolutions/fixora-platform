@@ -1998,6 +1998,8 @@ export interface KeptHoldRepository {
   recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
   /** The request whose read two people confirmed when they took the payment's charge into the record; else `null`. */
   recordedChargeRequest(tx: Transaction, paymentId: string): Promise<string | null>;
+  /** The decision that the payment's charge was recorded for, by the fee of that charge; else `null`. */
+  chargedDecision(tx: Transaction, paymentId: string): Promise<string | null>;
   /** The payments with such a charge that is for the job itself, by id, for the regular check. */
   listRecordedCharges(
     tx: Transaction,

@@ -1229,6 +1229,10 @@ async function confirmRead(
       : { refundRead: { id: read.id, readByUserId: readBy } }),
   });
   if (applied === 'ALREADY_APPLIED' || applied === 'DIFFERS') throw notApplicable('RESOLVED');
+  if (intent.providerOperation === 'capture') {
+    // this is the charge of the hold: a newer proposal, written while it was said to have taken nothing, is over
+    await endOpenDecision(runtime, tx, payment.id, intent.keptHoldDecisionId);
+  }
   if (intent.resolution === null) {
     await runtime.intents.resolveIntent(tx, operationId, {
       resolution: 'APPLIED',

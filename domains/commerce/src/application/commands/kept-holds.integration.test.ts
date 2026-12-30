@@ -1439,6 +1439,59 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       },
     );
 
+    test.each([
+      ['nothing newer', false, ['CHARGE:DECIDED'], ['DECIDED']],
+      [
+        'a newer proposal that waits',
+        true,
+        ['CHARGE:NOT_CHARGED', 'CHARGE:OVERTAKEN'],
+        ['DECIDED', 'OVERTAKEN'],
+      ],
+    ] as const)(
+      'a decided charge was said to have taken nothing and one person confirms that it was made, with %s: everybody is told of that decision',
+      async (_name, newer, stored, staffRead) => {
+        const of = await kept(usd(20_000n));
+        await propose(of, 6_000n);
+        const ask = followUpOf(await confirm(of));
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+        await app.providerCalls.advance(ask);
+        if (newer) await propose(of, 5_000n);
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true as const,
+            subject: 'CAPTURE' as const,
+            status: 'SUCCEEDED' as const,
+            providerReference: of.hold,
+            amount: usd(6_000n),
+            occurredAt: AT,
+          }),
+        );
+        await look(of.paymentId, ask.operationId);
+        await reconcile(
+          of.paymentId,
+          ask.operationId,
+          'CONFIRM',
+          STAFF,
+          await latestRead(ask.operationId),
+        );
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+        // recorded with its fee, by one person
+        expect(await fees(of.paymentId)).toHaveLength(1);
+        expect(await statuses(of.paymentId)).toEqual(stored);
+        const { kept_hold_decisions: decisions } = await view(of.paymentId);
+        expect(decisions.map((d) => d.status).sort()).toEqual(staffRead);
+        const made = decisions.find((d) => d.status === 'DECIDED');
+        expect(await told(of)).toEqual({
+          payer: {
+            amount: wire(usd(6_000n)),
+            charged_for: 'WORK_AND_MATERIALS',
+            decided_at: made?.decided_at,
+          },
+          company: [['CHARGED', wire(usd(6_000n))]],
+        });
+      },
+    );
+
     test('staff freed the hold and the provider had charged it: the homeowner and the company are told the real charge', async () => {
       const of = await kept();
       const asked = followUpOf(await free(of.paymentId));
