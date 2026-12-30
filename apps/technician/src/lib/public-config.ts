@@ -29,4 +29,11 @@ export const technicianPublicSection = definePublicSection('technician', {
       owner: 'FIX-TECH-010',
     })
     .optional(),
+  PUBLIC_LABEL_PHOTO: field
+    .enum(['off', 'on'] as const, {
+      description:
+        'Whether the parts screen offers to read a label from a photo. On only where the API reads labels for technicians, which is development; refused everywhere else. Off: the numbers are typed.',
+      owner: 'FIX-TECH-023',
+    })
+    .withDefault('off'),
 });
