@@ -32,6 +32,7 @@ configureIntegration
 confirmKeptHoldCharge
 confirmOnboardingStep
 confirmPaymentReadiness
+confirmRefundOutside
 confirmRejectionPath
 createCampaign
 createCampaignVersion
@@ -171,6 +172,7 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeKeptHoldCharge
 proposeOpsManualAction
+proposeRefundOutside
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
@@ -247,4 +249,5 @@ validatePolicyVersion
 verifyCredential
 withdrawClaim
 withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

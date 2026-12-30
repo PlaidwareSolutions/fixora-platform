@@ -36,11 +36,14 @@ import {
   reconcilePayout,
   recoverCustomerRecord,
   recoverPayeeAccount,
+  proposeRefundOutside,
   refundPayment,
   releasePayout,
   renewSetupAddress,
   retryDeclinedCapture,
   sendRefundAgain,
+  confirmRefundOutside,
+  withdrawRefundOutside,
   withdrawRefund,
 } from './payment-api';
 import { createReleaseKeys } from './release-keys';
@@ -214,6 +217,37 @@ describe('the commands: one route, a closed body and a request code each; none n
         `${PAYMENT}/reconcile`,
         { ...body, operation_id: OPERATION_ID, action: 'CONFIRM', provider_read_id: READ_ID },
       ],
+    ]);
+    expect(new Set(seen.map(keyOf)).size).toBe(3);
+  });
+
+  it('money given back another way: one step names the refund and what was given, the others exactly that record', async () => {
+    const { deps, seen } = await setup([ok({}), ok({}), ok({})]);
+    const amount = readTypedAmount('20.00', 'USD');
+    if (amount === undefined) throw new Error('a readable amount');
+    await proposeRefundOutside(deps, PAYMENT_ID, REFUND_ID, 6, {
+      amount,
+      givenBackOn: '2026-12-22',
+      reference: 'BOOK-17',
+      reason: 'why',
+    });
+    await confirmRefundOutside(deps, PAYMENT_ID, REFUND_ID, READ_ID, 7, 'why');
+    await withdrawRefundOutside(deps, PAYMENT_ID, REFUND_ID, READ_ID, 7, 'why');
+    const records = `${PAYMENT}/refunds/${REFUND_ID}/outside-records`;
+    expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([
+      [
+        'POST',
+        records,
+        {
+          expected_version: 6,
+          amount: { amount_minor: 2000, currency: 'USD' },
+          given_back_on: '2026-12-22',
+          reference: 'BOOK-17',
+          reason: 'why',
+        },
+      ],
+      ['POST', `${records}/${READ_ID}/confirm`, { expected_version: 7, reason: 'why' }],
+      ['POST', `${records}/${READ_ID}/withdraw`, { expected_version: 7, reason: 'why' }],
     ]);
     expect(new Set(seen.map(keyOf)).size).toBe(3);
   });

@@ -9,6 +9,7 @@ import { runWithContext } from '@fixora/platform-observability';
 import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 import { type OutboxEventRow, readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
+import { withoutRandomIds } from '@fixora/test-utils/leak-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import type { ServiceApplication } from '../../contracts/application.js';
@@ -167,7 +168,7 @@ describe('FIX-SVC-004: the Service Execution events through the transactional ou
       usd(8888888),
     );
     // the price lines never leave; no other payload carries an amount
-    const text = JSON.stringify(all.map((r) => r.payload_json));
+    const text = withoutRandomIds(JSON.stringify(all.map((r) => r.payload_json)));
     expect(text).not.toMatch(/1234567|7654321|LABOR|MATERIALS/);
     for (const row of all) {
       if (row === confirmed || row === approved) continue;
