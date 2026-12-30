@@ -611,6 +611,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-found-refund',
         'commerce-found-refund-record',
         'commerce-found-refund-look',
+        'commerce-found-refund-take-back',
         // G-COM-005-40: money of a refund given back another way, and who confirmed it
         'commerce-refund-outside-record',
         'commerce-refund-outside-decision',

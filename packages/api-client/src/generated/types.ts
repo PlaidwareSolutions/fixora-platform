@@ -3372,11 +3372,11 @@ export type KeptHoldOptionsResponse = {
   } | null;
 };
 
-/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ, CONFIRM, SEND_AGAIN (a request the provider did not take, never a first hold) or CONFIRM_NOT_TAKEN (a request whose outcome nobody knows and that never arrived; provider_read_id is then the id of not_taken.read and is required) or RECORD_FOUND_REFUND (FIX-COM-005: a refund in found_refunds that Fixora never asked for; provider_read_id is then its id and is required, and operation_id its operation_id), and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ and SEND_AGAIN (G-COM-005-13, G-COM-005-12, G-COM-005-15). */
+/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ, CONFIRM, SEND_AGAIN (a request the provider did not take, never a first hold) or CONFIRM_NOT_TAKEN (a request whose outcome nobody knows and that never arrived; provider_read_id is then the id of not_taken.read and is required) or RECORD_FOUND_REFUND (FIX-COM-005: a refund in found_refunds that Fixora never asked for; provider_read_id is then its id and is required, and operation_id its operation_id) or TAKE_BACK_FOUND_REFUND (FIX-COM-005: the same for an entry of failed_found_refunds), and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ and SEND_AGAIN (G-COM-005-13, G-COM-005-12, G-COM-005-15). */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
-  readonly action: "READ" | "CONFIRM" | "SEND_AGAIN" | "CONFIRM_NOT_TAKEN" | "RECORD_FOUND_REFUND";
+  readonly action: "READ" | "CONFIRM" | "SEND_AGAIN" | "CONFIRM_NOT_TAKEN" | "RECORD_FOUND_REFUND" | "TAKE_BACK_FOUND_REFUND";
   readonly reason: string;
   readonly provider_read_id?: string;
 };
@@ -3510,6 +3510,7 @@ export type RefundResponse = {
   readonly in_question?: boolean;
   readonly covered?: boolean;
   readonly given_back?: boolean;
+  readonly taken_back?: boolean;
   readonly still_owed_amount?: PositiveMoney;
   readonly given_back_outside?: ReadonlyArray<{
     readonly amount: PositiveMoney;
@@ -3893,6 +3894,14 @@ export type StaffPaymentResponse = {
     readonly amount: PositiveMoney;
     readonly read_at: string;
     readonly read_by_user_id: string;
+  }>;
+  readonly failed_found_refunds?: ReadonlyArray<{
+    readonly id: string;
+    readonly operation_id: string;
+    readonly refund_id: string;
+    readonly read_at: string;
+    readonly read_by_user_id: string;
+    readonly recorded_by_user_id: string;
   }>;
   readonly provider_platform_fee?: {
     readonly taken_amount: Money;

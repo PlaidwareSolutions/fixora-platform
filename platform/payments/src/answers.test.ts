@@ -253,6 +253,18 @@ describe('the other answers', () => {
       heldAmount: USD(5n),
     });
     expect(readStatusAnswer({ found: false, heldAmount: USD(5n) })).toEqual({ found: false });
+    // which raise it names, too, and only a request of Fixora (G-HO-013-H5-2)
+    const raisedBy = '018f3f5a-7c1e-7d2b-9a3c-5e6f708192a3';
+    expect(readStatusAnswer({ found: false, holdStands: true, raisedBy })).toEqual({
+      found: false,
+      holdStands: true,
+      raisedBy,
+    });
+    expect(readStatusAnswer({ found: false, raisedBy })).toEqual({ found: false });
+    expect(readStatusAnswer({ found: false, holdStands: true, raisedBy: 'x' })).toEqual({
+      found: false,
+      holdStands: true,
+    });
     invalid(() => readStatusAnswer({ found: false, holdStands: true, heldAmount: '5.00' }));
     expect(
       readStatusAnswer({
