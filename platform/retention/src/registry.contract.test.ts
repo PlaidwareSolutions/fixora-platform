@@ -1593,6 +1593,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-unreadable-provider-event',
         'commerce-refund-confirmation',
         'commerce-refund-take-back',
+        'commerce-refund-outside-record',
+        'commerce-refund-outside-confirmation',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
       ...[

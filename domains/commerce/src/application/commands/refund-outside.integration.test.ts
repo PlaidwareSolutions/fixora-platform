@@ -1,23 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import {
-  PROVIDER_OUTCOME_UNKNOWN,
-  PROVIDER_REJECTED,
-  PROVIDER_UNAVAILABLE,
-} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
+import { readPaymentWebhook } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
-  ageTestPaymentCall,
   createScriptedPaymentProvider,
   paymentWebhookData,
   recordTestWebhookReceipt,
-  scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
@@ -44,7 +37,6 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
-  sweepLater,
   usd,
   type TestApplication,
 } from './application.test-support.js';
@@ -278,12 +270,6 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(await app.providerCalls.advance(of.ask)).toMatchObject({ kind: 'APPLIED' });
   };
 
-  const takeBacks = async (of: Asked) =>
-    (
-      await inTx((tx) =>
-        tx.query('SELECT 1 FROM commerce.refund_take_backs WHERE refund_id = $1', [of.refundId]),
-      )
-    ).rows.length;
   const chargeOf = async (paymentId: string) =>
     String(
       (
@@ -336,15 +322,16 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     await look(of, 'DECLINED', { amount });
     await confirm(of);
   };
-  const eventsOf = () =>
-    appended.filter((e) => e.event_type === 'fixora.commerce.refund_completed').length;
-
   /** Refused by the provider at its only try, and seen as refused there by a person. */
-  async function declined(minor = 5_000, paymentId?: string): Promise<Asked> {
+  async function declined(
+    minor = 5_000,
+    paymentId?: string,
+    others: readonly Shown[] = [],
+  ): Promise<Asked> {
     const of = await askRefund(paymentId ?? (await captured()), STAFF, minor);
     fake.scripts.refund.script(answer('DECLINED', of.reference, null));
     await app.providerCalls.advance(of.ask);
-    await look(of, 'DECLINED', { amount: usd(BigInt(minor)) });
+    await look(of, 'DECLINED', { amount: usd(BigInt(minor)), others });
     return of;
   }
   const propose = async (of: Asked, minor = 5_000, actor = STAFF, more: object = {}) => {
@@ -680,6 +667,26 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     });
     expect((await appRejection(propose(of))).code).toMatch(/^COMMERCE_/);
     expect((await appRejection(confirmOutside(of))).code).toMatch(/^COMMERCE_/);
+    expect(await refundOf(of)).not.toHaveProperty('given_back_outside');
+  });
+
+  test('a dispute the payment does not show was reported: the bank may be taking that money, so nothing is written down', async () => {
+    const paidPart = await paid(2_000);
+    const of = await declined(5_000, paidPart.paymentId, [
+      shown(paidPart.reference, 'SUCCEEDED', usd(2_000n)),
+    ]);
+    await propose(of);
+    await report({
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      providerReference: `dp_${randomUUID().slice(0, 12)}`,
+      amount: usd(10_550n),
+      occurredAt: AT,
+      dispute: { stage: 'OPENED', disputedReference: await chargeOf(of.paymentId) },
+    });
+    const REPORTED = { precondition: 'DISPUTE_REPORTED' };
+    expect((await appRejection(propose(of))).details).toEqual(REPORTED);
+    expect((await appRejection(confirmOutside(of))).details).toEqual(REPORTED);
     expect(await refundOf(of)).not.toHaveProperty('given_back_outside');
   });
 

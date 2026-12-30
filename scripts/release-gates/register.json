@@ -1091,6 +1091,10 @@
       "why": "OD-W6-12.",
       "code": [
         {
+          "file": "apps/operations/src/components/payments/refund-outside.tsx",
+          "text": "const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';"
+        },
+        {
           "file": "apps/homeowner/src/lib/payment/status.ts",
           "text": "return appEnv === 'development' || appEnv === 'staging';"
         },

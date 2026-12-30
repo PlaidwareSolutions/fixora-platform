@@ -44,6 +44,9 @@ interface OutsideProps {
 /** The longest reference the server takes. */
 const REFERENCE_MAX_LENGTH = 100;
 
+/** Which ways are allowed, and who allows one, is an owner's rule that is still open. */
+const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';
+
 function ProposeForm({
   context,
   payment,
@@ -74,7 +77,7 @@ function ProposeForm({
           ? `Write down that Fixora gave the money back another way: refund of ${amountText(refund.amount)}`
           : `Write it down again: refund of ${amountText(refund.amount)}`
       }
-      statement={`Use this only when the card provider cannot give this money back to the card, and Fixora has already given it back another way that the commerce lead approved (Placeholder). You are writing down that the customer got ${shown} on ${isDay ? day : 'no day yet'}. ${MOVES_NO_MONEY} It counts once another staff member has confirmed it: until then the customer still reads that Fixora owes ${left}.${waiting === undefined ? '' : ' The record that waits now is replaced by this one.'} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      statement={`Use this only when the card provider cannot give this money back to the card, and Fixora has already given it back ${APPROVED_WAY}. You are writing down that the customer got ${shown} on ${isDay ? day : 'no day yet'}. ${MOVES_NO_MONEY} It counts once another staff member has confirmed it: until then the customer still reads that Fixora owes ${left}.${waiting === undefined ? '' : ' The record that waits now is replaced by this one.'} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
       valid={fits && isDay && isReference && reason.valid}
       send={() =>
         amount === undefined

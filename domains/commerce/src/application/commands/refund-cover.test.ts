@@ -269,7 +269,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
     /** Confirmed at minute `on`, or still waiting for a second person. */
     const outside = (...records: readonly (readonly [minor: number, on: number | null])[]) => ({
       outside: records.map(([minor, on], index) => ({
-        id: `o${index}`,
+        id: `o${String(index)}`,
         amount: money(BigInt(minor), 'USD'),
         givenBackOn: '2026-12-01',
         reference: 'test',
