@@ -2151,6 +2151,15 @@ requirements:
   deps: all FIX-CON screens
   priority: P1
   status: PLANNED
+- id: FIX-CON-013
+  title: "Contractor: start and follow the company's payment setup"
+  category: Client
+  wave: 6
+  owner: platform
+  clients: Contractor
+  deps: 'FIX-CON-001, FIX-CON-011, FIX-COM-002, FIX-COM-006, FIX-OPSW-008'
+  priority: P1
+  status: PLANNED
 - id: FIX-MGMT-001
   title: Privileged authentication/session shell
   category: Client

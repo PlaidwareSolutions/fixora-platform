@@ -215,6 +215,11 @@ test('the to-do list never says that nothing is waiting while a read failed, and
       ],
       next_after: null,
     },
+    'payment-setup': {
+      contractor_id: ORG,
+      state: 'READY',
+      provider_answered_at: '2026-11-09T15:30:00.000Z',
+    },
   };
   let failing = true;
   await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/*`, (route) => {

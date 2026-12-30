@@ -2483,6 +2483,11 @@ export interface PayeeStatusRepository {
     payeeProviderReferenceId: string,
     maxAgeMs: number,
   ): Promise<PayeeStatusWord | undefined>;
+  /** The last reading however old, with when it was asked for. To show only: it decides no hold and no payout. */
+  newestReading(
+    tx: Transaction,
+    payeeProviderReferenceId: string,
+  ): Promise<{ readonly status: PayeeStatusWord; readonly askedAt: Date } | undefined>;
   /** Orders whoever tells a person about one company; released when the transaction ends. */
   lockPayeeItems(tx: Transaction, payeeOrganizationId: string, provider: string): Promise<void>;
   /** The open item about the company's account status, if a person has one. */
