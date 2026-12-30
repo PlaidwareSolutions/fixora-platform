@@ -115,7 +115,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W9-01 (W9-C9). OD-W9-19: hold lifted 2026-12-29 for demo money. G-MGMT-008-1: Part 2, general business configuration, closed when it merges. FD-15 and OD-W11-09 (open): the real contact. G-MGMT-008-2 (open): before live money. OD-W6-05 (open): the real amounts.
+OD-W9-01 (W9-C9). OD-W9-19: hold lifted 2026-12-29 for demo money. G-MGMT-008-1: Part 2, general business configuration, closed when it merges. FD-15 and OD-W11-09 (open): the real contact. G-MGMT-008-2 (open): before live money. G-MGMT-008-3 (open): the contact page enters examples only. OD-W6-05 (open): the real amounts.
 
 Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is invented.
 
