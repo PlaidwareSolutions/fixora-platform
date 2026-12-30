@@ -334,8 +334,8 @@ export function WorkbenchBody({
         </div>
         <div className="bench-main">
           <p className="notice" data-testid="not-shown-yet">
-            The model output and the property context are not available to a reviewer yet. The
-            statements on this page describe what Fixora does; the wording is not final.
+            The model output and the property context are not available to a reviewer yet. Decide
+            from the evidence and the safety questions on this page.
           </p>
           <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
           <section className="card deeds" aria-labelledby="actions-title" data-section="actions">

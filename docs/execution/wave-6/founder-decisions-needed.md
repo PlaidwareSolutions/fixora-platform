@@ -762,18 +762,25 @@ Not a founder decision. It never sends money twice; it only stops a retry until 
 - **What happened.** Stripe reports that a payout failed, without our request number, before its answer to our request arrives, so the report waits. The answer then says "pending" about the same payout. The sweep applies the report, and staff retry at once. Fixora compared the answer only with reports applied on arrival, found none, and opened an item saying that the answers disagree.
 - **Built 2026-12-25** (FIX-COM-002 plan, Part 14, P14-D6). Reports that the sweep applied are compared too. No money rule changes: another payout, or a report that names none, still opens the item.
 
-### G-COM-002-29 A refund that was tried and not paid cannot be given up (raised by the reviews of #900 and #905; proven by test). **Blocks live keys.**
+### G-COM-002-29 A refund that was tried and not paid cannot be given up (raised by the reviews of #900 and #905; proven by test). **Built 2026-12-29 for test money. Blocks live keys until the sandbox run (Z-63) and the owner's answer below.**
 
-Not a founder decision. No staff command ends a refund that was tried, not even when everybody knows it must not be paid. Three cases; the first two fail closed (too little can be refunded in Fixora, never too much):
+**Built 2026-12-29 (test money; recommended option under the part-owner's standing instruction).** Each of the four cases now has an end in Fixora, each proven by a test that goes all the way (`refund-shown.integration`, "G-COM-002-29"):
+
+- **The first three:** one person checks the refund with the provider, and another one confirms that it took nothing (`CONFIRM_NOT_TAKEN`, G-COM-002-16 and G-COM-005-20). It is possible once the 23 hours are over in which Fixora may send it, and only when the provider's own list of refunds agrees with Fixora's records. Then the refund no longer counts. In the first two cases exactly the rest can be refunded; after a real dispute nothing more goes out.
+- **Declined, and it was too large:** a staff member closes its item as not owed. It then stops counting, under the same proof that sending it again needs, and what is really owed can be asked for. If the provider says later that it was paid after all, nothing more is sent and a person is told.
+- **Not changed:** a refund that was sent is never withdrawn, and its record stays as it is.
+- **Still open:** how far the provider's record can be trusted for this (Z-63), and the owner's answer to the question at the end of this entry. A refund for which that record never gets clear stays with a person and goes on counting.
+
+**What was reported (the state before):** not a founder decision. No staff command ends a refund that was tried, not even when everybody knows it must not be paid. Three cases and a fourth one that was added later; the first two fail closed (too little can be refunded in Fixora, never too much):
 
 - **Tried twice.** Example: the first try of Maria's $120 refund could not reach the provider, and the provider refused the second. The request is closed, staff close its item, and the $120 can never be refunded. `RefundPayment` answers `REFUND_EXCEEDS_REFUNDABLE`, `WithdrawUnsentRefund` `REFUND_SENT` and `RetryDeclinedRefund` `DECLINE_NOT_PROVEN`. A `READ` helps only if the provider shows the refund as paid. This was so before #905.
 - **Tried once, and then an earlier refund was reported paid.** The second refund may never be sent, so its request is closed. Its amount goes on counting beside the paid one, so less of the rest can be refunded than is left. Before #905 it did not count. Keeping the request open does not solve this: its item could never be closed, and an open item also holds back the contractor's payout.
 - **A real dispute of a partly refunded payment.** Example: Maria got $5 back, and a refund of $6 more could not reach the provider. Then she disputes the charge at her bank, and wins. Such a payment never reads `DISPUTED`, so the $6 request stays open. Its item cannot be closed (`INTENT_OPEN`) and the refund cannot be withdrawn (`REFUND_SENT`). **Changed 2026-12-29:** a `READ` never sends a refund any more. Sending it again is an order of its own (`SEND_AGAIN`), refused while an item of the dispute is open, and refused to whoever closed one. So the $6 goes out only if two people take the dispute for settled. Giving the refund up is still not possible.
 - **Declined, and it was too large.** Example: staff refund $100 of a $125.50 charge by mistake, the card provider declines it, and the customer is owed only $50. The $100 goes on counting, so the $50 is refused (`REFUND_EXCEEDS_REFUNDABLE`), and only the $100 can be sent again. Too little can be refunded, never too much. **Until it is built:** give the $50 back at the provider.
-- **Until it is built, in the first two cases:** do not close the item of such a refund. Give the money back at the provider.
-- **In the third case:** staff keep the dispute's item open and never send that refund again (`docs/runbooks/payment-dispute-item.md`). The contractor's payout waits as long.
-- **Proposed, not built (it needs a review of its own):** a staff command that gives up such a refund, by a second person, after a read at the provider that shows nothing was paid. How sure such a read is depends on the sandbox run (checklist Z-63). The time limit of G-COM-005-25 has to come together with it: a limit alone would leave a refund that can be neither sent nor ended.
-- **Question for an owner (2026-12-28, not needed for test money):** may a staff member give up a refund that was sent, once 23 hours have passed and the provider's own record shows it as not paid? The lead adopted for test money that a refund which was sent is never withdrawn (C-20; no owner was asked), so nothing was built. **Recommended:** yes, by a second person who did not ask for the refund. Until then its amount keeps counting, and the money is given back at the provider.
+- **Until it was built, in the first two cases:** do not close the item of such a refund. Give the money back at the provider.
+- **In the third case, until it was built:** staff keep the dispute's item open and never send that refund again (`docs/runbooks/payment-dispute-item.md`). The contractor's payout waits as long.
+- **Proposed then:** a staff command that gives up such a refund, by a second person, after a read at the provider that shows nothing was paid. How sure such a read is depends on the sandbox run (checklist Z-63). The time limit of G-COM-005-25 has to come together with it: a limit alone would leave a refund that can be neither sent nor ended.
+- **Question for an owner (2026-12-28, not needed for test money):** may a staff member give up a refund that was sent, once 23 hours have passed and the provider's own record shows it as not paid? The lead adopted for test money that a refund which was sent is never withdrawn (C-20; no owner was asked). **Recommended, and built for test money on 2026-12-29:** yes, by a second person. The final rule stays the owner's, before live keys.
 
 ### G-COM-002-32 A refund that was sent again and paid can go out with no item that says so (raised by the second review of #900; proven by test; older than #900). **Built 2026-12-28 for test money.**
 
@@ -793,7 +800,7 @@ Not a founder decision. Staff may ask the provider what its record shows for a r
 - **Pending first, and then something else.** The provider shows the refund as pending once. After that only "paid, exactly as asked" or "not paid" ends the case. When it shows the refund as paid for another amount, as not found, or in an answer nobody can read, the item cannot be closed (`CONFIRMATION_WAITING`) and nothing more of the payment is refunded (`EARLIER_REQUEST_UNDECIDED`).
 - **A declined refund whose own answer named no provider reference.** It was sent again, then shown as paid for another amount or in an answer nobody can read, and later as not paid. It goes on counting, because Fixora does not keep which refund the earlier answer was about, so the two cannot be compared. The Stripe adapter puts a reference on every refund answer it returns.
 - **Built (migration `0166`, a provisional number):** Fixora keeps what every such answer showed and which refund of the provider's it was about (`platform.payment_closed_call_reads`, `showed` and `showed_reference`). A later "paid for another amount" of the same refund ends the pending state and opens an item that a person can close. A later "not paid" of the same refund, or of the one the call itself named, clears what an earlier answer showed: the refund stops counting, and the contractor's payout can go (G-COM-005-28).
-- **Still open:** a refund that is pending once and then only not found, or shown in answers nobody can read, keeps its item, because it may still be paid. Staff ask again until the provider's record is clear. If it never is, only G-COM-002-29 can end it. Owner: the lead.
+- **Still open:** a refund that is pending once and then only not found, or shown in answers nobody can read, keeps its item, because it may still be paid. Staff ask again until the provider's record is clear. If it never is, nothing in Fixora ends it yet. Owner: the lead.
 
 ### G-COM-002-34 A second refund can be stopped without need when a person closed an item at the same moment (lead item; raised by the review of #1199, 2026-12-29). **Open, low.**
 
@@ -1532,7 +1539,7 @@ Example: staff refund $50, and Stripe answers that it did not take the request. 
 
 **Today:** only a person's `READ` (`ReconcilePayment`) sends such a request again; the background job and a repeated key do not. The checks before a send (the job, reports, earlier requests, what may still be refunded) apply, but none looks at the time. The page tells staff to look at the provider first when the first try is older than 24 hours. A payout, a customer record and a company account have a limit: 23 hours from the first claim, checked in the claim by the database's clock. **Remedy, not built:** the same limit for these three requests, and a rule for what ends such a request after it. Owner: the lead.
 
-**Built 2026-12-28 (test money; recommended option under the standing instruction).** A raise, a charge or a refund goes out again for 23 hours after its first claim only, by the database's clock, asked in the claim before every other check. After that nothing is sent: the request is closed, its item stays, and the same `READ` asks the provider's record about a charge or a refund. A refund that ends this way still counts (G-COM-002-29).
+**Built 2026-12-28 (test money; recommended option under the standing instruction).** A raise, a charge or a refund goes out again for 23 hours after its first claim only, by the database's clock, asked in the claim before every other check. After that nothing is sent: the request is closed, its item stays, and the same `READ` asks the provider's record about a charge or a refund. A refund that ends this way still counts, until two people confirm that it took nothing (G-COM-002-29).
 
 ### G-COM-005-27 A new card could be held although a dispute showed that the wrong hold was charged (lead item; found by the join of #826, 2026-12-25). **Built 2026-12-25 for test money.**
 
@@ -1556,7 +1563,7 @@ Example: staff refund $50 by mistake and the provider says no. No money went bac
 
 **Still open, before live keys:**
 
-- A refund the provider could not be reached for, that is unclear, or that was sent more than once still stops the payout, and no command ends that (G-COM-002-29). **The same for a refund that was tried and not taken, on a payment that became disputed,** when the provider could not be reached.
+- A refund the provider could not be reached for, that is unclear, or that was sent more than once still stops the payout, until two people confirm that it took nothing (G-COM-002-29). **The same for a refund that was tried and not taken, on a payment that became disputed,** when the provider could not be reached.
 - What the contractor's share is after a refund that was paid has no answer yet (OD-W6-06). A refund that was paid while the dispute was being reported stays in the way on purpose.
 - A report that the refund was paid, received after the payout was sent, stops nothing. A person gets an item about it.
 
@@ -1594,7 +1601,7 @@ Area: ordinary payments, a dispute and a refund of the same charge. Test money o
 
 ### G-COM-005-37 What a refund recorded as paid becomes when it fails at the provider later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
-**Built 2026-12-29 for test money (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, RF-1 to RF-13).** The report reaches a person and moves nothing. The homeowner reads that a person checks the refund. One staff member asks the provider about exactly that refund, another one confirms that it failed, and then it is owed and can be made again under the existing checks. No other refund of the payment goes out meanwhile. **Still open before live keys:** what the real provider does on a connected account (Z-63), and a failure that the provider never reports. Owner: the lead.
+**Built 2026-12-29 for test money (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, RF-1 to RF-15).** The report reaches a person and moves nothing. The homeowner reads that a person checks the refund. One staff member asks the provider about exactly that refund, another one confirms that it failed, and then it is owed and can be made again under the existing checks. No other refund of the payment goes out meanwhile. An answer that repeats an old "paid" after the failure was reported is not recorded (seen in the sandbox, 2026-12-29), and two people can end such a refund. **Still open before live keys:** what the real provider does on a connected account (Z-63), and a failure that the provider never reports. Owner: the lead.
 
 ### G-COM-005-35 What Fixora learns when a company's bank account changes later (lead item, 2026-12-29)
 
@@ -1611,6 +1618,14 @@ Waits for the owner: OD-SEC-002-01. **To be counted, per person:** card pages as
 ### G-COM-005-39 The order of a refund's reports and checks rests on the database's clock (lead item; raised by the checks of #1150, 2026-12-29). **Blocks live keys.**
 
 Area: refunds and charges, the checks at the provider that people confirm. Whether a report is newer than such a check is decided by comparing two times of the database. For disputes the number of known reports is compared as well. A clock that is set back can put the two in the wrong order. **Remedy:** compare what was known when the check began, as for disputes, not the time alone. **Deadline:** settled before live keys. Owner: the lead.
+
+### G-COM-005-40 A refund that the provider cannot return to the card (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
+
+Area: refunds, one that the provider does not pay out in the end. The amount stays owed and visible, and an item stays open. **Remedy:** two different people record that it was given back outside the card provider, with the date, the amount and a reference. Fixora moves no money by it, never records more than is owed, and opens an item if the provider reports the refund as paid after all. **Question for an owner:** which way is allowed (for example a bank transfer or a check), and who does it. **Deadline:** before live keys. Owner: the lead; the rule is the owner's.
+
+### G-COM-005-41 Fixora's fee stays returned when a refund fails later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
+
+Area: Fixora's fee, in the record of a refund. A payout is not too high by it. **Remedy:** record the fee that each refund returned, also after it failed, and show staff what Fixora really kept. Whether the company gives it back is a question for an owner. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
