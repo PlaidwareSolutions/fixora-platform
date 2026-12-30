@@ -1949,7 +1949,8 @@ export function checkEmailSendBudget(entries, caps) {
 /**
  * FIX-HO-023 D-1, FIX-TECH-023 D-1: an app offers the photo of a label only where the API reads one. The
  * apps cannot know it by themselves, so the switches are held together here. The technician app also
- * refuses to start with it outside development, because the server reads no technician's photo there.
+ * answers every page with an error while it is on outside development, because the server reads no
+ * technician's photo there.
  */
 export function checkLabelPhoto(manifest) {
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
@@ -1972,7 +1973,7 @@ export function checkLabelPhoto(manifest) {
         finding(
           'RAILWAY_VARIABLE_INVALID',
           name,
-          'PUBLIC_LABEL_PHOTO is on outside development: the app refuses to start and the API reads no photo of a technician (OD-W12-04)',
+          'PUBLIC_LABEL_PHOTO is on outside development: the app answers every page with an error and the API reads no photo of a technician (OD-W12-04)',
         ),
       );
     }

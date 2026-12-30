@@ -17,16 +17,17 @@ Each is the recommended option, taken under the part-owner's standing instructio
 
 | # | Decision | Adopted | Rejected |
 | --- | --- | --- | --- |
-| D-1 | When it is offered | A public setting, `PUBLIC_LABEL_PHOTO`, `off` unless a deployment says `on`. The app refuses to start with it outside Development, and the deployment rules refuse it there and without a label reader | Finding out by pressing, which advertises something that does not work |
+| D-1 | When it is offered | A public setting, `PUBLIC_LABEL_PHOTO`, `off` unless a deployment says `on`. Outside Development the app answers every page with an error while it is on (the setting is checked on each request, not at the start), and the deployment rules refuse it there and without a label reader | Finding out by pressing, which advertises something that does not work |
 | D-2 | Where | A panel at the top of "Optional details" on the parts form, above the three fields. The fields stay typed fields | A page of its own, which puts typing a step away |
 | D-3 | The camera and the photo sent | The phone's own camera or picker, opened by a press. The photo is drawn again at no more than 2,000 pixels on its longer side, as JPEG: that takes out its position and device data and makes it small | A live camera in the page; sending the original |
-| D-4 | What a read does | It fills the empty fields at once, as the requirement says, and shows the photo beside what it found. Typed or corrected text is never replaced, nor the field the person is in. A value from an earlier photo gives way to a later one until it is corrected. What was unsure or missing is said | Asking for a press before the fields are filled, as the homeowner's screen does: one more step for a person at work, who checks the fields anyway before recording |
+| D-4 | What a read does | It fills the empty fields at once, as the requirement says, and shows the photo beside what it found. Typed or corrected text is never replaced, nor the field the person is in. A value from an earlier photo gives way to a later one until the technician changes it, also when they put it back. What was unsure or missing is said | Asking for a press before the fields are filled, as the homeowner's screen does: one more step for a person at work, who checks the fields anyway before recording |
 | D-5 | Repeats | One press is one read, with a new key and `{ attempts: 1 }`. The signed-in person is read again right before the photo goes out. Cancel, leaving, recording and a change of person end the wait, and a late answer is not used | A repeat by itself: each is a second paid read |
 | D-6 | Offline | The panel says that it needs a connection, and its buttons are off. Nothing waits in the offline queue, and nothing is sent when the connection is back | Keeping the photo for later |
 | D-7 | Consent and refusal | The consent is the homeowner's, so the panel only says "The homeowner has not allowed photos. Type the numbers." When label reading is not available, or the technician may not use it, the offer goes away | Asking the technician for a consent that is not theirs |
 | D-8 | The photo | In the page's memory only. It is not evidence, and the panel says so | Adding it to the job's evidence |
 | D-9 | Shared code | `picture.ts` is the homeowner's file with its tests, copied: the apps may not import each other | A new shared package for one small file |
 | D-10 | Client events and words | No new event; the server counts reads by outcome. The panel says that an AI service reads the photo and how long the AI company may keep it (FD-14 statement 7 as amended). That text ends with "(Placeholder)": it waits for counsel | Another count of the same thing |
+| D-11 | The focus | It goes to the heading of the new state only from inside the panel, and the page scrolls only when what had the focus was on the screen. Otherwise a live text says what happened. The homeowner's panel (FIX-HO-023) does the same since this change | Moving the focus whenever no field has it: it pulled back a page that had been scrolled on |
 
 ## 3. States, each with typing under it
 
@@ -56,6 +57,7 @@ Unit: the meaning of each answer, one attempt, the person read again, what is fi
 
 - Real use waits for FIX-DIAG-013, OD-W2-09, OD-W12-04 (counsel: a technician's photo in a customer's home), OD-W12-10 and the wording of D-10.
 - **G-TECH-023-1.** With text at 200% on a phone, the app's header runs past the edge of the page and the labels of the bottom bar overlap. That is on every screen of this app and was so before. The panel itself fits.
+- One failed read empties the form, against the rule that a failed read keeps what was typed: the session was renewed while the photo was being sent and the server could not say who is signed in now. The typed text may then belong to somebody else, so the screen starts over, as it does for every send of this app.
 - After a part was recorded the form starts again, so the offer comes back also when label reading was "not available" before. One more press then says so again.
 - Applying the manifests adds one variable (`off`) to `technician-web`. Until then the check of the live settings reports the difference.
 
@@ -64,8 +66,9 @@ Unit: the meaning of each answer, one attempt, the person read again, what is fi
 Run on 2026-12-29 on one machine, with `PUBLIC_LABEL_PHOTO` on in the browser tests. The answer of the label read was scripted in every test; no provider was asked.
 
 - Technician app: 1,815 unit, component and source tests, lint, types. Deployment rules and release gates: 691 tests. Architecture, workspace rules, secrets, conflicts.
-- Browser (Chromium): 12 new tests; with the parts, "Fitted to" and accessibility baseline specs of this app, 142 passed.
-- Broken by hand, one at a time, each failing a named test: two attempts instead of one; typed text replaced; the field in use filled; the answer for another person used; a cancelled read still sent; the photo kept in the browser's storage; the setting accepted outside Development; Cancel not ending the read (browser).
+- Browser (Chromium): 15 new tests, and 3 more for the homeowner's panel; with the parts, "Fitted to" and accessibility baseline specs of this app, 142 passed.
+- Broken by hand, one at a time, each failing a named test: two attempts instead of one; typed text replaced; the field in use filled; the answer for another person used; a cancelled read still sent; the photo kept in the browser's storage; the setting accepted outside Development; Cancel not ending the read; the focus moved as before the review; the page scrolled to the heading whenever the focus moves (browser, both panels).
 - The browser tests showed two faults, both fixed: with text at 200% the "Optional details" group left the page (also without the panel), and words ran out of the panel's buttons.
+- The review showed two faults that this app and the homeowner's panel had in common, both fixed (D-11): a new state was not told when its heading already had the focus, and an answer pulled back a page that had been scrolled on.
 - Not tested: a real phone, its camera, a HEIC photo, Safari, a screen reader, a slow connection, a real label or provider.
 - Status: built, **not DONE** (section 5).

@@ -39,39 +39,50 @@ export function LabelPhoto({
   const [phase, setPhase] = useState<LabelPhase>({ kind: 'ready' });
   const online = useSyncExternalStore(watchConnection, isOnline, () => true);
   const running = useRef<AbortController | undefined>(undefined);
-  /** What a photo put in the form: a later photo may replace it, unlike typed text. */
+  /** What a photo put in the form and nobody has changed since: a later photo may replace it, unlike typed text. */
   const byPhoto = useRef<Partial<Record<LabelField, string>>>({});
   /** The form as it is when an answer arrives, not as it was at the press. */
   const form = useRef({ current, onFill });
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLParagraphElement>(null);
-  const moved = useRef(false);
+  /** Where the focus was when the state changed; undefined when nobody has to be told. */
+  const moved = useRef<{ inside: boolean; seen: boolean } | undefined>(undefined);
 
   useEffect(() => {
     form.current = { current, onFill };
+    // once the person has changed a value from a photo it is theirs, also when they put it back
+    byPhoto.current = Object.fromEntries(
+      Object.entries(byPhoto.current).filter(
+        ([name, text]) => current[name as LabelField] === text,
+      ),
+    );
   });
   useEffect(() => () => running.current?.abort(), []);
-  // the pressed button is gone with its state: the focus goes to what replaced it. A person who has
-  // gone on to a field keeps it, and the change is announced instead
+  // A new state has a new heading. The focus goes there only from inside the panel (its button or the old
+  // heading is gone), and the page scrolls only when what had the focus was on the screen. A person who has gone
+  // on, to a field or by tapping the page, stays where they are and the change is announced instead
   useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
-    const at = document.activeElement;
-    const free = at === null || at === document.body || panel.current?.contains(at) === true;
-    if (free) heading.current?.focus();
-    const told = free && heading.current !== null;
-    const news = heading.current ?? panel.current;
+    const from = moved.current;
+    moved.current = undefined;
+    const title = heading.current;
+    if (from === undefined || title === null) return;
+    if (from.inside) title.focus({ preventScroll: !from.seen });
     if (live.current !== null)
-      live.current.textContent = told ? '' : `Photo of the label: ${news?.textContent ?? ''}`;
+      live.current.textContent = from.inside ? '' : `Photo of the label: ${title.textContent}`;
   }, [phase]);
 
   if (read === undefined) return null;
 
   const show = (next: LabelPhase): void => {
-    moved.current = true;
+    const at = document.activeElement;
+    const box = at?.getBoundingClientRect();
+    moved.current = {
+      inside: panel.current?.contains(at) === true,
+      seen: box !== undefined && box.bottom > 0 && box.top < window.innerHeight,
+    };
     setPhase(next);
   };
   const fill = (found: Extract<LabelPhase, { kind: 'read' }>['found']): void => {
@@ -145,7 +156,9 @@ export function LabelPhoto({
           phase={phase}
           current={current}
           online={online}
-          headingRef={heading}
+          headingRef={(element) => {
+            heading.current = element;
+          }}
           actions={{
             onTake: () => camera.current?.click(),
             onChoose: () => library.current?.click(),

@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode, RefCallback } from 'react';
 
 import type { LabelPicture } from '../../lib/label-photo/picture';
 import {
@@ -144,11 +144,13 @@ export function LabelPhotoView({
   /** What the form's fields hold now. */
   readonly current: LabelTexts;
   readonly online: boolean;
-  readonly headingRef?: Ref<HTMLHeadingElement>;
+  /** What the focus goes to in this state. */
+  readonly headingRef?: RefCallback<HTMLElement>;
   readonly actions: LabelPhotoActions;
 }) {
+  // the key makes other words another element: the focus then really moves, and a screen reader reads it
   const heading = (text: string) => (
-    <h4 ref={headingRef} tabIndex={-1}>
+    <h4 key={text} ref={headingRef} tabIndex={-1}>
       {text}
     </h4>
   );
@@ -173,7 +175,13 @@ export function LabelPhotoView({
 
   if (phase.kind === 'not_available') {
     return (
-      <p className="notice" data-testid="label-photo" data-phase={phase.kind}>
+      <p
+        ref={headingRef}
+        tabIndex={-1}
+        className="notice"
+        data-testid="label-photo"
+        data-phase={phase.kind}
+      >
         Labels cannot be read from a photo on this job right now. Type the numbers.
       </p>
     );

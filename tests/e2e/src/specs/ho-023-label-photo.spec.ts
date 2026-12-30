@@ -148,6 +148,17 @@ async function take(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Take a(nother)? photo/ }).click();
   await (await chooser).setFiles(file);
 }
+/** Every element that receives the focus from now on, by its words: what a screen reader reads out. */
+const focusMoves = async (page: Page): Promise<() => Promise<string[]>> => {
+  await page.evaluate(() => {
+    const moves: string[] = [];
+    Object.assign(window, { focusMoves: moves });
+    document.addEventListener('focusin', ({ target }) => {
+      moves.push((target as HTMLElement).textContent);
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { focusMoves: string[] }).focusMoves);
+};
 const panel = (page: Page) => page.getByTestId('label-photo');
 const step = (propertyId: string) => `/property/onboard/equipment?property=${propertyId}`;
 
@@ -326,6 +337,7 @@ test('not available: the offer goes away and the step is finished by typing', as
   await expect(panel(page)).toHaveText(
     'Photos of labels cannot be read right now. Please type the numbers.',
   );
+  await expect(panel(page)).toBeFocused();
   await expect(page.getByRole('button', { name: /photo/i })).toHaveCount(0);
   await checkAccessibility();
   await page.getByLabel('Model number (optional)').fill('TYPED-2');
@@ -410,6 +422,60 @@ test('a late answer leaves the person in the field they are typing in, and is an
   await expect(news).toHaveText(/cannot be read right now/);
   await expect(model).toBeFocused();
 });
+
+test('each new state is told: the focus moves again for a good read and for an unreadable label', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  let reply = answer(READ);
+  await reader(page, (route) => reply(route));
+  await visit(page, step(at.propertyId));
+  const moves = await focusMoves(page);
+  await take(page);
+  await expect
+    .poll(moves)
+    .toEqual(expect.arrayContaining(['Reading the label', 'Check these numbers']));
+  reply = answer(NOTHING);
+  await take(page);
+  await expect.poll(moves).toContain('We could not read this label');
+});
+
+for (const tapped of [true, false]) {
+  test(`an answer never pulls the page back: scrolled down${tapped ? ' and tapped the page' : ''}`, async ({
+    page,
+    signInAs,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    const at = await home(signInAs);
+    const late = Promise.withResolvers<undefined>();
+    await reader(page, async (route) => {
+      await late.promise;
+      await answer(READ)(route);
+    });
+    await visit(page, step(at.propertyId));
+    await take(page);
+    const old = page.getByRole('heading', { name: 'Reading the label' });
+    await expect(old).toBeFocused();
+    await page.mouse.move(195, 300);
+    await page.mouse.wheel(0, 5000);
+    await expect(old).not.toBeInViewport();
+    if (tapped) {
+      await page.mouse.click(2, 300); // beside the form
+      await expect(page.locator('body')).toBeFocused();
+    }
+    const before = await page.evaluate(() => window.scrollY);
+    late.resolve(undefined);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'read');
+    if (tapped) {
+      await expect(page.getByTestId('label-news')).toHaveText(
+        'Photo of the label: Check these numbers',
+      );
+      await expect(page.locator('body')).toBeFocused();
+    } else await expect(page.getByRole('heading', { name: 'Check these numbers' })).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 2);
+  });
+}
 
 test('a number from a photo that the person corrected survives the next photo', async ({
   page,

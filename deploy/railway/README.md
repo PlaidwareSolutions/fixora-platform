@@ -188,8 +188,8 @@ provider is `none`, and Production refuses it.
 
 `PUBLIC_LABEL_PHOTO` of `technician-web` (FIX-TECH-023) is **`off` in all three manifests** as well. It
 shows the photo of a label on the parts screen. The same rule holds, and it may be `on` in Development
-only: the app refuses to start with it anywhere else, because the API reads no photo of a technician
-outside Development (OD-W12-04).
+only: anywhere else the app answers every page with an error (it checks the setting on each request, not
+at its start), because the API reads no photo of a technician outside Development (OD-W12-04).
 
 ### The scripted partner (FIX-VS-012 Part 2b)
 

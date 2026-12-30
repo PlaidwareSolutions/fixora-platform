@@ -178,6 +178,17 @@ async function open(page: Page, job: Job): Promise<void> {
   await page.goto(`/jobs/${job.requestId}/parts`);
   await expect(page.getByTestId('part-form')).toBeVisible();
 }
+/** Every element that receives the focus from now on, by its words: what a screen reader reads out. */
+const focusMoves = async (page: Page): Promise<() => Promise<string[]>> => {
+  await page.evaluate(() => {
+    const moves: string[] = [];
+    Object.assign(window, { focusMoves: moves });
+    document.addEventListener('focusin', ({ target }) => {
+      moves.push((target as HTMLElement).textContent);
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { focusMoves: string[] }).focusMoves);
+};
 const panel = (page: Page) => page.getByTestId('label-photo');
 const maker = (page: Page) => page.getByTestId('part-manufacturer');
 const model = (page: Page) => page.getByTestId('part-model');
@@ -275,6 +286,13 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
     await take(page);
     await expect(model(page)).toHaveValue('NVC-3614B'); // untouched since the first photo
     await expect(serial(page)).toHaveValue('SYN24H0071930');
+    // put back by hand, it is the technician's own text
+    await model(page).fill('OTHER');
+    await model(page).fill('NVC-3614B');
+    reply = answer({ ...READ, model: value('NVC-3614C') });
+    await take(page);
+    await expect(panel(page)).toContainText('The form keeps “NVC-3614B”.');
+    await expect(model(page)).toHaveValue('NVC-3614B');
     // a field emptied by hand is filled again by a press
     await maker(page).fill('');
     await page.getByRole('button', { name: 'Fill the empty fields' }).click();
@@ -370,7 +388,7 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
         'Labels cannot be read from a photo on this job right now. Type the numbers.',
       );
       await expect(page.getByRole('button', { name: /photo/i })).toHaveCount(0);
-      await expect(page.getByTestId('label-news')).toContainText('cannot be read from a photo');
+      await expect(panel(page)).toBeFocused();
       await model(page).fill('TYPED-2');
       await expect(page.getByTestId('record-part')).toBeEnabled();
       await checkAccessibility();
@@ -443,6 +461,59 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
     await expect(model(page)).toHaveValue('ABC'); // the field in use is left alone, also when empty
     await expect(serial(page)).toHaveValue('SYN24H0071936');
   });
+
+  test('each new state is told: the focus moves again for a good read and for an unreadable label', async ({
+    page,
+  }) => {
+    let reply = answer(READ);
+    await reader(page, (route) => reply(route));
+    await open(page, shared);
+    const moves = await focusMoves(page);
+    await take(page);
+    await expect
+      .poll(moves)
+      .toEqual(expect.arrayContaining(['Reading the label', 'Check these against the photo']));
+    reply = answer(NOTHING);
+    await take(page);
+    await expect.poll(moves).toContain('This label could not be read');
+  });
+
+  for (const tapped of [true, false]) {
+    test(`an answer never pulls the page back: scrolled down${tapped ? ' and tapped the page' : ''}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 664 });
+      const late = Promise.withResolvers<undefined>();
+      await reader(page, async (route) => {
+        await late.promise;
+        await answer(READ)(route);
+      });
+      await open(page, shared);
+      await take(page);
+      const old = page.getByRole('heading', { name: 'Reading the label' });
+      await expect(old).toBeFocused();
+      await page.mouse.move(195, 300);
+      await page.mouse.wheel(0, 5000);
+      await expect(old).not.toBeInViewport();
+      if (tapped) {
+        await page.mouse.click(2, 300); // beside the form
+        await expect(page.locator('body')).toBeFocused();
+      }
+      const before = await page.evaluate(() => window.scrollY);
+      late.resolve(undefined);
+      await expect(panel(page)).toHaveAttribute('data-phase', 'read');
+      if (tapped) {
+        await expect(page.getByTestId('label-news')).toHaveText(
+          'Photo of the label: Check these against the photo',
+        );
+        await expect(page.locator('body')).toBeFocused();
+      } else
+        await expect(
+          page.getByRole('heading', { name: 'Check these against the photo' }),
+        ).toBeFocused();
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 2);
+    });
+  }
 
   test('switched off, the screen says nothing about photos', async ({ page }) => {
     // Chromium takes a page answered by the test for a public one, which may not call this machine's API
