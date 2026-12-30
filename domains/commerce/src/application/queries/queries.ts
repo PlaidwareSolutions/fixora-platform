@@ -1,9 +1,11 @@
 import { AppError } from '@fixora/platform-errors';
 
+import type { Payment } from '../../domain/aggregates/model.js';
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { holdOfferOf } from '../commands/hold-raise.js';
 import {
   type CommerceRuntime,
+  approvedPriceOf,
   approvedScopeOf,
   notParticipant,
   partiesOf,
@@ -94,12 +96,16 @@ export async function getPaymentStatus(
     const found = own.find((p) => p.state !== 'AUTH_FAILED') ?? own[0];
     const actor = { type: 'user', userId: viewer.userId } as const;
     // only a held payment has an offer, and its hold may be made while the offer is worked out
+    const offerNow = async (held: Payment) => {
+      // another domain is asked before the payment may be locked, once; a refusal is part of the offer
+      const price = approvedPriceOf(runtime, held.workOrderId, held.currency);
+      await price.catch(() => undefined);
+      return heldPaymentNow(runtime, tx, held, (payment) =>
+        holdOfferOf(runtime, tx, { payment, actor, approvedPrice: () => price }),
+      );
+    };
     const { payment: main, result: offer } =
-      found?.state === 'AUTHORIZED'
-        ? await heldPaymentNow(runtime, tx, found, (payment) =>
-            holdOfferOf(runtime, tx, { payment, actor }),
-          )
-        : { payment: found, result: null };
+      found?.state === 'AUTHORIZED' ? await offerNow(found) : { payment: found, result: null };
     const newHold = offer?.replacement ?? null;
     return Object.freeze({
       work_order_id: id,

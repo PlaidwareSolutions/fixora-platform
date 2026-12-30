@@ -1432,4 +1432,5 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 # Amendment 2026-12-30: a payment is shown as of one moment (section 8)
 
 - `GetPayment`, `GetRefund`, the staff view and, for a held payment, `GetPaymentStatus` read a payment with several statements. When the payment, one of its requests or, for staff, one of its items moved meanwhile, everything is read once more under the payment's lock. So a query never shows the state from before a provider's answer beside what the answer brought.
-- An unchanged payment is not locked. Commands are not changed: they read after they locked or saved the payment.
+- An unchanged payment is not locked. `GetPaymentStatus` asks Service Execution for the approved price before that lock, never under it.
+- Commands answer after they locked or saved the payment. Those that only ask the provider do neither, so their answer is read in the same way: `CheckCaptureAgain`, `CheckPaymentDisputes`, and `ReconcilePayment` with `READ` or `SEND_AGAIN`. What they decide does not change.

@@ -34,7 +34,8 @@ const standOf = (intents: readonly ProviderCallIntent[]): string =>
  * nor a request stands by itself: an item (compared for staff), a kept-hold decision, a provider's report or
  * read, a dispute check. An older or a newer one of those is what the same query shows a moment earlier or later.
  *
- * Only for queries. A command reads after it locked or saved the payment, so nothing moves under it.
+ * For the queries, and for the commands that only ask the provider something and so neither lock nor save the
+ * payment. Every other command reads after it did one of the two, so nothing moves under it.
  */
 async function atOneMoment<F extends Shown>(
   runtime: CommerceRuntime,

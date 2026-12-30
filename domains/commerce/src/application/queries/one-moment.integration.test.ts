@@ -84,7 +84,7 @@ describe('a payment is read as of one moment', () => {
   }
 
   /** The payer asked for a hold, and the provider has not been asked yet. */
-  async function asked(status: 'SUCCEEDED' | 'DECLINED' | 'LOST'): Promise<FollowUp> {
+  async function asked(status: 'SUCCEEDED' | 'DECLINED' | 'UNCLEAR' | 'LOST'): Promise<FollowUp> {
     await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const created = await inTx((tx) =>
       app.commands.createPayment(tx, {
@@ -102,7 +102,11 @@ describe('a payment is read as of one moment', () => {
       }),
     );
     fake.scripts.authorize.script(
-      status === 'LOST' ? scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize') : answer(status),
+      status === 'LOST'
+        ? scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize')
+        : status === 'UNCLEAR'
+          ? answer('SUCCEEDED', charge, PART) // a hold of another amount than asked
+          : answer(status),
     );
     return followUpOf(hold);
   }
@@ -181,6 +185,25 @@ describe('a payment is read as of one moment', () => {
     expect(seen).toEqual(await app.queries.getPaymentAsStaff(id));
   });
 
+  // the page says "a person is checking" for a payment that waits while none of its requests does (`status.ts`)
+  test.each([
+    ['is unclear: a person is checking', 'UNCLEAR', 'RESOLVED'],
+    ['is lost: the request still waits', 'LOST', 'WAITING'],
+  ] as const)('the payer: the answer comes during the read and %s', async (_name, how, status) => {
+    const followUp = await asked(how);
+    // the requests were read before it, and the payment itself does not move
+    const raced = between(/FROM commerce\.kept_hold_decisions/, () =>
+      app.providerCalls.advance(followUp),
+    );
+    const seen = await raced.queries.getPayment(viewer(), id);
+    expect(seen).toMatchObject({
+      state: 'AUTHORIZATION_PENDING',
+      version: 2,
+      requests: [{ status }],
+    });
+    expect(seen).toEqual(await app.queries.getPayment(viewer(), id));
+  });
+
   test('staff: the answer is lost during the read: the request and its item tell the same', async () => {
     const followUp = await asked('LOST');
     // the payment does not move then: only its request and an item do
@@ -224,10 +247,22 @@ describe('a payment is read as of one moment', () => {
       }),
     );
     fake.scripts.replaceAuthorization.script(answer('SUCCEEDED', `pi_${randomUUID()}`, more));
-    const raced = between(/FROM commerce\.provider_call_intents/, () =>
-      app.providerCalls.advance(followUpOf(raise)),
+    const order: string[] = [];
+    const raced = between(
+      /FROM commerce\.provider_call_intents/,
+      () => app.providerCalls.advance(followUpOf(raise)),
+      () => Promise.resolve(order.push('read')),
     );
+    const scopeOf = world.scopes.get.bind(world.scopes);
+    world.scopes.get = (key) => {
+      order.push('price');
+      return scopeOf(key);
+    };
     const seen = await raced.queries.getPaymentStatus(viewer(), job.workOrderId);
+    world.scopes.get = scopeOf;
+    // another domain is never asked under the payment's lock: only before the first read
+    expect(order).toContain('read');
+    expect(order.lastIndexOf('price')).toBeLessThan(order.indexOf('read'));
     expect(seen.payment).toMatchObject({ hold_raise: null, hold_replacement: null });
     expect(seen).toEqual(await app.queries.getPaymentStatus(viewer(), job.workOrderId));
   });
