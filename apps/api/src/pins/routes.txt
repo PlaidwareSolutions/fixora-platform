@@ -180,6 +180,7 @@ getOverrideHistory
 getPartner
 getPartnerEntitlements
 getPartnerEntitlementsV2
+getPayeeSetup
 getPayment
 getPaymentAsStaff
 getPaymentStatus

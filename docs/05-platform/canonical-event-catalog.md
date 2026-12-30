@@ -614,3 +614,11 @@ Recorded with ADR-0021, amendment "a company is charged for and paid out only wh
 Recorded with ADR-0021, amendment "an event that cannot be read reaches a person". The text above is unchanged; this amendment adds to it.
 
 - Version 2 gains the kind `UNREADABLE_PROVIDER_EVENT`, with a null `payment_id`: the payment provider sent authentic events that Fixora cannot read. The event names none of them. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.
+
+# Amendment 2026-12-30: G-COM-002-27 (`RECONCILIATION_EXCEPTION_CREATED` version 2, one more kind)
+
+Recorded with the Commerce amendment "a charge for a job that ended before its work was completed". The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kind `CHARGED_JOB_ENDED`. It names its payment. `CONFIDENTIAL`, as before. The change only adds a value.
+- **Only `fixora-worker` publishes it.** A worker that validates events must know the kind before one that publishes it runs beside it: stop every older `fixora-worker` first, and do not roll the worker back below this change while such an event is on its way.
+- **What an older worker does with it:** it refuses the event before any consumer runs and keeps a job failure (`event-router`, `EVENT_CONTRACT_VIOLATION`). It does not try again by itself. The event stays in the outbox and is delivered again by hand (`docs/runbooks/event-redelivery.md`; `docs/implementation/G-COM-004-9-plan.md` section 6). Only the timeline entry waits for that: the item is in Commerce's own table, and staff see it at once.

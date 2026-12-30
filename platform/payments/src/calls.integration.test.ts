@@ -3003,6 +3003,24 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await doubts()).toEqual(['UNKNOWN']);
     });
 
+    test('G-COM-005-39: after the clock was set back, the refund that the newest "still pending" read named is asked for', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, null);
+      fake.scripts.getPaymentStatus.script(shows('PENDING', 're_a'));
+      await ask(fake, operationId);
+      await clockWasAhead('payment_closed_call_reads', operationId);
+      fake.scripts.getPaymentStatus.script(shows('PENDING', 're_b'));
+      await ask(fake, operationId);
+      fake.scripts.getPaymentStatus.script(
+        succeed({ found: false as const }),
+        shows('SUCCEEDED', 're_b'),
+      );
+      expect(await ask(fake, operationId)).toMatchObject({ finding: 'SUCCEEDED' });
+      expect(fake.sentInputs('getPaymentStatus').at(-1)).toMatchObject({
+        providerReference: 're_b',
+      });
+    });
+
     test('and "not paid" about the refund that the call itself named clears every doubt', async () => {
       const fake = createScriptedPaymentProvider();
       const operationId = await declinedRefund(fake, 're_own');

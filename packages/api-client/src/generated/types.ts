@@ -3160,6 +3160,13 @@ export type PayeeOnboardingResponse = {
   } | null;
 };
 
+/** How far a contractor company's payment setup is (FIX-OPSW-008). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. STARTED: a request without its final answer; the same start again repeats it and makes no second account. NEEDS_PERSON: an open item about the account comes first. HAS_ACCOUNT: the account is recorded; the company may still have to finish its details. addresses_available: whether a setup address can be made in this environment at all. */
+export type PayeeSetupResponse = {
+  readonly payee_organization_id: string;
+  readonly state: "NOT_AVAILABLE" | "NOT_STARTED" | "STARTED" | "NEEDS_PERSON" | "HAS_ACCOUNT";
+  readonly addresses_available: boolean;
+};
+
 /** RenewPayeeOnboardingAddress (G-COM-002-11 a): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client. */
 export type RenewPayeeOnboardingAddressRequest = {
   readonly reason: string;
@@ -6608,6 +6615,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: MapExternalIdentifierRequest;
     readonly data: ExternalIdentifierResponse;
+  };
+  readonly getPayeeSetup: {
+    readonly params: { readonly organizationId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PayeeSetupResponse;
   };
   readonly startPayeeOnboarding: {
     readonly params: { readonly organizationId: string; };

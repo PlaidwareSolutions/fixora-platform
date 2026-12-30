@@ -323,6 +323,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **Option B decided 2026-12-24 (a part-owner):** contractors start the hosted sign-up from the contractor app, before real payouts. Not built; A stands until it is. C stays open. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`.
 
+**Prepared 2026-12-30 (FIX-OPSW-008), not built:** a status beside that sign-up, so that a company knows where it stands. One read in Commerce for the company's own setup, with the permission `contractor.payout-report.read` (no migration), which asks no provider and names no account. Draft sentences, to approve with the screen: "Fixora has not started your payment setup yet."; "Your payment setup is being prepared."; "The payment provider still needs details from you."; "Your payment setup is finished."; and always "You enter your bank details only on the payment provider's own pages, never in Fixora, by email or by phone. Fixora can pay your company only after the provider says that the setup is finished." The last two states come from the provider's last answer, so the page has to say when that was. The sign-up itself (option B) needs a requirement of its own.
+
 **Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
 
 - **Question.** How does a payee get a provider account in Wave 6, and does the provider's onboarding status replace Supply's manual `PAYMENT_PENDING` confirmation?
@@ -712,15 +714,16 @@ Not a founder decision. Example: the homeowner's payment names Ali. Staff then t
 - **Why.** The hold and the charge read the approved price and the state of the work order. They do not ask how its assignment ended, and the work order stays open until the next one replaces it, or a person closes it. After that they are refused.
 - **The contractor is not paid out:** the payout is set up but never becomes payable, because it needs the completion of that work order, which can no longer come.
 - **Built 2026-12-25 (#883, merged; `docs/implementation/G-COM-002-22-plan.md`).** The card entry, the hold, the raise, the charge and another try of a declined charge ask the same question about the assignment, also just before the send. Work the company completed stays payable. A hold already made is G-COM-004-1.
-- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. Nobody is told: G-COM-002-27.
+- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. A person is told since 2026-12-30: G-COM-002-27.
 
 ### G-COM-002-27 A charge can land on a job that was taken back during the call, and nobody is told (lead item; found in the review of #883). **Blocks live keys.**
 
 Not a founder decision. Example: staff press charge for Ali's job. While the card provider is working, another staff member takes the job back from Ali. The homeowner is charged for a job that Ali no longer has.
 
-- **What happens now:** the charge is recorded once, as it happened, and Ali's payout never becomes payable. **No item is opened,** so nobody is told that the homeowner paid for nothing.
+- **Before:** the charge is recorded once, as it happened, and Ali's payout never becomes payable. No item was opened, so nobody was told that the homeowner paid for nothing.
 - **Giving it back takes two steps.** A full refund of a payment that is only charged is refused (409, `FULL_REFUND_FROM_CAPTURED`, OD-COM-003-01), so staff need two partial refunds.
-- **Owed before any live provider key is composed, not built:** when a charge is recorded, ask once more how the job stands. If it was taken back before the work was completed, open an item for a person. The charge itself stays recorded.
+- **Built for test money 2026-12-30 (on its branch; Commerce amendment of that date):** the regular check looks at every charge without a completion and opens one item when the job was taken back or cancelled, during the charge or after it. The item stays until the homeowner has everything back or the completion is on record. Nothing is paid or given back by itself.
+- **An owner's rule is missing:** what Ali is paid when he had started the work and it was not completed. Until then the payout stays refused and the item open. It is the same rule that checklist Z-100 waits for.
 - **The opposite order, also rare (second review of #883, simulated):** a takeover lands while the technician's completion is still being saved, and both of Commerce's questions fall in between. Finished work is then closed as taken back: the payment stays `CAPTURE_PENDING`, a new charge is refused and an item is open. No money moves. **Built for test money 2026-12-28 (FIX-COM-005 box 4):** staff press "charge again" once the work reads completed. The held-back request was never sent, so nothing can be charged twice.
 
 ### G-COM-002-23 A refund of a closed or cancelled job was recorded and never sent (lead item; found while building G-COM-002-22). **Built and merged (#877). Its last part is built with G-COM-005-13, point 5; the sandbox run (checklist Z-63) still blocks live keys.**
@@ -1641,7 +1644,7 @@ Waits for the owner: OD-SEC-002-01. **To be counted, per person:** card pages as
 
 ### G-COM-005-39 The order of a refund's reports and checks rests on the database's clock (lead item; raised by the checks of #1150, 2026-12-29). **Built 2026-12-30 for test money.**
 
-Area: refunds and charges, the checks at the provider that people confirm. Whether a report is newer than such a check was decided by comparing two times of the database, and a clock that is set back can put the two in the wrong order. **Built 2026-12-30 (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, EO-1 to EO-10):** a counter of the database gives the order, and in doubt the check is needed again. **Still open before live keys:** the comparisons that stay on a clock are listed there by area, and the lead judges them. Owner: the lead.
+Area: refunds and charges, the checks at the provider that people confirm. Whether a report is newer than such a check was decided by comparing two times of the database, and a clock that is set back can put the two in the wrong order. **Built 2026-12-30 (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, EO-1 to EO-10):** a counter of the database gives the order, and in doubt the check is needed again. **Still open before live keys:** the comparisons that stay on a clock are listed there by area, and the lead judges them. **One is named (review of #1290, 2026-12-30):** which of several requests of one payout is the last one goes by the time it was asked for. When the database's clock is set back between two of them, the earlier request counts as the last. **Remedy:** number these requests like everything else, which needs a migration. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-005-40 A refund that the provider cannot return to the card (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
