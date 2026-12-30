@@ -650,6 +650,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // G-COM-005-23 (migration 0180): the moment a person closed it
+        'closed_at',
       ],
       provider_events: [
         'id',

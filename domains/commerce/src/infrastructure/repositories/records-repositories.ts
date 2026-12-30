@@ -96,9 +96,10 @@ const toItem = (row: ItemRow): ReconciliationItem =>
   });
 
 const SELECT_ITEM_SQL = `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE id = $1`;
-// the clock of the act, not the start of its transaction: `SINCE_REPEAT` compares it
+// `updated_at` is the start of the transaction, as everywhere; `closed_at` is the moment of the act, and only
+// `CLOSED_SINCE_REPEAT` reads it
 const RESOLVE_ITEM_SQL = `UPDATE commerce.reconciliation_items SET status = 'RESOLVED',
-  resolved_by_user_id = $2, resolved_at = $3, updated_at = clock_timestamp(), version = version + 1
+  resolved_by_user_id = $2, resolved_at = $3, closed_at = clock_timestamp(), updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $4 RETURNING version`;
 /**
  * G-COM-004-9 (plan D-3): `i`, an item about no payment, covers the report `f` of the event `e`: it is
@@ -132,6 +133,9 @@ const DISPUTE_JOINED = `(e.payment_id IS NOT NULL OR ${CAPTURE_RECORDED}
 const SINCE_REPEAT = (instant: string, param: string): string =>
   `(${param}::uuid IS NULL OR ${instant} >= (
     SELECT p.created_at FROM commerce.payout_release_repeats p WHERE p.id = ${param}::uuid))`;
+/** The same for the closing of the item `i`. One closed by an older version has no moment: it counts as after. */
+const CLOSED_SINCE_REPEAT = (param: string): string =>
+  SINCE_REPEAT("COALESCE(i.closed_at, 'infinity')", param);
 const assertRepeatId = (operation: string, id: string | undefined): void => {
   assertThat(id === undefined || isUuid(id), operation, 'sinceRepeatId', 'a lowercase uuid');
 };
@@ -400,7 +404,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
         `SELECT EXISTS (
              SELECT 1 FROM commerce.reconciliation_items i
                LEFT JOIN commerce.provider_event_facts f ON f.provider_event_id = i.provider_event_id
-              WHERE i.resolved_by_user_id = $2 AND ${SINCE_REPEAT('i.updated_at', '$3')}
+              WHERE i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND ((i.payment_id = $1
                     AND (i.kind IN ('DISPUTE_OPENED', 'DISPUTE_CLOSED', 'DISPUTE_NOT_RECORDED')
                       OR (i.kind = 'PROVIDER_FACT_REFUSED' AND f.subject = 'DISPUTE')))
@@ -428,7 +432,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
                LEFT JOIN commerce.reconciliation_item_operations o ON o.operation_id = r.operation_id
                JOIN commerce.reconciliation_items i
                  ON i.id IN (r.reconciliation_item_id, o.reconciliation_item_id)
-              WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL AND i.resolved_by_user_id = $2 AND ${SINCE_REPEAT('i.updated_at', '$3')}
+              WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND i.kind IN ('PROVIDER_ANSWER_CONFLICT', 'CONFIRMATION_REQUIRED')
            ) OR EXISTS (
              SELECT 1 FROM commerce.provider_event_facts f
@@ -438,7 +442,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
                  ON s.provider_event_id = f.provider_event_id
                JOIN commerce.reconciliation_items i
                  ON i.id = coalesce(s.reconciliation_item_id, f.reconciliation_item_id)
-              WHERE i.kind = 'UNMATCHED_REFUND' AND i.resolved_by_user_id = $2 AND ${SINCE_REPEAT('i.updated_at', '$3')}
+              WHERE i.kind = 'UNMATCHED_REFUND' AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND ${UNPLACED_REFUND_REPORT}
                 AND EXISTS (
                   SELECT 1 FROM commerce.refunds held
@@ -458,7 +462,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
       const { rows } = await tx.query(
         `SELECT 1 FROM commerce.reconciliation_items i
            JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
-          WHERE o.operation_id = $1 AND i.resolved_by_user_id = $2 AND ${SINCE_REPEAT('i.updated_at', '$3')} LIMIT 1`,
+          WHERE o.operation_id = $1 AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')} LIMIT 1`,
         [operationId, userId, sinceRepeatId ?? null],
       );
       return rows.length > 0;
@@ -490,7 +494,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
              SELECT 1 FROM commerce.reconciliation_items i
-              WHERE i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.resolved_by_user_id = $2 AND ${SINCE_REPEAT('i.updated_at', '$3')}
+              WHERE i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND (i.payout_id = $1 OR EXISTS (
                   SELECT 1 FROM commerce.payout_release_intents r
                     LEFT JOIN commerce.reconciliation_item_operations o
@@ -1569,7 +1573,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
                 bool_or(i.status = 'RESOLVED') IS TRUE AS closed,
                 array_agg(DISTINCT i.resolved_by_user_id::text)
                   FILTER (WHERE i.status = 'RESOLVED'
-                    AND ${SINCE_REPEAT('i.updated_at', '$4')}) AS closed_by
+                    AND ${CLOSED_SINCE_REPEAT('$4')}) AS closed_by
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
            LEFT JOIN commerce.provider_event_fact_sweeps s

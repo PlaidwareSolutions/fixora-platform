@@ -2038,6 +2038,22 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           });
           expect(calls()).toBe(1);
         });
+
+        test('an item that an older version closed says no moment: it counts as closed after the press', async () => {
+          const { s } = await notTaken();
+          const item = await openItem(s);
+          await rows(
+            `UPDATE commerce.reconciliation_items SET status = 'RESOLVED', resolved_at = $2,
+                    resolved_by_user_id = $3 WHERE id = $1`,
+            [item.id, world.now, OTHER_STAFF],
+          );
+          const asked = await repeat(s.payout.id);
+          expect(await app.payoutCalls.advance(followUpOf(asked))).toMatchObject({
+            kind: 'RECONCILIATION',
+            resolved: true,
+          });
+          expect(calls()).toBe(1);
+        });
       });
 
       test('the person who released is refused, by the server and by the database', async () => {

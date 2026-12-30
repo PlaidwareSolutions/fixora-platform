@@ -27,3 +27,4 @@ From that version on, a stored payout report can name the account it came from a
 1. Before you go back, let the worker finish the payment reports that are waiting.
 2. While the older version runs, look at Stripe for payouts of that time before anybody sends a payout again.
 3. After you are on the new version again, resend the refused payout events from the Dashboard, within 15 days.
+4. An item closed while the older version ran has no moment of closing. Whoever closed it then counts as having judged after any request to send a payout again. If that is the person who released the payout, nobody can use "Send again" for it (G-COM-005-23).

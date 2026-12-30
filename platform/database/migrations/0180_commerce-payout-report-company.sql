@@ -7,8 +7,12 @@
 -- account the provider's signed event names. NULL: the account is not one Fixora holds, or the row is
 -- older than this column; such a report stops nothing. It never applies a report.
 --
--- Expand only: one nullable column and its index; no row is changed. The table stays append only. Only
--- SQL valid on PostgreSQL 16 and 18.
+-- The second part (G-COM-005-23): the moment a person closed an item, by the database's clock. `updated_at`
+-- has the start of that transaction, and other rules rely on it. Written once, with the closing. NULL: the
+-- item is open, or an older version closed it; such a closing counts as made after any request to repeat.
+--
+-- Expand only: two nullable columns, two checks and an index; no row is changed. The table of the
+-- reports stays append only. Only SQL valid on PostgreSQL 16 and 18.
 
 ALTER TABLE commerce.provider_event_facts
   ADD COLUMN payee_provider_reference_id uuid
@@ -23,3 +27,8 @@ CREATE INDEX provider_event_facts_payee_idx
   WHERE payee_provider_reference_id IS NOT NULL;
 
 COMMENT ON COLUMN commerce.provider_event_facts.payee_provider_reference_id IS 'CONFIDENTIAL: the company whose provider account sent a payout report, when Fixora holds that account; it never applies a report; never logged.';
+
+ALTER TABLE commerce.reconciliation_items
+  ADD COLUMN closed_at timestamptz,
+  ADD CONSTRAINT reconciliation_items_closed_at_check
+    CHECK (closed_at IS NULL OR status = 'RESOLVED');
