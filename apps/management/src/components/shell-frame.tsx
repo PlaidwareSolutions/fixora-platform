@@ -9,7 +9,7 @@ import { NAV_ICON, currentEntry } from '../lib/nav-icons';
 import { ShellContext, actionsAllowed } from '../lib/shell-context';
 import { NotForRealData } from './common/not-for-real-data';
 import { MainMenu } from './main-menu';
-import { SignOutButton } from '@fixora/staff-shell';
+import { SignOutButton, useFieldInPlace } from '@fixora/staff-shell';
 
 /**
  * The shell for a granted person (FIX-OPSW-001 D13; FIX-MGMT-001 D7, D9): skip link, header with the
@@ -67,6 +67,7 @@ export function ShellView({
 }) {
   const allowed = actionsAllowed({ offline, degraded });
   const path = usePathname();
+  useFieldInPlace();
   return (
     <div className="workspace">
       <a className="skip" href="#main">
