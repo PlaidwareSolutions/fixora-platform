@@ -41,7 +41,12 @@ import {
   openReconciliation,
   openUnlinkedItem,
 } from './advance.js';
-import { isAboutHold, isCaptureAttempt, itemsAbout } from './capture-attempts.js';
+import {
+  isAboutHold,
+  isCaptureAttempt,
+  itemsAbout,
+  releaseSaidCharged,
+} from './capture-attempts.js';
 import { differingCapture, showsDifference } from './capture-check.js';
 import {
   AWAITS_PERSON,
@@ -65,7 +70,6 @@ import {
   isHeldSaidCharged,
   readStandingOf,
   recordedChargeFor,
-  releaseSaidCharged,
 } from './false-charge.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
@@ -370,9 +374,11 @@ async function confirmFalseCharge(
   const { jobEnd } = input;
   const goesOn = jobEnd === 'RUNNING' || jobEnd === 'COMPLETED_FIRST';
   const requests = await runtime.intents.listIntentsForPayment(tx, payment.id);
-  // a charge or a raise that is still on its way settles first, as for the read itself
-  const moves = (request: ProviderCallIntent): boolean =>
-    request.providerOperation === 'capture' || request.providerOperation === 'adjustAuthorization';
+  // a charge, a raise or a new hold that is still on its way settles first, as for the read itself
+  const moves = ({ providerOperation }: ProviderCallIntent): boolean =>
+    providerOperation === 'capture' ||
+    providerOperation === 'adjustAuthorization' ||
+    providerOperation === 'replaceAuthorization';
   if (requests.some((request) => moves(request) && request.resolution === null)) {
     throw notApplicable('OPEN');
   }
@@ -897,7 +903,7 @@ async function recordedEventOf(
 
 /**
  * `SEND_AGAIN` (FIX-COM-005 box 2; G-COM-002-16, G-COM-002-29): only a request that is still open and that the
- * provider did not take, or was never asked for. Never a first hold: Fixora keeps no card details. A refund
+ * provider did not take, or was never asked for. Never a first hold, or one on another card: Fixora keeps no card details. A refund
  * also never while a dispute of the payment waits for a person, and never by the person who dealt with one: a
  * real dispute gives the same money back at the bank, so two people must have looked. The claim asks
  * everything again before it sends.
@@ -912,6 +918,7 @@ async function requireRequestToSend(
   const call = await readPaymentCallStanding(tx, intent.operationId);
   if (
     intent.providerOperation === 'authorize' ||
+    intent.enteredAnew ||
     intent.resolution !== null ||
     (call !== undefined && call.ownAnswer !== 'NOT_APPLIED')
   ) {

@@ -5,11 +5,12 @@ import { readPaymentCallStanding } from '@fixora/platform-payments';
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import {
   type ReleaseStanding,
+  latestHold,
   requestAuthorizationRelease,
 } from '../../domain/state-machines/payment-operations.js';
 import type { ApprovedScopeView, CommerceEventActor } from '../ports/ports.js';
 import { WORK_ORDER_STATES_WORK_COMPLETED } from './assignment-standing.js';
-import { isCaptureAttempt } from './capture-attempts.js';
+import { isCaptureAttempt, isReplacedHoldRelease } from './capture-attempts.js';
 import { requestInTheWay } from './earlier-requests.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import {
@@ -127,7 +128,8 @@ export async function readReleaseStanding(
   for (const intent of intents) {
     if (
       intent.providerOperation !== 'authorize' &&
-      intent.providerOperation !== 'adjustAuthorization'
+      intent.providerOperation !== 'adjustAuthorization' &&
+      intent.providerOperation !== 'replaceAuthorization'
     ) {
       continue;
     }
@@ -216,6 +218,14 @@ export async function requireReleaseStillSafe(
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (intent?.providerOperation !== 'releaseAuthorization') return;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (isReplacedHoldRelease(intent)) {
+    // RH-13: nothing about the job or its charge holds it back, but the hold that counts is never freed so
+    const latest = latestHold(await runtime.payments.listAuthorizations(tx, intent.paymentId));
+    if (latest === undefined || latest.id === intent.paymentAuthorizationId) {
+      throw new ReleaseBlocked(false);
+    }
+    return;
+  }
   if (payment?.state !== 'VOID_PENDING') throw new ReleaseBlocked(false);
   const standing = await readReleaseStanding(runtime, tx, payment);
   if (!standing.chargeRuledOut || standing.earlierRequestUndecided) {

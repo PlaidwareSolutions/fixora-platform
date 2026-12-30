@@ -254,6 +254,10 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       operation: 'adjustAuthorization',
       input: { ...ask, authorizationReference: ref },
     }),
+    replaceAuthorization: (ask) => ({
+      operation: 'replaceAuthorization',
+      input: { ...ask, replacedAuthorizationReference: ref, customerReference: ref },
+    }),
     releaseAuthorization: (ask) => ({
       operation: 'releaseAuthorization',
       input: { ...ask, authorizationReference: ref },

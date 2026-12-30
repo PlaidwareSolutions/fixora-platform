@@ -52,7 +52,7 @@ import {
  * its cases; and the first case compares the table with the methods the provider's objects really
  * have, so it does not pass without them either.
  */
-type MethodsOf<Port> = Exclude<keyof Port, 'provider'>;
+type MethodsOf<T> = Exclude<keyof T, 'provider' | 'raisesHolds'>;
 export type PortMethod = MethodsOf<PaymentGateway> | MethodsOf<MarketplacePayoutProvider>;
 
 /** What a provider can be made to do. `ANSWERED`: the call has one good answer and no status. */
@@ -101,6 +101,8 @@ export interface PortSuiteHost {
     readonly customer: string;
     readonly paymentMethod: string;
     readonly authorization: string;
+    /** The hold that a replacement of `authorization` makes: another object. */
+    readonly replacement: string;
     readonly capture: string;
     readonly refund: string;
     readonly payout: string;
@@ -115,6 +117,7 @@ const USD = (minor: bigint): Money => money(minor, 'USD');
 export const PORT_SUITE_AMOUNTS = Object.freeze({
   authorize: USD(12_550n),
   adjustAuthorization: USD(15_000n),
+  replaceAuthorization: USD(15_000n),
   releaseAuthorization: USD(15_000n),
   capture: USD(14_000n),
   platformFee: USD(2_100n),
@@ -133,7 +136,7 @@ const CONTEXT: ProviderCallContext = Object.freeze({
 
 type References = PortSuiteHost['references'];
 /** Which reference a money answer or a status read must name. */
-type Acted = 'authorization' | 'capture' | 'refund' | 'payout';
+type Acted = 'authorization' | 'replacement' | 'capture' | 'refund' | 'payout';
 interface MethodCases {
   readonly call: (
     ports: PortUnderTest,
@@ -344,6 +347,19 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
       ),
     answers: moneyAnswers(AMOUNTS.adjustAuthorization, 'authorization'),
   },
+  replaceAuthorization: {
+    call: ({ gateway }, { authorization, customer }, id) =>
+      gateway.replaceAuthorization(
+        {
+          ...id,
+          replacedAuthorizationReference: authorization,
+          customerReference: customer,
+          amount: AMOUNTS.replaceAuthorization,
+        },
+        CONTEXT,
+      ),
+    answers: moneyAnswers(AMOUNTS.replaceAuthorization, 'replacement'),
+  },
   releaseAuthorization: {
     call: ({ gateway }, { authorization }, id) =>
       gateway.releaseAuthorization(
@@ -437,7 +453,10 @@ const FAILURES: readonly ProviderFailureCode[] = Object.freeze([
   'PROVIDER_INVALID_RESPONSE',
 ]);
 
-const methodsOf = (port: object): string[] => Object.keys(port).filter((key) => key !== 'provider');
+const methodsOf = (port: object): string[] =>
+  Object.entries(port)
+    .filter(([, value]) => typeof value === 'function')
+    .map(([key]) => key);
 
 /** The suite for one provider: a name and a check for each case. */
 export function paymentPortSuite(

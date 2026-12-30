@@ -32,10 +32,14 @@ import {
   completeRefund,
   confirmAuthorization,
   confirmAuthorizationAdjustment,
+  confirmAuthorizationReplacement,
   confirmCapture,
+  confirmReplacedHoldRelease,
+  isHoldLapsed,
   latestHold,
   openDispute,
   prepareAuthorizationAdjustment,
+  prepareAuthorizationReplacement,
   preparePayment,
   prepareRefund,
   requestAuthorization,
@@ -264,6 +268,144 @@ describe('D-7: the hold rises when extra work is approved (OD-W6-03)', () => {
         ),
       ),
     ).toEqual({ code: 'TypeError' });
+  });
+});
+
+describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is held', () => {
+  const HELD_1 = { ...authorization(1), providerReference: 'pi_TEST_1' };
+  const HELD_2 = { ...authorization(2, PRICE_2), providerReference: 'pi_TEST_2' };
+  const soon = new Date(HELD_1.authorizedAt.getTime() + 60_000);
+  const lapsed = new Date(HELD_1.authorizedAt.getTime() + HOLD_VALIDITY_MS);
+  const ask = (overrides: Record<string, unknown> = {}) =>
+    prepareAuthorizationReplacement(payment('AUTHORIZED'), {
+      actor: PAYER,
+      authorizations: [HELD_1],
+      approvedPrice: PRICE_2,
+      now: soon,
+      ...overrides,
+    });
+  const confirm = (fact: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) =>
+    confirmAuthorizationReplacement(payment('AUTHORIZED'), {
+      askedUnder: OPERATION_ID,
+      appliedAt: APPLIED_AT,
+      authorizations: [HELD_1],
+      approvedPrice: PRICE_2,
+      replacedAuthorizationId: AUTH_1,
+      fact: confirmed({
+        subject: 'AUTHORIZATION_REPLACEMENT',
+        amount: PRICE_2.amount,
+        providerReference: 'pi_TEST_2',
+        ...fact,
+      }),
+      ...overrides,
+    });
+  const free = (fact: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) => {
+    confirmReplacedHoldRelease(payment('AUTHORIZED'), {
+      askedUnder: OPERATION_ID,
+      authorizations: [HELD_1, HELD_2],
+      replacedAuthorizationId: AUTH_1,
+      fact: confirmed({
+        subject: 'AUTHORIZATION_RELEASE',
+        amount: PRICE_1.amount,
+        providerReference: 'pi_TEST_1',
+        ...fact,
+      }),
+      ...overrides,
+    });
+  };
+
+  test('the higher approved price is asked for; the payment stays on the hold it has', () => {
+    const asked = ask();
+    expect(asked).toMatchObject({ hold: PRICE_2, replaced: { id: AUTH_1 }, transitions: [] });
+    expect(asked.change).toMatchObject({ from: 'AUTHORIZED', state: 'AUTHORIZED' });
+  });
+
+  test('the same price only once the provider keeps the earlier hold no longer', () => {
+    const same = { approvedPrice: PRICE_1 };
+    const held = { precondition: 'SCOPE_VERSION_ALREADY_HELD' };
+    expect(refusal(() => ask(same))).toMatchObject({ details: held });
+    expect(refusal(() => ask({ ...same, now: new Date(lapsed.getTime() - 1) }))).toMatchObject({
+      details: held,
+    });
+    expect(ask({ ...same, now: lapsed }).hold).toEqual(PRICE_1);
+  });
+
+  test('a lower price is never asked for, also when the hold ran out (OD-COM-003-02)', () => {
+    for (const now of [soon, lapsed]) {
+      expect(
+        refusal(() => ask({ now, approvedPrice: { scopeVersionId: V3, amount: usd(9_999n) } })),
+      ).toMatchObject({ details: { rule: 'HOLD_NOT_RAISED' } });
+    }
+  });
+
+  test('only the payer asks', () => {
+    expect(refusal(() => ask({ actor: STAFF }))).toEqual({ code: 'COMMERCE_ACTOR_NOT_PERMITTED' });
+  });
+
+  test('confirmed: the next hold row, and the hold that is freed for it', () => {
+    expect(applied(confirm())).toMatchObject({
+      authorization: { ...PRICE_2, providerReference: 'pi_TEST_2' },
+      replaced: { id: AUTH_1 },
+      transitions: [],
+      change: { state: 'AUTHORIZED' },
+    });
+    expect(confirm({}, { authorizations: [HELD_1, HELD_2] })).toEqual({
+      outcome: 'ALREADY_APPLIED',
+    });
+  });
+
+  test('the new hold is another object at the provider, or nothing is recorded', () => {
+    expect(refusal(() => confirm({ providerReference: 'pi_TEST_1' }))).toMatchObject({
+      details: { precondition: 'PROVIDER_REFERENCE_MISMATCH' },
+    });
+  });
+
+  test('a fact about a raise, or of another amount, does not confirm it', () => {
+    expect(refusal(() => confirm({ subject: 'AUTHORIZATION_ADJUSTMENT' }))).toMatchObject({
+      code: 'COMMERCE_PROVIDER_FACT_REQUIRED',
+    });
+    expect(refusal(() => confirm({ amount: PRICE_1.amount }))).not.toBeUndefined();
+  });
+
+  test('the hold that was to be replaced must still be the latest one', () => {
+    expect(refusal(() => confirm({}, { replacedAuthorizationId: AUTH_2 }))).toMatchObject({
+      details: { precondition: 'HOLD_NOT_CURRENT' },
+    });
+  });
+
+  test('freed: the replaced hold, whole, and never the one that counts', () => {
+    expect(() => {
+      free();
+    }).not.toThrow();
+    expect(
+      refusal(() => {
+        free({ amount: usd(1n) });
+      }),
+    ).not.toBeUndefined();
+    expect(
+      refusal(() => {
+        free({ providerReference: 'pi_TEST_2' });
+      }),
+    ).toMatchObject({
+      details: { precondition: 'PROVIDER_REFERENCE_MISMATCH' },
+    });
+    expect(
+      refusal(() => {
+        free(
+          { amount: PRICE_2.amount, providerReference: 'pi_TEST_2' },
+          { replacedAuthorizationId: AUTH_2 },
+        );
+      }),
+    ).toMatchObject({ details: { precondition: 'HOLD_NOT_CURRENT' } });
+  });
+
+  test('the new hold starts its own time; a raise does not', () => {
+    const later = new Date(lapsed.getTime() - 60_000);
+    const second = { ...HELD_2, authorizedAt: later };
+    expect(isHoldLapsed([HELD_1, second], lapsed)).toBe(false);
+    expect(isHoldLapsed([HELD_1, { ...second, providerReference: 'pi_TEST_1' }], lapsed)).toBe(
+      true,
+    );
   });
 });
 

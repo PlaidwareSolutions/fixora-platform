@@ -19,7 +19,7 @@ import {
 import { applyRate, basisPoints } from '@fixora/money';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication, PaymentCommandData } from '../../contracts/application.js';
+import type { PaymentCommandData } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
@@ -35,6 +35,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**

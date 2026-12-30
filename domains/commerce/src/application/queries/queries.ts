@@ -1,7 +1,7 @@
 import { AppError } from '@fixora/platform-errors';
 
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
-import { holdRaiseOf } from '../commands/hold-raise.js';
+import { holdOfferOf } from '../commands/hold-raise.js';
 import {
   type CommerceRuntime,
   approvedScopeOf,
@@ -93,6 +93,14 @@ export async function getPaymentStatus(
       .filter((p) => !p.besideLive)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
     const main = own.find((p) => p.state !== 'AUTH_FAILED') ?? own[0];
+    const offer =
+      main === undefined
+        ? null
+        : await holdOfferOf(runtime, tx, {
+            payment: main,
+            actor: { type: 'user', userId: viewer.userId },
+          });
+    const newHold = offer?.replacement ?? null;
     return Object.freeze({
       work_order_id: id,
       charged_beside: Object.freeze(payments.filter((p) => p.besideLive).map((p) => p.id)),
@@ -105,10 +113,15 @@ export async function getPaymentStatus(
               version: main.version,
               state_changed_at: main.stateChangedAt.toISOString(),
               // FIX-HO-013 H-5: the rules of `AdjustAuthorization`, as a statement
-              hold_raise: await holdRaiseOf(runtime, tx, {
-                payment: main,
-                actor: { type: 'user', userId: viewer.userId },
-              }),
+              hold_raise: offer?.raise ?? null,
+              hold_replacement:
+                newHold === null
+                  ? null
+                  : Object.freeze({
+                      reason: newHold.reason,
+                      standing: newHold.standing,
+                      both_holds_may_show: newHold.bothHoldsMayShow,
+                    }),
             }),
     });
   });

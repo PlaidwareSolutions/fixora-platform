@@ -60,10 +60,10 @@ describe('the port suite in test mode', () => {
     expect(record.status).toBe('INCOMPLETE');
     expect(code).toBe(0);
     const { stripe = 0, line = 0, altered = 0, spoiled = 0, table = 0 } = record.passed;
-    expect(record.passed).toEqual({ stripe: 55, line: 26, altered: 26, spoiled: 9, table: 1 });
+    expect(record.passed).toEqual({ stripe: 58, line: 27, altered: 29, spoiled: 10, table: 1 });
     expect(stripe + line + altered + spoiled + table + record.notReached.length).toBe(record.cases);
-    // 54 answers and 4 failures of each of the 17 methods, and the table itself
-    expect(record.cases).toBe(123);
+    // 58 answers and 4 failures of each of the 18 methods, and the table itself
+    expect(record.cases).toBe(131);
   });
 
   test('prints no id, key, address or message', async () => {
@@ -108,6 +108,21 @@ describe('the port suite in test mode', () => {
     const made = (name: string) => record.results.find((one) => one.case === name)?.madeBy;
     expect(made('authorize: SUCCEEDED')).toBe('STRIPE');
     expect(made('authorize: DECLINED')).toBe('STRIPE');
+    // a new hold in place of an earlier one: the card is read first, then the hold is asked for
+    expect(made('replaceAuthorization: SUCCEEDED')).toBe('STRIPE');
+    expect(made('replaceAuthorization: DECLINED')).toBe('STRIPE');
+    expect(made('replaceAuthorization: PENDING')).toBe('ALTERED');
+    expect(made('replaceAuthorization: OTHER_AMOUNT')).toBe('ALTERED');
+    const asked = (outcome: string) =>
+      record.results.find((one) => one.case === `replaceAuthorization: ${outcome}`)?.stripe;
+    expect(asked('SUCCEEDED')).toEqual([
+      '200 payment_intent requires_capture',
+      '200 payment_intent requires_capture',
+    ]);
+    expect(asked('DECLINED')).toEqual([
+      '200 payment_intent requires_confirmation',
+      '402 card_error card_declined',
+    ]);
     expect(made('refund: PROVIDER_OUTCOME_UNKNOWN')).toBe('STRIPE');
     expect(made('getPayeeStatus: PROVIDER_OUTCOME_UNKNOWN')).toBe('LINE');
     for (const { case: name, madeBy } of record.results) {
@@ -135,10 +150,15 @@ describe('the port suite in test mode', () => {
   test('a refusal we caused with an unknown field is told as such, and is not Stripe finding a fault', async () => {
     const { record } = await run();
     const spoiled = record.results.filter((one) => one.madeBy === 'SPOILED');
-    expect(spoiled).toHaveLength(9);
+    expect(spoiled).toHaveLength(10);
     for (const one of spoiled) {
       expect(one.case).toContain('PROVIDER_REJECTED');
-      expect(one.stripe).toEqual(['400 invalid_request_error parameter_unknown']);
+      const refused = '400 invalid_request_error parameter_unknown';
+      // the earlier hold is read untouched; only the request for the new one is spoiled
+      const readBefore = one.case.startsWith('replaceAuthorization')
+        ? ['200 payment_intent requires_capture']
+        : [];
+      expect(one.stripe).toEqual([...readBefore, refused]);
     }
   });
 
