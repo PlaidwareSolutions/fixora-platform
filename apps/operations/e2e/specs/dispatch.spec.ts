@@ -1447,7 +1447,7 @@ test('a try whose answer was lost is written once and shown; the next real one o
   // the page read again shows it: said, and nothing stays chosen that would ask for this one again
   await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(1, { timeout: 30_000 });
   await decided(page, 'The answer to your request was lost.');
-  await decided(page, 'shows this try: Phone call. Not reached.');
+  await decided(page, 'shows a try like yours: Phone call. Not reached.');
   await expect(refusal(page)).toHaveCount(0);
   await expect(scope.getByLabel('How you tried')).toHaveValue('');
   await expect(scope.getByLabel('What came of it')).toHaveValue('');
@@ -1526,6 +1526,43 @@ test('the question refused: a colleague asked first, and words nobody approved y
   noViolations(ds);
 });
 
+test('a try that never reached the server, and a colleague’s like it: the page does not call it this person’s, and theirs can be recorded', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  const { stubs } = await enter(page, ds, workbench(1));
+  let lose = true;
+  const keys: (string | undefined)[] = [];
+  stubs.handler = (request) => {
+    if (!request.path.endsWith('/homeowner-contacts')) return ds.handler(request);
+    keys.push(request.headers['idempotency-key']);
+    if (!lose) return ds.handler(request);
+    const record = ds.find(requestId(1));
+    if (record?.contacts.length === 0)
+      record.contacts.push({
+        channel: 'PHONE',
+        outcome: 'NOT_REACHED',
+        recorded_at: '2026-11-20T11:58:00.000Z',
+      });
+    return { status: 500, body: { error: { code: 'INTERNAL_UNEXPECTED', message: 'x' } } };
+  };
+  await panel(page, 'record-contact').getByLabel('How you tried').selectOption('PHONE');
+  await panel(page, 'record-contact').getByLabel('What came of it').selectOption('NOT_REACHED');
+  await confirm(page, 'record-contact');
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(1, { timeout: 30_000 });
+  await decided(page, 'shows a try like yours: Phone call. Not reached.');
+  await decided(page, 'If it is not yours, record yours again.');
+  lose = false;
+  await recordTry(page, 'Phone call', 'Not reached');
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(2);
+  expect(ds.find(requestId(1))?.contacts).toHaveLength(2);
+  // another try, not the lost one again
+  expect(new Set(keys).size).toBe(2);
+  noViolations(ds);
+});
+
 test('a try that never reached the server: it stays chosen, and is sent again under the same key', async ({
   page,
 }) => {
@@ -1599,7 +1636,7 @@ for (const [id, answer] of [
     await page.waitForTimeout(100);
     const before = await top();
     if (answer === 'refused') await expect(refusal(page)).toBeVisible();
-    else await decided(page, answer === 'done' ? 'Recorded: Phone call' : 'shows this try');
+    else await decided(page, answer === 'done' ? 'Recorded: Phone call' : 'shows a try like yours');
     if (answer !== 'refused')
       await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(2);
     await page.waitForTimeout(300);

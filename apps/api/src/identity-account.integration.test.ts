@@ -434,7 +434,7 @@ describe('FIX-ID-002 account and self-service commands through the API', () => {
     ).toBe(1);
   });
 
-  test('AC-06: each of the five consents is granted and withdrawn on its own; GET /me/consents and the facade reflect each change at once; a repeat grant adds no record', async () => {
+  test('AC-06: each of the five first consents is granted and withdrawn on its own; GET /me/consents and the facade reflect each change at once; a repeat grant adds no record', async () => {
     const account = await activeUser(a());
     allow(self(account));
     const facade = createCustomerIdentityFacade({ database: a().database });
@@ -460,7 +460,8 @@ describe('FIX-ID-002 account and self-service commands through the API', () => {
         ]),
       );
     const expected: Record<string, string> = Object.fromEntries(
-      CONSENT_TYPES.map((type) => [type, 'NOT_GRANTED']),
+      // voice_input is not offered here (FIX-ID-010); `voice-input-consent.integration.test.ts`
+      [...CONSENT_TYPES, 'voice_input'].map((type) => [type, 'NOT_GRANTED']),
     );
     expect(await readApi()).toEqual(expected);
     for (const type of CONSENT_TYPES) {

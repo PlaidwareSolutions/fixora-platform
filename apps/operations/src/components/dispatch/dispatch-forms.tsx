@@ -479,8 +479,9 @@ function RecordContactDecision({
     chosen === undefined
       ? ''
       : `${contactLabel(CONTACT_CHANNELS, chosen.channel)}. ${contactLabel(CONTACT_OUTCOMES, chosen.outcome)}.`;
-  // The answer was lost, and the page read again shows the try: it is over. With the choices and the
-  // key kept, the next real try with the same way and outcome would be answered as this one.
+  // The answer was lost, and the page read again shows a try like it: it is over. With the choices and
+  // the key kept, the next real try with the same way and outcome would be answered as this one. The
+  // server does not say who recorded a try, so it can also be a colleague's: the person is told to look.
   const before = deps.drafts.get(lost);
   const landed =
     before !== undefined &&
@@ -496,7 +497,7 @@ function RecordContactDecision({
     setOutcome('');
     onNotice(undefined);
     onDone(
-      `The answer to your request was lost. The page was read again and shows this try: ${said} ${AFTER_TRY[chosen.outcome]}`,
+      `The answer to your request was lost. The page was read again and shows a try like yours: ${said} Look at its time. If it is not yours, record yours again. ${AFTER_TRY[chosen.outcome]}`,
     );
     // once for each time it is seen: what it does ends it
     // eslint-disable-next-line react-hooks/exhaustive-deps
