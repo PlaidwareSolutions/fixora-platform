@@ -740,12 +740,44 @@ export async function seenUnpaid(tx: Transaction, paymentId: string): Promise<vo
   );
   await tx.query(
     `INSERT INTO commerce.refund_checks
-       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)
+       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at,
+        started_no)
      SELECT gen_random_uuid(), i.payment_id, i.operation_id, $2, true, 'AS_RECORDED',
-            clock_timestamp() + interval '5 milliseconds'
+            clock_timestamp() + interval '5 milliseconds', nextval('platform.event_order_seq')
        FROM commerce.provider_call_intents i JOIN commerce.refunds r ON r.id = i.refund_id
       WHERE i.payment_id = $1 AND r.status <> 'COMPLETED'`,
     [paymentId, CHECKER],
   );
 }
 const CHECKER = randomUUID();
+
+/**
+ * The state after the database's clock was set back (G-COM-005-39): everything kept about the payment so far has
+ * a database time an hour ahead of now. Only the calls and their answers keep theirs, because time windows are measured on
+ * them.
+ */
+export async function clockWasAhead(tx: Transaction, paymentId: string): Promise<void> {
+  // many of these rows can never be changed; only a test puts their triggers aside
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const { rows } = await tx.query<{ readonly name: string; readonly times: string[] }>(
+    `SELECT t.table_name AS name, array_agg(t.column_name::text) AS times
+       FROM information_schema.columns t
+       JOIN information_schema.columns p USING (table_schema, table_name)
+      WHERE t.table_schema = 'commerce'
+        AND t.column_name IN ('created_at', 'updated_at', 'started_at', 'read_at', 'closed_at')
+        AND p.column_name = 'payment_id' GROUP BY t.table_name`,
+  );
+  const ahead = (times: readonly string[]) =>
+    times.map((time) => `${time} = ${time} + interval '1 hour'`).join(', ');
+  for (const { name, times } of rows) {
+    await tx.query(`UPDATE commerce.${name} SET ${ahead(times)} WHERE payment_id = $1`, [
+      paymentId,
+    ]);
+  }
+  await tx.query(
+    `UPDATE platform.payment_closed_call_reads SET ${ahead(['started_at'])} WHERE operation_id IN
+       (SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1)`,
+    [paymentId],
+  );
+  await tx.query('SET LOCAL session_replication_role = DEFAULT');
+}

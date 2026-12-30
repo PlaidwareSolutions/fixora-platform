@@ -74,7 +74,7 @@ export async function isHoldEverSaidCharged(
   said: SaidOfHolds,
 ): Promise<boolean> {
   if (await isHoldSaidCharged(runtime, tx, payment, hold, holds, said)) return true;
-  const since = await reportsCountFrom(runtime, tx, payment.id, hold.requests);
+  const since = (await reportsCountFrom(runtime, tx, payment.id, hold.requests))?.order ?? null;
   const { attempts, namedOnly = false } = said;
   return isOwnHoldSaidChargedByOther(runtime, tx, attempts, [hold.reference], since, namedOnly);
 }

@@ -30,6 +30,7 @@ import {
   type World,
   OTHER_STAFF,
   STAFF,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -704,6 +705,24 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     await late;
     expect(await refusal(of, () => confirm(of))).toBe('REPORT_DISAGREES');
   });
+
+  test.each([
+    ['without a reference', { reference: null }],
+    ['that names no request', { reference: 'pi_third', stray: true }],
+  ] as const)(
+    'G-COM-005-39: the clock is set back after the read, and then a hold %s is reported: it refuses the confirmation until a newer read',
+    async (_name, told) => {
+      const of = await twoHolds();
+      await age(of);
+      const old = await look(of, bothGone(of));
+      expect(old).toMatchObject({ nothing_taken: true });
+      await inTx((tx) => clockWasAhead(tx, of.id));
+      await report(of, told);
+      expect(await refusal(of, () => confirm(of))).toBe('REPORT_DISAGREES');
+      const next = await look(of, bothGone(of));
+      expect(next?.id).not.toBe(old?.id);
+    },
+  );
 
   describe('the answer is lost, and only a hold that names no request was reported', () => {
     const strayAfterLoss = async () => {

@@ -915,3 +915,32 @@ Tier HIGH, test money only. **The defect:** when the provider refused to raise a
 | RC-4 | A raise that never arrived says nothing about the card: it is raised again | `isAnsweredNo` | "a raise that never arrived says nothing about the card ..." |
 
 **Both parts of 2026-12-30 broken by hand, one at a time, each caught and restored (9).** Beside a dispute: two people cannot record it; the provider's answer alone records it; one person is enough; the whole charge in one step is recorded; a refund that failed later cannot be taken back. The raise: one that never arrived counts as refused; the two cards change places; a refused raise is offered again; the first request counts and not the last (caught only after a step was added to the test).
+
+# What came first is counted, not timed (G-COM-005-39, 2026-12-30, its own pull request)
+
+Tier HIGH, test money only. Recommended option taken under the part-owner's standing instruction. **The defect:** whether a report of the provider is newer than a check that people asked for was decided by two times of the database. A clock that is set back can turn that order around. **The rule now:** one counter of the database, `platform.event_order_seq`, numbers what is compared, and the numbers are compared. The times stay in the rows, for display and for time windows. No state, command, event, permission or amount changes.
+
+| # | Rule | Held by | Proven in |
+| --- | --- | --- | --- |
+| EO-1 | A check takes its number before the provider is asked. A report, an answer, a confirmation, a request and an item take theirs when they are written, where the time was taken before | `startAsking`, `providerAskStart`; the column defaults of migrations `0190` and `0191` | RC, RF, RD, NT, EH, WH, RH, DF and PC, the tests named G-COM-005-39 |
+| EO-2 | A counter orders the moment the number is taken, not the commit. Two transactions may commit the other way round. A report counts as answered by a check only if the check provably began after the report was stored; then the provider was asked after it had reported. In every other case, a tie included, the check is needed again | `beganAfter` and every comparison of two orders | RC "numbers and commits cross ...", "and the other way round ...", "a look that began at the very moment the other one was kept does not count" |
+| EO-3 | No connection keeps numbers for itself (`CACHE 1`). A gap means nothing | Migration `0190` | RC "no session keeps numbers for itself ..." |
+| EO-4 | A row without a number is older than every row that has one. This is so because a column is added first and gets its default after that, under the table's lock: no row that was there is numbered, and every later one is, also one that an instance of the version before writes. The START of a check has no default. An instance of the version before writes none, so its check counts as older than everything numbered and is asked for again. Among themselves, rows without a number keep the order of their times | `eventOrderSql`; both migrations | RC "a check whose start has no number ...", "a report without a number ..."; PC "reads from before the counter ..." |
+| EO-5 | Where a closing must come after the news it closes, both must say so, the time and the number | `holdNewsAfterTheEnd`, `refundNewsSinceAsked` | RD "the clock is set back before the alert is closed ..."; EH, all |
+
+**After a restore.** The counter is part of the database, so a backup, also one brought back to a point in time, restores it together with the rows, and it is never behind them. What was written after that point is gone, reports and checks alike, and its numbers are given out again; no row that is left has one of them. A report that was lost this way does not count until the provider sends it again or a person asks the provider: the same as before this change. Whoever copies only the rows into another database must set the counter above the highest number first.
+
+**Clocks that stay, by area.** A time still answers "how long ago", and for some comparisons it still answers "before or after":
+
+- time windows: how long a request can still be answered, how long it may be repeated, and how long the provider's lists may lag behind (five minutes). After a clock was set back such a wait can last longer by that much; it does not end early because of it;
+- disputes: a report beside a check, where the number of known reports is compared as well;
+- what covers a refund that is owed, and which of a payment's requests an item is about;
+- a payout: the judgement of its releaser against the press of another person (G-COM-005-23), and a report of a payout that names nobody;
+- a transaction that is itself under way at the moment the clock is set back;
+- the clock of the application, which dates what people do. It orders no report.
+
+Those that order two things are left for the lead to judge before live keys.
+
+**Broken by hand:** with every order made from the time again, 13 of the 21 Commerce tests named G-COM-005-39 fail and all 3 in the payment record. The other eight hold for another reason as well (a second rule refuses, or they are about the counter itself).
+
+RC = `refund-checks`, RF = `refund-failed`, RD = `refund-duplicates`, NT = `not-taken`, EH = `every-hold`, WH = `wrong-hold`, RH = `replacement-hold`, DF = `dispute-facts`, PC = `calls` in `platform/payments`, each `.integration.test.ts`.

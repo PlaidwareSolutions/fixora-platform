@@ -1,5 +1,6 @@
 import type { CurrencyCode, Money, Rate } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
+import type { EventOrder } from '@fixora/platform-payments';
 
 import type {
   DisputeCheckFinding,
@@ -270,6 +271,7 @@ export interface RefundTakeBack {
   readonly takenBackAt: Date;
   /** When the provider was asked: what it reported before says no longer that the refund was paid. */
   readonly readAt: Date;
+  readonly readOrder: EventOrder;
 }
 
 export interface Dispute {
@@ -332,6 +334,8 @@ export interface DisputeCheck {
 }
 
 export interface NewDisputeCheck extends DisputeCheck {
+  /** The order of `startedAt` (G-COM-005-39): it says which check of the payment is the latest. */
+  readonly startedOrder: EventOrder;
   readonly paymentId: string;
   readonly askedByUserId: string;
 }
@@ -346,8 +350,11 @@ export interface RefundCheck {
   readonly refundsShown: RefundsShown;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
+  /** What came first, whatever the clock says (G-COM-005-39). */
+  readonly startedOrder: EventOrder;
   /** Fixora's time (database clock) when the answer was kept. */
   readonly keptAt: Date;
+  readonly keptOrder: EventOrder;
   readonly readByUserId: string;
   readonly operationId: string;
 }
@@ -359,7 +366,7 @@ export interface RefundCheck {
  */
 export type RefundsShown = 'AS_RECORDED' | 'DIFFERENT' | 'NOT_WHOLE';
 
-export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
+export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt' | 'keptOrder'> {
   /** `null`: only the list was read, for a refund that is recorded as paid. */
   readonly providerReadId: string | null;
   readonly paymentId: string;
@@ -380,6 +387,8 @@ export interface NotTakenCheck {
   readonly holdGone: boolean;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
+  /** What came first, whatever the clock says (G-COM-005-39). */
+  readonly startedOrder: EventOrder;
   readonly readByUserId: string;
   /**
    * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15).
@@ -711,6 +720,9 @@ export interface ReconciliationItem {
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  readonly openedOrder: EventOrder;
+  /** `null` while it is open. */
+  readonly closedOrder: EventOrder | null;
 }
 
 /**
@@ -1067,6 +1079,8 @@ export interface RequestReport {
   readonly providerReference: string | null;
   readonly amount: Money | null;
   readonly storedAt: Date;
+  /** What came first, whatever the clock says (G-COM-005-39). */
+  readonly storedOrder: EventOrder;
 }
 
 export interface ProviderEventRepository {
@@ -1114,11 +1128,11 @@ export interface ProviderEventRepository {
    * people confirmed that this request took nothing; before that none.
    */
   refundsSetAside(tx: Transaction, operationId: string): Promise<readonly string[]>;
-  /** When the provider last reported this very refund as failed (the database's clock); `null`: never. */
-  latestRefundDeclineAt(
+  /** The order of the provider's last report that this very refund failed; `null`: never. */
+  latestRefundDecline(
     tx: Transaction,
     input: { readonly provider: string; readonly providerReference: string },
-  ): Promise<Date | null>;
+  ): Promise<EventOrder | null>;
   /**
    * The same reports, without those that were applied: whether one waits for the sweep or for a person,
    * and when a person last closed the item of one (the database's clock).
@@ -1126,7 +1140,11 @@ export interface ProviderEventRepository {
   refundReportStanding(
     tx: Transaction,
     input: { readonly operationId: string; readonly references: readonly string[] },
-  ): Promise<{ readonly unsettled: boolean; readonly settledAt: Date | null }>;
+  ): Promise<{
+    readonly unsettled: boolean;
+    readonly settledAt: Date | null;
+    readonly settledOrder: EventOrder | null;
+  }>;
   /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
@@ -1150,8 +1168,8 @@ export interface ProviderEventRepository {
       readonly holdReferences: readonly string[];
       /** The other holds of the payment: a report that names one of them is about that one (ADR-0023 RH-14). */
       readonly otherHolds: readonly string[];
-      /** Only reports recorded from this moment on (the database's clock); null: every report. */
-      readonly since: Date | null;
+      /** Only reports recorded from this order on (G-COM-005-39); null: every report. */
+      readonly since: EventOrder | null;
     },
   ): Promise<boolean>;
   /**
@@ -1163,7 +1181,7 @@ export interface ProviderEventRepository {
     input: { readonly provider: string; readonly references: readonly string[] },
   ): Promise<boolean>;
   /** G-COM-002-2: whether any provider report about this call is recorded (`since` then), joined to it or still held. */
-  hasReportOfCall(tx: Transaction, operationId: string, since?: Date): Promise<boolean>;
+  hasReportOfCall(tx: Transaction, operationId: string, since?: EventOrder): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,
@@ -1251,8 +1269,8 @@ export interface ProviderEventRepository {
    * Fixora's is known for, and that no person has dealt with.
    */
   hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
-  /** When the newest report of such a refund was recorded, whoever dealt with it; `null` when none was. */
-  latestUnplacedRefundReportAt(tx: Transaction, provider: string): Promise<Date | null>;
+  /** The order of the newest report of such a refund, whoever dealt with it; `null` when there is none. */
+  latestUnplacedRefundReport(tx: Transaction, provider: string): Promise<EventOrder | null>;
   /**
    * G-COM-005-15: whether this provider reported a hold, not declined, since then that names no request of
    * Fixora's, no hold that Fixora recorded, and none of `except`; whatever became of the item about it.
@@ -1261,7 +1279,7 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly since: Date;
+      readonly since: EventOrder;
       readonly except: readonly string[];
     },
   ): Promise<boolean>;
@@ -1344,7 +1362,9 @@ export interface ProviderEventRepository {
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
   listDisputeReports(tx: Transaction, paymentId: string): Promise<readonly DisputeReport[]>;
   /** G-COM-005-5: the database clock, read just before the provider is asked for the disputes. */
-  providerAskStart(tx: Transaction): Promise<Date>;
+  providerAskStart(
+    tx: Transaction,
+  ): Promise<{ readonly startedAt: Date; readonly startedOrder: EventOrder }>;
   /** Append only: what one check found. */
   recordDisputeCheck(tx: Transaction, input: NewDisputeCheck): Promise<void>;
   /** The check that started last, or `null` when nobody asked. */
@@ -1674,6 +1694,8 @@ export interface ProviderCallIntent {
    * refund is recorded as paid again.
    */
   readonly notTakenAt: Date | null;
+  /** The order of that confirmation (G-COM-005-39). */
+  readonly notTakenOrder: EventOrder | null;
   /** Who confirmed that. */
   readonly notTakenByUserId: string | null;
   readonly askedAt: Date;
@@ -1682,6 +1704,8 @@ export interface ProviderCallIntent {
   readonly reconciliationItemId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  /** The order in which it was asked for (G-COM-005-39). */
+  readonly askedOrder: EventOrder;
 }
 
 export interface NewProviderCallIntent {
@@ -1887,6 +1911,7 @@ export interface FalseChargeFinding {
   readonly providerReadId: string;
   readonly operationId: string;
   readonly readAt: Date;
+  readonly readOrder: EventOrder;
 }
 
 /** What a read showed of a hold that was reported as charged: `FALSE`, it was not; `CHARGED`, it was. */
@@ -1968,6 +1993,7 @@ export interface KeptHoldRepository {
       readonly paymentId: string;
       readonly operationId: string;
       readonly readAt: Date;
+      readonly readOrder: EventOrder;
       readonly readByUserId: string;
       readonly result: FalseChargeRead['result'];
     },

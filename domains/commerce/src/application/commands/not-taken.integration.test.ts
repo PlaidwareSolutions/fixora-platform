@@ -30,6 +30,7 @@ import {
   STAFF,
   TEST_FEE_BPS,
   approveChange,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -351,10 +352,14 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect((await requestOf(of)).resolution).toBeNull();
     });
 
-    test('a report about the request after the read: it is not confirmed', async () => {
+    test.each([
+      ['a report about the request after the read', false],
+      ['the same after the clock was set back (G-COM-005-39)', true],
+    ])('%s: it is not confirmed', async (_name, setBack) => {
       const of = await lost(operation);
       await age(of, WINDOW + 1);
       await look(of);
+      if (setBack) await inTx((tx) => clockWasAhead(tx, of.id));
       // a report that does not fit: it settles nothing, and says that the provider knows the request
       await report({
         subject: (
@@ -455,12 +460,43 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     await again(of);
   });
 
+  test('G-COM-005-39: the clock is set back, and then a refund that nobody knows is reported: only a newer read ends this one', async () => {
+    const of = await lost('refund');
+    await age(of, WINDOW + 1);
+    expect(await look(of)).toMatchObject({ nothing_taken: true });
+    await inTx((tx) => clockWasAhead(tx, of.id));
+    await report({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: `re_${randomUUID().slice(0, 12)}`,
+      amount: of.amount,
+      operationId: null,
+    });
+    expect(await refusalOf(confirm(of))).toEqual({ reason: 'REPORT_DISAGREES' });
+    expect(await look(of)).toMatchObject({ nothing_taken: true });
+    expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
+  });
+
+  test('G-COM-005-39: the clock is set back: a read that proves nothing ends the proof before it, and a new proof counts', async () => {
+    const of = await lost('authorize');
+    await age(of, WINDOW + 1);
+    const proof = async () => (await requestOf(of)).not_taken?.read?.nothing_taken;
+    await look(of);
+    expect(await proof()).toBe(true);
+    await inTx((tx) => clockWasAhead(tx, of.id));
+    await look(of, NOT_FOUND);
+    expect(await proof()).toBe(false);
+    await inTx((tx) => clockWasAhead(tx, of.id));
+    await look(of);
+    expect(await proof()).toBe(true);
+  });
+
   test('reads that overlap: one that began before the other was kept proves nothing', async () => {
     const of = await lost('authorize');
     await age(of, WINDOW + 1);
-    const { intents } = runtimeFor(db(), world, fake.providers);
-    const now = Date.now();
-    const keep = (nothingTaken: boolean, startedAt: number) =>
+    const { intents, providerEvents } = runtimeFor(db(), world, fake.providers);
+    const start = () => inTx((tx) => providerEvents.providerAskStart(tx));
+    const keep = (nothingTaken: boolean, started: Awaited<ReturnType<typeof start>>) =>
       inTx((tx) =>
         intents.recordNotTakenCheck(tx, {
           id: randomUUID(),
@@ -469,13 +505,14 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
           readByUserId: STAFF,
           nothingTaken,
           holdGone: false,
-          startedAt: new Date(startedAt),
+          ...started,
           shownHolds: [],
         }),
       );
     // the first one is slow: it began before the second, and is kept after the second began
-    await keep(false, now - 2_000);
-    await keep(true, now - 1_000);
+    const [slow, other] = [await start(), await start()];
+    await keep(false, slow);
+    await keep(true, other);
     expect((await requestOf(of)).not_taken?.read).toMatchObject({ nothing_taken: false });
     expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
     expect(await look(of)).toMatchObject({ nothing_taken: true });
@@ -777,6 +814,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
             nothingTaken: false,
             holdGone: true,
             startedAt: new Date(),
+            startedOrder: 1,
             shownHolds: [],
           }),
         ),
@@ -1206,14 +1244,16 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     const of = await lost('authorize');
     await age(of, WINDOW + 1);
     const id = randomUUID();
-    await inTx((tx) =>
-      runtimeFor(db(), world, fake.providers).intents.recordNotTakenCheck(tx, {
+    const { intents, providerEvents } = runtimeFor(db(), world, fake.providers);
+    await inTx(async (tx) =>
+      intents.recordNotTakenCheck(tx, {
         id,
         paymentId: of.id,
         operationId: of.ask.operationId,
         readByUserId: STAFF,
         nothingTaken: true,
         holdGone: false,
+        ...(await providerEvents.providerAskStart(tx)),
         startedAt: new Date(Date.now() - 3_600_000),
         shownHolds: [],
       }),

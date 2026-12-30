@@ -1,5 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
+  type EventOrder,
   closedCallShowedCharge,
   listOwnAnswers,
   readPaymentCall,
@@ -138,6 +139,12 @@ export const referencesOf = (
       : [hold.reference],
   );
 
+/** The start of a read: its order, and its time for what the clock measures. */
+export interface CountsFrom {
+  readonly order: EventOrder;
+  readonly at: Date;
+}
+
 /**
  * From when on what is said about a charge of this hold counts: the start of the last read of it that showed no
  * charge and that two people confirmed (FIX-COM-005 box 4). `null`: always. A finding about one hold sets
@@ -148,14 +155,14 @@ export async function reportsCountFrom(
   tx: Transaction,
   paymentId: string,
   requests: readonly Pick<ProviderCallIntent, 'operationId'>[],
-): Promise<Date | null> {
-  let from: Date | null = null;
-  for (const { operationId, readAt } of await runtime.keptHolds.listFalseChargeReads(
+): Promise<CountsFrom | null> {
+  let from: CountsFrom | null = null;
+  for (const { operationId, readAt, readOrder } of await runtime.keptHolds.listFalseChargeReads(
     tx,
     paymentId,
   )) {
     if (!requests.some((request) => request.operationId === operationId)) continue;
-    if (from === null || readAt > from) from = readAt;
+    if (from === null || readOrder > from.order) from = { order: readOrder, at: readAt };
   }
   return from;
 }
@@ -169,13 +176,13 @@ export async function releaseSaidCharged(
   tx: Transaction,
   payment: Pick<Payment, 'provider'>,
   release: Pick<ProviderCallIntent, 'operationId'>,
-  since: Date | null = null,
+  since: CountsFrom | null = null,
 ): Promise<boolean> {
   const { operationId } = release;
   const answers =
     since === null ||
     // the call could still answer when that read began
-    ((await readPaymentCallStanding(tx, operationId))?.answerPossibleUntil ?? since) > since;
+    ((await readPaymentCallStanding(tx, operationId))?.answerPossibleUntil ?? since.at) > since.at;
   if (answers) {
     if ((await readPaymentCall(tx, operationId))?.status === 'DECLINED') return true;
     if ((await listOwnAnswers(tx, operationId)).some((own) => own.state === 'DECLINED'))
@@ -188,7 +195,8 @@ export async function releaseSaidCharged(
     providerReference: null,
   });
   return reports.some(
-    (report) => report.outcome === 'DECLINED' && (since === null || report.storedAt >= since),
+    (report) =>
+      report.outcome === 'DECLINED' && (since === null || report.storedOrder >= since.order),
   );
 }
 
@@ -208,7 +216,7 @@ export async function isHoldShownCharged(
       continue;
     const hold = holds.find((h) => h.requests.some((r) => r.operationId === intent.operationId));
     const since = await reportsCountFrom(runtime, tx, payment.id, hold?.requests ?? [intent]);
-    if (await closedCallShowedCharge(tx, intent.operationId, since)) return true;
+    if (await closedCallShowedCharge(tx, intent.operationId, since?.order)) return true;
   }
   return false;
 }
@@ -229,17 +237,17 @@ async function isAnsweredCharged(
   tx: Transaction,
   hold: PaymentHold,
   attempts: readonly ProviderCallIntent[],
-  since: Date | null,
+  since: CountsFrom | null,
 ): Promise<boolean> {
-  for (const { operationId, notTakenAt, resolution } of attempts) {
+  for (const { operationId, notTakenOrder, resolution } of attempts) {
     // that answer is the recorded charge
     if (resolution === 'APPLIED') continue;
     if (!hold.requests.some((request) => request.operationId === operationId)) continue;
     const said = (await listOwnAnswers(tx, operationId)).some(
-      ({ state, savedAt }) =>
+      ({ state, savedOrder }) =>
         state === 'SUCCEEDED' &&
-        (since === null || savedAt >= since) &&
-        (notTakenAt === null || savedAt >= notTakenAt),
+        (since === null || savedOrder >= since.order) &&
+        (notTakenOrder === null || savedOrder >= notTakenOrder),
     );
     if (!said) continue;
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
@@ -278,7 +286,7 @@ export async function isHoldSaidCharged(
   const since =
     said.ever === true ? null : await reportsCountFrom(runtime, tx, payment.id, hold.requests);
   for (const request of hold.requests) {
-    if (await closedCallShowedCharge(tx, request.operationId, since)) return true;
+    if (await closedCallShowedCharge(tx, request.operationId, since?.order)) return true;
     if (
       request.command === 'ReleaseReplacedHold' &&
       (await releaseSaidCharged(runtime, tx, payment, request, since))
@@ -299,7 +307,9 @@ export async function isHoldSaidCharged(
       operationIds: [],
       providerReference: hold.reference,
     });
-    return reports.some((r) => r.outcome !== 'DECLINED' && (since === null || r.storedAt >= since));
+    return reports.some(
+      (r) => r.outcome !== 'DECLINED' && (since === null || r.storedOrder >= since.order),
+    );
   }
   if (
     await runtime.providerEvents.hasReportedCharge(tx, {
@@ -308,7 +318,7 @@ export async function isHoldSaidCharged(
       operationIds: said.attempts.map((attempt) => attempt.operationId),
       holdReferences: own,
       otherHolds: referencesOf(holds, hold),
-      since,
+      since: since?.order ?? null,
     })
   ) {
     return true;
@@ -316,6 +326,6 @@ export async function isHoldSaidCharged(
   return said.conflicts.some(
     ({ item, operationId }) =>
       hold.requests.some((request) => request.operationId === operationId) &&
-      (since === null || item.createdAt >= since),
+      (since === null || item.openedOrder >= since.order),
   );
 }

@@ -40,13 +40,13 @@ export async function isRecordedRefundSaidFailed(
   if (refund.status !== 'COMPLETED' || refund.providerReference === null) return false;
   const read = await latestClosedCallRead(tx, operationId);
   if (showsRecordedFailed(read, refund)) return true;
-  const reported = await runtime.providerEvents.latestRefundDeclineAt(tx, {
+  const reported = await runtime.providerEvents.latestRefundDecline(tx, {
     provider: payment.provider,
     providerReference: refund.providerReference,
   });
   if (reported === null) return false;
   const shownPaid = paidRefundOf(read)?.providerReference === refund.providerReference;
-  return !(shownPaid && read !== undefined && read.readAt > reported);
+  return !(shownPaid && read !== undefined && read.readOrder > reported);
 }
 
 /** The refunds that are recorded as paid and said to have failed since: nobody can count on that money. */
@@ -78,7 +78,7 @@ export async function isRefundInQuestion(
 ): Promise<boolean> {
   if (await isRecordedRefundSaidFailed(runtime, tx, payment, refund, request)) return true;
   if (refund.status !== 'COMPLETED' || refund.providerReference === null) return false;
-  const reported = await runtime.providerEvents.latestRefundDeclineAt(tx, {
+  const reported = await runtime.providerEvents.latestRefundDecline(tx, {
     provider: payment.provider,
     providerReference: refund.providerReference,
   });

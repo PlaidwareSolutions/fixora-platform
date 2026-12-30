@@ -675,6 +675,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'updated_at',
         // G-COM-005-23 (migration 0188): the moment a person closed it
         'closed_at',
+        // migration 0191: the order (G-COM-005-39)
+        'opened_no',
+        'closed_no',
       ],
       provider_events: [
         'id',
@@ -757,6 +760,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_item_id',
         'created_at',
         'updated_at',
+        // migration 0191: the order (G-COM-005-39)
+        'asked_no',
       ],
       // FIX-COM-004 Part 1 (migration 0082): references and instants only
       payout_claim_holds: [
@@ -799,6 +804,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_item_id',
         'recorded_at',
         'created_at',
+        // migration 0191: the order (G-COM-005-39)
+        'stored_no',
       ],
       provider_event_fact_amounts: ['provider_event_id', 'currency', 'amount_minor', 'created_at'],
       reconciliation_item_operations: ['reconciliation_item_id', 'operation_id', 'created_at'],
@@ -822,6 +829,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'started_at',
         'known_reports',
         'created_at',
+        // migration 0191: the order (G-COM-005-39)
+        'started_no',
       ],
       dispute_check_returns: ['check_id', 'currency', 'amount_minor'],
       provider_event_fact_sweep_failures: [
@@ -934,6 +943,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refunds_shown',
         'started_at',
         'created_at',
+        // migration 0191: the order (G-COM-005-39)
+        'started_no',
+        'kept_no',
       ],
       not_taken_reads: [
         'id',
@@ -944,6 +956,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'hold_gone',
         'started_at',
         'created_at',
+        // migration 0191: the order (G-COM-005-39)
+        'started_no',
+        'kept_no',
       ],
       not_taken_read_holds: ['read_id', 'provider_reference', 'created_at'],
       not_taken_confirmations: [
@@ -953,6 +968,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'nothing_taken',
         'confirmed_by_user_id',
         'confirmed_at',
+        // migration 0191: the order (G-COM-005-39)
+        'confirmed_no',
       ],
       payee_status_readings: [
         'id',
@@ -1008,6 +1025,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'taken_back_at',
         'read_at',
         'confirmed_at',
+        // migration 0191: the order (G-COM-005-39)
+        'read_no',
+        'confirmed_no',
       ],
       false_charge_reviews: [
         'provider_read_id',
@@ -1022,6 +1042,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'result',
         // migration 0175: what the charge is for
         'job',
+        // migration 0191: the order (G-COM-005-39)
+        'read_no',
       ],
     };
     const byTable = new Map<string, string[]>();

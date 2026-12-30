@@ -34,6 +34,7 @@ import { type VerifiedWebhook, verifyDelivery, webhookSource } from '@fixora/pla
 import { createTestWebhookVerifier, signTestWebhook } from '@fixora/platform-webhooks/testing';
 import type { JsonObject } from '@fixora/shared-types';
 
+import { startAsking } from './ask-start.js';
 import {
   type PaymentFactAsk,
   type PaymentFactOrigin,
@@ -437,15 +438,16 @@ export async function keepTestClosedCallRead(
   operationId: string,
   showed: 'PAID_OTHERWISE' | 'PENDING' | null = null,
 ): Promise<void> {
-  const { rows } = await tx.query<{ readonly now: Date }>('SELECT clock_timestamp() AS now');
+  const { startedAt, startedOrder } = await startAsking(tx);
   await tx.query(INSERT_CLOSED_CALL_READ_SQL, [
     operationId,
     'NOTHING',
     null,
     null,
-    rows[0]?.now ?? null,
+    startedAt,
     showed,
     showed === null ? null : 're_shown',
+    startedOrder,
   ]);
 }
 

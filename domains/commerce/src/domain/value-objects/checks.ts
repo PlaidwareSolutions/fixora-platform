@@ -35,6 +35,8 @@ export const isPolicyName = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= MAX_POLICY_NAME_LENGTH && POLICY_NAME.test(value);
 export const isVersionNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+/** An `EventOrder`: a number of the counter, or a negative one made from a time (G-COM-005-39). */
+export const isOrder = (value: unknown): value is number => Number.isSafeInteger(value);
 export const isDate = (value: unknown): value is Date =>
   value instanceof Date && !Number.isNaN(value.getTime());
 

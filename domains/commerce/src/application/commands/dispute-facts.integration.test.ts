@@ -46,6 +46,7 @@ import {
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -3392,6 +3393,21 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         expect(await first).toBe('ALL_WON');
         expect(await shown(ready)).toMatchObject({ finding: 'LOST' });
         await refused(ready);
+      });
+      test('G-COM-005-39: the clock is set back: the newer check is the latest, and a report after it is news', async () => {
+        const ready = await inDoubt();
+        await check(ready, listed([ready.reference, 'WON']));
+        await inTx((tx) => clockWasAhead(tx, ready.paymentId));
+        expect(await check(ready, listed([ready.reference, 'LOST']))).toBe('LOST');
+        expect(await shown(ready)).toMatchObject({ finding: 'LOST' });
+        await refused(ready);
+
+        const other = await inDoubt();
+        await check(other, listed([other.reference, 'WON']));
+        await inTx((tx) => clockWasAhead(tx, other.paymentId));
+        await other.report('UPDATED', CLOSED_AT + 30);
+        await closeAll(other.paymentId);
+        await refused(other);
       });
       test.each([
         ['open', 'UPDATED', 'same'],

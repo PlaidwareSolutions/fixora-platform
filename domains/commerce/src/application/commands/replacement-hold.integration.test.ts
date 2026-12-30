@@ -39,6 +39,7 @@ import {
   STAFF,
   TEST_FEE_BPS,
   approveChange,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -1310,6 +1311,24 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           shown: null,
         });
         expect(await refusal(confirm(old))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      });
+
+      test('G-COM-005-39: a report that comes after the clock was set back is not older than the read', async () => {
+        const setBack = () => inTx((tx) => clockWasAhead(tx, id));
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        await setBack();
+        await saidCharged(OLD);
+        expect(await refusal(confirm(old))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        // a look made after that report sets it aside, although the first one has the later time
+        await look(old, gone(OLD));
+        await confirm(old);
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false });
+        // and what is said after two people set it aside counts again
+        await setBack();
+        await saidCharged(OLD);
         expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
       });
 

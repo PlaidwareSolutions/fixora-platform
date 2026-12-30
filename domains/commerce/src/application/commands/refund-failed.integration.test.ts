@@ -37,6 +37,7 @@ import {
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -446,6 +447,22 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     await reported(of, 'DECLINED', FIFTY);
     expect(await payerSees(of)).toMatchObject({ in_question: true });
     expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+  });
+
+  test('G-COM-005-39: a report that it failed counts, although the clock was set back after it was seen as paid', async () => {
+    const of = await paid();
+    await reported(of, 'DECLINED', FIFTY);
+    await look(of, 'SUCCEEDED');
+    await closeItems(of.paymentId, OTHER_STAFF);
+    expect(await payerSees(of)).not.toHaveProperty('in_question');
+    await inTx((tx) => clockWasAhead(tx, of.paymentId));
+    await reported(of, 'DECLINED', FIFTY);
+    expect(await payerSees(of)).toMatchObject({ in_question: true });
+    // a report that it was paid, after the read that a person is about to confirm, stops that too
+    await look(of, 'DECLINED');
+    await inTx((tx) => clockWasAhead(tx, of.paymentId));
+    await reported(of, 'CONFIRMED', FIFTY);
+    expect(await refused(confirm(of))).toEqual({ reason: 'REPORT_DISAGREES' });
   });
 
   test.each(['PENDING', 'nothing', 'another refund'] as const)(

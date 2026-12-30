@@ -103,12 +103,13 @@ export async function readSilentPayout(
     if (!isAcceptedPayout(row)) return undefined;
     const asked = (await amountsOf(tx, operationId)).asked;
     if (asked === null) throw new Error(`${where}: a payout call has no recorded ask`);
-    const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
+    const started = (await tx.query<{ started_at: string; started_no: number }>(READ_STARTED_SQL))
+      .rows[0];
     if (started === undefined) throw new Error(`${where}: no database time`);
-    return { row, asked, startedAt: started.started_at };
+    return { row, asked, startedAt: started.started_at, startedNo: started.started_no };
   });
   if (begun === undefined) return NOT_ACCEPTED;
-  const { row, asked, startedAt } = begun;
+  const { row, asked, startedAt, startedNo } = begun;
   if (row.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
   }
@@ -128,7 +129,13 @@ export async function readSilentPayout(
   const shown = shownResult(answer, row.provider_reference, asked);
   const finding = shown?.finding ?? 'NOTHING';
   const kept = await database.transaction((tx) =>
-    tx.query(INSERT_PAYOUT_READ_SQL, [operationId, finding, shown?.occurredAt ?? null, startedAt]),
+    tx.query(INSERT_PAYOUT_READ_SQL, [
+      operationId,
+      finding,
+      shown?.occurredAt ?? null,
+      startedAt,
+      startedNo,
+    ]),
   );
   if (kept.rowCount !== 1) return NOT_ACCEPTED;
   return Object.freeze({
@@ -216,6 +223,7 @@ export async function readStuckPayout(
       shown,
       shownNotFailed,
       startedAt: begun.startedAt,
+      startedNo: begun.startedNo,
       basis: { ...basis, references, listedAttempts: null },
       unnamedPayouts: null,
     },
@@ -231,7 +239,9 @@ async function beginRead(
   providers: RegisteredPaymentProviders,
   operationId: string,
   where: string,
-): Promise<{ readonly asked: Money; readonly startedAt: string } | undefined> {
+): Promise<
+  { readonly asked: Money; readonly startedAt: string; readonly startedNo: number } | undefined
+> {
   assertDatabase(database, where);
   assertRegistered(providers, where);
   assertOperationId(operationId, where);
@@ -243,9 +253,15 @@ async function beginRead(
     if (row?.operation !== 'createPayout') return undefined;
     const asked = (await amountsOf(tx, operationId)).asked;
     if (asked === null) throw new Error(`${where}: a payout call has no recorded ask`);
-    const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
+    const started = (await tx.query<{ started_at: string; started_no: number }>(READ_STARTED_SQL))
+      .rows[0];
     if (started === undefined) throw new Error(`${where}: no database time`);
-    return { provider: row.provider, asked, startedAt: started.started_at };
+    return {
+      provider: row.provider,
+      asked,
+      startedAt: started.started_at,
+      startedNo: started.started_no,
+    };
   });
   if (begun !== undefined && begun.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
@@ -262,13 +278,14 @@ async function keepRead(
     readonly shown: Shown | undefined;
     readonly shownNotFailed: boolean;
     readonly startedAt: string;
+    readonly startedNo: number;
     readonly basis: PayoutReadBasis;
     readonly unnamedPayouts: number | null;
   },
   where: string,
   keepWith: ((tx: Transaction, read: KeptPayoutRead) => Promise<void>) | undefined,
 ): Promise<void> {
-  const { finding, shown, shownNotFailed, startedAt, basis, unnamedPayouts } = read;
+  const { finding, shown, shownNotFailed, startedAt, startedNo, basis, unnamedPayouts } = read;
   await database.transaction(async (tx) => {
     const kept = await tx.query<{ readonly read_id: string }>(INSERT_STUCK_PAYOUT_READ_SQL, [
       operationId,
@@ -282,6 +299,7 @@ async function keepRead(
       shownNotFailed,
       basis.listedAttempts,
       unnamedPayouts,
+      startedNo,
     ]);
     const id = kept.rows[0]?.read_id;
     if (id === undefined) throw new Error(`${where}: the read was not kept`);
@@ -366,6 +384,7 @@ export async function readPayoutByList(
     {
       ...seen,
       startedAt: begun.startedAt,
+      startedNo: begun.startedNo,
       basis: { ...basis, references: seen.references },
     },
     where,

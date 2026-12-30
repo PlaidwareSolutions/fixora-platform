@@ -153,6 +153,20 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     }
   });
 
+  /** The state after the clock was set back (G-COM-005-39): what is kept of the call is an hour ahead of now. */
+  const clockWasAhead = (
+    table: 'payment_closed_call_reads' | 'payment_payout_reads',
+    operationId: string,
+  ) =>
+    db().transaction(async (tx) => {
+      // these rows can never be changed; only a test puts their triggers aside
+      await tx.query('SET LOCAL session_replication_role = replica');
+      await tx.query(
+        `UPDATE platform.${table} SET started_at = started_at + interval '1 hour' WHERE operation_id = $1`,
+        [operationId],
+      );
+    });
+
   const capture = (
     amount = USD(12_550n),
     operationId: string = randomUUID(),
@@ -1983,6 +1997,33 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       ).rejects.toMatchObject({ code: 'DATABASE_CONSTRAINT_VIOLATION' });
     });
 
+    test('G-COM-005-39: a payout read as failed before the clock was set back does not outlive a newer look', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+      const operationId = randomUUID();
+      await run(fake, {
+        operation: 'createPayout',
+        input: { operationId, payeeReference: 'acct_1', amount: USD(ASKED) },
+      });
+      const look = async (status: 'SUCCEEDED' | 'DECLINED') => {
+        fake.scripts.getPayoutStatus.script(shows(status, 'po_a', ASKED));
+        await readStuckPayout(
+          db(),
+          fake.providers,
+          operationId,
+          { references: ['po_a'], reports: 1, undeclined: 0 },
+          CONTEXT,
+        );
+      };
+      const failure = () => db().transaction((tx) => latestPayoutFailureRead(tx, operationId));
+      await look('DECLINED');
+      expect(await failure()).toMatchObject({ contradicted: false });
+      await clockWasAhead('payment_payout_reads', operationId);
+      await look('SUCCEEDED');
+      expect(await latest(operationId)).toMatchObject({ finding: 'PAID' });
+      expect(await failure()).toMatchObject({ contradicted: true });
+    });
+
     test('the whole payout list of the account (G-COM-005-19): what it proves about one request, and what it does not', async () => {
       const fake = createScriptedPaymentProvider();
       fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
@@ -2290,6 +2331,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
           providerReference: c.reference,
           amount: USD(1_200n),
           savedAt: expect.any(Date) as Date,
+          savedOrder: expect.any(Number) as number,
         },
       ];
       expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
@@ -2757,6 +2799,57 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await latest(operationId)).toMatchObject({ finding: 'DECLINED' });
     });
 
+    test('G-COM-005-39: a clock that is set back does not make an older read the latest one', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, 're_mine');
+      const read = async (status: 'SUCCEEDED' | 'DECLINED') => {
+        fake.scripts.getPaymentStatus.script(shows(status, 're_mine'));
+        await ask(fake, operationId);
+      };
+      const shown = () =>
+        db().transaction(async (tx) => ({
+          last: await closedCallLastShown(tx, operationId),
+          charged: await closedCallShowedCharge(tx, operationId),
+        }));
+      await read('SUCCEEDED');
+      await clockWasAhead('payment_closed_call_reads', operationId);
+      const old = await latest(operationId);
+      await read('DECLINED');
+      const now = await latest(operationId);
+      expect(old !== undefined && now !== undefined && now.readAt < old.readAt).toBe(true);
+      expect(now).toMatchObject({ finding: 'DECLINED' });
+      expect(await shown()).toEqual({ last: 'DECLINED', charged: false });
+      expect(
+        await db().transaction((tx) =>
+          isClosedCallReadReplaced(tx, String(old?.id), [operationId]),
+        ),
+      ).toBe(true);
+    });
+
+    test('G-COM-005-39: reads from before the counter are older than every numbered one, and keep their own order', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, 're_mine');
+      const unnumbered = (finding: 'SUCCEEDED' | 'DECLINED', from: string) =>
+        db().transaction((tx) =>
+          tx.query(
+            `INSERT INTO platform.payment_closed_call_reads
+               (operation_id, finding, provider_reference, provider_occurred_at, started_at)
+             VALUES ($1, $2, 're_mine', now(), clock_timestamp() + $3::interval)`,
+            [operationId, finding, from],
+          ),
+        );
+      await unnumbered('SUCCEEDED', '-1 minute');
+      await unnumbered('DECLINED', '-2 minutes');
+      expect(await latest(operationId)).toMatchObject({ finding: 'SUCCEEDED' });
+      // also one whose time is ahead of the numbered read
+      await unnumbered('SUCCEEDED', '1 hour');
+      fake.scripts.getPaymentStatus.script(shows('DECLINED', 're_mine'));
+      await ask(fake, operationId);
+      const now = await latest(operationId);
+      expect(now).toMatchObject({ finding: 'DECLINED' });
+      expect(now?.readOrder).toBeGreaterThan(0);
+    });
+
     test('what the provider last showed outlives a read that found nothing, not one that says otherwise', async () => {
       const fake = createScriptedPaymentProvider();
       const operationId = await declinedRefund(fake, 're_mine');
@@ -2825,8 +2918,8 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       // a row that is older than the columns says nothing about what it showed
       await db().transaction((tx) =>
         tx.query(
-          `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at)
-           VALUES ($1, 'NOTHING', clock_timestamp())`,
+          `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at, started_no)
+           VALUES ($1, 'NOTHING', clock_timestamp(), nextval('platform.event_order_seq'))`,
           [operationId],
         ),
       );
@@ -2901,7 +2994,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         if (kept === undefined) throw new Error('the read was not kept');
         return kept;
       };
-      const charged = (operationId: string, since: Date | null = null) =>
+      const charged = (operationId: string, since: number | null = null) =>
         db().transaction((tx) => closedCallShowedCharge(tx, operationId, since));
       const replaced = (readId: string, operationIds: readonly string[]) =>
         db().transaction((tx) => isClosedCallReadReplaced(tx, readId, operationIds));
@@ -2925,8 +3018,8 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await charged(second)).toBe(false);
       const old = await latest(first);
       if (old === undefined) throw new Error('no read');
-      expect(await charged(first, old.readAt)).toBe(true);
-      expect(await charged(first, new Date(old.readAt.getTime() + 1_000))).toBe(false);
+      expect(await charged(first, old.readOrder)).toBe(true);
+      expect(await charged(first, old.readOrder + 1)).toBe(false);
 
       expect(await replaced(old.id, [first, second])).toBe(false);
       // whatever the newer read found, nothing at all as well
@@ -2938,8 +3031,8 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       // two reads that began at the same moment: the one kept later is the newer one
       const { rows } = await db().transaction((tx) =>
         tx.query<{ readonly read_id: string }>(
-          `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at, showed)
-           SELECT $2, 'NOTHING', started_at, 'NONE'
+          `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at, started_no, showed)
+           SELECT $2, 'NOTHING', started_at, started_no, 'NONE'
              FROM platform.payment_closed_call_reads WHERE read_id = $1
            RETURNING read_id::text AS read_id`,
           [newer.id, first],

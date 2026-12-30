@@ -1,5 +1,6 @@
 import { basisPoints } from '@fixora/money';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { eventOrderSql, isCounted } from '@fixora/platform-payments';
 
 import {
   type IntentCommand,
@@ -63,13 +64,18 @@ const columns = (
     (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
       WHERE n.operation_id = ${table}.operation_id),
     (SELECT max(t.confirmed_at) ${takenBack(table)})) AS not_taken_at,
+  GREATEST(
+    (SELECT ${eventOrderSql('n.confirmed_no', 'n.confirmed_at')} FROM commerce.not_taken_confirmations n
+      WHERE n.operation_id = ${table}.operation_id),
+    (SELECT max(${eventOrderSql('t.confirmed_no', 't.confirmed_at')}) ${takenBack(table)})) AS not_taken_order,
   (SELECT done.by_user_id FROM (
       SELECT n.confirmed_at, n.confirmed_by_user_id AS by_user_id
         FROM commerce.not_taken_confirmations n WHERE n.operation_id = ${table}.operation_id
       UNION ALL SELECT t.confirmed_at, t.confirmed_by_user_id ${takenBack(table)}) done
     ORDER BY done.confirmed_at DESC LIMIT 1) AS not_taken_by_user_id,
   asked_at, CASE WHEN EXISTS (SELECT 1 ${takenBack(table)}) THEN 'RECONCILIATION'
-    ELSE resolution END AS resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
+    ELSE resolution END AS resolution, resolved_at, reconciliation_item_id, created_at, updated_at,
+  ${eventOrderSql(`${table}.asked_no`, `${table}.created_at`)} AS asked_order`;
 const COLUMNS = columns();
 
 interface IntentRow extends QueryRow {
@@ -90,6 +96,7 @@ interface IntentRow extends QueryRow {
   readonly kept_hold_decision_id: string | null;
   readonly withdrawn_at: Date | null;
   readonly not_taken_at: Date | null;
+  readonly not_taken_order: number | null;
   readonly not_taken_by_user_id: string | null;
   readonly asked_at: Date;
   readonly resolution: IntentResolution | null;
@@ -97,6 +104,7 @@ interface IntentRow extends QueryRow {
   readonly reconciliation_item_id: string | null;
   readonly created_at: Date;
   readonly updated_at: Date;
+  readonly asked_order: number;
 }
 
 const toIntent = (row: IntentRow): ProviderCallIntent =>
@@ -124,6 +132,7 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
     keptHoldDecisionId: row.kept_hold_decision_id,
     withdrawnAt: row.withdrawn_at,
     notTakenAt: row.not_taken_at,
+    notTakenOrder: row.not_taken_order,
     notTakenByUserId: row.not_taken_by_user_id,
     askedAt: row.asked_at,
     resolution: row.resolution,
@@ -131,6 +140,7 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
     reconciliationItemId: row.reconciliation_item_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    askedOrder: row.asked_order,
   });
 
 const isOptionalUuid = optional(isUuid);
@@ -558,6 +568,7 @@ export function createIntentRepository(): IntentRepository {
       );
       assertThat(typeof input.holdGone === 'boolean', operation, 'holdGone', 'true or false');
       assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
+      assertThat(isCounted(input.startedOrder), operation, 'startedOrder', 'a counted order');
       assertThat(
         input.shownHolds.every(isProviderReference),
         operation,
@@ -567,8 +578,9 @@ export function createIntentRepository(): IntentRepository {
       await write(
         tx,
         `INSERT INTO commerce.not_taken_reads
-           (id, payment_id, operation_id, read_by_user_id, nothing_taken, started_at, hold_gone)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+           (id, payment_id, operation_id, read_by_user_id, nothing_taken, started_at, hold_gone,
+            started_no)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           input.id,
           input.paymentId,
@@ -577,6 +589,7 @@ export function createIntentRepository(): IntentRepository {
           input.nothingTaken,
           input.startedAt,
           input.holdGone,
+          input.startedOrder,
         ],
       );
       if (input.shownHolds.length === 0) return;
@@ -613,6 +626,7 @@ export function createIntentRepository(): IntentRepository {
             readonly nothing_taken: boolean;
             readonly hold_gone: boolean;
             readonly started_at: Date;
+            readonly started_order: number;
             readonly read_by_user_id: string;
             readonly shown_holds: string[];
           } & QueryRow
@@ -620,14 +634,16 @@ export function createIntentRepository(): IntentRepository {
           // reads can overlap: one shows that nothing was taken only if it began after every read that
           // did not show it was kept
           `SELECT r.id, r.started_at, r.read_by_user_id, r.hold_gone,
+                  ${eventOrderSql('r.started_no', 'r.started_at')} AS started_order,
                   ARRAY(SELECT h.provider_reference FROM commerce.not_taken_read_holds h
                          WHERE h.read_id = r.id ORDER BY h.provider_reference) AS shown_holds,
                   r.nothing_taken AND NOT EXISTS (
                     SELECT 1 FROM commerce.not_taken_reads o
                      WHERE o.operation_id = r.operation_id AND NOT o.nothing_taken
-                       AND o.created_at >= r.started_at) AS nothing_taken
+                       AND ${eventOrderSql('o.kept_no', 'o.created_at')}
+                         >= ${eventOrderSql('r.started_no', 'r.started_at')}) AS nothing_taken
              FROM commerce.not_taken_reads r
-            WHERE r.operation_id = $1 ORDER BY r.started_at DESC, r.id DESC LIMIT 1`,
+            WHERE r.operation_id = $1 ORDER BY started_order DESC, r.id DESC LIMIT 1`,
           [operationId],
         )
       ).rows[0];
@@ -638,6 +654,7 @@ export function createIntentRepository(): IntentRepository {
             nothingTaken: row.nothing_taken,
             holdGone: row.hold_gone,
             startedAt: row.started_at,
+            startedOrder: row.started_order,
             readByUserId: row.read_by_user_id,
             shownHolds: Object.freeze(row.shown_holds),
           });

@@ -164,7 +164,7 @@ async function failedAfterAnswer(
     const input = { provider: payment.provider, providerReference };
     if (
       providerReference === shownFailed ||
-      (await runtime.providerEvents.latestRefundDeclineAt(tx, input)) !== null
+      (await runtime.providerEvents.latestRefundDecline(tx, input)) !== null
     ) {
       failed.push(providerReference);
     }
@@ -301,7 +301,7 @@ async function isRefundSaidToHavePaid(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt'>,
+  read: Pick<NotTakenCheck, 'startedOrder'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   const others = recordedForOthers(
@@ -324,8 +324,8 @@ async function isRefundSaidToHavePaid(
     return true;
   }
   // a report of a refund that no request is known for may be about this one
-  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
-  return reported !== null && reported >= read.startedAt;
+  const reported = await runtime.providerEvents.latestUnplacedRefundReport(tx, payment.provider);
+  return reported !== null && reported >= read.startedOrder;
 }
 
 /**
@@ -338,7 +338,7 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone' | 'shownHolds'>,
+  read: Pick<NotTakenCheck, 'startedOrder' | 'holdGone' | 'shownHolds'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   // that a hold was told of is what the question was about: only what came since the read counts
