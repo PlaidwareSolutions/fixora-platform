@@ -23,15 +23,20 @@ const UNCLEAR = 'PROVIDER_OUTCOME_UNKNOWN';
 const SPARE = 'CONFIRMATION_REQUIRED';
 
 /**
- * The company whose account the item is about; such an item names no payment. An API that is older than
- * this screen leaves the field out, and then no item is about a company.
+ * The company an item names; such an item names no payment. An API that is older than this screen leaves
+ * the field out, and then no item names one.
  */
 export const companyOf = (
   item: Partial<Pick<ListedItem, 'payee_organization_id'>>,
 ): string | undefined => item.payee_organization_id ?? undefined;
 
-export const isAboutCompany = (item: Partial<Pick<ListedItem, 'payee_organization_id'>>): boolean =>
-  companyOf(item) !== undefined;
+/**
+ * About a company's account. A payout report that matches nothing names its company too, but is handled
+ * with the other reports.
+ */
+export const isAboutCompany = (
+  item: Partial<Pick<ListedItem, 'payee_organization_id' | 'kind'>>,
+): boolean => companyOf(item) !== undefined && item.kind?.startsWith('UNMATCHED_') !== true;
 
 /**
  * Fixora has the record or account already, so an older request for one is neither looked for nor sent again.

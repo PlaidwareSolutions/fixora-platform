@@ -582,14 +582,7 @@ export async function retryDeclinedCaptureCommand(
       authorizations,
       currentApprovedPrice: price,
       amount: held?.amount ?? price.amount,
-      standing: await readCaptureStanding(
-        runtime,
-        tx,
-        payment,
-        authorizations,
-        attempts,
-        actor.userId,
-      ),
+      standing: await readCaptureStanding(runtime, tx, payment, attempts, actor.userId),
       now: runtime.clock(),
     });
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile

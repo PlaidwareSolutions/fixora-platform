@@ -6,6 +6,7 @@ import {
   PERSON_ID,
   READ_ID,
   intent,
+  item,
   payment,
   usd,
 } from '../../lib/payments/fixtures';
@@ -16,6 +17,7 @@ import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import type { PaymentContext } from './payment-forms';
 import { PaymentBody } from './payment-workbench';
+import { holdGoneWords, reportedWords } from './read-actions';
 
 /**
  * The check and the confirmation of a charge and of a wrong hold on the payment's page (FIX-OPSW-008).
@@ -193,5 +195,85 @@ describe('reading a charge and a hold at the provider', () => {
       closed('charge', 'SUCCEEDED', { amount: { amount_minor: 1.5, currency: 'USD' } }),
     );
     expect(textOf(markup, `charge-found-${OPERATION_ID}`)).not.toContain('$');
+  });
+
+  describe('one of two holds of a payment (ADR-0023 RH-14)', () => {
+    const first = intent({
+      command: 'AuthorizePayment',
+      resolution: 'APPLIED',
+      asked_at: '2026-12-20T10:00:00.000Z',
+    });
+    const newer = intent({
+      operation_id: 'newer',
+      command: 'AdjustAuthorization',
+      replaces_hold: true,
+      resolution: 'APPLIED',
+    });
+    const read = { id: READ_ID, found: 'DECLINED', read_at: '2026-12-21T09:30:00.000Z' } as const;
+    const reported = (
+      shown: 'GONE' | 'HELD' | 'CHARGED',
+      overrides: Partial<StaffPaymentResponse> = {},
+    ) =>
+      payment({
+        intents: [{ ...first, provider_read: read }, newer],
+        reported_charge: {
+          operation_id: OPERATION_ID,
+          read_by_user_id: 'somebody-else',
+          shown,
+          charged_amount: shown === 'CHARGED' ? usd(30000) : null,
+        },
+        ...overrides,
+      });
+    const effect = (data: StaffPaymentResponse) => reportedWords(data, first, '$300.00').effect;
+
+    it('says what becomes of the other hold, and never that the payment has none', () => {
+      const gone = effect(reported('GONE'));
+      expect(gone).toContain('The newer hold can be charged again when the work is completed.');
+      expect(gone).not.toContain('goes on without a hold');
+      expect(effect(reported('HELD'))).toContain('must still be freed at the provider');
+      expect(effect(reported('CHARGED'))).toContain(
+        'Fixora then asks the provider to free every other hold of this payment, and never charges one.',
+      );
+      // a payment with one hold ends when that hold is gone
+      const one = { ...reported('GONE'), intents: [first] };
+      expect(effect(one)).toContain('ends without a charge');
+    });
+
+    it('after the charge: a false word leaves it as it is, and a second charge goes to the lead', () => {
+      const charged = {
+        state: 'CAPTURED',
+        capture: { id: 'capture', amount: usd(30000), captured_at: '2026-12-21T09:00:00.000Z' },
+      } as const;
+      expect(effect(reported('GONE', charged))).toContain('for this payment stays as it is');
+      const twice = page(reported('CHARGED', charged));
+      expect(actions(twice)).not.toContain(`reported-confirm-${OPERATION_ID}`);
+      expect(twice).toContain('Tell the commerce lead now');
+    });
+
+    it('a new hold of another amount that is gone does not end the payment', () => {
+      const html = page(
+        payment({
+          intents: [
+            first,
+            {
+              ...newer,
+              resolution: 'RECONCILIATION',
+              reconciliation_item_id: 'refused',
+              provider_answer: {
+                status: 'CONFIRMED',
+                amount: usd(28000),
+                needs_confirmation: false,
+              },
+              provider_read: read,
+            },
+          ],
+          reconciliation_items: [item({ id: 'refused', kind: 'PROVIDER_FACT_REFUSED' })],
+        }),
+      );
+      expect(actions(html)).toContain('hold-confirm-newer');
+      expect(holdGoneWords(newer).effect).toContain('ask for the new hold again');
+      expect(holdGoneWords(newer).effect).not.toContain('ends this payment');
+      expect(holdGoneWords(first).effect).toContain('ends this payment');
+    });
   });
 });

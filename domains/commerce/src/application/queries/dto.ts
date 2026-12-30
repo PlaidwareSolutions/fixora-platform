@@ -348,6 +348,11 @@ export interface StaffPaymentDto extends PaymentDto {
   /** Null when nobody asked. */
   readonly dispute_check: DisputeCheckDto | null;
   /**
+   * What a refund leaves aside while the provider's list lacks a dispute that Fixora knows: the most it can have
+   * given back (G-COM-005-34 (b)). The rest of the charge can be refunded. Null for every other payment.
+   */
+  readonly dispute_left_aside: MoneyWire | null;
+  /**
    * The request to ask about (`READ`) to have the provider's list of refunds read again: it did not agree with
    * Fixora's records, and nobody saw it agree since. Left out when there is none.
    */
@@ -374,6 +379,8 @@ export interface PaymentStatusDto {
       readonly reason: HoldReplacement['reason'];
       readonly standing: HoldRaise;
       readonly both_holds_may_show: boolean;
+      /** Which cards the bank declined for this total; left out when the last request was not declined. */
+      readonly method_not_accepted?: 'EARLIER_CARD' | 'ENTERED_CARD' | 'BOTH_CARDS';
     } | null;
     readonly hold_release: HoldReleaseDto | null;
   } | null;
@@ -394,6 +401,11 @@ export interface PaymentFacts {
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
+  /**
+   * The decision whose charge two people recorded exactly as staff decided it, only its fee is not known
+   * (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was written.
+   */
+  readonly decisionCarriedOut: string | null;
   readonly chargeInDoubt: boolean;
   /** Whether what the disputes gave back counts for a refund (G-COM-005-16, G-COM-005-34). */
   readonly disputesCounted: boolean;
@@ -425,6 +437,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** The provider events that reported a dispute of this payment, by id. */
   readonly disputeEvents: ReadonlySet<string>;
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
+  /** `dispute_left_aside`. */
+  readonly disputeLeftAside: Money | null;
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
@@ -600,9 +614,15 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   const capture = facts.captures[0];
   // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
   if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
+  // the charge that staff decided was made as decided, and only its fee is not known (G-COM-005-21)
+  const asDecided =
+    standingRelease(facts) !== undefined
+      ? undefined
+      : facts.keptHoldDecisions.find(({ id }) => id === facts.decisionCarriedOut);
   // the provider had charged the hold, while it was to be freed or nobody had decided: no one here did
   if (
     capture !== undefined &&
+    asDecided === undefined &&
     (facts.recordedChargeJob === 'ENDED' || standingRelease(facts) !== undefined)
   ) {
     return Object.freeze({
@@ -611,7 +631,7 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
       decided_at: iso(capture.capturedAt),
     });
   }
-  const decided = facts.keptHoldDecisions.find((d) => d.status === 'DECIDED');
+  const decided = asDecided ?? facts.keptHoldDecisions.find((d) => d.status === 'DECIDED');
   const charge = decided?.charge ?? null;
   if (charge === null || decided?.decidedAt === undefined || decided.decidedAt === null)
     return null;
@@ -753,7 +773,16 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     reported_charge: facts.reportedCharge,
     recorded_charge: facts.recordedChargeJob !== null,
     dispute_return: facts.disputesCounted ? disputeReturn(facts) : null,
-    kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
+    kept_hold_decisions: Object.freeze(
+      facts.keptHoldDecisions.map((decision) =>
+        toKeptHoldDecisionDto(
+          // its request was said to have taken nothing, and it did: staff read what was decided, and no end
+          decision.id === facts.decisionCarriedOut && decision.status === 'NOT_CHARGED'
+            ? { ...decision, status: 'DECIDED', endedAt: null }
+            : decision,
+        ),
+      ),
+    ),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
@@ -828,6 +857,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         }),
       ),
     ),
+    dispute_left_aside: facts.disputeLeftAside === null ? null : toWire(facts.disputeLeftAside),
     dispute_check:
       facts.disputeCheck === null
         ? null

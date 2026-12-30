@@ -436,7 +436,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       await report(first, 'CONFIRMED');
       expect(await app.providerCalls.advance(second.ask)).toMatchObject({ resolved: true });
       expect(fake.scripts.refund.callCount).toBe(2);
-      // G-COM-002-29, not solved: 50 was paid, and the closed 50 counts as well, for good
+      // 50 was paid, and the closed 50 counts as well until two people end it (G-COM-002-29; `refund-shown`)
       await closeItems(first.paymentId);
       expect((await appRejection(askRefund(first, usd(2_551n)))).details).toMatchObject({
         rule: 'REFUND_EXCEEDS_REFUNDABLE',
@@ -764,6 +764,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
               amount: FIFTY,
               echoedOperationId: null,
               namedRequest: null,
+              payeeProviderReferenceId: null,
               ask: { kind: 'HELD' },
               dispute: null,
               needsConfirmation: false,

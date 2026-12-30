@@ -13,16 +13,18 @@ import type { CommerceRuntime } from './runtime.js';
 /**
  * Whether this person closed an item that held the payout because of a dispute (G-COM-005-4) or of a
  * refund (G-COM-005-28) of the payment. Closing one can let the payout go, so another person sends it.
+ * With `sinceRepeatId`, only since that repeat of the release was asked for (G-COM-005-23).
  */
 export async function closedItemHoldingPayout(
   runtime: Pick<CommerceRuntime, 'reconciliation'>,
   tx: Transaction,
   paymentId: string,
   userId: string,
+  sinceRepeatId?: string,
 ): Promise<boolean> {
   return (
-    (await runtime.reconciliation.closedDisputeItem(tx, paymentId, userId)) ||
-    (await runtime.reconciliation.closedRefundItem(tx, paymentId, userId))
+    (await runtime.reconciliation.closedDisputeItem(tx, paymentId, userId, sinceRepeatId)) ||
+    (await runtime.reconciliation.closedRefundItem(tx, paymentId, userId, sinceRepeatId))
   );
 }
 

@@ -588,7 +588,7 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
     'Added: 30 Dec 2026, 15:00 UTC to 30 Dec 2026, 23:00 UTC. Taken away: 28 Dec 2026, 15:00 UTC',
   );
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Reason: Technician asked for it (TECHNICIAN_REQUEST). The change is recorded with your account, the times before and after, and the reason.',
+    'Reason: Technician asked for it. The change is recorded with your account, the times before and after, and the reason.',
   );
   await expectAccessible(page, 'the times to confirm');
   expect(cs.requestsTo(/^POST /)).toHaveLength(0);

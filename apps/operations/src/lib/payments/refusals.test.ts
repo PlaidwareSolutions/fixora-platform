@@ -207,9 +207,23 @@ describe('payment refusals (D-8)', () => {
     );
     expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
     expect(paymentCopy(refusal.id).body).toContain('did none of these');
+    // G-COM-005-23: the person is told who can do it
+    expect(paymentCopy(refusal.id).body).toContain('a payout report that names none of ours');
     expect(paymentCopy(refusal.id).body).toContain(
-      'you confirmed that the card was not charged, or that a stuck earlier try of this payout failed',
+      'you confirmed that the card was not charged, that an earlier refund paid nothing, or that a stuck earlier try of this payout failed',
     );
+    expect(paymentCopy(refusal.id).body).toContain('what the provider shows of a refund');
+  });
+
+  it('JUDGED_AT_UNKNOWN_TIME says that nobody can send it again, and what to do instead', () => {
+    const refusal = paymentRefusalOf(
+      api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'JUDGED_AT_UNKNOWN_TIME' }),
+    );
+    expect(refusal.effect).toBe('refetch');
+    expect(titleOf(refusal)).toBe('Nobody can send this payout again here');
+    expect(paymentCopy(refusal.id).body).toContain('have the provider send its report again');
+    expect(paymentCopy(refusal.id).body).toContain('tell the commerce lead');
+    expect(paymentCopy(refusal.id).body).toContain('Nothing was sent');
   });
 
   it('PAYEE_SET_UP_BY_YOU says why this person cannot send the payout, and who can (OD-COM-002-06)', () => {

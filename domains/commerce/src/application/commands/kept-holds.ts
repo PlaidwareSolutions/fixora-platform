@@ -399,7 +399,7 @@ export async function chargeStandingOf(
   const standing =
     charges.length === 0
       ? null
-      : await readCaptureStanding(runtime, tx, payment, authorizations, charges, userId, true);
+      : await readCaptureStanding(runtime, tx, payment, charges, userId, true);
   return { authorizations, held, standing };
 }
 

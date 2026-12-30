@@ -91,6 +91,8 @@ let kept: {
   refundChecks: { operationId: string; refundsShown: string }[];
   state: string;
   unknownRefundAt: Date | null;
+  /** The provider's refunds that a report said had failed. */
+  reportedFailed: string[];
   refunds: { id: string; status: string; providerReference: string | null }[];
 };
 
@@ -103,6 +105,7 @@ beforeEach(() => {
     items: [],
     refundChecks: [],
     unknownRefundAt: null,
+    reportedFailed: [],
     refunds: [],
     state: 'AUTHORIZATION_PENDING',
   };
@@ -131,6 +134,8 @@ const runtime = () =>
       hasUnplacedHoldReport: () => Promise.resolve(false),
       listRefundChecks: () => Promise.resolve(kept.refundChecks),
       latestUnplacedRefundReportAt: () => Promise.resolve(kept.unknownRefundAt),
+      latestRefundDeclineAt: (_tx: unknown, of: { providerReference: string }) =>
+        Promise.resolve(kept.reportedFailed.includes(of.providerReference) ? READ_AT : null),
     },
     reconciliation: {
       listItemsOfOperation: () => Promise.resolve(kept.items),
@@ -147,7 +152,7 @@ const runtime = () =>
       listRefunds: () => Promise.resolve(kept.refunds),
       loadPayment: () => Promise.resolve({ state: kept.state }),
     },
-    keptHolds: { falseChargeReadAt: () => Promise.resolve(null) },
+    keptHolds: { listFalseChargeReads: () => Promise.resolve([]) },
   }) as never;
 const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}) => {
   asked.kind = providerOperation;
@@ -430,6 +435,22 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
       expect(await of()).toBe('NO');
     });
   });
+
+  test.each(['SUCCEEDED', 'PENDING'])(
+    'a refund answered %s is asked about once that very refund is reported as failed (RF-15)',
+    async (state) => {
+      kept.refunds = [{ id: 'refund-9', status: 'REQUESTED', providerReference: null }];
+      Object.assign(said, { recorded: state, ownAnswer: state, attempts: 1 });
+      said.own = [{ state, providerReference: 're_9' }];
+      const closed = request('refund', { resolution: 'RECONCILIATION', refundId: 'refund-9' });
+      const standing = () => notTakenStanding(runtime(), tx, closed);
+      expect(await standing()).toBe('NO');
+      kept.reportedFailed = ['re_8'];
+      expect(await standing()).toBe('NO');
+      kept.reportedFailed = ['re_9'];
+      expect(await standing()).toBe('ASK');
+    },
+  );
 
   test('a read counts only from after both limits', async () => {
     const at = (startedAt: Date) => isReadLateEnough(tx, OPERATION, { startedAt });

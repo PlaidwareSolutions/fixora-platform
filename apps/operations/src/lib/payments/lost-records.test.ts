@@ -17,6 +17,7 @@ import {
   SPARE_CUSTOMER_ITEM,
   closingLostRecord,
   companyItem,
+  companyOf,
   customerRecordItem,
   isAboutCompany,
   isLostCompanyAccount,
@@ -205,6 +206,9 @@ describe('which items are about a lost record (P-7)', () => {
   it('an item that names a company is about its account; only an unclear one can be settled', () => {
     expect(isAboutCompany(listed('PROVIDER_ANSWER_CONFLICT'))).toBe(true);
     expect(isAboutCompany(listed('UNMATCHED_CAPTURE', null))).toBe(false);
+    // it names the company, and is handled with the other reports
+    expect(isAboutCompany(listed('UNMATCHED_PAYOUT'))).toBe(false);
+    expect(companyOf(listed('UNMATCHED_PAYOUT'))).toBe(COMPANY_ID);
     // an API older than this screen leaves the field out
     expect(isAboutCompany({})).toBe(false);
     expect(isLostCompanyAccount(listed('PROVIDER_OUTCOME_UNKNOWN'))).toBe(true);

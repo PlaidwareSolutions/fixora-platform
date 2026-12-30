@@ -385,6 +385,7 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     expect(markup.replace(/\s+/g, ' ')).toContain(
       'or confirmed that a stuck earlier try of this payout failed',
     );
+    expect(markup.replace(/\s+/g, ' ')).toContain('what the provider shows of a refund');
     expect(markup).toContain('It needs a second person');
     expect(markup.replace(/\s+/g, ' ')).toContain('asked for a check of its disputes');
     expect(markup).not.toContain('data-testid="handed-over"');
@@ -407,6 +408,19 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     });
     expect(actions(reader)).toEqual([]);
     expect(reader).toContain('data-testid="not-your-action"');
+  });
+
+  it('its releaser closed an item at an unknown time: no button, and what to do instead (G-COM-005-23)', () => {
+    const blocked = payoutPage(
+      stuck(SOMEBODY, { way_out: null, way_out_refused: 'JUDGED_AT_UNKNOWN_TIME' }),
+    );
+    expect(actions(blocked)).toEqual([]);
+    expect(blocked).toContain('data-testid="cannot-send-again"');
+    expect(blocked).not.toContain('data-testid="handed-over"');
+    expect(blocked.replace(/\s+/g, ' ')).toContain('have the provider send its report again');
+    const older = stuck(SOMEBODY, { way_out: null });
+    Reflect.deleteProperty(older, 'way_out_refused');
+    expect(payoutPage(older)).toContain('data-testid="handed-over"');
   });
 
   it('an unmatched dispute is warned about on the page', () => {
@@ -559,13 +573,29 @@ describe('a dispute that matches no payment (G-COM-005-7)', () => {
   });
 });
 
-describe('whoever helped to set up the company does not send its payout (OD-COM-002-06)', () => {
-  const NOTE = 'data-testid="set-up-by-you"';
+describe('whoever helped to set up the company does not send its payout: said to everybody, the server refuses (OD-COM-002-06, D-9)', () => {
+  const NOTE = 'Whoever helped to set up this company’s bank account';
   const byMe = { set_up_by_user_ids: [PERSON_ID] };
 
   it.each([
     ['HOLD', () => payout({ state: 'HOLD', ...byMe })],
     ['FAILED', () => payout({ state: 'FAILED', ...byMe })],
+    [
+      'the same request again',
+      () =>
+        payout({
+          state: 'RELEASE_PENDING',
+          version: 4,
+          way_out: 'SEND_SAME_AGAIN',
+          release_requests: [
+            release({
+              resolution: 'RECONCILIATION',
+              provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+            }),
+          ],
+          ...byMe,
+        }),
+    ],
     [
       'a new request',
       () =>
@@ -582,23 +612,29 @@ describe('whoever helped to set up the company does not send its payout (OD-COM-
           ...byMe,
         }),
     ],
-  ] as const)('%s: the page says why and who can, in place of the button', (_name, data) => {
-    const markup = payoutPage(data());
-    expect(markup).toContain(NOTE);
-    expect(markup).toContain('waits for another staff member');
-    expect(markup).toContain('If nobody else can');
-    expect(actions(markup)).toEqual([]);
-  });
+  ] as const)(
+    '%s: the button is there for whoever set it up too, beside who cannot send',
+    (_name, data) => {
+      const markup = payoutPage(data());
+      expect(markup).toContain(NOTE);
+      expect(markup).toContain('cannot send money to it: the server refuses that');
+      expect(markup).toContain('If nobody else can');
+      expect(
+        actions(markup).some((one) => /^payout-(release|retry|start|send-same)$/.test(one)),
+      ).toBe(true);
+      // the same page for everybody
+      expect(markup).toBe(payoutPage({ ...data(), set_up_by_user_ids: [PAYOUT_ID] }));
+    },
+  );
 
-  it('somebody else set it up, or an older server does not say: the button is there', () => {
+  it('nobody is known to have set it up, or an older server does not say: the button is there, without the sentence', () => {
     const usual = actions(payoutPage(payout({ state: 'HOLD' })));
     expect(usual).not.toEqual([]);
-    const other = payoutPage(payout({ state: 'HOLD', set_up_by_user_ids: [PAYOUT_ID] }));
-    expect(other).not.toContain(NOTE);
-    expect(actions(other)).toEqual(usual);
+    expect(payoutPage(payout({ state: 'HOLD' }))).not.toContain(NOTE);
     const older = { ...payout({ state: 'HOLD' }) };
     Reflect.deleteProperty(older, 'set_up_by_user_ids');
     expect(actions(payoutPage(older))).toEqual(usual);
+    expect(payoutPage(older)).not.toContain(NOTE);
   });
 
   it('nothing to send now, or no right to send: no note', () => {

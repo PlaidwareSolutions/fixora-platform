@@ -47,13 +47,11 @@ export interface ShownPaid {
   readonly amount: PaymentIntent['amount'];
   /** Another staff member than the one who asked the provider confirms it. */
   readonly needsTwo: boolean;
-  readonly readByUserId: string | null;
 }
 
 /** A read that shows a refund as failed which Fixora has recorded as paid. */
 export interface ShownFailed {
   readonly read: NonNullable<PaymentIntent['provider_read']>;
-  readonly readByUserId: string;
 }
 
 /**
@@ -66,9 +64,7 @@ function shownPaid(
   const { provider_read: read, refund_shown: shown, amount } = request;
   if (read === null) return undefined;
   if (shown === undefined) {
-    return read.found === 'SUCCEEDED'
-      ? { read, amount, needsTwo: false, readByUserId: null }
-      : undefined;
+    return read.found === 'SUCCEEDED' ? { read, amount, needsTwo: false } : undefined;
   }
   return shown === null
     ? undefined
@@ -76,7 +72,6 @@ function shownPaid(
         read,
         amount: shown.amount,
         needsTwo: shown.needs_second_person,
-        readByUserId: shown.read_by_user_id,
       };
 }
 
@@ -93,9 +88,7 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
       check: true,
       list: false,
       confirm: undefined,
-      ...(read === null || failed === undefined
-        ? {}
-        : { failed: { read, readByUserId: failed.read_by_user_id } }),
+      ...(read === null || failed === undefined ? {} : { failed: { read } }),
     };
   }
   if (request !== undefined && request.operation_id === payment.refund_list_operation_id) {
@@ -152,19 +145,16 @@ export const isWithBank = ({ dispute_return: byBank }: StaffPaymentResponse): bo
   byBank !== null && (byBank.undecided || !isNoAmount(byBank.amount));
 
 /**
- * OD-COM-002-05: this person confirmed that a refund took nothing, and it is not given back yet. The server refuses
- * them every further refund of the payment until it is, so the page says so instead of offering one.
+ * OD-COM-002-05: somebody confirmed that a refund took nothing, and it is not given back yet. The server refuses
+ * that person every further refund of the payment until it is. The page says so to everybody (D-9).
  */
-export const isRefundJudgedBy = (
-  payment: StaffPaymentResponse,
-  userId: string | undefined,
-): boolean =>
-  userId !== undefined &&
+export const isRefundJudged = (payment: StaffPaymentResponse): boolean =>
   payment.refunds.some(
     (refund) =>
       refund.completed_at === null &&
       payment.intents.some(
-        (intent) => intent.refund_id === refund.id && intent.not_taken_by_user_id === userId,
+        (intent) =>
+          intent.refund_id === refund.id && typeof intent.not_taken_by_user_id === 'string',
       ) &&
       refund.given_back !== true,
   );

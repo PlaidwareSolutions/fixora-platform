@@ -198,6 +198,7 @@ export async function applyDisputeFact(
         ...thisReport,
         id: context.providerEventId,
         providerReference: reference,
+        amount: null,
         recorded: true,
         confirmed: true,
         itemOpen: false,

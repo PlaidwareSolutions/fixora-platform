@@ -1755,6 +1755,22 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           }
         });
 
+        test('G-COM-005-34 (b): the list lacks the dispute: what is in no dispute can be refunded, and the newer payment still waits', async () => {
+          const { of, next } = await besideAnother();
+          const tell = disputeOf(of, usd(700n));
+          await tell('OPENED');
+          await closeAll(of);
+          expect(await check(of, [])).toBe('MISSING_DISPUTE');
+          const rest = usd(of.job.price.amountMinor - 700n);
+          expect((await refundRefusal(of, usd(rest.amountMinor + 1n), OTHER_STAFF)).rule).toBe(
+            'REFUND_EXCEEDS_REFUNDABLE',
+          );
+          await refund(of, rest, 'PAID', OTHER_STAFF);
+          // nobody knows that the homeowner has the other 700 back, so no other card is charged
+          expect((await differenceOf(of))?.dispute_undecided).toBe(true);
+          expect(await chargeRefused(next)).toBe('CHARGE_REPORTED');
+        });
+
         test('a report that comes after the check: nobody knows again until the next check', async () => {
           const { of, next, tell } = await notRecorded('REFUSED');
           await check(of, [[tell.reference, 'LOST', usd(700n)]]);

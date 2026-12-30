@@ -20,6 +20,7 @@ import {
 import { checkFailureRepository } from './check-failure-repository.js';
 import { intentRepository } from './intent-repository.js';
 import { operationRepository } from './operation-repository.js';
+import { payeeReferenceRepository } from './payout-release-repository.js';
 import {
   customerPaymentProfileRepository as profiles,
   providerEventRepository as events,
@@ -54,6 +55,7 @@ describe('FIX-COM-001: the record repositories', () => {
       amount: usd(12_550n),
       echoedOperationId: newId(),
       namedRequest: null,
+      payeeProviderReferenceId: null,
       ask: { kind: 'HELD' as const },
       dispute: null,
       needsConfirmation: false,
@@ -228,6 +230,46 @@ describe('FIX-COM-001: the record repositories', () => {
       }
     });
 
+    test('G-COM-002-20 (migration 0188): a payout report keeps the company whose account sent it, and only a payout may', async () => {
+      const payee = await inTx((tx) =>
+        payeeReferenceRepository.recordPayeeReference(tx, {
+          payeeOrganizationId: newId(),
+          provider: PROVIDER,
+          providerPayeeReference: `acct_${newId()}`,
+          recordedAt: new Date(),
+        }),
+      );
+      const kept = async (payeeProviderReferenceId: string | null, subject = 'PAYOUT_PAID') => {
+        const event = await eventOf(`evt_${newId()}`);
+        return inTx((tx) =>
+          events.recordProviderEventFact(tx, {
+            ...held(event.id),
+            subject,
+            payeeProviderReferenceId,
+          }),
+        );
+      };
+      const fact = await kept(payee.id);
+      expect(fact.payeeProviderReferenceId).toBe(payee.id);
+      expect(await inTx((tx) => events.loadProviderEventFact(tx, fact.providerEventId))).toEqual(
+        fact,
+      );
+      await expect(kept('no uuid')).rejects.toThrow(TypeError);
+      await expect(kept(payee.id, 'REFUND')).rejects.toThrow(TypeError);
+      expect(
+        constraintOf(
+          await rejection(
+            raw(
+              `INSERT INTO commerce.provider_event_facts (provider_event_id, subject, outcome,
+                 ask_kind, needs_confirmation, disposition, recorded_at, payee_provider_reference_id)
+               VALUES ($1, 'REFUND', 'DECLINED', 'HELD', false, 'HELD', now(), $2)`,
+              [(await eventOf(`evt_${newId()}`)).id, payee.id],
+            ),
+          ),
+        ),
+      ).toBe('provider_event_facts_payee_payout_check');
+    });
+
     test('G-COM-002-20 (migration 0160): a payout report keeps the request its own data names, and only a payout may', async () => {
       const kept = async (namedRequest: string | null, subject = 'PAYOUT_PAID') => {
         const event = await eventOf(`evt_${newId()}`);
@@ -281,6 +323,7 @@ describe('FIX-COM-001: the record repositories', () => {
             amount: usd(100n),
             echoedOperationId: null,
             namedRequest: null,
+            payeeProviderReferenceId: null,
             ask: { kind: 'NONE' },
             dispute: null,
             needsConfirmation: false,

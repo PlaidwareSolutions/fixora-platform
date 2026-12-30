@@ -101,6 +101,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   charge_difference: null,
   charge_in_doubt: false,
   dispute_return: null,
+  dispute_left_aside: null,
   recorded_charge: false,
   kept_hold_decisions: [],
   reported_charge: null,
@@ -127,6 +128,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   created_at: AT,
   release_requests: [],
   way_out: null,
+  way_out_refused: null,
   stuck_step: null,
   unmatched_dispute_open: false,
   set_up_by_user_ids: [],
@@ -289,6 +291,10 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
 /** Less than the hold: it is recorded as it is. */
 export const REPORTED_AMOUNT = { amount_minor: 4500, currency: 'USD' };
 
+/** OD-COM-002-06: whoever helped to set up the company does not send its payout. */
+const setUpByMe = (payout: StubPayout): boolean =>
+  (payout.set_up_by_user_ids ?? []).includes(ME_ID);
+
 export class PaymentStub {
   payments: StubPayment[] = [];
   payouts: StubPayout[] = [];
@@ -310,6 +316,8 @@ export class PaymentStub {
   providerAnswers = false;
   /** What the provider's list says that the bank gave back of a recorded charge, once it is checked. */
   bankGaveBack: StubIntent['amount'] | undefined = undefined;
+  /** What the check leaves aside for a dispute that the provider does not show. */
+  leftAside: StubIntent['amount'] | undefined = undefined;
   /** What the provider shows when the disputes are checked; none: the read was interrupted. */
   disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
@@ -758,6 +766,7 @@ export class PaymentStub {
         if (payment.dispute_return !== null && this.bankGaveBack !== undefined) {
           payment.dispute_return = { undecided: false, amount: { ...this.bankGaveBack } };
         }
+        payment.dispute_left_aside = this.leftAside ?? null;
       }
       return answer;
     }
@@ -796,6 +805,9 @@ export class PaymentStub {
       // the read follows the answer
       if (this.chargeShown === 'equal') this.setUpPayout(payment);
       return answer;
+    }
+    if ((name === 'refund' || name === 'refund-retry') && this.judgedByMe(payment)) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'SECOND_PERSON_NEEDED' });
     }
     if (name === 'refund') {
       if (payment.state !== 'CAPTURED' && payment.state !== 'PARTIALLY_REFUNDED') {
@@ -1357,6 +1369,16 @@ export class PaymentStub {
     return ok({ payment, result: 'APPLIED' });
   }
 
+  /** This person confirmed that an earlier refund paid nothing, and it is not given back (OD-COM-002-05). */
+  private judgedByMe(payment: StubPayment): boolean {
+    return payment.refunds.some(
+      (r) =>
+        r.completed_at === null &&
+        r.given_back !== true &&
+        payment.intents.some((i) => i.refund_id === r.id && i.not_taken_by_user_id === ME_ID),
+    );
+  }
+
   private closeItems(payment: StubPayment, id: string | null | undefined): void {
     payment.reconciliation_items = payment.reconciliation_items.map((i) =>
       i.id === id && i.status === 'OPEN'
@@ -1402,6 +1424,9 @@ export class PaymentStub {
     if (payout === undefined) return err(404, 'COMMERCE_PAYOUT_NOT_FOUND');
     if (fields.expected_version !== payout.version) {
       return err(409, 'VERSION_CONFLICT', { current_version: payout.version });
+    }
+    if (name !== 'evaluate' && name !== 'payout-reconcile' && setUpByMe(payout)) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'PAYEE_SET_UP_BY_YOU' });
     }
     if (name === 'evaluate') {
       if (payout.state !== 'NOT_ELIGIBLE') return err(409, 'COMMERCE_INVALID_STATE_TRANSITION');
