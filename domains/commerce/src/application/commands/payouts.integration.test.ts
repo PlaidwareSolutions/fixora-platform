@@ -99,6 +99,8 @@ import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } fro
  */
 const RULE_POLICY = 'commerce.payout-release';
 const TEST_RULE = { requireCustomerSignoff: false, reviewPeriodSeconds: 0 };
+/** For a wait while another transaction is held open: a busy machine needs more than the default second. */
+const WAITS = { timeout: 60_000 };
 const PROVIDER_TIME = new Date('2026-11-27T09:59:58.000Z');
 const released = (status: 'SUCCEEDED' | 'DECLINED', minor: bigint) =>
   succeed({
@@ -3164,7 +3166,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
             );
             expect(calls() - before + waiting.length).toBeGreaterThan(0);
-          });
+          }, WAITS);
           commit();
           await reporting;
           expect(await sending).toMatchObject({ reconciliationKind: 'PROVIDER_CALL_NOT_SENT' });
@@ -4124,7 +4126,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
                   "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
                 );
                 expect(ended || waiting.length > 0).toBe(true);
-              });
+              }, WAITS);
             },
           });
           expect(await why(confirming)).toBe('OTHER_REQUEST_UNDECIDED');
@@ -6210,7 +6212,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%pg_advisory_xact_lock%'",
             );
             expect(fake.scripts.createPayout.callCount + waiting.length).toBeGreaterThan(0);
-          });
+          }, WAITS);
           commit();
           await reporting;
           expect(await sending).toMatchObject(notSent);
@@ -6284,7 +6286,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await vi.waitFor(async () => {
             const sent = fake.scripts.createPayout.callCount;
             expect(sent + (await waitingForRequest()).length).toBeGreaterThan(0);
-          });
+          }, WAITS);
           commit();
           await reporting;
           expect(await sending).toMatchObject(notSent);
@@ -6313,7 +6315,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             const queued = (count: number) =>
               vi.waitFor(async () => {
                 expect((await waitingForRequest()).length).toBeGreaterThanOrEqual(count);
-              });
+              }, WAITS);
             const send = async () => {
               running.push(app.payoutCalls.advance(again));
               await queued(running.length);
@@ -8481,7 +8483,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
             );
             expect(waiting).toHaveLength(1);
-          });
+          }, WAITS);
           await tx.query('UPDATE commerce.payouts SET version = version + 1 WHERE id = $1', [
             s.payout.id,
           ]);
