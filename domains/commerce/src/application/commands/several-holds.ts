@@ -108,7 +108,8 @@ export async function isAnyReportedSince(
  * when its charge is recorded, or when the newest read that names it showed it gone, two people confirmed that, and
  * nothing was reported about any of the holds since, nor anything said that this one was charged. A dispute always
  * says it. After a look that settles nothing the one after it comes next, so that such a hold does not keep the others
- * from being asked about: it showed the hold neither gone nor charged, or gone although its charge was disputed.
+ * from being asked about: it showed the hold neither gone nor charged, its charge still pending, or the hold gone
+ * although its charge was disputed.
  */
 export async function unsettledHoldsOf(
   runtime: Records,
@@ -152,17 +153,16 @@ export async function unsettledHoldsOf(
       ));
     if (settled) continue;
     const dispute = { provider: payment.provider, references: referencesOf([hold]) };
-    if (newest?.gone === true && (await runtime.providerEvents.isDisputedCharge(tx, dispute))) {
-      disputed.add(hold.reference);
-    }
+    if (await runtime.providerEvents.isDisputedCharge(tx, dispute)) disputed.add(hold.reference);
     if (newest?.charged === true && recorded.length > 0) last.push(hold);
     else if (isSaid) first.push(hold);
     else next.push(hold);
   }
   const order = [...first, ...next];
   let looks = 0;
-  for (const { reference, gone, readOrder } of reads) {
-    if (reference !== null && !(gone && disputed.has(reference))) continue;
+  for (const { reference, gone, charged, readOrder } of reads) {
+    // two people can settle its hold with this one, so that hold stays the first
+    if (reference !== null && (charged || (gone && !disputed.has(reference)))) continue;
     // a report since then says anew which one comes first
     if (await isAnyReportedSince(runtime, tx, payment, intent, several, readOrder, recorded)) break;
     looks += 1;
