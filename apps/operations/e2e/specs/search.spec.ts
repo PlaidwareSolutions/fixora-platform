@@ -51,6 +51,8 @@ test('an identifier finds the case, a work order and a payment; each opens its o
   await expect(results.locator('tbody tr')).toHaveCount(2);
   await expect(results.getByRole('link')).toHaveCount(2);
   await expect(results.getByRole('link').first()).toHaveAttribute('href', `/ops/dispatch/${SR_ID}`);
+  await expect(results.getByRole('link').first()).toHaveText('Open its request in dispatch');
+  await expect(results.getByRole('link').last()).toHaveText('Open the payment');
   await expect(results.getByRole('link').last()).toHaveAttribute('href', `/ops/payments/${WO_ID}`);
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   // the text is sent as typed; the server trims and decides
