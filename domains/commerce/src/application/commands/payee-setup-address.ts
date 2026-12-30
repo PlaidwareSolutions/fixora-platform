@@ -121,7 +121,7 @@ export async function renewSetupAddress(
         refused = error.code === PROVIDER_REJECTED.code;
         try {
           runtime.logger.warn('commerce: no onboarding address was answered', {
-            operation: NAME,
+            operation: request.name,
             outcome: error.code,
           });
         } catch {
@@ -141,7 +141,7 @@ export async function renewSetupAddress(
         action,
         resource: { type: 'payee', id: payeeOrganizationId },
         ...(why === undefined ? {} : { reason: why }),
-        after: { provider, ...more },
+        after: { provider, ...more, ...(actor.by === undefined ? {} : { by: actor.by }) },
       });
 
     const recorded = await database.transaction(async (tx) => {
@@ -159,7 +159,7 @@ export async function renewSetupAddress(
       try {
         // the status only: never the company or its account
         runtime.logger.warn('commerce: no onboarding address was asked for', {
-          operation: NAME,
+          operation: request.name,
           outcome: status,
         });
       } catch {

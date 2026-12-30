@@ -23367,6 +23367,229 @@
           "DATABASE_UNAVAILABLE",
           "INTERNAL_UNEXPECTED"
         ]
+      },
+      "post": {
+        "operationId": "startOwnPayeeSetup",
+        "summary": "Start my company's payment setup",
+        "description": "StartOwnPayeeSetup (FIX-CON-013; owner decision 2026-12-24, OD-W6-21 option B; test money only): the company's administrator starts the setup at the payment provider. The company has one account whoever asks first: the request, its lock and the account are those of StartPayeeOnboarding, and an open request is repeated. 409 COMMERCE_PAYEE_ALREADY_ONBOARDED when the account exists: ask for an address. The address is answered once, to this administrator only, and never stored, so there is no Idempotency-Key. Refused before anything is written where setup is withheld (503 COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED, not retryable). 409 COMMERCE_PAYEE_SETUP_BEING_PREPARED while there is nothing the company can do. The company's administrator only, with a sign-in within 15 minutes; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Whoever asks cannot release a payout of that company from then on. Permission payee.onboard-own, the organization taken from the path.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contractorId",
+            "in": "path",
+            "required": true,
+            "description": "The company whose payment setup it is (the organization the route is authorised in).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnPayeeSetupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: the company has its account at the provider; the address of the setup when this request received one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OwnPayeeSetupStartedResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYEE_ALREADY_ONBOARDED",
+          "COMMERCE_PAYEE_NOT_FOUND",
+          "COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE",
+          "COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED",
+          "COMMERCE_PAYEE_SETUP_BEING_PREPARED",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/contractors/{contractorId}/payment-setup/address": {
+      "post": {
+        "operationId": "renewOwnPayeeSetupAddress",
+        "summary": "Get a new address for my company's payment setup",
+        "description": "RenewOwnPayeeSetupAddress (FIX-CON-013; test money only): another address where the company goes on with its setup, because the earlier one was lost or ran out. Every request asks the provider for a new one, and an earlier address may still work. 409 COMMERCE_PAYEE_NOT_ONBOARDED while there is no account, 409 COMMERCE_PAYEE_SETUP_FINISHED once the provider needs nothing more. The address is answered once, to this administrator only, and never stored, so there is no Idempotency-Key. Refused before anything is written where setup is withheld (503 COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED, not retryable). 409 COMMERCE_PAYEE_SETUP_BEING_PREPARED while there is nothing the company can do. The company's administrator only, with a sign-in within 15 minutes; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Whoever asks cannot release a payout of that company from then on. Permission payee.onboard-own, the organization taken from the path.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contractorId",
+            "in": "path",
+            "required": true,
+            "description": "The company whose payment setup it is (the organization the route is authorised in).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnPayeeSetupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new setup address and how long it works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OwnPayeeSetupAddressResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYEE_NOT_FOUND",
+          "COMMERCE_PAYEE_NOT_ONBOARDED",
+          "COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED",
+          "COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE",
+          "COMMERCE_PAYEE_SETUP_BEING_PREPARED",
+          "COMMERCE_PAYEE_SETUP_FINISHED",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
       }
     },
     "/api/v1/contractors/{contractorId}/payouts/v2": {
@@ -64790,12 +65013,13 @@
         }
       },
       "OwnPayeeSetupResponse": {
-        "description": "How far the payment setup of the caller's own company is (FIX-CON-013). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. BEING_PREPARED: Fixora or the provider finishes something first, and the company can do nothing. DETAILS_NEEDED: the account exists, and the provider's newest answer is not that it is active, or there is no answer yet. READY: the provider's newest answer is that the account is active. provider_answered_at: when the provider was asked for the answer the state repeats, which may be long ago; null when the state repeats none.",
+        "description": "How far the payment setup of the caller's own company is (FIX-CON-013). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. BEING_PREPARED: Fixora or the provider finishes something first, and the company can do nothing, except send an open request again (next_step is then START). DETAILS_NEEDED: the account exists, and the provider's newest answer is not that it is active, or there is no answer yet. READY: the provider's newest answer is that the account is active. provider_answered_at: when the provider was asked for the answer the state repeats, which may be long ago; null when the state repeats none. next_step: what the administrator can do now: START the setup or go on with an open request, get another ADDRESS for the account, or null. It is an offer only: the command checks everything again.",
         "type": "object",
         "required": [
           "contractor_id",
           "state",
-          "provider_answered_at"
+          "provider_answered_at",
+          "next_step"
         ],
         "additionalProperties": false,
         "properties": {
@@ -64819,6 +65043,92 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "next_step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "START",
+              "ADDRESS",
+              null
+            ]
+          }
+        }
+      },
+      "OwnPayeeSetupRequest": {
+        "description": "Nothing is taken from the client: the company is the path's (FIX-CON-013). Send an empty object.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "OwnPayeeSetupStartedResponse": {
+        "description": "The company's own payment setup was started (FIX-CON-013): the company, and the provider's hosted address with its validity, or null when no address came. Answered once and never stored. Never the account or any key.",
+        "type": "object",
+        "required": [
+          "contractor_id",
+          "onboarding"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contractor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "onboarding": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "url",
+              "valid_until"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "valid_until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "OwnPayeeSetupAddressResponse": {
+        "description": "A new setup address of the caller's own company (FIX-CON-013): the company, and the provider's hosted address with its validity. Answered once and never stored. Never the account or any key.",
+        "type": "object",
+        "required": [
+          "contractor_id",
+          "onboarding"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contractor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "onboarding": {
+            "type": "object",
+            "required": [
+              "url",
+              "valid_until"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "valid_until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
         }
       },
