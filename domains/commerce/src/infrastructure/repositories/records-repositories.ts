@@ -771,7 +771,10 @@ const UNPLACED_REFUND_REPORT = `f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
                    (f.ask_operation_id, f.echoed_operation_id, s.restored_operation_id))`;
 
 /** The refunds that two people recorded from the provider's list, with the look that found each. */
-const FOUND_RECORDS = `SELECT r.refund_id, r.payment_id, r.provider_reference, c.operation_id, c.started_at
+const FOUND_RECORDS = `SELECT r.refund_id, r.payment_id, r.provider_reference, c.operation_id, c.started_at,
+    (SELECT max(k.created_at) FROM commerce.found_refund_looks l
+       JOIN commerce.refund_checks k ON k.id = l.refund_check_id
+      WHERE l.refund_id = r.refund_id) AS not_shown_paid_at
   FROM commerce.found_refund_records r
   JOIN commerce.found_refunds f ON f.id = r.found_refund_id
   JOIN commerce.refund_checks c ON c.id = f.refund_check_id`;
@@ -781,6 +784,7 @@ interface FoundRecordRow extends QueryRow {
   readonly provider_reference: string;
   readonly operation_id: string;
   readonly started_at: Date;
+  readonly not_shown_paid_at: Date | null;
 }
 const toFoundRecord = (row: FoundRecordRow): RecordedFoundRefund =>
   Object.freeze({
@@ -789,6 +793,7 @@ const toFoundRecord = (row: FoundRecordRow): RecordedFoundRefund =>
     providerReference: row.provider_reference,
     operationId: row.operation_id,
     startedAt: row.started_at,
+    notShownPaidAt: row.not_shown_paid_at,
   });
 
 /** The captures whose charge a dispute's webhook named, of the same provider. */
@@ -1573,6 +1578,17 @@ export function createProviderEventRepository(): ProviderEventRepository {
             amount.currency,
             amount.amountMinor,
           ],
+        );
+      }
+      for (const { refundId, shown } of input.notShownPaid) {
+        assertThat(isUuid(refundId), operation, 'notShownPaid', 'refunds by a lowercase uuid');
+        await insertOne(
+          tx,
+          operation,
+          `INSERT INTO commerce.found_refund_looks
+             (refund_check_id, payment_id, read_by_user_id, refund_id, shown)
+           VALUES ($1, $2, $3, $4, $5) RETURNING refund_id`,
+          [check.id, input.paymentId, input.readByUserId, refundId, shown],
         );
       }
     },

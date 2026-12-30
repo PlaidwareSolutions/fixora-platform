@@ -609,6 +609,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-refund-take-back',
         'commerce-found-refund',
         'commerce-found-refund-record',
+        'commerce-found-refund-look',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',

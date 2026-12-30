@@ -156,6 +156,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-005 box 4 (migration 0186, provisional)
         'found_refunds',
         'found_refund_records',
+        'found_refund_looks',
         // OD-COM-002-06 (migration 0185)
         'payee_setup_people',
       ].sort(),
@@ -436,8 +437,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-17: what two people settled about a refund (0183), CONFIDENTIAL
     // G-COM-005-37: a refund's record that two people took back (0184), CONFIDENTIAL
     // OD-COM-002-06: who set up a company's account (0185), CONFIDENTIAL
-    // FIX-COM-005 box 4: a refund that Fixora never asked for, and its record (0186, provisional), CONFIDENTIAL
-    expect(comments).toHaveLength(46);
+    // FIX-COM-005 box 4: a refund that Fixora never asked for, its record, and a later look that did not show it as
+    // paid (0186, provisional), CONFIDENTIAL
+    expect(comments).toHaveLength(47);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -517,6 +519,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'found_refund_records.provider_reference',
         'found_refund_records.read_by_user_id',
         'found_refund_records.confirmed_by_user_id',
+        'found_refund_looks.read_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -1015,6 +1018,14 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_reference',
         'confirmed_by_user_id',
         'recorded_at',
+      ],
+      found_refund_looks: [
+        'refund_check_id',
+        'payment_id',
+        'read_by_user_id',
+        'refund_id',
+        'shown',
+        'created_at',
       ],
       refund_take_backs: [
         'provider_read_id',

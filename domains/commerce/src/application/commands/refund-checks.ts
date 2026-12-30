@@ -9,6 +9,7 @@ import {
 } from '@fixora/platform-payments';
 
 import type {
+  NewRefundCheck,
   Payment,
   ProviderCallIntent,
   Refund,
@@ -21,7 +22,7 @@ import type { CommerceEventActor } from '../ports/ports.js';
 import { isCaptureAttempt, tookNothing } from './capture-attempts.js';
 import { foundIn } from './refund-found.js';
 import { type RefundsNow, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
-import { foundRefundsReportedFailed, showsRecordedFailed } from './refund-failed.js';
+import { foundRefundsEverFailed, showsRecordedFailed } from './refund-failed.js';
 import { paidRefundOf } from './refund-paid.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -123,10 +124,38 @@ export async function keepRefundCheck(
       refundsShown: shown,
       found:
         shown === 'DIFFERENT' ? await foundIn(runtime, tx, input.listed, refunds, own, intent) : [],
+      notShownPaid: await foundNotShownPaid(runtime, tx, input, refunds, intent.paymentId),
       startedAt: input.startedAt,
     });
   }
   return shown;
+}
+
+/**
+ * The refunds recorded without a request that this whole list does not show as paid. One that is not listed, but was
+ * recorded while the provider was being asked, may have been missed.
+ */
+async function foundNotShownPaid(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  { startedAt, listed }: RefundCheckInput,
+  refunds: readonly Refund[],
+  paymentId: string,
+): Promise<NewRefundCheck['notShownPaid']> {
+  if (!listed.complete) return [];
+  const records = await runtime.providerEvents.listFoundRefundRecords(tx, paymentId);
+  return records.flatMap<NewRefundCheck['notShownPaid'][number]>(
+    ({ refundId, providerReference }) => {
+      const refund = refunds.find((r) => r.id === refundId && r.status === 'COMPLETED');
+      if (refund === undefined) return [];
+      const one = listed.refunds.find((r) => r.providerReference === providerReference);
+      if (one === undefined) {
+        return refund.updatedAt < startedAt ? [{ refundId, shown: 'MISSING' }] : [];
+      }
+      if (isSame(refund, one)) return [];
+      return [{ refundId, shown: one.status === 'DECLINED' ? 'FAILED' : 'OTHERWISE' }];
+    },
+  );
 }
 
 /** The latest moment one of these checks was kept, or `null`. */
@@ -160,17 +189,17 @@ const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (Date | nu
     .map((check) => check.readByUserId);
 
 /**
- * The newest report after which the list has to be seen again: of a refund that no request is known for, or that one
- * recorded without a request failed. The provider's whole list is all that can answer for such a refund.
+ * The newest news after which the list has to be seen again: a report of a refund that no request is known for, or
+ * anything that says that one recorded without a request is not paid. The provider's whole list is all that can answer for such a refund.
  */
 async function listNewsAt(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
 ): Promise<Date | null> {
-  const failed = await foundRefundsReportedFailed(runtime, tx, payment);
+  const failed = await foundRefundsEverFailed(runtime, tx, payment);
   return failed.reduce<Date | null>(
-    (last, { reportedAt }) => (last === null || reportedAt > last ? reportedAt : last),
+    (last, { failedAt }) => (last === null || failedAt > last ? failedAt : last),
     await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider),
   );
 }

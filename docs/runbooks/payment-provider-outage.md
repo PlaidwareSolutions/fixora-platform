@@ -127,7 +127,8 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      because it is more than was charged, or the whole charge at once, leave the item open and tell the commerce
      lead. If the provider reports later that such a refund failed, the payment gets an item again and no further
      refund goes out. Look at the refund at the provider. When it is paid there after all, check the list again; if it
-     really failed, tell the commerce lead: nothing in the app takes the record back yet.
+     really failed, tell the commerce lead: nothing in the app takes the record back yet. Do not pay it again by hand:
+     the failed one goes on counting, so the payment stays held all the same.
      Do not make refunds by hand at the provider: they skip the checks of Fixora.
    - **"Was asked for again: see the newer refund"**: the newer one is on its way, or owed itself. If somebody
      closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only

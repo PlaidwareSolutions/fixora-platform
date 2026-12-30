@@ -48,7 +48,7 @@ import {
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
-import { certainlyBack } from './given-back.js';
+import { certainlyBack, isGivenBack } from './given-back.js';
 
 /**
  * FIX-COM-005 box 2 (G-COM-005-13 point 5, G-COM-002-23): the checks before a further refund
@@ -999,11 +999,12 @@ describe('a second refund of a payment', () => {
       expect(refunds.filter((r) => r.status === 'COMPLETED')).toHaveLength(1);
     });
 
-    test('the database holds that they are two people and that it is recorded once; both tables are append only', async () => {
+    test('the database holds that they are two people and that it is recorded once; the tables are append only', async () => {
       const of = await plainNo('declined');
       await check(of, 'declined', [byHand()]);
       await record(of.paymentId);
-      for (const table of ['found_refunds', 'found_refund_records']) {
+      await check(of, 'declined', []);
+      for (const table of ['found_refunds', 'found_refund_records', 'found_refund_looks']) {
         for (const statement of [
           `UPDATE commerce.${table} SET payment_id = payment_id`,
           `DELETE FROM commerce.${table}`,
@@ -1077,21 +1078,100 @@ describe('a second refund of a payment', () => {
 
     test('it failed: it is not money that the customer certainly has back', async () => {
       const { of, one } = await settledByHand();
-      const runtime = runtimeFor(db(), world, fake.providers);
-      const back = () =>
-        inTx(async (tx) => {
-          const payment = await runtime.payments.loadPayment(tx, of.paymentId);
-          if (payment === undefined) throw new Error('no payment');
-          return (await certainlyBack(runtime, tx, payment)).amountMinor;
-        });
-      expect(await back()).toBe(5_000n);
+      const amount = async () => (await back(of.paymentId))[1];
+      expect(await amount()).toBe(5_000n);
       await reportByHand(one, 'DECLINED');
-      expect(await back()).toBe(0n);
+      expect(await amount()).toBe(0n);
       // a list that shows it as failed too is no answer that it was paid
       await check(of, 'declined', [{ ...one, status: 'DECLINED' }]);
-      expect(await back()).toBe(0n);
+      expect(await amount()).toBe(0n);
       await check(of, 'declined', [one]);
-      expect(await back()).toBe(5_000n);
+      expect(await amount()).toBe(5_000n);
+    });
+
+    /** Whether the homeowner certainly has the whole charge back, and how much of it. */
+    async function back(paymentId: string) {
+      const runtime = runtimeFor(db(), world, fake.providers);
+      return inTx(async (tx) => {
+        const payment = await runtime.payments.loadPayment(tx, paymentId);
+        if (payment === undefined) throw new Error('no payment');
+        return [
+          await isGivenBack(runtime, tx, payment),
+          (await certainlyBack(runtime, tx, payment)).amountMinor,
+        ] as const;
+      });
+    }
+
+    test.each<readonly [string, (one: Shown) => Shown[], boolean]>([
+      ['shows it as failed', (one) => [{ ...one, status: 'DECLINED' }], false],
+      ['does not have it any more', () => [], false],
+      ['shows it with another amount', (one) => [{ ...one, amount: usd(1n) }], false],
+      [
+        'shows it as failed, as a report did before it was found',
+        (one) => [{ ...one, status: 'DECLINED' }],
+        true,
+      ],
+    ])(
+      'no report, but the list %s: it is in question, and the alert stays',
+      async (_what, later, reportedBefore) => {
+        const of = await plainNo('declined');
+        const one = byHand(FIFTY);
+        if (reportedBefore) await reportByHand(one, 'DECLINED');
+        await check(of, 'declined', [one]);
+        await record(of.paymentId);
+        await check(of, 'declined', [one]);
+        await closeItems(of.paymentId, OTHER_STAFF);
+        const refundId = (await paymentOf(of.paymentId)).refunds.find(
+          (r) => r.id !== of.refundId,
+        )?.id;
+        expect(await inQuestion(of.paymentId)).toEqual([]);
+        expect(await back(of.paymentId)).toEqual([false, 5_000n]);
+
+        await check(of, 'declined', later(one));
+        expect(await inQuestion(of.paymentId)).toEqual([refundId]);
+        expect(await back(of.paymentId)).toEqual([false, 0n]);
+        expect(await refusal(of.paymentId, OTHER_STAFF, 1_000)).toBeDefined();
+        expect((await appRejection(closeItems(of.paymentId, OTHER_STAFF))).details).toMatchObject({
+          reason: 'CONFIRMATION_WAITING',
+        });
+        // a list that was not read to its end says nothing
+        fake.scripts.getPaymentStatus.script(nothingOf(of, 'declined'));
+        fake.scripts.listRefunds.script(succeed({ complete: false }));
+        await ask(of, STAFF);
+        expect(await back(of.paymentId)).toEqual([false, 0n]);
+
+        await check(of, 'declined', [one]);
+        await closeItems(of.paymentId, OTHER_STAFF);
+        expect(await inQuestion(of.paymentId)).toEqual([]);
+        expect(await back(of.paymentId)).toEqual([false, 5_000n]);
+        await expect(askRefund(of.paymentId, OTHER_STAFF, 1_000)).resolves.toBeDefined();
+      },
+    );
+
+    test('the whole charge was given back, and the list shows one of them as failed: it is not given back', async () => {
+      const of = await plainNo('declined');
+      const charged = lastAmount(await paymentOf(of.paymentId));
+      const both = [byHand(TWENTY), byHand(usd(charged - 2_000n))] as const;
+      await check(of, 'declined', both);
+      await record(of.paymentId);
+      await record(of.paymentId);
+      await check(of, 'declined', both);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect((await paymentOf(of.paymentId)).state).toBe('REFUNDED');
+      expect(await back(of.paymentId)).toEqual([true, charged]);
+      await check(of, 'declined', [{ ...both[0], status: 'DECLINED' }, both[1]]);
+      // only that one is in question
+      expect(await back(of.paymentId)).toEqual([false, charged - 2_000n]);
+      expect(await inQuestion(of.paymentId)).toHaveLength(1);
+    });
+
+    test('another refund made by hand is found later: the recorded one is not in question for that', async () => {
+      const { of, one } = await settledByHand();
+      const other = byHand();
+      await check(of, 'declined', [one, other]);
+      expect(await inQuestion(of.paymentId)).toEqual([]);
+      await record(of.paymentId);
+      expect(await back(of.paymentId)).toEqual([false, 7_000n]);
     });
 
     test('the alert is not under an unknown payment: the sweep opens no second item', async () => {

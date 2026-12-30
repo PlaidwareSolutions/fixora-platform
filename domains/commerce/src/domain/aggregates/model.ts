@@ -293,6 +293,8 @@ export interface RecordedFoundRefund {
   readonly operationId: string;
   /** When the look that found it began: that look showed it as paid. */
   readonly startedAt: Date;
+  /** When the newest look was kept that did not show it as paid; `null` when none was. */
+  readonly notShownPaidAt: Date | null;
 }
 
 /** Two people recorded a refund that Fixora never asked for: one asked the provider, another one confirmed it. */
@@ -389,6 +391,11 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
   readonly paymentId: string;
   /** The paid refunds of a list that did not agree and that no request of Fixora is known for. */
   readonly found: readonly Pick<FoundRefund, 'providerReference' | 'amount'>[];
+  /** The refunds recorded from such a list that this one does not show as paid. */
+  readonly notShownPaid: readonly {
+    readonly refundId: string;
+    readonly shown: 'FAILED' | 'MISSING' | 'OTHERWISE';
+  }[];
 }
 
 /**

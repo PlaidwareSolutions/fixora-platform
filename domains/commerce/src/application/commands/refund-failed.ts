@@ -57,13 +57,17 @@ export async function isRecordedRefundSaidFailed(
   return !(shownPaid && read !== undefined && read.readAt > reported);
 }
 
-/** A refund that Fixora never asked for and that the provider reported as failed after it showed it as paid. */
+/**
+ * A refund that Fixora never asked for, that was recorded as paid, and of which something said later that it is not:
+ * a report of the provider that it failed, or a look at the whole list that does not show it as paid.
+ */
 export interface FailedFoundRefund extends RecordedFoundRefund {
-  readonly reportedAt: Date;
+  /** The newest of these. */
+  readonly failedAt: Date;
 }
 
 /** Every one of the payment, also when the list showed it as paid again since. */
-export async function foundRefundsReportedFailed(
+export async function foundRefundsEverFailed(
   runtime: Records,
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
@@ -74,8 +78,12 @@ export async function foundRefundsReportedFailed(
       provider: payment.provider,
       providerReference: one.providerReference,
     });
-    // the look that found it was asked later, and showed it as paid
-    if (reportedAt !== null && reportedAt >= one.startedAt) failed.push({ ...one, reportedAt });
+    // a report before the look that found it says nothing: that look showed it as paid
+    const reported = reportedAt !== null && reportedAt >= one.startedAt ? reportedAt : null;
+    const [failedAt] = [reported, one.notShownPaidAt]
+      .filter((at) => at !== null)
+      .sort((a, b) => b.getTime() - a.getTime());
+    if (failedAt !== undefined) failed.push({ ...one, failedAt });
   }
   return failed;
 }
@@ -89,12 +97,12 @@ export async function foundRefundsSaidFailed(
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
 ): Promise<readonly FailedFoundRefund[]> {
-  const failed = await foundRefundsReportedFailed(runtime, tx, payment);
+  const failed = await foundRefundsEverFailed(runtime, tx, payment);
   if (failed.length === 0) return failed;
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   return failed.filter(
-    ({ reportedAt }) =>
-      !checks.some((c) => c.refundsShown === 'AS_RECORDED' && c.startedAt > reportedAt),
+    ({ failedAt }) =>
+      !checks.some((c) => c.refundsShown === 'AS_RECORDED' && c.startedAt > failedAt),
   );
 }
 
@@ -107,7 +115,7 @@ export async function foundRefundsInQuestion(
   const last = new Set(
     (await foundRefundsSaidFailed(runtime, tx, payment)).map((one) => one.refundId),
   );
-  for (const { refundId, operationId } of await foundRefundsReportedFailed(runtime, tx, payment)) {
+  for (const { refundId, operationId } of await foundRefundsEverFailed(runtime, tx, payment)) {
     if (last.has(refundId)) continue;
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
     if (items.some((i) => i.status === 'OPEN' && i.kind === 'PROVIDER_ANSWER_CONFLICT')) {

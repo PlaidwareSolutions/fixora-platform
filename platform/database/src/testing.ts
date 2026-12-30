@@ -52,6 +52,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.dispute_checks',
   'commerce.disputes',
   'commerce.false_charge_reviews',
+  'commerce.found_refund_looks',
   'commerce.found_refund_records',
   'commerce.found_refunds',
   'commerce.kept_hold_charges',

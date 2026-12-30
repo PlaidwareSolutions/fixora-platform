@@ -456,6 +456,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-100 | G-COM-004-1: staff can charge a part of a card hold for a job that ended after work was started | Owner and counsel; then engineering | blocking | "Blocks live keys". Built for test money 2026-12-28: two people, a reason, a record of the job, never more than the hold or the approved price, once. Still needed: the approved words for the homeowner and the legal side; a message to the homeowner; how the company is paid for it (the payout stays refused); an open support line for objections; and the sandbox run of a charge below the hold, which must free the rest |
 | Z-101 | G-COM-005-33: a card hold could be made for a price that the payment page did not show | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-29: a hold, and raising it, names the approved scope that the homeowner saw, and is refused when another one stands. Still needed: the approved wording |
 | Z-102 | G-COM-005-34: disputes of a payment that was partly refunded | Engineering | blocking | "Blocks live keys". Built 2026-12-29; done when its pull request merges |
+| Z-105 | G-COM-005-42: a refund made by hand at the provider, recorded and then failed, cannot be taken out of the record | Engineering | blocking | "Blocks live keys". It fails closed: it does not count as given back and no further refund goes out, but the payment stays held. Not built |
 
 ## 14. Refusals that stay
 
