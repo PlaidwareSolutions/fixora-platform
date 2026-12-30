@@ -2036,7 +2036,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
       const { id } = await insertOne<{ id: string } & QueryRow>(
         tx,
         operation,
-        `INSERT INTO commerce.dispute_checks 
+        `INSERT INTO commerce.dispute_checks
            (payment_id, asked_by_user_id, finding, started_at, known_reports, started_no)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
         [
