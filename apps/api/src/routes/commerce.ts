@@ -437,6 +437,18 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         },
       }),
     ),
+    route({
+      // FIX-CON-013: how far the company's own payment setup is. The staff read refuses the company's members
+      // and says more than a company is told. It asks no provider and never names the account
+      method: 'GET',
+      path: '/contractors/:contractorId/payment-setup',
+      operationId: 'getOwnPayeeSetup',
+      permission: CONTRACTOR_PAYOUT_REPORT_READ,
+      audience: 'contractor',
+      errors: READ_ERRORS,
+      handle: async (request) =>
+        ok(await payeeOnboarding.readOwn(pathId(request, 'contractorId', 'contractor_id'))),
+    }),
     // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
     route({
       method: 'POST',

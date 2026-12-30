@@ -106,6 +106,16 @@ async function mock(page: Page, role: string, onPayouts: Handler, seen: string[]
     if (path === `/contractors/${ORG}`) {
       return answer(route, 200, { data: { id: ORG, legal_name: 'Acme Plumbing LLC', version: 1 } });
     }
+    // FIX-CON-013: the card over the report; its states are `con-013-payment-setup-states.spec.ts`
+    if (path === `/contractors/${ORG}/payment-setup`) {
+      return answer(route, 200, {
+        data: {
+          contractor_id: ORG,
+          state: 'READY',
+          provider_answered_at: '2026-12-01T13:00:00.000Z',
+        },
+      });
+    }
     if (path === PAYOUTS_PATH) {
       seen.push(request.method());
       return onPayouts(route);
