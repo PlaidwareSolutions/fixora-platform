@@ -213,6 +213,25 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
     expect(JSON.stringify(events)).not.toContain(reference);
   });
 
+  test('whoever asks for another address is kept as a person who set the company up, also when none came (OD-COM-002-06)', async () => {
+    const { id } = await onboarded();
+    const other = randomUUID();
+    const kept = async () =>
+      (
+        await rows<{ user_id: string }>(
+          'SELECT user_id FROM commerce.payee_setup_people WHERE payee_organization_id = $1',
+          [id],
+        )
+      ).map((row) => row.user_id);
+    expect(await kept()).not.toContain(other);
+    statusIs('PENDING');
+    fake.scripts.createOnboardingAddress.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createOnboardingAddress'),
+    );
+    await appRejection(renew(id, { as: other }));
+    expect(await kept()).toContain(other);
+  });
+
   test('each press asks anew: two presses, two addresses', async () => {
     const { id } = await onboarded();
     statusIs('PENDING', 'PENDING');

@@ -1,3 +1,4 @@
+import { equals } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { latestClosedCallRead, readPaymentCall } from '@fixora/platform-payments';
 
@@ -9,6 +10,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
+import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import {
   dealtWithRefusedDispute,
   isDisputeUndecided,
@@ -109,6 +111,49 @@ export async function readRefundStanding(
 }
 
 /**
+ * The refunds that do not count against what can still be refunded: those that took nothing
+ * (`refundsThatTookNothing`), and each declined one of which paid refunds gave back all, or a part and `asking`,
+ * the one that is asked for now, gives the rest (RS-16). One of which nothing was given back counts: it is sent
+ * again instead. The second needs the proof that sending it again needs: declined at its only try,
+ * nothing said that it was paid, and `userId` closed no item in which two answers about it disagreed. Its record
+ * does not change: a refund that was sent is never withdrawn. The payment's lock or version guards what is read.
+ */
+export async function refundsNotCounted(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  refunds: readonly Refund[],
+  { asking, userId }: { readonly asking?: bigint; readonly userId?: string } = {},
+): Promise<{
+  readonly tookNothing: ReadonlySet<string>;
+  readonly givenBack: ReadonlySet<string>;
+}> {
+  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+  const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
+  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+  const afterPaid = amountsStillOwed({ refunds, notPaid }, { paidOnly: true });
+  const givenBack = new Set<string>();
+  for (const refund of refunds) {
+    const left = afterPaid.get(refund.id);
+    if (tookNothing.has(refund.id) || left === undefined || equals(left, refund.amount)) continue;
+    if (!isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking })) {
+      continue;
+    }
+    const standing = await readRefundStanding(runtime, tx, {
+      paymentId,
+      refunds,
+      refundId: refund.id,
+      ...(userId === undefined ? {} : { userId }),
+    });
+    if (!standing.declineProven || standing.paidReported || standing.conflictClosedByActor) {
+      continue;
+    }
+    givenBack.add(refund.id);
+  }
+  return { tookNothing, givenBack };
+}
+
+/**
  * The claim's check of a refund that replaces failed ones, under the payment's lock (after the
  * intent's, as everywhere): each of them is still failed and proven declined, and nothing reported one
  * paid. A report that joins its call locks the payment before it is recorded, so it is seen here or
@@ -139,7 +184,7 @@ export async function replacedRefundsStillFailed(
 /**
  * The claim's check of every refund, under the payment's lock (G-COM-002-23): this one and every other
  * that was paid, or may be, still fit in the captured amount. When staff asked, an earlier refund may
- * have been left out because it took nothing. A report about it counts it again, and a report locks
+ * have been left out because it took nothing (`refundsNotCounted`). A report about it counts it again, and a report locks
  * the payment before it is recorded: it is seen here or comes after the claim. A refund marked failed
  * counts when anything says that it was paid. `false` means that nothing may be sent.
  */
@@ -153,12 +198,14 @@ export async function refundsFitTheCharge(
   const { paymentId } = intent;
   const payment = await runtime.payments.lockPayment(tx, paymentId);
   if (payment === undefined) throw new Error('refundsFitTheCharge: the intent names no payment');
-  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+  const refunds = await runtime.payments.listRefunds(tx, paymentId);
+  const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, paymentId, refunds);
   // what a lost dispute gave back leaves no second time (G-COM-005-16)
   const { returned } = await returnedOf(runtime, tx, payment);
-  const counted: Pick<Refund, 'amount'>[] = returned === undefined ? [] : [{ amount: returned }];
-  for (const refund of await runtime.payments.listRefunds(tx, paymentId)) {
-    if (tookNothing.has(refund.id)) continue;
+  const counted: Pick<Refund, 'amount' | 'confirmedAmount'>[] =
+    returned === undefined ? [] : [{ amount: returned, confirmedAmount: null }];
+  for (const refund of refunds) {
+    if (tookNothing.has(refund.id) || givenBack.has(refund.id)) continue;
     if (refund.status === 'FAILED') {
       const failed = await intentOfRefund(runtime, tx, paymentId, refund.id);
       if (!(await wasRefundSaidPaid(runtime, tx, failed.operationId))) continue;
@@ -181,7 +228,7 @@ export async function refundsFitTheCharge(
  * charge that is in no dispute can be refunded (`leftAsideForDisputes`).
  */
 export async function isDisputeOnlyReported(
-  runtime: Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'keptHolds'>,
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'keptHolds' | 'intents'>,
   tx: Transaction,
   payment: Payment,
 ): Promise<boolean> {
@@ -290,7 +337,7 @@ export async function failCountedRefundAgain(
   if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) return false;
   // another refund object that was not paid says nothing about the one that was shown as paid, nor does
   // it clear what an earlier read showed about another one
-  const record = await readRefundRecord(tx, intent.operationId);
+  const record = await readRefundRecord(runtime, tx, intent.operationId);
   if (!record.shownUnpaid || record.unclear) return false;
   await runtime.payments.failRefund(tx, payment.id, payment.version, {
     refundId: own.id,

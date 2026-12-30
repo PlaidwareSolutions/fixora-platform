@@ -15,6 +15,7 @@ import type {
   Payment,
   PaymentRepository,
   ProviderEventRepository,
+  UnreadableEventRepository,
   ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
 import {
@@ -83,6 +84,8 @@ export interface CommerceRuntime {
   readonly payeeReferences: PayeeReferenceRepository;
   /** G-COM-002-7: what the provider last answered about a company's account. */
   readonly payeeStatuses: PayeeStatusRepository;
+  /** G-COM-006-3: the provider's events nobody could read, and the item that lists them. */
+  readonly unreadableEvents: UnreadableEventRepository;
   /** FIX-COM-005 box 4: what staff decided about a kept hold, and a false report of a charge. */
   readonly keptHolds: KeptHoldRepository;
   /** The request pool, on which the advance and the queries open their own transactions. */

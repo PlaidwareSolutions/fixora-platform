@@ -85,6 +85,8 @@ export const intent = (overrides: Partial<Intent> = {}): Intent => ({
   provider_read: null,
   not_taken: null,
   not_taken_at: null,
+  not_taken_by_user_id: null,
+  refund_shown: null,
   ...overrides,
 });
 
@@ -120,6 +122,7 @@ export function payout(overrides: Partial<StaffPayoutResponse> = {}): StaffPayou
     way_out: null,
     stuck_step: null,
     unmatched_dispute_open: false,
+    set_up_by_user_ids: [],
     ...overrides,
   };
 }

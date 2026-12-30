@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 
 import { money } from '@fixora/money';
-import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, isAccessRefused, isProviderFailure } from '@fixora/platform-adapters';
 import {
   type CaptureInput,
   type CreateCustomerReferenceInput,
@@ -1095,6 +1095,14 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
     ['400 parameter_unknown', error('parameter_unknown'), 'PROVIDER_REJECTED'],
     ['400 url_invalid', error('url_invalid'), 'PROVIDER_REJECTED'],
     ['409 a concurrent request under the key', error('conflict'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    // an answer that did not come from Stripe, whatever its status
+    ...[200, 400, 503].flatMap((status) =>
+      ['a word', 1, true, null].map((body): [string, Reply, string] => [
+        `${String(status)} with ${JSON.stringify(body)} for a body`,
+        { status, body },
+        'PROVIDER_OUTCOME_UNKNOWN',
+      ]),
+    ),
     ['idempotency_error', error('idempotency'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['500', error('server_error'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['a connection reset after the send', thrown('ECONNRESET'), 'PROVIDER_OUTCOME_UNKNOWN'],
@@ -1137,6 +1145,73 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
       expect(p.sent).toHaveLength(1);
     });
   }
+});
+
+describe('an answer that Stripe cannot have given is unclear for every kind of call (SC-8)', () => {
+  const list = { object: 'list', data: [], has_more: false };
+  const intent = object('payment_intent_captured');
+  const bodies: readonly [string, readonly number[], unknown][] = [
+    ['a word', [200, 400, 503], 'a word'],
+    ['a number', [200, 400, 503], 1],
+    ['true', [200, 400, 503], true],
+    ['an empty list', [400, 429, 503], list],
+    ['a payment', [400, 429, 503], intent],
+    ['a message', [400, 429, 503], { message: 'Service Unavailable' }],
+    ['an empty error', [400, 429, 503], { ...intent, error: null }],
+    ['an array', [400, 503], []],
+    ['null', [400, 503], null],
+  ];
+  const calls: readonly [string, (p: ReturnType<typeof ports>) => Promise<unknown>][] = [
+    ['a hold', (p) => p.gateway.authorize(AUTHORIZE, CONTEXT)],
+    [
+      'a raise',
+      (p) =>
+        p.gateway.adjustAuthorization(
+          {
+            operationId: OP,
+            authorizationReference: CAPTURE.authorizationReference,
+            amount: USD(15_000n),
+          },
+          CONTEXT,
+        ),
+    ],
+    ['a charge', (p) => p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)],
+    [
+      'the list of refunds',
+      (p) => p.gateway.listRefunds({ captureReference: `${ACCOUNT}/pi_Fx0000000001` }, CONTEXT),
+    ],
+    [
+      'the search for a hold',
+      (p) =>
+        p.gateway.getPaymentStatus(
+          {
+            subject: 'AUTHORIZATION',
+            operationId: OP,
+            accountReference: ACCOUNT,
+            customerReference: `${ACCOUNT}/cus_Fx0000000001`,
+            notBefore: NOW,
+          },
+          CONTEXT,
+        ),
+    ],
+    [
+      'the status of a payee',
+      (p) => p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT),
+    ],
+    [
+      'a new payee account',
+      (p) => p.payouts.onboardPayee({ operationId: OP, payeeOrganizationId: OP }, CONTEXT),
+    ],
+  ];
+  describe.each(calls)('%s', (_call, run) => {
+    test.each(bodies)('%s', async (_name, statuses, body) => {
+      for (const status of statuses) {
+        const p = ports([{ status, body }], { payeeOnboarding: ONBOARDING });
+        expect([status, await failureCode(run(p))]).toEqual([status, 'PROVIDER_OUTCOME_UNKNOWN']);
+        expect(p.sent).toHaveLength(1);
+      }
+    });
+  });
 });
 
 describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', () => {
@@ -1191,6 +1266,40 @@ describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', 
           status,
           'PROVIDER_OUTCOME_UNKNOWN',
         ]);
+      }
+    },
+  );
+
+  /** What a failure says besides its code: that the key or the account was refused (G-COM-002-5). */
+  const refusalOf = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'answered',
+      (caught: unknown) => [isProviderFailure(caught) && caught.code, isAccessRefused(caught)],
+    );
+  const wrongAccount = { error: { type: 'invalid_request_error', code: 'account_invalid' } };
+  const reads: typeof calls = [
+    [
+      'getPaymentStatus',
+      (p) =>
+        p.gateway.getPaymentStatus(
+          { subject: 'CAPTURE', providerReference: CAPTURE.authorizationReference },
+          CONTEXT,
+        ),
+    ],
+    ['getPayeeStatus', (p) => p.payouts.getPayeeStatus({ payeeReference: 'acct_1' }, CONTEXT)],
+  ];
+  test.each([...reads, ...calls])(
+    '%s: a wrong key and a wrong account stay unclear, and are marked as refused; nothing else is',
+    async (_call, run) => {
+      const answered = (status: number, body: unknown, requestId: string | null = null) =>
+        refusalOf(run(ports([{ status, body, requestId }])));
+      expect(await answered(401, stripes)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', true]);
+      expect(await answered(403, wrongAccount)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', true]);
+      for (const status of [400, 402, 404, 429, 500, 503]) {
+        expect(await answered(status, stripes)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', false]);
+      }
+      for (const body of [{ error: { type: 'forbidden' } }, { error: 'blocked' }, undefined]) {
+        expect(await answered(403, body)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', false]);
       }
     },
   );
@@ -1987,6 +2096,22 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       const p = ports([HELD, ok(object('account_link', changes))], { payeeOnboarding: ONBOARDING });
       expect(
         await failureCode(p.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT)),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+    }
+  });
+
+  test('payee status: only an answer that names the account asked for counts', async () => {
+    for (const body of [
+      {},
+      { message: 'fixture message' },
+      { object: 'list', data: [], has_more: false },
+      object('account', { id: undefined }),
+      object('account', { id: 'acct_Fx0000000002' }),
+    ]) {
+      const p = ports([ok(body, DATE)]);
+      expect(
+        await failureCode(p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT)),
+        JSON.stringify(body),
       ).toBe('PROVIDER_INVALID_RESPONSE');
     }
   });

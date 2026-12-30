@@ -147,6 +147,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.payee_amounts': linked(PAYMENT, COMMERCE),
   'commerce.payee_onboarding_intents': none(ORGANIZATION, { asked_by_user_id: STAFF }),
   'commerce.payee_provider_references': none(ORGANIZATION),
+  'commerce.payee_setup_people': none(ORGANIZATION, { user_id: STAFF }),
   'commerce.payee_status_items': none(ORGANIZATION),
   'commerce.payee_status_readings': none(ORGANIZATION),
   'commerce.payment_authorizations': linked(PAYMENT, COMMERCE),
@@ -188,7 +189,18 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     read_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
   }),
+  'commerce.refund_confirmations': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
+  'commerce.refund_take_backs': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
   'commerce.refunds': linked(PAYMENT, COMMERCE),
+  'commerce.unreadable_provider_events': none(
+    'which event of the payment provider could not be read, and at which company account',
+  ),
   'commerce.work_order_service_facts': linked(PAYMENT, COMMERCE),
 
   // Diagnosis & AI: answers, transcripts and notes go; the case is given to an anonymous id

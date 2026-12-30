@@ -259,6 +259,13 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **"Use again" makes an example.** An earlier real price, entered again, is saved with the placeholder mark, and Production then refuses it.
 - **Close before live money.** The notice follows the prices shown, and a real price is entered and used again as a real one, by a rule the owners' approved amounts bring (OD-W6-05).
 
+### G-MGMT-008-3 The support contact page can enter examples only (engineering; before the first real contact)
+
+- **Status: OPEN.** Raised 2026-12-29 by the review of FIX-MGMT-008 Part 2. Harmless until the owners choose a contact.
+- **What is missing.** `/manage/config` saves every contact with the placeholder mark and refuses a phone number or address that could be real. The server accepts a real contact; the page needs a code change and a release first.
+- **Until then.** In Production the page offers nothing to set and says why; the support pages say that the support line is not open.
+- **Close when a real contact is chosen** (FD-15, OD-W11-09): the page lets staff say that a contact is real, without the examples-only checks.
+
 ### OD-W9-20 AI-written campaign content (owner; product mechanics; adopt)
 
 - **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 27 (2026-11-28): A.**
