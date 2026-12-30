@@ -3706,6 +3706,16 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       });
     });
 
+    test('two people settle the doubt about the hold: an item about the customer record stays open', async () => {
+      const of = await held();
+      completed(of.job);
+      await chargeReported(of);
+      await inTx((tx) => openCustomerItem(tx, of, fake.providers.provider));
+      await byTwo(of, 'HELD');
+      expect(await inDoubt(of)).toBe(false);
+      expect(await itemsOf(of.paymentId)).toEqual(['CONFIRMATION_REQUIRED']);
+    });
+
     test('the same after the time the provider keeps a hold: closing that item ends the payment, and a card can be entered again', async () => {
       const of = await stillOwed();
       later(8 * 86_400_000);
