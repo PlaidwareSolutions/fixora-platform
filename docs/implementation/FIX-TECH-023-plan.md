@@ -72,3 +72,7 @@ Run on 2026-12-29 on one machine, with `PUBLIC_LABEL_PHOTO` on in the browser te
 - The review showed two faults that this app and the homeowner's panel had in common, both fixed (D-11): a new state was not told when its heading already had the focus, and an answer pulled back a page that had been scrolled on.
 - Not tested: a real phone, its camera, a HEIC photo, Safari, a screen reader, a slow connection, a real label or provider.
 - Status: built, **not DONE** (section 5).
+
+## Dated note (2026-12-30): the panel moves the focus before the new state is painted
+
+The panel of the label noted where the focus was when its state changed, and moved it to the new heading only after the page had been painted. On a slow device a technician who tapped a field in between lost it to the heading, and what they typed went nowhere. The focus now moves together with the change, and never away from a field the person has gone on to; the change is then announced, as before. A browser test taps the field at that moment: without the change it fails every time.

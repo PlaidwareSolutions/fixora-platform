@@ -8,7 +8,14 @@
  */
 
 export type DispatchAction =
-  'start_matching' | 'generate_candidates' | 'offer' | 'escalate' | 'assign' | 'take_over';
+  | 'start_matching'
+  | 'generate_candidates'
+  | 'offer'
+  | 'escalate'
+  | 'assign'
+  | 'take_over'
+  | 'record_contact'
+  | 'close_asked';
 
 const OFFERS: Readonly<Record<string, readonly DispatchAction[]>> = Object.freeze({
   // startMatching: CREATED -> MATCHING
@@ -18,7 +25,8 @@ const OFFERS: Readonly<Record<string, readonly DispatchAction[]>> = Object.freez
   // offerJob refuses anything but OFFERING (REQUEST_NOT_OFFERING); escalateManualDispatch
   OFFERING: Object.freeze(['offer', 'escalate'] as const),
   // assignTechnician refuses anything but MANUAL_DISPATCH (REQUEST_NOT_MANUAL_DISPATCH)
-  MANUAL_DISPATCH: Object.freeze(['assign'] as const),
+  // recordHomeownerContact and closeServiceRequestBeforeWork (G-FUL-002-1, Q7a): MANUAL_DISPATCH only
+  MANUAL_DISPATCH: Object.freeze(['assign', 'record_contact', 'close_asked'] as const),
   // takeOverServiceRequest (FIX-FUL-008): ASSIGNED or SCHEDULED -> MANUAL_DISPATCH
   ASSIGNED: Object.freeze(['take_over'] as const),
   SCHEDULED: Object.freeze(['take_over'] as const),

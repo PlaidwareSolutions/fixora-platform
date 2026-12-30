@@ -1659,6 +1659,47 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           await waitsForCheck(paymentId);
         });
 
+        test('a refund that gave back more than was asked for counts with what it gave back: nothing is left to refund', async () => {
+          const { paymentId, rest } = await closedReports('CLOSED_LOST', 700n);
+          await checkList(paymentId, []);
+          const asked = followUpOf(await askRefund(paymentId, 300n));
+          const given = {
+            status: 'SUCCEEDED' as const,
+            providerReference: 're_all',
+            amount: usd(rest),
+          };
+          fake.scripts.refund.script(succeed({ ...given, occurredAt: AT }));
+          await app.providerCalls.advance(asked);
+          fake.scripts.getPaymentStatus.script(
+            succeed({ found: true, subject: 'REFUND', ...given, occurredAt: AT }),
+          );
+          fake.scripts.listRefunds.script(succeed({ complete: true, refunds: [given] }));
+          const settle = async (userId: string, action: 'READ' | 'CONFIRM') => {
+            const { version, intents } = await app.queries.getPaymentAsStaff(paymentId);
+            return inTx((tx) =>
+              app.commands.reconcilePayment(tx, {
+                actor: person(userId),
+                paymentId,
+                operationId: asked.operationId,
+                action,
+                reason: 'the provider shows another amount',
+                expectedVersion: version,
+                providerReadId: intents.find((i) => i.operation_id === asked.operationId)
+                  ?.provider_read?.id,
+              }),
+            );
+          };
+          await app.providerCalls.advance(followUpOf(await settle(STAFF, 'READ')), {
+            resolverUserId: STAFF,
+          });
+          await settle(OTHER_STAFF, 'CONFIRM');
+          expect(await app.queries.getPaymentAsStaff(paymentId)).toMatchObject({
+            state: 'REFUNDED',
+            dispute_return: { undecided: true },
+            dispute_left_aside: null,
+          });
+        });
+
         test('the highest amount that was reported of each dispute counts, all of them together', async () => {
           const { paymentId, charge, reference, evt, rest } = await closedReports('OPENED', 700n);
           for (const [id, of, minor] of [
