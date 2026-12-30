@@ -1,4 +1,4 @@
--- 0190_commerce-refund-outside-records.sql (FIX-COM-005; G-COM-005-40)
+-- 0191_commerce-refund-outside-records.sql (FIX-COM-005; G-COM-005-40)
 -- owner: commerce
 --
 -- Money of a refund that the payment provider did not pay out, and that was given back another way. One staff

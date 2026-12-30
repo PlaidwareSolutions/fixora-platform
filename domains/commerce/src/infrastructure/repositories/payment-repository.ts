@@ -978,6 +978,57 @@ export function createPaymentRepository(): PaymentRepository {
       return Object.freeze({ refund: toRefund(row), rootVersion });
     },
 
+    async recordFoundRefund(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'recordFoundRefund';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      const { found } = input;
+      assertThat(isUuid(input.refundId), operation, 'refundId', 'a lowercase uuid');
+      assertThat(
+        isUuid(input.confirmedByUserId),
+        operation,
+        'confirmedByUserId',
+        'a lowercase uuid',
+      );
+      assertThat(isUuid(found.id), operation, 'found.id', 'a lowercase uuid');
+      assertThat(isPositiveAmount(found.amount), operation, 'found.amount', 'a positive Money');
+      assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = await insertOne<RefundRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.refunds
+           (id, payment_id, amount_minor, currency, provider_reference, requested_at, status,
+            completed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'COMPLETED', $6) RETURNING ${REFUND_COLUMNS}`,
+        [
+          input.refundId,
+          paymentId,
+          ...amountParams(found.amount),
+          found.providerReference,
+          input.recordedAt,
+        ],
+      );
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.found_refund_records
+           (found_refund_id, payment_id, read_by_user_id, refund_id, confirmed_by_user_id,
+            provider, provider_reference)
+         SELECT $1, p.id, $3, $4, $5, p.provider, $6 FROM commerce.payments p WHERE p.id = $2
+         RETURNING refund_id`,
+        [
+          found.id,
+          paymentId,
+          found.readByUserId,
+          input.refundId,
+          input.confirmedByUserId,
+          found.providerReference,
+        ],
+      );
+      return Object.freeze({ refund: toRefund(row), rootVersion });
+    },
+
     async recordRefundOutside(tx: Transaction, paymentId, expectedVersion, input) {
       const operation = 'recordRefundOutside';
       assertTransaction(tx, operation);

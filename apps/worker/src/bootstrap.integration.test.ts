@@ -608,6 +608,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-refund-confirmation',
         // G-COM-005-37: a refund that failed after it was recorded as paid
         'commerce-refund-take-back',
+        'commerce-found-refund',
+        'commerce-found-refund-record',
+        'commerce-found-refund-look',
         // G-COM-005-40: money of a refund given back another way, and who confirmed it
         'commerce-refund-outside-record',
         'commerce-refund-outside-decision',
