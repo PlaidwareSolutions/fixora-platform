@@ -3037,6 +3037,19 @@ describe('verify', () => {
       assert.deepEqual(checkLabelPhoto(manifest), []);
     });
 
+    test('the technician label photo needs the API reader and Development: off everywhere today (FIX-TECH-023 D-1)', () => {
+      for (const file of ['development.json', 'staging.json', 'production.json']) {
+        const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'));
+        assert.equal(byName(shipped, 'technician-web').variables.PUBLIC_LABEL_PHOTO, 'off', file);
+        byName(shipped, 'technician-web').variables.PUBLIC_LABEL_PHOTO = 'on';
+        byName(shipped, 'fixora-api').variables.LABEL_READING_PROVIDER = 'none';
+        const outside = file === 'development.json' ? 0 : 1;
+        assert.equal(checkLabelPhoto(shipped).length, 1 + outside, file);
+        byName(shipped, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic';
+        assert.equal(checkLabelPhoto(shipped).length, outside, file);
+      }
+    });
+
     test('the scripted partner ships merged and off: off everywhere, its secret by name only and never in Production, and needed live in either mode (FIX-VS-012 Part 2b)', () => {
       const SWITCH = 'INTEGRATION_SCRIPTED_PARTNER';
       const KEY = 'INTEGRATION_SECRET_TEST_RECEIVER';
@@ -4241,6 +4254,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       'the label photo offered (FIX-HO-023)',
       (m) => (byName(m, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
       'RAILWAY_PRODUCTION homeowner-web',
+    ],
+    [
+      'the label photo offered to a technician (FIX-TECH-023)',
+      (m) => (byName(m, 'technician-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
+      'RAILWAY_PRODUCTION technician-web',
     ],
     [
       'diagnosis processing on',
