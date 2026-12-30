@@ -7,6 +7,7 @@ import {
   listOwnAnswers,
   newestPayoutReadOf,
   payoutReadOfId,
+  readPaymentCall,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
@@ -146,16 +147,36 @@ async function stuckListBasis(
   if (await isProvenUnpaid(runtime, tx, request, true)) return undefined;
   const basis = await wholeListBasis(runtime, tx, request);
   if (basis === undefined) return undefined;
-  const call = await readPaymentCallStanding(tx, request.operationId);
+  const answer = await readPaymentCall(tx, request.operationId);
   const nothingSaid = basis.references.length === 0 && basis.reports === 0;
   if (
     nothingSaid &&
-    call?.ownAnswer === 'NOT_APPLIED' &&
+    answer?.status === 'NOT_APPLIED' &&
+    answer.code !== 'PROVIDER_REJECTED' &&
     (await isPaymentCallInRepeatWindow(tx, request.operationId))
   ) {
     return undefined;
   }
   return basis;
+}
+
+/**
+ * The payout's last request, sent again and then refused or declined: that answer says nothing about the
+ * first attempt, so the request stays open with its item, and a report still moves it. A call that is
+ * pending or unknown has its own read (G-COM-002-10, G-COM-002-8).
+ */
+async function isTurnedDownAgain(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  request: PayoutReleaseIntent,
+): Promise<boolean> {
+  if (payout.state !== 'RELEASE_PENDING' || request.resolution !== null) return false;
+  if (request.reconciliationItemId === null) return false;
+  const requests = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
+  if (requests.at(-1)?.operationId !== request.operationId) return false;
+  const status = (await readPaymentCall(tx, request.operationId))?.status;
+  return status === 'NOT_APPLIED' || status === 'DECLINED';
 }
 
 /** How a person's `READ` of this request asks the provider. */
@@ -176,7 +197,10 @@ export async function readWayOf(
 ): Promise<PayoutReadWay | undefined> {
   const stuck = await stuckBasis(runtime, tx, payout, request);
   if (stuck !== undefined) return { way: 'STUCK', basis: stuck };
-  if (await isStuck(runtime, tx, payout, request)) {
+  if (
+    (await isStuck(runtime, tx, payout, request)) ||
+    (await isTurnedDownAgain(runtime, tx, payout, request))
+  ) {
     const basis = await stuckListBasis(runtime, tx, request);
     return basis && { way: 'OUTCOME', basis };
   }

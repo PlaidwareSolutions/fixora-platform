@@ -1308,7 +1308,7 @@ FAILED -> PAID
 
 Recorded as "recommended option taken under the part-owner's standing instruction, 2026-12-29". **In force for test money only; the owner confirms it before live keys.** It extends the amendment above to two cases: a request that was sent more often than several payouts are named for it, and a request for which nobody named a payout. No state, event, permission, route or Commerce table changes.
 
-- **Section 7: `ReconcilePayout`, `READ`,** then asks the provider for every payout of the company's account since the request, instead of the named ones. It serves a stuck payout (`RELEASE_PENDING`) too. Two people settle it, by all the rules above.
+- **Section 7: `ReconcilePayout`, `READ`,** then asks the provider for every payout of the company's account since the request, instead of the named ones. It serves a stuck payout (`RELEASE_PENDING`) too, also one whose request was sent again and then refused or declined: that one could only wait for a report. Two people settle it, by all the rules above.
 - **Which payouts belong to the request:** those named for it, and those that carry its operation id in their own data.
 - **Found paid:** exactly one of them is paid, with exactly the asked amount and currency, and every other one failed.
 - **Found failed:** there is at least one, and every one failed. That finding then answers for every attempt of the request, so the rules of a retry accept it.
