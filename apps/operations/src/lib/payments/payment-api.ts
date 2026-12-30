@@ -304,6 +304,29 @@ export function confirmRefundOutside(
   );
 }
 
+/** Takes back exactly the record that was shown, which nobody confirmed yet. */
+export function withdrawRefundOutside(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  recordId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(
+    deps,
+    `${paymentScope(paymentId)}:given-back-withdraw:${recordId}`,
+    body,
+    (intent) =>
+      deps.api.call('withdrawRefundOutside', {
+        params: { paymentId, refundId, recordId },
+        body,
+        ...keyed(intent),
+      }),
+  );
+}
+
 /** What staff may decide about a kept hold now, and the proposal that waits (FIX-COM-005). */
 export const readKeptHold = (
   deps: PaymentDeps,

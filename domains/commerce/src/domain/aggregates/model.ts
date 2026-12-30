@@ -229,7 +229,8 @@ export interface Refund {
 
 /**
  * Money of a refund that the provider did not pay out and that staff gave back another way (G-COM-005-40). One
- * staff member writes it down; it counts only once another one confirmed exactly this record.
+ * staff member writes it down; it counts only once another one confirmed exactly this record. A wrong one is
+ * withdrawn instead. It is decided once.
  */
 export interface RefundOutsideRecord {
   readonly id: string;
@@ -242,19 +243,22 @@ export interface RefundOutsideRecord {
   readonly proposedAt: Date;
   readonly confirmedByUserId: string | null;
   readonly confirmedAt: Date | null;
+  readonly withdrawnByUserId: string | null;
+  readonly withdrawnAt: Date | null;
 }
 
 export type NewRefundOutsideRecord = Omit<
   RefundOutsideRecord,
-  'confirmedByUserId' | 'confirmedAt'
+  'confirmedByUserId' | 'confirmedAt' | 'withdrawnByUserId' | 'withdrawnAt'
 > & { readonly refundId: string };
 
-export interface RefundOutsideConfirmation {
+export interface RefundOutsideDecision {
   readonly recordId: string;
   readonly refundId: string;
   readonly proposedByUserId: string;
-  readonly confirmedByUserId: string;
-  readonly confirmedAt: Date;
+  readonly outcome: 'CONFIRMED' | 'WITHDRAWN';
+  readonly decidedByUserId: string;
+  readonly decidedAt: Date;
 }
 
 export interface NewRefund {
@@ -528,12 +532,15 @@ export interface PaymentRepository {
     expectedVersion: number,
     input: NewRefundOutsideRecord,
   ): Promise<number>;
-  /** Another person confirms it. The database refuses one person for both, and more than the refund. */
-  confirmRefundOutside(
+  /**
+   * Another person confirms it, or somebody withdraws it. The database refuses a second decision, a confirmation by
+   * whoever wrote it down, and one of more than the refund.
+   */
+  decideRefundOutside(
     tx: Transaction,
     paymentId: string,
     expectedVersion: number,
-    input: RefundOutsideConfirmation,
+    input: RefundOutsideDecision,
   ): Promise<number>;
   /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
   failRefund(

@@ -155,7 +155,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_take_backs',
         // G-COM-005-40
         'refund_outside_records',
-        'refund_outside_confirmations',
+        'refund_outside_decisions',
         // OD-COM-002-06 (migration 0185)
         'payee_setup_people',
       ].sort(),
@@ -514,8 +514,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_take_backs.confirmed_by_user_id',
         'refund_outside_records.reference',
         'refund_outside_records.proposed_by_user_id',
-        'refund_outside_confirmations.proposed_by_user_id',
-        'refund_outside_confirmations.confirmed_by_user_id',
+        'refund_outside_decisions.proposed_by_user_id',
+        'refund_outside_decisions.decided_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -1007,12 +1007,13 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'proposed_at',
         'created_at',
       ],
-      refund_outside_confirmations: [
+      refund_outside_decisions: [
         'record_id',
         'refund_id',
         'proposed_by_user_id',
-        'confirmed_by_user_id',
-        'confirmed_at',
+        'outcome',
+        'decided_by_user_id',
+        'decided_at',
         'created_at',
       ],
       refund_take_backs: [

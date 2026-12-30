@@ -3234,6 +3234,12 @@ export type ConfirmRefundOutsideRequest = {
   readonly reason: string;
 };
 
+/** A record of money given back another way that waits no more (G-COM-005-40): the version read and a reason recorded in the audit. */
+export type WithdrawRefundOutsideRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** A kept hold freed without a charge (FIX-COM-005): the version read and a reason recorded in the audit. */
 export type FreeKeptHoldRequest = {
   readonly expected_version: number;
@@ -3479,7 +3485,7 @@ export type RefundResponse = {
   }>;
   readonly outside_records?: ReadonlyArray<{
     readonly id: string;
-    readonly standing: "WAITING" | "CONFIRMED" | "REPLACED";
+    readonly standing: "WAITING" | "CONFIRMED" | "WITHDRAWN" | "REPLACED";
     readonly amount: PositiveMoney;
     readonly given_back_on: string;
     readonly reference: string;
@@ -3487,6 +3493,8 @@ export type RefundResponse = {
     readonly proposed_at: string;
     readonly confirmed_by_user_id: string | null;
     readonly confirmed_at: string | null;
+    readonly withdrawn_by_user_id: string | null;
+    readonly withdrawn_at: string | null;
   }>;
 };
 
@@ -6623,6 +6631,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; readonly refundId: string; readonly recordId: string; };
     readonly query: undefined;
     readonly body: ConfirmRefundOutsideRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly withdrawRefundOutside: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; readonly recordId: string; };
+    readonly query: undefined;
+    readonly body: WithdrawRefundOutsideRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly retryDeclinedRefund: {

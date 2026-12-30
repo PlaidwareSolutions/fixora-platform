@@ -135,6 +135,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'withdrawUnsentRefund',
   'proposeRefundOutside',
   'confirmRefundOutside',
+  'withdrawRefundOutside',
   'getKeptHoldOptions',
   'freeKeptHold',
   'proposeKeptHoldCharge',

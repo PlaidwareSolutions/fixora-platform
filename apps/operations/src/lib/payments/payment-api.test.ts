@@ -43,6 +43,7 @@ import {
   retryDeclinedCapture,
   sendRefundAgain,
   confirmRefundOutside,
+  withdrawRefundOutside,
   withdrawRefund,
 } from './payment-api';
 import { createReleaseKeys } from './release-keys';
@@ -220,8 +221,8 @@ describe('the commands: one route, a closed body and a request code each; none n
     expect(new Set(seen.map(keyOf)).size).toBe(3);
   });
 
-  it('money given back another way: one step names the refund and what was given, the other exactly that record', async () => {
-    const { deps, seen } = await setup([ok({}), ok({})]);
+  it('money given back another way: one step names the refund and what was given, the others exactly that record', async () => {
+    const { deps, seen } = await setup([ok({}), ok({}), ok({})]);
     const amount = readTypedAmount('20.00', 'USD');
     if (amount === undefined) throw new Error('a readable amount');
     await proposeRefundOutside(deps, PAYMENT_ID, REFUND_ID, 6, {
@@ -231,6 +232,7 @@ describe('the commands: one route, a closed body and a request code each; none n
       reason: 'why',
     });
     await confirmRefundOutside(deps, PAYMENT_ID, REFUND_ID, READ_ID, 7, 'why');
+    await withdrawRefundOutside(deps, PAYMENT_ID, REFUND_ID, READ_ID, 7, 'why');
     const records = `${PAYMENT}/refunds/${REFUND_ID}/outside-records`;
     expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([
       [
@@ -245,8 +247,9 @@ describe('the commands: one route, a closed body and a request code each; none n
         },
       ],
       ['POST', `${records}/${READ_ID}/confirm`, { expected_version: 7, reason: 'why' }],
+      ['POST', `${records}/${READ_ID}/withdraw`, { expected_version: 7, reason: 'why' }],
     ]);
-    expect(new Set(seen.map(keyOf)).size).toBe(2);
+    expect(new Set(seen.map(keyOf)).size).toBe(3);
   });
 
   it('a lost answer is retried under the same code, and is a refusal, never a success', async () => {

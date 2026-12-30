@@ -329,8 +329,9 @@ export function PaymentBody({
   });
   // G-COM-005-40: the provider did not pay it, and staff may have given the money back another way
   const outside = payment.refunds.flatMap((refund) => {
-    const offer = held === undefined ? outsideOffer(payment, refund) : undefined;
-    return offer === undefined ? [] : [{ refund, offer }];
+    const offer = outsideOffer(payment, refund);
+    if (offer === undefined || (held !== undefined && offer.waiting === undefined)) return [];
+    return [{ refund, offer: held === undefined ? offer : { ...offer, owed: undefined } }];
   });
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps =

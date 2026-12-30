@@ -499,6 +499,13 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
     [{ notPaid: 'OWED', otherWay: 2000, stillOwed: 4000 }, ' Fixora still owes you $40.00.', false],
     // staff closed the rest: the way to ask is beside it
     [{ notPaid: 'CLOSED', otherWay: 2000 }, ' ', true],
+    // a new card refund is for the rest, so nothing is left to ask
+    [
+      { notPaid: 'CLOSED', otherWay: 2000, covered: true },
+      ' Another refund is for the rest',
+      false,
+    ],
+    [{ notPaid: 'CLOSED', otherWay: 6000, covered: true }, '', false],
   ] as const)(
     'money of a refund that came another way is said with its day: %j',
     (one, rest, ask) => {
@@ -520,7 +527,8 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
         `$60.00 refund did not go through. Fixora gave you ${given} back another way on Dec 22, 2026`,
       );
       if (rest.trim() !== '') expect(line).toContain(`Dec 22, 2026.${rest}`);
-      expect(line).not.toContain('Another refund');
+      expect(line).not.toContain('Another refund gave');
+      expect(line.includes('Another refund')).toBe(rest.includes('Another refund'));
       expect(line.includes('support')).toBe(ask);
     },
   );

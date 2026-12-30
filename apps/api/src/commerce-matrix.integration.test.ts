@@ -772,6 +772,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (43 routes x 16 actor ki
           },
         ],
         ['confirmRefundOutside', `/${randomUUID()}/confirm`, {}],
+        ['withdrawRefundOutside', `/${randomUUID()}/withdraw`, {}],
       ] as const
     ).map(([operationId, step, fields]): Row => ({
       operationId,

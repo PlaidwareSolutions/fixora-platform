@@ -442,4 +442,5 @@ verifyCredential
 withdrawClaim
 withdrawConsent
 withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

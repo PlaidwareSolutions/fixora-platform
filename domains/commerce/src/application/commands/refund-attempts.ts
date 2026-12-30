@@ -6,9 +6,11 @@ import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregate
 import {
   type RefundStanding,
   outsideTotal,
+  outsideWaiting,
   refundsExceedCapture,
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
+import { precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
 import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
@@ -218,6 +220,40 @@ export async function refundsFitTheCharge(
     await runtime.payments.listCaptures(tx, paymentId),
     counted,
   );
+}
+
+/**
+ * G-COM-005-40: a colleague wrote down that money of a refund of this payment was given back another way, and
+ * nobody confirmed or withdrew that yet. Until then no refund of the payment is asked for, sent again or sent,
+ * whatever its amount and whatever became of that refund. Under the payment's lock: a record is written under it.
+ */
+export const hasOutsideRecordWaiting = async (
+  runtime: Pick<CommerceRuntime, 'payments'>,
+  tx: Transaction,
+  paymentId: string,
+): Promise<boolean> =>
+  (await runtime.payments.listRefunds(tx, paymentId)).some((r) => outsideWaiting(r) !== undefined);
+
+export async function requireNoOutsideRecord(
+  runtime: Pick<CommerceRuntime, 'payments'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id'>,
+): Promise<void> {
+  if (await hasOutsideRecordWaiting(runtime, tx, payment.id)) {
+    throw precondition('OUTSIDE_RECORD_WAITING');
+  }
+}
+
+/** The claim's check of the same, just before a refund is sent. `false` means that nothing may be sent. */
+export async function noOutsideRecordOfRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (typeof intent?.refundId !== 'string') return true;
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  return !(await hasOutsideRecordWaiting(runtime, tx, intent.paymentId));
 }
 
 /**

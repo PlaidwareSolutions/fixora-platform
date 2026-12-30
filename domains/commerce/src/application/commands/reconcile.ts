@@ -78,7 +78,7 @@ import { requireNoEarlierRequest } from './earlier-requests.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 import { reasonText } from './reason-text.js';
-import { isDisputeOnlyReported } from './refund-attempts.js';
+import { isDisputeOnlyReported, requireNoOutsideRecord } from './refund-attempts.js';
 import {
   isRefundListAsked,
   isRefundListInDoubt,
@@ -1100,7 +1100,8 @@ async function requireRequestToSend(
   if (await runtime.reconciliation.closedDisputeItem(tx, payment.id, userId)) {
     throw precondition('SECOND_PERSON_NEEDED');
   }
-  // the claim would send nothing for either reason, and nobody would be told why
+  // the claim would send nothing for any of these reasons, and nobody would be told why
+  await requireNoOutsideRecord(runtime, tx, payment);
   const { operationId } = intent;
   await requireNoEarlierRequest(runtime, tx, 'refund', payment, operationId);
   const by = { askedBy: intent.askedByUserId, except: operationId };

@@ -700,6 +700,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     // G-COM-005-40: money of a refund given back another way, offered to whoever may refund
     ['proposeRefundOutside', 'post', PAYMENT_ACTION_KEY.refundAgain],
     ['confirmRefundOutside', 'post', PAYMENT_ACTION_KEY.refundAgain],
+    ['withdrawRefundOutside', 'post', PAYMENT_ACTION_KEY.refundAgain],
     // FIX-COM-005: the decision about a kept hold; the page offers it to whoever may charge
     ['getKeptHoldOptions', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['freeKeptHold', 'post', PAYMENT_ACTION_KEY.capture],

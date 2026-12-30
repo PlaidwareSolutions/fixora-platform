@@ -95,6 +95,7 @@ import {
   countFailedRefundAgain,
   failCountedRefundAgain,
   noDisputeOfRefund,
+  noOutsideRecordOfRefund,
   refundsFitTheCharge,
   replacedRefundsStillFailed,
   triedRefundWaits,
@@ -1745,6 +1746,8 @@ export type RefundBlock =
   | 'DISPUTE'
   /** The refund it replaces is not known to have failed any more. */
   | 'REPLACED_REFUND_IN_DOUBT'
+  /** A record that money was given back another way waits for a second person (G-COM-005-40). */
+  | 'OUTSIDE_RECORD_WAITING'
   /** With the other refunds it would give back more than was charged. */
   | 'EXCEEDS_CHARGE'
   /** A person dealt with news about another refund after this one was asked for. */
@@ -2668,6 +2671,9 @@ async function advanceInContext(
         }
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('REPLACED_REFUND_IN_DOUBT');
+        }
+        if (!(await noOutsideRecordOfRefund(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked('OUTSIDE_RECORD_WAITING');
         }
         if (!(await refundsFitTheCharge(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('EXCEEDS_CHARGE');
