@@ -96,6 +96,8 @@ export interface WorkOrderLabelFacts {
   readonly isAssignedTechnician: (userId: string, workOrderId: string) => Promise<boolean>;
   /** The homeowner who made the request, whose media capture consent covers the photo. */
   readonly homeownerOf: (workOrderId: string) => Promise<string | undefined>;
+  /** The home the work is at, whose reads of the day are counted. */
+  readonly propertyOf: (workOrderId: string) => Promise<string | undefined>;
 }
 
 /** The rate-limit bucket of a label read, both purposes together (FIX-SEC-002 D12). */
@@ -423,6 +425,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
             mayRead: () => mayUploadFor(request, propertyId),
             // the person taking the photo consents for themselves
             consentingUser: () => Promise.resolve(actingUser(request).userId),
+            property: () => Promise.resolve(propertyId),
           },
         };
       },
@@ -444,6 +447,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
             mayRead: () =>
               workOrderLabels.isAssignedTechnician(actingUser(request).userId, workOrderId),
             consentingUser: () => workOrderLabels.homeownerOf(workOrderId),
+            property: () => workOrderLabels.propertyOf(workOrderId),
           },
         };
       },

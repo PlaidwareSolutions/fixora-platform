@@ -22,11 +22,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  CommerceApplication,
-  CommerceOutbox,
-  CommerceOutboxEventInput,
-} from '../../contracts/application.js';
+import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
 import {
   appRejection,
@@ -51,6 +47,7 @@ import {
   seedProfile,
   sweepLater,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { TAKEN_BACK_SETTLES_MS, askForRelease } from './hold-release.js';
 
@@ -208,7 +205,11 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       }),
     );
   };
-  const reconcile = async (paymentId: string, operationId: string, action: 'READ' | 'CONFIRM') => {
+  const reconcile = async (
+    paymentId: string,
+    operationId: string,
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM',
+  ) => {
     const { version } = await view(paymentId);
     return inTx((tx) =>
       app.commands.reconcilePayment(tx, {
@@ -1017,7 +1018,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await app.providerCalls.advance(charge);
       fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
       await app.providerCalls.advance(
-        followUpOf(await reconcile(paymentId, charge.operationId, 'READ')),
+        followUpOf(await reconcile(paymentId, charge.operationId, 'SEND_AGAIN')),
       );
       expect(fake.scripts.capture.callCount).toBe(2);
       cancelled(job);
@@ -1082,7 +1083,10 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         await inTx((tx) =>
           statusReadScopeOf(runtimeFor(db(), world, fake.providers), tx, operationId),
         ),
-      ).toEqual({ paymentReference: HOLD });
+      ).toEqual({
+        paymentReference: HOLD,
+        accountReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+      });
       fake.scripts.getPaymentStatus.script(
         succeed({
           found: true,
@@ -1157,9 +1161,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       );
       expect(await itemsOf(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
       fake.scripts.releaseAuthorization.script(freed(job.price));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+        {
+          resolverUserId: STAFF,
+        },
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(await itemsOf(paymentId)).toEqual([]);
     });
@@ -1184,9 +1191,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         ),
       ).toEqual([{ resolution: null }]);
       fake.scripts.releaseAuthorization.script(freed(job.price));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+        {
+          resolverUserId: STAFF,
+        },
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(await itemsOf(paymentId)).toEqual([]);
     });
@@ -1257,7 +1267,9 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       );
       await inTx((tx) => ageTestPaymentCall(tx, operationId, 48 * 3_600));
       fake.scripts.releaseAuthorization.script(freed(job.price, true));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')));
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(fake.scripts.releaseAuthorization.callCount).toBe(2);
       await nothingCharged(paymentId);
@@ -1291,12 +1303,17 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         });
       const readOf = async (paymentId: string) =>
         (await view(paymentId)).hold_release_request?.provider_read ?? null;
-      const confirmRead = async (paymentId: string, operationId: string, readId?: string) => {
+      const confirmRead = async (
+        paymentId: string,
+        operationId: string,
+        readId?: string,
+        by = STAFF,
+      ) => {
         const { version } = await view(paymentId);
         const providerReadId = readId ?? (await readOf(paymentId))?.id;
         return inTx((tx) =>
           app.commands.reconcilePayment(tx, {
-            actor: person(STAFF),
+            actor: person(by),
             paymentId,
             operationId,
             action: 'CONFIRM',
@@ -1337,13 +1354,22 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         [
           'the hold as charged for another amount',
           (job: Job) => holdReads('SUCCEEDED', { ...job, price: usd(1n) }),
+          'SECOND_PERSON_NEEDED',
         ],
-        ['another hold as gone', (job: Job) => holdReads('DECLINED', job, 'pi_other')],
-        ['nothing', () => succeed({ found: false as const })],
-        ['no answer', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus') as never],
+        [
+          'another hold as gone',
+          (job: Job) => holdReads('DECLINED', job, 'pi_other'),
+          'NOTHING_TO_CONFIRM',
+        ],
+        ['nothing', () => succeed({ found: false as const }), 'NOTHING_TO_CONFIRM'],
+        [
+          'no answer',
+          () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus') as never,
+          'NOTHING_TO_CONFIRM',
+        ],
       ] as const)(
         'a newer read that shows %s takes the earlier "gone" away, and the item stays',
-        async (_name, shows) => {
+        async (_name, shows, why) => {
           const { job, paymentId, operationId } = await refusedToFree();
           fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
           await look(paymentId, operationId);
@@ -1353,7 +1379,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
           expect(await readOf(paymentId)).toMatchObject({ found: 'NOTHING' });
           for (const [readId, reason] of [
             [older, 'READ_REPLACED'],
-            [undefined, 'NOTHING_TO_CONFIRM'],
+            [undefined, why],
           ] as const) {
             const refused = await appRejection(confirmRead(paymentId, operationId, readId));
             expect(refused.details).toEqual({ reason });
@@ -1363,26 +1389,26 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         },
       );
 
-      test('never when the provider answered the release with "it was charged"', async () => {
+      test('never by one person when the provider answered the release with "it was charged"', async () => {
         const { job, paymentId, operationId } = await sent(declined(HOLD));
         fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
         await look(paymentId, operationId);
         const refused = await appRejection(confirmRead(paymentId, operationId));
-        expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(refused.details).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
         expect(await stateOf(paymentId)).toBe('VOID_PENDING');
       });
 
-      test('never when a report said about the release that the hold was charged', async () => {
+      test('never by one person when a report said about the release that the hold was charged', async () => {
         const { job, paymentId, operationId } = await refusedToFree();
         await report('AUTHORIZATION_RELEASE', operationId, job.price, app, 'DECLINED');
         fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
         await look(paymentId, operationId);
         const refused = await appRejection(confirmRead(paymentId, operationId));
-        expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(refused.details).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
         expect(await stateOf(paymentId)).toBe('VOID_PENDING');
       });
 
-      test('never once a charge of the hold was reported, also after the read', async () => {
+      test('never by one person once a charge of the hold was reported, also after the read', async () => {
         const { job, paymentId } = await held();
         const charge = followUpOf(await captureAsk(paymentId));
         cancelled(job);
@@ -1397,6 +1423,16 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         await report('CAPTURE', charge.operationId, job.price);
         const refused = await appRejection(confirmRead(paymentId, operationId));
         expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+        expect((await itemsOf(paymentId)).length).toBeGreaterThan(0);
+        // FIX-COM-005 box 4: a newer read that still shows it gone says nothing about the other object that was
+        // reported as charged, so no second person settles that either (a report of this hold: kept-holds)
+        fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
+        await look(paymentId, operationId);
+        for (const second of [undefined, randomUUID()]) {
+          const still = await appRejection(confirmRead(paymentId, operationId, undefined, second));
+          expect(still.details).toEqual({ reason: 'REPORT_DISAGREES' });
+        }
         expect(await stateOf(paymentId)).toBe('VOID_PENDING');
         expect((await itemsOf(paymentId)).length).toBeGreaterThan(0);
       });

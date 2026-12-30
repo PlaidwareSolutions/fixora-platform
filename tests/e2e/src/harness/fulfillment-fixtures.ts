@@ -156,11 +156,19 @@ export interface SeededVisit {
 }
 
 /**
+ * G-FUL-007-1: the days before a visit pass (a technician says "on the way" on the visit's own day). The
+ * control server moves the visit in the store; the product has no switch for it.
+ */
+export async function visitDayHasCome(appointmentId: string): Promise<void> {
+  await post('/fulfillment/visit-day', { appointment_id: appointmentId });
+}
+
+/**
  * FIX-FUL-007: a scheduled visit made through the REAL routes. The control server seeds only what no
  * route creates yet (the request, the technician's Supply facts and the offer, FIX-TECH-003); the
  * technician then accepts the offer and sets the visit time through the API (the screen for that is
- * FIX-TECH-020), inside the homeowner's window the assignment read returns. Needs
- * `activateFulfillmentPolicies` and `activateSchedulingFixture`.
+ * FIX-TECH-020), inside the homeowner's window the assignment read returns. Then the visit's day comes,
+ * unless the test wants it days ahead. Needs `activateFulfillmentPolicies` and `activateSchedulingFixture`.
  */
 export async function seedVisit(
   options: {
@@ -172,6 +180,8 @@ export async function seedVisit(
     readonly contractorId?: string;
     /** FIX-SVC-008 Part B: the request names this existing case of `propertyId`. */
     readonly diagnosticCaseId?: string;
+    /** G-FUL-007-1: the visit stays days ahead. */
+    readonly daysAhead?: boolean;
   } = {},
 ): Promise<SeededVisit> {
   const world = await seedOffers(1, options);
@@ -201,6 +211,7 @@ export async function seedVisit(
     201,
     'scheduleAppointment',
   );
+  if (options.daysAhead !== true) await visitDayHasCome(scheduled.appointment.id);
   return {
     requestId: world.requestId,
     appointmentId: scheduled.appointment.id,

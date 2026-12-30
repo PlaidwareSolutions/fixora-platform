@@ -355,7 +355,7 @@ export function TechnicianDecision({
  * exist. No read returns the outcome of a check, so none is named: the page read again says what holds.
  */
 const CHECK_RECORDED_BEFORE =
-  'This background check was already recorded, and nothing was recorded twice. A newer check may have been recorded since, so no outcome is shown here. The page is read again: go by what it shows now.';
+  'This background check was already recorded, and nothing was recorded twice. A newer check may have been recorded since, so no outcome is shown here. Once the page has been read again, go by what it shows.';
 
 export function BackgroundCheckDecision({
   context,

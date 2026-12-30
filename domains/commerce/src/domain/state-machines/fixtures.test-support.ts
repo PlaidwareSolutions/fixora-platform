@@ -73,6 +73,7 @@ export const payment = (state: PaymentState, overrides: Partial<Payment> = {}): 
     version: 4,
     createdAt: T0,
     updatedAt: T0,
+    besideLive: false,
     ...overrides,
   });
 
@@ -107,6 +108,7 @@ export const refund = (amount: Money, status: RefundStatus = 'REQUESTED', id = R
     id,
     paymentId: PAYMENT_ID,
     amount,
+    confirmedAmount: null,
     status,
     providerReference: null,
     requestedAt: T0,

@@ -336,6 +336,56 @@ export function createTechnicianRepository(): TechnicianRepository {
       return Object.freeze(rows.map((row) => row.id));
     },
 
+    async listActiveTechniciansWithZones(tx: Transaction, skillIds, limit) {
+      const operation = 'listActiveTechniciansWithZones';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(skillIds) && skillIds.every(isUuid),
+        operation,
+        'skillIds',
+        'an array of lowercase uuids',
+      );
+      if (skillIds.length === 0) return Object.freeze([]);
+      const { rows } = await tx.query<{
+        id: string;
+        legal_name: string;
+        zones: { trade_id: string | null; region_id: string | null; zip: string | null }[];
+      }>(
+        `SELECT t.id, c.legal_name,
+                COALESCE((
+                  SELECT jsonb_agg(jsonb_build_object(
+                    'trade_id', z.trade_id, 'region_id', z.service_region_id, 'zip', z.postal_code))
+                  FROM supply.service_zones z
+                  WHERE z.contractor_id = t.contractor_id
+                    AND (z.technician_id IS NULL OR z.technician_id = t.id)
+                ), '[]'::jsonb) AS zones
+         FROM supply.technicians t
+         JOIN supply.contractors c ON c.id = t.contractor_id
+         WHERE t.status = 'ACTIVE' AND EXISTS (
+           SELECT 1 FROM supply.technician_skills s
+           WHERE s.technician_id = t.id AND s.skill_id = ANY($1::uuid[]))
+         ORDER BY t.created_at, t.id LIMIT $2`,
+        [[...skillIds], assertLimit(limit, operation)],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            technicianId: row.id,
+            companyName: row.legal_name,
+            zones: Object.freeze(
+              row.zones.map((zone) =>
+                Object.freeze({
+                  tradeId: zone.trade_id,
+                  serviceRegionId: zone.region_id,
+                  postalCode: zone.zip,
+                }),
+              ),
+            ),
+          }),
+        ),
+      );
+    },
+
     async listTechnicianIdsOfContractor(tx: Transaction, contractorId: string) {
       const operation = 'listTechnicianIdsOfContractor';
       assertTransaction(tx, operation);

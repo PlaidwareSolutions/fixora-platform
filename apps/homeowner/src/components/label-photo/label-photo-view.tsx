@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode, RefCallback } from 'react';
 
 import type { LabelPicture } from '../../lib/label-photo/picture';
 import type {
@@ -50,6 +50,11 @@ const PROBLEMS: Readonly<
   too_many: {
     title: 'Too many photos for now',
     body: 'Please wait before you try another one, or type the numbers.',
+    again: false,
+  },
+  day_full: {
+    title: 'No more photos today',
+    body: 'Please type the numbers. You can try a photo again in a day.',
     again: false,
   },
   failed: {
@@ -133,11 +138,13 @@ export function LabelPhotoView({
   /** Numbers the person typed: they stay, and the panel says so before "Use these numbers". */
   readonly typed?: Readonly<Partial<Record<LabelNumber, string | undefined>>>;
   readonly busy: boolean;
-  readonly headingRef?: Ref<HTMLHeadingElement>;
+  /** What the focus goes to in this state. */
+  readonly headingRef?: RefCallback<HTMLElement>;
   readonly actions: LabelPhotoActions;
 }) {
+  // the key makes other words another element: the focus then really moves, and a screen reader reads it
   const heading = (text: string) => (
-    <h3 ref={headingRef} tabIndex={-1}>
+    <h3 key={text} ref={headingRef} tabIndex={-1}>
       {text}
     </h3>
   );
@@ -156,7 +163,13 @@ export function LabelPhotoView({
 
   if (phase.kind === 'not_available') {
     return (
-      <p className="notice" data-testid="label-photo" data-phase={phase.kind}>
+      <p
+        ref={headingRef}
+        tabIndex={-1}
+        className="notice"
+        data-testid="label-photo"
+        data-phase={phase.kind}
+      >
         Photos of labels cannot be read right now. Please type the numbers.
       </p>
     );
@@ -276,7 +289,7 @@ export function LabelPhotoView({
             {again && phase.picture !== undefined
               ? button('Try again', actions.onAgain, true)
               : null}
-            {phase.problem === 'too_many' ? null : another}
+            {phase.problem === 'too_many' || phase.problem === 'day_full' ? null : another}
             {type}
           </p>
         </>

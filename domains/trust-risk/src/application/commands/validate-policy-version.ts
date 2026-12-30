@@ -17,6 +17,7 @@ import {
   inputVersion,
   policyLifecycle,
   policyVersionDto,
+  refuseWrongValues,
   repositoryOptions,
   versionAudit,
 } from './command-support.js';
@@ -69,8 +70,9 @@ export function createValidatePolicyVersion(
         const stored = await policyVersionReadRepository.load(tx, id);
         if (stored === undefined) throw new AppError(POLICY_VERSION_NOT_FOUND);
         context.policy_name = stored.policyName;
-        const definition = declared.get(stored.policyName)?.definition;
-        if (definition === undefined) throw new AppError(POLICY_NOT_DECLARED);
+        const policy = declared.get(stored.policyName);
+        if (policy === undefined) throw new AppError(POLICY_NOT_DECLARED);
+        const { definition } = policy;
 
         const { version, record } = await lifecycle.validate(tx, {
           expected,
@@ -78,6 +80,7 @@ export function createValidatePolicyVersion(
           at,
           definition,
         });
+        refuseWrongValues(declared, version);
         await runtime.audit(
           tx,
           versionAudit(POLICY_VERSION_VALIDATE.key, record, {

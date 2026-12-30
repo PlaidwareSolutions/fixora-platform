@@ -1,13 +1,12 @@
 'use client';
 
+import { PageTitle } from '@fixora/staff-shell';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import { NotForRealData } from './review/not-for-real-data';
-
 /**
- * The top of every screen: the way back, the name, the state in one word, one plain sentence, the
- * notice of rule R-1 and what can be done here. Presentation only.
+ * The top of every screen: the way back, the name, the state in one word, one plain sentence
+ * and what can be done here. Presentation only.
  */
 export function PageHead({
   title,
@@ -33,11 +32,11 @@ export function PageHead({
           </p>
         )}
         <div className="title-line">
+          <PageTitle name={title} />
           <h1>{title}</h1>
           {state === undefined ? null : <span className="chip">{state}</span>}
         </div>
         {lead === undefined ? null : <p className="lead">{lead}</p>}
-        <NotForRealData />
       </div>
       {children === undefined ? null : <div className="actions">{children}</div>}
     </div>

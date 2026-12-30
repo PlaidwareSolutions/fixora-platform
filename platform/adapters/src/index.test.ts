@@ -14,6 +14,8 @@ describe('the entry points', () => {
       'PROVIDER_OUTCOME_UNKNOWN',
       'PROVIDER_REJECTED',
       'PROVIDER_UNAVAILABLE',
+      'accessRefusedFailure',
+      'isAccessRefused',
       'isProviderFailure',
       'isProviderLabel',
       'providerFailure',

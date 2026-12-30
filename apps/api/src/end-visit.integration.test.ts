@@ -465,6 +465,12 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
       ended_assignment: { end_reason: 'REQUEST_CANCELLED' },
     });
     expect(await listed(j)).toBeUndefined();
+    // the homeowner is told that Fixora closed it, never the reason staff gave
+    const told = done(
+      await call('getServiceRequest', 'GET', `/service-requests/${j.requestId}`, owner.principal),
+    );
+    expect(told.data).toMatchObject({ state: 'CANCELLED', closed_by_staff: { reason_code: null } });
+    expect(JSON.stringify(told.data)).not.toContain('TECHNICIAN_UNAVAILABLE');
   });
 
   test('a suspended and a deactivated technician are both listed; the visit is ended from there', async () => {

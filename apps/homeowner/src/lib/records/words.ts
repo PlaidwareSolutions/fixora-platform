@@ -59,7 +59,6 @@ export const RECORD_WORDS = Object.freeze({
   showOlder: 'Show older entries',
   unreadable: 'Fixora sent these records in a form this app could not read, so none are shown.',
   stale: 'Fixora could not be reached just now, so these records may be out of date.',
-  tryAgain: 'Try again',
 
   addMaintenance: 'Add maintenance',
   addWarranty: 'Add a warranty entry',
@@ -95,18 +94,19 @@ export const RECORD_WORDS = Object.freeze({
 
   recorded: 'Fixora recorded the entry.',
   recordedCorrection: 'Fixora recorded the correction.',
-  unreadableAnswer:
-    'Fixora answered in a form this app could not read. The page now shows what Fixora holds.',
-  alreadyCorrected:
-    'This entry was already corrected. Nothing was recorded from your correction. The page now shows what Fixora holds.',
+  // these two and `subjectGone` are followed by what the page shows since (`withNewest`)
+  unreadableAnswer: 'Fixora answered in a form this app could not read.',
+  alreadyCorrected: 'This entry was already corrected. Nothing was recorded from your correction.',
   archived:
     'This home is archived in Fixora, so entries cannot be added or corrected. Nothing was recorded.',
-  subjectGone:
-    'Fixora could not find what this entry is about. Nothing was recorded. The page now shows what Fixora holds.',
+  subjectGone: 'Fixora could not find what this entry is about. Nothing was recorded.',
   refused: 'Your account cannot add or correct entries for this home. Nothing was recorded.',
   invalid: 'Fixora did not accept this entry. Nothing was recorded. Check the entry and try again.',
   confirmClosed: 'The entry on this page changed before you confirmed, so nothing was sent.',
-  failedPrefix: 'Nothing was recorded yet.',
+  gone: 'Nothing was recorded.',
+  // a send without a clear answer may have arrived: "nothing was recorded" is not known
+  notConfirmed:
+    'Fixora has not confirmed this entry. Confirm it again here, and do not add it a second time.',
 });
 
 export type RecordWordKey = keyof typeof RECORD_WORDS;

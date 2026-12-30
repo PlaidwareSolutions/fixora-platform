@@ -64,6 +64,10 @@ interface World {
   members: { organization_membership_id: string; user_id: string; role_keys: string[] }[];
   removals: { id: string; key: string | undefined }[];
   refuseRemoval?: { status: number; code: string };
+  /** Answers for successive removals, before the ordinary one. `lost`: carried out, no answer. */
+  removalAnswers?: ('lost' | 'forbidden' | 'limited')[];
+  /** The member list cannot be read. */
+  listDown?: boolean;
   listed: number;
 }
 
@@ -165,6 +169,7 @@ async function mockServer(page: Page, world: World): Promise<void> {
     }
     if (request.method() === 'GET' && path === '/members') {
       world.listed += 1;
+      if (world.listDown === true) return answer(route, 503, refusal('DATABASE_UNAVAILABLE'));
       return answer(route, 200, {
         data: {
           organization_id: ORG,
@@ -180,6 +185,10 @@ async function mockServer(page: Page, world: World): Promise<void> {
     if (request.method() === 'POST' && removal !== null) {
       const id = removal[1] ?? '';
       world.removals.push({ id, key: request.headers()['idempotency-key'] });
+      const special = world.removalAnswers?.shift();
+      if (special === 'lost') return route.abort('connectionreset');
+      if (special === 'forbidden') return answer(route, 403, refusal('AUTH_FORBIDDEN'));
+      if (special === 'limited') return answer(route, 429, refusal('RATE_LIMITED'));
       if (world.refuseRemoval !== undefined) {
         return answer(route, world.refuseRemoval.status, refusal(world.refuseRemoval.code));
       }
@@ -329,8 +338,14 @@ test('AC: an administrator removes a member after confirming; the list is reload
   const world = newWorld();
   await mockServer(page, world);
   await signIn(page);
-  await page.goto('/technicians/members');
-  await expect(page.getByRole('heading', { name: 'Company members', level: 1 })).toBeVisible();
+  await page.goto('/team');
+  await page.getByRole('link', { name: 'Remove someone' }).click();
+  await expect(page).toHaveURL(/\/technicians\/members$/);
+  await expect(page.getByRole('heading', { name: 'Remove someone', level: 1 })).toBeVisible();
+  // the open page belongs to Team and roles, where it was opened from
+  await expect(
+    page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Team and roles' }),
+  ).toHaveAttribute('aria-current', 'true');
   const rows = page.getByTestId('member-row');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0).getByTestId('member-self')).toBeVisible();
@@ -340,7 +355,7 @@ test('AC: an administrator removes a member after confirming; the list is reload
     .nth(1)
     .getByRole('button', { name: /^Remove member/ })
     .click();
-  await expect(rows.nth(1)).toContainText('ends on their next request');
+  await expect(rows.nth(1)).toContainText('lose access to the company');
   await checkAccessibility();
   // the question takes the focus from the button it replaces, and gives it back
   await expect(
@@ -378,6 +393,85 @@ test('AC: the last administrator is refused by the server and the screen says wh
   await expect(page.getByTestId('member-row').nth(0)).toContainText('Administrator');
   await expect(page.getByTestId('member-row').nth(1)).toContainText('Technician');
   expect(world.listed).toBe(1);
+});
+
+for (const [answered, status, code, said] of [
+  [
+    'with no clear answer',
+    500,
+    'INTERNAL_UNEXPECTED',
+    'We could not confirm whether this member was removed.',
+  ],
+  ['that the server refuses', 403, 'AUTH_FORBIDDEN', 'Could not remove this member.'],
+] as const) {
+  test(`a removal ${answered}: the row says what is known, and trying again removes the member`, async ({
+    page,
+  }) => {
+    const world = newWorld();
+    world.refuseRemoval = { status, code };
+    await mockServer(page, world);
+    await signIn(page);
+    await page.goto('/technicians/members');
+    const second = page.getByTestId('member-row').nth(1);
+    await second.getByRole('button', { name: /^Remove member/ }).click();
+    await second.getByRole('button', { name: 'Yes, remove' }).click();
+    await expect(page.getByTestId('member-refusal')).toContainText(said);
+    await expect(page.getByTestId('member-refusal')).toContainText('Support reference');
+    delete world.refuseRemoval;
+    await second.getByRole('button', { name: /^Remove member/ }).click();
+    await second.getByRole('button', { name: 'Yes, remove' }).click();
+    await expect(page.getByTestId('member-row')).toHaveCount(1);
+  });
+}
+
+for (const [then, answers] of [
+  ['is refused', ['lost', 'forbidden', 'forbidden']],
+  ['meets too many attempts', ['lost', 'limited', 'limited', 'forbidden']],
+] as const) {
+  test(`a removal whose answer was lost and whose retry ${then}: the row does not call it failed, nor after another press`, async ({
+    page,
+  }) => {
+    const world = newWorld();
+    world.removalAnswers = [...answers];
+    await mockServer(page, world);
+    await signIn(page);
+    await page.goto('/technicians/members');
+    const second = page.getByTestId('member-row').nth(1);
+    const said = page.getByTestId('member-refusal');
+    const unclear =
+      'We could not confirm whether this member was removed. Go back to team and roles to check, or remove them again.';
+    await second.getByRole('button', { name: /^Remove member/ }).click();
+    await second.getByRole('button', { name: 'Yes, remove' }).click();
+    await expect(said).toContainText(unclear);
+    // pressed again, only the refusal comes back: the first try is as open as before
+    await second.getByRole('button', { name: /^Remove member/ }).click();
+    await second.getByRole('button', { name: 'Yes, remove' }).click();
+    await expect.poll(() => world.removals.length).toBe(answers.length);
+    await expect(second.getByRole('button', { name: /^Remove member/ })).toBeEnabled();
+    await expect(said).toContainText(unclear);
+    expect(new Set(world.removals.map((r) => r.key)).size).toBe(1);
+  });
+}
+
+test('a removal that worked while the list cannot be read: the page says that the member was removed', async ({
+  page,
+}) => {
+  const world = newWorld();
+  await mockServer(page, world);
+  await signIn(page);
+  await page.goto('/technicians/members');
+  const second = page.getByTestId('member-row').nth(1);
+  await second.getByRole('button', { name: /^Remove member/ }).click();
+  world.listDown = true;
+  await second.getByRole('button', { name: 'Yes, remove' }).click();
+  await expect(page.getByTestId('member-removed')).toContainText(
+    'was removed. The list could not be read again just now.',
+  );
+  world.listDown = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('member-row')).toHaveCount(1);
+  await expect(page.getByTestId('member-removed')).toHaveText(/^Member [0-9a-f]{8} was removed\.$/);
+  await expect(page.getByTestId('member-removed')).toBeFocused();
 });
 
 test('AC: a technician-role member sees the forbidden state on both screens and nothing is requested', async ({

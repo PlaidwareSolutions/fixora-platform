@@ -309,6 +309,14 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** B before the first Production promotion.
 - **Placeholder (fails closed).** A: no Production release happens before OD-W11-15 is answered, and that answer names the person who deploys.
 
+### G-DEP-008-3 The Production file would deploy every commit by itself (lead item; raised by the FIX-DEP-008 plan, D-7)
+
+- **Kind.** Lead decides (engineering), before the first `apply` on Production.
+- **Background.** Production is to release one commit at a time, after the owner's recorded approval (FIX-DEP-008 D-1). `deploy/railway/production.json` connects each service to `main` with "wait for the checks", as Development and Staging do, and the rule `RAILWAY_SOURCE` asks for exactly that. Applied as it is, every green commit on `main` would go to Production without an approval.
+- **Options.** (A) In Production no service follows a branch; a release deploys the approved commit by name, and the rule asks for that. (B) Keep it and rely on people.
+- **Engineering recommendation.** A, with FIX-DEP-003 Part 2, where it can be tried on the real project.
+- **Placeholder (fails closed).** Production does not exist, and `apply` refuses its file while the owner's values are open.
+
 ### G-PROD-006-1 to 4 Gaps the incident runbooks name (lead items; raised by the FIX-PROD-006 plan, section 3)
 
 - **Question.** Four tools or signals the runbooks rely on do not exist: (1) a Production target for the audited staff script; (2) a route or script to re-drive a parked consumer job (`retryParked`); (3) a failed-notification gauge; (4) an authentication log line or metric.
@@ -352,6 +360,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A, one area at a time, each with its own review. Staff notes stay with counsel (OD-W8-07), and the home's shared records follow the household rule (FIX-ID-006 plan, C10).
 - **Placeholder (nothing changes).** The copy stays as it is. The drill keeps the list of what it holds and fails when that changes (`apps/worker/src/test-support/privacy-drill-copy.ts`). **Production:** it does not exist yet. Its configuration already holds the copy's settings, and only the file storage is missing. As written, the programs would refuse to start; adding the storage would switch the copy on. So this question needs its answer before Production gets file storage.
 - **Decided 2026-12-28, first area (recommended option, confirmed by the part-owner on 2026-12-28).** The copy also holds the person's requests, jobs and own problem reports. Somebody whose account is closed gets only what they wrote themselves. Built in FIX-PROD-005 Part 3 (`docs/implementation/FIX-PROD-005-plan.md`, section 17). **Not decided by this:** the other areas (each stays out until its own change and review), any retention time, any legal wording, and what counsel still has to confirm.
+- **Added 2026-12-30, ids of staff members.** Twelve tables name the staff member who did something, or belong to a record that does: campaigns and their rules, partner access, the set-up of a company at the payment provider, and events sent again (list: `docs/implementation/FIX-PROD-005-plan.md`, section 20). Nobody has decided whether a staff member's own copy holds them, how long they are kept, or what happens when that account is closed. Nothing changes until then.
 
 ### G-DATA-002-1 A migration whose commit reply is lost is logged as rolled back (lead item; raised by the review of pull request #786)
 

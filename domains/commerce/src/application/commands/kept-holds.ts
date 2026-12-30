@@ -33,6 +33,7 @@ import {
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import { RELEASE_COMMAND, jobEndOf, readReleaseStanding } from './hold-release.js';
+import { stillTellsOfOtherRequest } from './provider-record.js';
 import {
   type PaymentCommandData,
   type PaymentCommandInput,
@@ -397,7 +398,7 @@ export async function chargeStandingOf(
   const standing =
     charges.length === 0
       ? null
-      : await readCaptureStanding(runtime, tx, payment, authorizations, charges, userId, true);
+      : await readCaptureStanding(runtime, tx, payment, charges, userId, true);
   return { authorizations, held, standing };
 }
 
@@ -558,10 +559,15 @@ export async function confirmKeptHoldChargeCommand(
     });
     // the items of the earlier charges, which are proven to have taken nothing, as another try closes them
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+    // not the one that goes on telling of another request, which this charge does not answer
+    const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
     const closed =
       standing === null
         ? []
-        : items.filter((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM);
+        : items.filter(
+            (item) =>
+              item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM && !toldOfOther.has(item.id),
+          );
     const confirmed = await runtime.keptHolds.confirmDecision(tx, decisionId, {
       userId: actor.userId,
       at: runtime.clock(),

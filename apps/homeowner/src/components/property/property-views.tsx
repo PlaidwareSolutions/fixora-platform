@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import Link from 'next/link';
 
 import type { EquipmentResponse, PropertyResponse } from '@fixora/api-client';
@@ -6,6 +7,7 @@ import { addressLine, geographyRows, type PickerItem } from '../../lib/property-
 import { categoryLabel } from '../../lib/property-dashboard/fact-detail';
 
 import { Tile } from '../tile';
+import { TryAgain } from '../try-again';
 
 /** Presentational pieces of the property screens (FIX-HO-003 D2, D7, D10, D12): props in, markup out. */
 
@@ -50,6 +52,12 @@ export function PropertyPicker({
   );
 }
 
+/** The model and serial number of an item, or that they are missing, said once. */
+function identifiersNote({ model, serial }: EquipmentResponse['identifiers']): string {
+  if (model === null && serial === null) return 'No model or serial number yet';
+  return `Model: ${model ?? 'not added yet'}. Serial number: ${serial ?? 'not added yet'}.`;
+}
+
 /** Every item with its model and serial number: a card each, so a phone shows all of it. */
 export function EquipmentList({
   equipment,
@@ -66,7 +74,7 @@ export function EquipmentList({
             href={hrefFor(item.equipment_id)}
             icon="tools"
             title={categoryLabel(item.category_key)}
-            note={`Model: ${item.identifiers.model ?? 'Not stated'}. Serial number: ${item.identifiers.serial ?? 'Not stated'}.`}
+            note={identifiersNote(item.identifiers)}
           />
         </li>
       ))}
@@ -84,11 +92,11 @@ export function EquipmentSummary({ equipment }: { readonly equipment: EquipmentR
       </div>
       <div>
         <dt>Model</dt>
-        <dd>{equipment.identifiers.model ?? 'Not stated'}</dd>
+        <dd>{equipment.identifiers.model ?? 'Not added yet'}</dd>
       </div>
       <div>
         <dt>Serial number</dt>
-        <dd>{equipment.identifiers.serial ?? 'Not stated'}</dd>
+        <dd>{equipment.identifiers.serial ?? 'Not added yet'}</dd>
       </div>
     </dl>
   );
@@ -135,9 +143,7 @@ export function PendingAccess({
           <h2>Your home is saved</h2>
           <p>We are still finishing setting up access.</p>
           {onRecheck === undefined ? null : (
-            <button className="secondary" type="button" onClick={onRecheck}>
-              Check again
-            </button>
+            <TryAgain inRegion onRetry={onRecheck} label="Check again" />
           )}
         </>
       )}
@@ -147,14 +153,11 @@ export function PendingAccess({
 
 /** Kept data through a retryable failure, never presented as current. */
 export function StaleNotice({ onRetry }: { readonly onRetry?: () => void }) {
+  const about = useId();
   return (
     <p className="notice stale" role="status" aria-live="polite" data-testid="stale-notice">
-      This may be out of date.{' '}
-      {onRetry === undefined ? null : (
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>
-      )}
+      <span id={about}>This may be out of date.</span>{' '}
+      {onRetry === undefined ? null : <TryAgain inRegion onRetry={onRetry} about={about} />}
     </p>
   );
 }

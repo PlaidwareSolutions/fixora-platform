@@ -15,7 +15,6 @@ import {
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import type { OpsQueue } from '../../lib/queues/use-queue-data';
 import type { Loaded } from '../../lib/use-read';
-import { whenText } from '../../lib/words';
 import { When } from '../blocks';
 
 /** A case about an open incident says so in words; the tint only helps (G-OPS-004-10 D-1, D-11). */
@@ -77,7 +76,7 @@ export function IncidentNotice({
             </p>
             {state.phase === 'ready' && state.stale !== undefined && readAt !== undefined ? (
               <p data-testid="incident-age">
-                This was read {whenText(readAt, true)}. It could not be read again since.
+                This was read <When iso={readAt} seconds />. It could not be read again since.
               </p>
             ) : null}
           </div>
@@ -118,7 +117,7 @@ export function LastRead({
   const kept = state.stale === undefined && !offline && incidentsCounted(state.data);
   return (
     <p className="row-note" data-testid="last-read">
-      Last read {whenText(readAt, true)}.
+      Last read <When iso={readAt} seconds />.
       {kept ? ' New incidents appear here within about a minute while this page is in view.' : null}
     </p>
   );

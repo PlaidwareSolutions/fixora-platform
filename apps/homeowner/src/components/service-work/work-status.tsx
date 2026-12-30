@@ -1,9 +1,11 @@
 'use client';
 
+import { useId } from 'react';
 import Link from 'next/link';
 
 import { ROUTES } from '../../lib/routes';
 import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
+import { TryAgain } from '../try-again';
 
 /**
  * The plain-words work status (FIX-HO-011 section 3; OD-W5-10 option A). Copy is presentation only:
@@ -16,18 +18,18 @@ export const WORK_COPY: Readonly<
   Record<WorkOutcome, { readonly title: string; readonly text: string; readonly support: boolean }>
 > = Object.freeze({
   reviewing: {
-    title: 'The scope of work is not confirmed',
-    text: 'Your technician confirms the scope of work before any work starts. Fixora holds no confirmed scope for this visit.',
+    title: 'Your technician has not confirmed the work yet',
+    text: 'Your technician confirms the work before it starts.',
     support: false,
   },
   confirmed: {
-    title: 'The scope of work is confirmed',
-    text: 'Your technician confirmed the scope of work. Work has not started.',
+    title: 'Your technician confirmed the work',
+    text: 'The work has not started.',
     support: false,
   },
   in_progress: {
     title: 'Work in progress',
-    text: "Fixora's record shows your technician has started the work.",
+    text: 'Your technician marked the work as started.',
     support: false,
   },
   change_waiting: {
@@ -38,7 +40,7 @@ export const WORK_COPY: Readonly<
   },
   change_approved: {
     title: 'The change to the scope of work was approved',
-    text: "Fixora's record shows the change approved. Your technician has not resumed the work.",
+    text: 'Your technician has not gone back to work yet.',
     support: false,
   },
   change_declined: {
@@ -48,22 +50,22 @@ export const WORK_COPY: Readonly<
   },
   completed: {
     title: 'The work is recorded as complete',
-    text: "Fixora's record shows your technician has completed the work. Sign-off is not offered on this page.",
+    text: "Fixora's record shows your technician has completed the work.",
     support: true,
   },
   closed: {
     title: 'This work is closed',
-    text: "Fixora's record shows this work order closed.",
+    text: "Fixora's record shows this work as closed.",
     support: false,
   },
   cancelled: {
     title: 'This work was cancelled',
-    text: "Fixora's record shows this work order cancelled.",
+    text: "Fixora's record shows this work as cancelled.",
     support: true,
   },
   neutral: {
     title: 'We could not show where the work stands',
-    text: 'This app could not read the state Fixora holds for the work on this visit.',
+    text: 'Something went wrong while reading it.',
     support: true,
   },
 });
@@ -105,10 +107,8 @@ export function WorkStatusCard({
       </div>
       {stale ? (
         <p className="notice stale" data-testid="service-work-stale">
-          This may be out of date.{' '}
-          <button className="secondary" type="button" onClick={onRetry}>
-            Try again
-          </button>
+          <span id="service-work-stale-text">This may be out of date.</span>{' '}
+          <TryAgain onRetry={onRetry} about="service-work-stale-text" />
         </p>
       ) : null}
       {change === undefined ? null : (
@@ -126,10 +126,10 @@ export function WorkStatusCard({
         </p>
       )}
       {copy.support || scopeHref !== undefined ? (
-        <p>
+        <p className="foot-links">
           {scopeHref === undefined ? null : (
             <Link href={scopeHref} data-testid="service-work-scope-link">
-              See the scope of work
+              See the work
             </Link>
           )}
           {copy.support && scopeHref !== undefined ? ' · ' : null}
@@ -146,14 +146,13 @@ export function WorkStatusCard({
 
 /** A failed read of the work on the request page: its own line, never the shared state view (D-8). */
 export function WorkUnavailable({ onRetry }: { readonly onRetry: () => void }) {
+  const about = useId();
   return (
     <section data-testid="service-work-failed" aria-labelledby="service-work-failed-heading">
       <h2 id="service-work-failed-heading">The work on this visit</h2>
-      <p>Where the work stands could not be shown.</p>
+      <p id={about}>Where the work stands could not be shown.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
+        <TryAgain onRetry={onRetry} about={about} />{' '}
         <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </section>

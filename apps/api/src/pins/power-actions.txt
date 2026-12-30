@@ -1,6 +1,8 @@
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -10,9 +12,11 @@ capturePaymentV2
 checkCaptureAgain
 checkPaymentDisputes
 closeClaim
+closeServiceRequestBeforeWork
 closeUserAccount
 configureIntegration
 confirmKeptHoldCharge
+confirmRefundOutside
 createEligibilityBlock
 createIntegration
 createMessageTemplateVersion
@@ -36,6 +40,7 @@ placeRetentionHold
 proposeAiRollout
 proposeFeatureFlagRollout
 proposeKeptHoldCharge
+proposeRefundOutside
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
@@ -84,4 +89,5 @@ takeOverServiceRequest
 testIntegration
 withdrawClaim
 withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

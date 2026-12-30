@@ -11,13 +11,27 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 /** axe with the WCAG 2.2 AA tags (OD-W8-26 A) and the structure rules, every problem named. */
 export async function expectAccessible(page: Page, state: string): Promise<void> {
-  // a client-side navigation re-renders the head: a scan in that gap would report `document-title`
-  await expect(page).toHaveTitle(/\S/);
+  await expectTitle(page);
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   const problems = results.violations.map(
     (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`,
   );
   expect([...problems, ...(await structure(page))], `accessibility problems: ${state}`).toEqual([]);
+}
+
+/**
+ * The browser's title names the screen that is shown: one title, the page's own h1 and the app
+ * (G-OPSW-015-3). The home is called "Home", as its heading only repeats the app's name.
+ */
+export async function expectTitle(page: Page): Promise<void> {
+  const shown = async (): Promise<string> => {
+    const h1 = (await page.locator('h1').first().innerText()).replace(/\.$/, '');
+    return `${h1 === 'Operations' ? 'Home' : h1} - Fixora operations`;
+  };
+  await expect
+    .poll(async () => (await page.title()) === (await shown()), 'the title names this screen')
+    .toBe(true);
+  await expect(page.locator('title')).toHaveCount(1);
 }
 
 /** One visible h1, no skipped heading level, one main, named navigation, named controls. */
@@ -222,4 +236,23 @@ export async function stored(page: Page): Promise<string> {
       .filter((entry) => entry !== '')
       .join('\n');
   });
+}
+
+/** At 320 px with the text doubled (WCAG 1.4.4) the page itself never scrolls sideways. */
+export async function expectLargeTextFits(page: Page): Promise<void> {
+  const before = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 800 });
+  const wide = await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+    const past =
+      document.documentElement.scrollWidth <= window.innerWidth
+        ? []
+        : [...document.querySelectorAll('body *')]
+            .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+            .map((el) => el.outerHTML.slice(0, 80));
+    document.documentElement.style.fontSize = '';
+    return past;
+  });
+  if (before !== null) await page.setViewportSize(before);
+  expect(wide, 'wider than a 320 px window with text at 200%').toEqual([]);
 }

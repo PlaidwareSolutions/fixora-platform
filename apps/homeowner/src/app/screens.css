@@ -439,6 +439,19 @@ main .file-rows {
   border-radius: 18px;
   background: #000000;
 }
+/* The camera view has its size before the first picture arrives: otherwise the picture pushes "Start
+   recording" away from under the finger, and the press is lost. svh: it stays when the browser bar goes. */
+.capture .viewfinder > video {
+  display: block;
+  aspect-ratio: 4 / 3;
+  max-height: 60svh;
+  object-fit: contain;
+}
+@media (orientation: portrait) {
+  .capture .viewfinder > video {
+    aspect-ratio: 3 / 4;
+  }
+}
 @media (min-width: 64rem) {
   .capture {
     display: grid;
@@ -526,6 +539,16 @@ main .file-rows {
 }
 main fieldset p {
   margin: 0.625rem 0;
+}
+/* a question inside a card is part of it: a second box would cut a question of two lines in half */
+.workspace main section fieldset {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace main section legend {
+  padding: 0;
 }
 /* names and values: a column each where there is room */
 .workspace main dl:not([class]) {
@@ -1122,4 +1145,43 @@ details.more > summary::after {
 }
 [data-testid='address-saved'] .actions {
   margin-top: 1.25rem;
+}
+
+/* the request page: the usual steps, the present one in bold with the word "Now" */
+.next-steps {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.next-steps li {
+  position: relative;
+  padding: 0.25rem 0 0.25rem 1.75rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.next-steps li::before {
+  content: '';
+  position: absolute;
+  top: 0.625rem;
+  left: 0.25rem;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.next-steps li:not([data-status='later'])::before {
+  background: var(--accent);
+}
+.next-steps li[aria-current='step'] {
+  color: var(--text);
+  font-weight: 800;
+}
+.step-word {
+  margin-left: 0.25rem;
+  color: var(--accent);
+  font-size: 0.8125rem;
+}
+.cancel-means {
+  margin-top: 0.375rem;
 }

@@ -182,7 +182,8 @@ trade or a skill stays on the Management app, and the technician's own two steps
 - **Place a staff block** and **change a technician's skills** are power actions, with the fresh sign-in above.
   The skills are sent as the complete set, at the version that set was read at.
 - **Change when a technician can work** is for a technician who cannot use their own page. It needs
-  `technician.availability.override`; without it the times are shown only. The complete list is sent, in UTC,
+  `technician.availability.override`; without it the times are shown only. The times are typed and shown
+  in the zone of the person's own computer. The complete list is sent, in UTC,
   at the version it was read at, with a reason from a fixed list (an engineering proposal), which the server
   requires and records with the times before and after. A time that is over, or whose start is past, is named before it is added and
   is not refused, as the server does not refuse it. "Over" is judged by the browser's clock.
@@ -200,20 +201,31 @@ invented). Any other request is opened there by its full identifier. `/ops/dispa
 request itself (`getDispatchRequest`: any state, the fields of a list entry), its candidates
 (`getMatchCandidates`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing, but for one case: when the server says that
 the account may not see the work orders (`ops_agent` lacks `work-order.staff-read`), the rest is shown,
-that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). Ten
+that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). While
+a request waits for a person, the assign form can list the technicians of its trade and area
+(`listTechniciansForRequest`, `dispatch.assign`), only when the person asks: each page is audited. Thirteen
 Fulfillment and Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with
 the review screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
 
 What is offered is `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a presentation copy of
 Fulfillment's state rules that `offer.test.ts` holds to the domain's sources: `CREATED` start matching;
-`MATCHING` generate candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
-candidate or a technician by identifier; eligibility is checked again by the server, never waived);
+`MATCHING` list the candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
+candidate or a technician by identifier; eligibility is checked again by the server, never waived), record a try
+to reach the customer, and close the request because the customer asked;
 `ASSIGNED` and `SCHEDULED` the takeover. The state and version are always those of the latest read of the
 request, never of an earlier answer: after a command everything is read again, and actions are off while a
 read is in flight, after a failed one and offline. Every action states its effect before "Confirm"; every refusal has its own text
 (`src/lib/dispatch/refusals.ts`), `VERSION_CONFLICT` re-reads and nothing is resent automatically.
 Each reason is chosen from the owner's approved list (`src/lib/reason-codes.ts`; founder round 34 item
 4, G-OPSW-006-1 A), and Fulfillment refuses any other code from a person.
+
+While a request waits for a person, staff record each try to reach the customer (`recordHomeownerContact`:
+the way and what came of it, two closed lists, no field to type in) and close the request because the customer
+asked (`closeServiceRequestBeforeWork`, a power action). The close is switched on only while the last recorded
+talk is a wish to close (`src/lib/dispatch/contact.ts`, held to Fulfillment's source by
+`contact.contract.test.ts`); the server checks its own record again. Closing because the customer could not be
+reached is not offered: the owner has not approved how many tries and how much waiting that needs, and the
+screen says so. No number is in the code.
 
 The takeover (`takeOverServiceRequest`) is a staff power action and cannot be undone: on
 `AUTH_RECENT_SIGN_IN_REQUIRED` the app raises the "sign in again to confirm it is you" notice and the gate
@@ -267,10 +279,11 @@ Trust & Risk lists complaints and incidents by work order only, so `/ops/complai
 `/ops/incidents` read nothing until a work order identifier is typed (`listComplaints`, `listIncidents`:
 at most 50, newest first; the screen says when more exist; G-OPSW-009-3). Each page also opens a new
 record on a work order: a complaint with what it is about (the job, the technician or the contractor)
-and a typed category code; an incident with a typed reason code and when it occurred (the browser's
-time zone, sent as an instant with an offset). No text and no party is taken, and no list of codes is
-read or shown: until the owner approves the category and reason lists the server refuses every open and
-the refusal is shown (G-OPSW-009-4). `/ops/complaints/{complaintId}` offers the one step the state
+and a category from a list; an incident with a reason from a list and when it occurred (the time of
+the person's own computer, sent as an instant). No text and no party is taken. The lists are the
+working lists of 2026-12-02 (`src/lib/risk-lists.ts`), because no read gives the server's list: the server
+refuses a code that is not on its active list, or every code while none is active, and the refusal is
+shown (G-OPSW-009-4). `/ops/complaints/{complaintId}` offers the one step the state
 allows (`complaintOffer` in `src/lib/complaints/offer.ts`, held by `offer.test.ts` to the domain's
 machine: triage, investigate, propose a resolution, resolve, close), to a holder of
 `risk.complaint.advance`; a step carries no content and each statement says nothing follows from it
@@ -280,10 +293,21 @@ Trust & Risk operations are called, only from `src/lib/complaints/complaint-api.
 mount on `risk.complaint.read` and `risk.incident.read`; the case workspace links a `COMPLAINT` case to
 its workbench. Rule R-1 applies: on stubs only.
 
+The complaints page starts with what customers reported about completed work (`listOpenCustomerConcerns`,
+Service Execution's staff read of FIX-HO-014 Part 3), for a holder of `work-order.staff-read`; anyone
+else is told that their account cannot read it, and nothing is asked. It is oldest first, one page at a
+time, with the job's state and the customer's own words in full (OD-HO-014-01: each read is audited by
+the server). Once the server refuses the read, what was shown leaves the screen. "Open a complaint"
+fills only the work order reference into the form and shows the complaints that job already has; it is
+off while the form is being confirmed or sent. No statement can be marked as handled: it is listed until
+the job is closed (G-HO-014-1), and the page says so. No count of it is on the home, which reads no
+audited list (FIX-OPSW-011 D-12).
+
 ## The payment and payout workbenches (FIX-OPSW-008)
 
 `/ops/payments` lists Commerce's open reconciliation items (`listReconciliationItems`: at most 50, oldest
-first; the screen says when more exist) and the `PAYMENT` queue's cases (needs `ops-queue.read`; the page
+first; the screen says when more exist; of reports nobody could read it shows some, says of how many, and reads
+all of them with `listUnreadableProviderEvents`) and the `PAYMENT` queue's cases (needs `ops-queue.read`; the page
 says so without it), and opens a payment or a payout by identifier. `/ops/payments/{paymentId}` reads one
 payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to the provider, items and
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
@@ -497,6 +521,7 @@ kind, the route, the time or the state.
 | `claim_load_failed`               | error  | `/ops/claims`           | the claims or a claim could not be read                                                                                                           | the refusal                            |
 | `claim_action_completed`          | funnel | `/ops/claims`           | a claim command was accepted (section 15 `claim_state_changed`)                                                                                   | `<action>:ok`                          |
 | `claim_action`                    | error  | `/ops/claims`           | a claim command was refused or failed                                                                                                             | `<action>:refused` or `:failed`        |
+| `reported_problems_load_failed`   | error  | `/ops/complaints`       | the problems customers reported could not be read                                                                                                 | the refusal                            |
 | `complaint_load_failed`           | error  | `/ops/complaints`       | the complaints or a complaint could not be read                                                                                                   | the refusal                            |
 | `complaint_action_completed`      | funnel | `/ops/complaints`       | a complaint command was accepted                                                                                                                  | `<action>:ok`                          |
 | `complaint_action`                | error  | `/ops/complaints`       | a complaint command was refused or failed                                                                                                         | `<action>:refused` or `:failed`        |
@@ -515,14 +540,14 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `create_company`, `invite_administrator`, `cancel_invitation`, `place_block`, `revise_skills`, `override_availability`,
 `start_verification`, `verify_credential`, `reject_credential`, `confirm_step`, `payment_readiness`, `approve`,
 `reject_technician`, `activate`, `suspend`, `background_check`, `clear_block`; `start_matching`,
-`generate_candidates`, `offer`, `take_over`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,
+`generate_candidates`, `offer`, `take_over`, `record_contact`, `close_asked`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`,
-`confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
+`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
+`confirm_refund_paid`, `confirm_refund_failed`, `record_found_refund`, `take_back_found_refund`, `propose_refund_given_back`, `confirm_refund_given_back`, `withdraw_refund_given_back`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
 `free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
-`check_reported_charge`, `confirm_report_false`,
+`check_reported_charge`, `confirm_report_false`, `confirm_not_taken`,
 `look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's
 page, so with the route `/ops/credentials`).
 

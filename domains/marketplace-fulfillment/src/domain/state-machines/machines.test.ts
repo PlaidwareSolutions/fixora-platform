@@ -51,6 +51,7 @@ import {
   escalateToManualDispatch,
   markUnfulfilled,
   startMatching,
+  closeRequestBeforeWork,
   takeOverAssignment,
 } from './service-request-operations.js';
 import { specificationStates } from './spec-states.test-support.js';
@@ -190,6 +191,7 @@ const driveRequest: Record<ServiceRequestOperation, (s: ServiceRequestState) => 
     cancelRequest: (s) => cancelRequest(ctxRequest(s)).change,
     markUnfulfilled: (s) => markUnfulfilled(ctxRequest(s)).change,
     takeOverAssignment: (s) => takeOverAssignment(ctxRequest(s)).change,
+    closeRequestBeforeWork: (s) => closeRequestBeforeWork(ctxRequest(s)).change,
   };
 
 const sentOffer = (s: JobOfferState) =>
@@ -240,6 +242,7 @@ const driveAppointment: Record<AppointmentOperation, (s: AppointmentState) => { 
       actor: { kind: 'TECHNICIAN', technicianId: TECH_A },
       assignment: assignment(),
       now: NOW,
+      zone: null,
     }).change,
   markTechnicianArrived: (s) =>
     markTechnicianArrived(appointment(s), {

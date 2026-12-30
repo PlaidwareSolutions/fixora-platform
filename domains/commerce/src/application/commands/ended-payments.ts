@@ -3,8 +3,22 @@ import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { isHoldLapsed } from '../../domain/state-machines/payment-operations.js';
-import { isCaptureAttempt, isChargeReported, itemsAbout } from './capture-attempts.js';
-import { isHoldReportedCharged } from './provider-record.js';
+import {
+  conflictsAbout,
+  isCaptureAttempt,
+  isReplacedHoldRelease,
+  itemsAbout,
+} from './capture-attempts.js';
+import { isGivenBack } from './given-back.js';
+import {
+  type PaymentHold,
+  type SaidOfHolds,
+  holdsOf,
+  isHoldSaidCharged,
+  isHoldShownCharged,
+  reportsCountFrom,
+} from './holds.js';
+import { isHoldReportedCharged, isOwnHoldSaidChargedByOther } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -20,7 +34,7 @@ type Records = Pick<
 /**
  * Whether anything ever said that the hold of this payment was charged: an answer, a report, the
  * provider's record, or a dispute of it, because only a charge can be disputed. Once two people found at the
- * provider that such a report is false, only what came after their read counts, and a dispute always
+ * provider that such a report is false, only what came after their read of that hold counts, and a dispute always
  * (`confirmFalseCharge`, FIX-COM-005 box 4).
  */
 export async function isEverSaidCharged(
@@ -32,28 +46,58 @@ export async function isEverSaidCharged(
   for (const intent of intents) {
     if (await isHoldReportedCharged(runtime, tx, intent)) return true;
   }
-  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
-  if (authorizations.length === 0) return false;
+  // a hold that Fixora never recorded: only its request was read
+  if ((await runtime.payments.listAuthorizations(tx, payment.id)).length === 0) {
+    return isHoldShownCharged(runtime, tx, payment);
+  }
   const attempts = intents.filter(isCaptureAttempt);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
-  const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
-  if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about, since)) {
-    return true;
+  const said = { attempts, conflicts: await conflictsAbout(runtime, tx, attempts, about) };
+  const holds = await holdsOf(runtime, tx, payment);
+  for (const hold of holds) {
+    if (await isHoldEverSaidCharged(runtime, tx, payment, hold, holds, said)) return true;
   }
-  return runtime.providerEvents.isDisputedCharge(tx, {
-    provider: payment.provider,
-    references: authorizations.flatMap((a) =>
-      a.providerReference === null ? [] : [a.providerReference],
-    ),
-  });
+  return false;
 }
 
 /**
- * Whether an ended payment of the same job may have been charged after all. Each is locked first. A
+ * `isHoldSaidCharged`, and the same said by the other charge that the number of a charge had carried
+ * (G-COM-005-29). One that names no hold counts for each, as a report does.
+ */
+export async function isHoldEverSaidCharged(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+  hold: PaymentHold,
+  holds: readonly PaymentHold[],
+  said: SaidOfHolds,
+): Promise<boolean> {
+  if (await isHoldSaidCharged(runtime, tx, payment, hold, holds, said)) return true;
+  const since = await reportsCountFrom(runtime, tx, payment.id, hold.requests);
+  const { attempts, namedOnly = false } = said;
+  return isOwnHoldSaidChargedByOther(runtime, tx, attempts, [hold.reference], since, namedOnly);
+}
+
+/**
+ * ADR-0023 RH-14: whether a new hold took the place of an earlier one of this payment, and anything ever said
+ * that a hold of the payment was charged. The new one is not charged then: a person decides.
+ */
+export async function isReplacedHoldInDoubt(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  return intents.some(isReplacedHoldRelease) && isEverSaidCharged(runtime, tx, payment);
+}
+
+/**
+ * Whether an ended payment of the same job may have been charged after all, or was recorded as charged beside
+ * this one and is not given back in full yet (G-COM-005-16). Each is locked first. A
  * report that names its request, or only a hold Fixora knows, locks it too before it is committed, and so
- * does a dispute that names that hold: it is seen here, or comes after the caller. Only a dispute that was
- * recorded while the payment still went on locks nothing.
+ * does a dispute that names that hold: it is seen here, or comes after the caller. Only a dispute of a payment
+ * that waits for its hold, or for its release, locks nothing.
  */
 export async function isEndedPaymentCharged(
   runtime: Records,
@@ -61,9 +105,11 @@ export async function isEndedPaymentCharged(
   payment: Pick<Payment, 'id' | 'workOrderId'>,
 ): Promise<boolean> {
   for (const other of await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId)) {
-    if (other.id === payment.id || other.state !== 'AUTH_FAILED') continue;
-    await runtime.payments.lockPayment(tx, other.id);
-    if (await isEverSaidCharged(runtime, tx, other)) return true;
+    if (other.id === payment.id || !(other.besideLive || other.state === 'AUTH_FAILED')) continue;
+    const locked = await runtime.payments.lockPayment(tx, other.id);
+    if (locked?.state === 'AUTH_FAILED') {
+      if (await isEverSaidCharged(runtime, tx, locked)) return true;
+    } else if (locked === undefined || !(await isGivenBack(runtime, tx, locked))) return true;
   }
   return false;
 }

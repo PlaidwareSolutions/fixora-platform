@@ -26,7 +26,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   FollowUp,
@@ -52,6 +51,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -305,6 +305,23 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     return (error.details as { reason?: string } | undefined)?.reason ?? error.code;
   }
 
+  /**
+   * No single hold can be asked about: only every hold of the homeowner, by two people, and not before the
+   * request can no longer arrive (`every-hold.ts`). A question before that asks the provider nothing.
+   */
+  async function onlyEveryHold(of: Asked): Promise<void> {
+    const asks = () => fake.scripts.getPaymentStatus.callCount + fake.scripts.listHolds.callCount;
+    const before = asks();
+    const result = await reconcile(of, 'READ');
+    await app.providerCalls.advance(followUpOf(result), { resolverUserId: STAFF });
+    expect(asks()).toBe(before);
+    const payment = await paymentOf(of.paymentId);
+    expect(payment.state).toBe('AUTHORIZATION_PENDING');
+    expect(
+      payment.intents.find((i) => i.operation_id === of.ask.operationId)?.not_taken,
+    ).toMatchObject({ every_hold: true, read: null });
+  }
+
   test('READ sees the hold gone and moves nothing; CONFIRM ends the payment, and a new card works', async () => {
     const of = await wronglyHeld();
     const before = await paymentOf(of.paymentId);
@@ -353,14 +370,18 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     for (const step of [
       succeed({ found: false as const }),
       shows(of, 'PENDING'),
-      shows(of, 'SUCCEEDED', of.hold, wrong(of)),
-      shows(of, 'SUCCEEDED', of.hold, of.job.price),
       shows(of, 'DECLINED', 'pi_other'),
       scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
     ]) {
       const read = await look(of, step);
       expect(read.found).toBe('NOTHING');
       expect(await refused(of, () => confirm(of, read.id))).toBe('NOTHING_TO_CONFIRM');
+    }
+    // G-COM-005-16: a charge is a fact that two people record, never one alone
+    for (const amount of [wrong(of), of.job.price]) {
+      const read = await look(of, shows(of, 'SUCCEEDED', of.hold, amount));
+      expect(read.found).toBe('NOTHING');
+      expect(await refused(of, () => confirm(of, read.id))).toBe('SECOND_PERSON_NEEDED');
     }
     expect(await kindsOf(of)).toEqual(['PROVIDER_FACT_REFUSED:OPEN']);
     // a new payment stays refused meanwhile
@@ -422,7 +443,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         of,
         other === 'another hold' ? { reference: 'pi_second' } : { amount: of.job.price },
       );
-      expect(await refused(of, () => reconcile(of, 'READ'))).toBe('RESOLVED');
+      await onlyEveryHold(of);
       expect(await refused(of, () => confirm(of, read.id))).toBe('RESOLVED');
       expect(fake.scripts.getPaymentStatus.callCount).toBe(reads);
     }
@@ -434,7 +455,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       (of: Asked) => answer(of.hold, of.job.price),
     ]) {
       const of = await answeredLate(own);
-      expect(await refused(of, () => reconcile(of, 'READ'))).toBe('RESOLVED');
+      await onlyEveryHold(of);
       expect(await refused(of, () => confirm(of, randomUUID()))).toBe('RESOLVED');
     }
     const agrees = await answeredLate((of) => answer(of.hold, wrong(of)));
@@ -473,7 +494,8 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         }),
       );
       if (reason !== undefined) {
-        expect(await refused(of, () => reconcile(of, 'READ'))).toBe(reason);
+        await onlyEveryHold(of);
+        expect(await refused(of, () => confirm(of, randomUUID()))).toBe(reason);
         return;
       }
       const read = await look(of, shows(of, 'DECLINED'));
@@ -485,7 +507,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
   test("the call's own answer is still pending: about another hold nothing is read or ended, about the same one it is", async () => {
     // the first hold is gone, but the second one may still be made
     const two = await answeredLate(() => pending('pi_second'));
-    expect(await refused(two, () => reconcile(two, 'READ'))).toBe('RESOLVED');
+    await onlyEveryHold(two);
     expect(await refused(two, () => confirm(two, randomUUID()))).toBe('RESOLVED');
     expect((await kindsOf(two)).some((kind) => kind.endsWith(':OPEN'))).toBe(true);
     const error = await appRejection(asked(two.job));
@@ -595,6 +617,16 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       },
     );
 
+    test('it shows the hold as charged, and no report exists: its item cannot be closed, and no new card', async () => {
+      const of = await arrange(false, (it) => shows(it, 'SUCCEEDED', it.hold, wrong(it)));
+      const open = (await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'));
+      expect(open).toEqual(['CONFIRMATION_REQUIRED:OPEN']);
+      const closing = await appRejection(closeItem(of, 'CONFIRMATION_REQUIRED'));
+      expect(closing.details).toMatchObject({ reason: 'REQUEST_STUCK' });
+      const error = await appRejection(asked(of.job));
+      expect(error.details).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+    });
+
     test('it was asked before the confirmed read: it is older news, so nobody is told and a new card works', async () => {
       const of = await wronglyHeld();
       const colleague = async () => {
@@ -636,19 +668,26 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       ['after the read', false],
       ['after the read', true],
     ] as const)(
-      '%s (own answer lost: %s): the payment cannot end, and the payment has an item that says so',
+      '%s (own answer lost: %s): one person cannot end the payment, and the payment has an item that says so',
       async (when, lost) => {
         const of = lost ? await lostAnswer() : await wronglyHeld();
         if (when === 'before the read') await charged(of);
         let read = await look(of, shows(of, 'DECLINED'));
         if (when === 'after the read') await charged(of);
-        expect(await refused(of, () => confirm(of, read.id))).toBe('CHARGE_REPORTED');
+        // the read was kept for a second person only when the report was there already
+        expect(await refused(of, () => confirm(of, read.id))).toBe(
+          when === 'before the read' ? 'SECOND_PERSON_NEEDED' : 'CHARGE_REPORTED',
+        );
         expect(await told(of)).toHaveLength(1);
-        // a newer read does not talk the charge away, and the same report again adds no second item
+        // a newer read alone does not talk the charge away, and the same report again adds no second item
         if (lost) fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
         read = await look(of, shows(of, 'DECLINED'));
         await charged(of);
-        expect(await refused(of, () => confirm(of, read.id))).toBe('CHARGE_REPORTED');
+        expect(await refused(of, () => confirm(of, read.id))).toBe('SECOND_PERSON_NEEDED');
+        // reported again since that read: another person cannot confirm it either
+        expect(await refused(of, () => confirm(of, read.id, { actor: OTHER_STAFF }))).toBe(
+          'REPORT_DISAGREES',
+        );
         expect(await told(of)).toHaveLength(1);
         expect((await appRejection(asked(of.job))).code).toBe('COMMERCE_LIVE_PAYMENT_EXISTS');
         if (lost) return;
@@ -740,6 +779,23 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       expect(fake.scripts.capture.callCount).toBe(0);
     });
 
+    test.each([false, true])(
+      'FIX-COM-005 box 4 (own answer lost: %s): the report was false; one person asks, another confirms, and a card can be entered again',
+      async (lost) => {
+        const of = lost ? await lostAnswer() : await wronglyHeld();
+        await charged(of);
+        const read = await look(of, shows(of, 'DECLINED'));
+        const reported = async () =>
+          (await app.queries.getPaymentAsStaff(of.paymentId)).reported_charge;
+        expect(await reported()).toMatchObject({ read_by_user_id: STAFF, shown: 'GONE' });
+        await confirm(of, read.id, { actor: OTHER_STAFF });
+        expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+        expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+        expect(await reported()).toBeNull();
+        await expect(asked(of.job)).resolves.toBeDefined();
+      },
+    );
+
     test('before Fixora knew the hold: refused all the same, and the sweep names the payment', async () => {
       const of = await asked();
       await charged(of);
@@ -747,7 +803,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       fake.scripts.authorize.script(answer(of.hold, wrong(of)));
       await app.providerCalls.advance(of.ask);
       const read = await look(of, shows(of, 'DECLINED'));
-      expect(await refused(of, () => confirm(of, read.id))).toBe('CHARGE_REPORTED');
+      expect(await refused(of, () => confirm(of, read.id))).toBe('SECOND_PERSON_NEEDED');
       await sweepLater();
       expect(await told(of)).toHaveLength(1);
     });

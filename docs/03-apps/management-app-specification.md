@@ -394,3 +394,10 @@ Record: `docs/implementation/FIX-MGMT-001-plan.md`. Numbered M-1 onward for this
 - **M-2. Typed text outlives a transient failure.** Section 10 ("session expiry preserves safe drafts") is met as in Operations amendment A-43: an in-memory draft store above the gate, never in browser storage, cleared on sign-out, never given to another person and cleared when access is refused for the person.
 - **M-3. Online-only, shown.** Section 11 is met by the shell: while the browser is offline, or the last access re-ask could not be answered, every screen is told that authoritative actions are unavailable and a notice says so; on reconnect the server is asked again and screens refetch the current version before enabling edits.
 - **M-4. Recent sign-in.** Section 10 ("sensitive actions may require recent authentication") and section 17: before a power action's confirmation a screen may ask the server's recent sign-in verdict (`confirmRecentSignIn`); a refusal asks the person to sign in again in place, keeping what was typed. The server enforces the window on the command itself.
+
+# Amendment 2026-12-29: FIX-MGMT-008 (the lowest job prices)
+
+Record: `docs/implementation/FIX-MGMT-008-plan.md`. The text above is unchanged and reads together with this note.
+
+- **`/manage/pricing` (section 5)** shows the lowest job price of each trade and place, in dollars, in one table with the next step of each row. A price is a version of the policy `service.minimum-job-price` (owner: Service Execution), so section 8's "governed commands" are the policy commands of Trust & Risk. The page needs `trade.manage` beside the entry permission.
+- **`/manage/config` (sections 4 and 5)** shows the business settings of ADR-0024 (record: `docs/implementation/FIX-MGMT-008-part-2-plan.md`). One exists, the support contact: what customers and companies see now, the change that is open with its one next step, and going back to the contact before. The page needs `business-setting.read`; its steps need `business-setting.draft` and `business-setting.decide`. A second person approves; approval and activation ask for a recent sign-in.

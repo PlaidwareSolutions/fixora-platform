@@ -8,9 +8,10 @@ import { type ReadState, useCredentialDeps } from '../../lib/credentials/use-cre
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { CredentialNotice } from './credential-notice';
 import type { DecisionContext } from './decision-forms';
-import { Done, Empty, SecondFactorNeeded, Loading } from '../blocks';
+import { DoneHere, type DoneMessage, Empty, Loading } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /** What a record's page hands its body. */
 export interface RecordBody<T> {
@@ -54,9 +55,9 @@ export function RecordScreen<T>({
   const deps = useCredentialDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<CredentialRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<CredentialRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/credentials' });
@@ -64,11 +65,8 @@ export function RecordScreen<T>({
 
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   const context: DecisionContext | undefined =
     deps === undefined
@@ -77,11 +75,11 @@ export function RecordScreen<T>({
           deps,
           scope,
           onDone: (message) => {
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefetch: refresh,
-          onBlock: setBlocked,
+          onBlock: code.onBlock,
           onNotice: (refusal) => {
             if (refusal !== undefined) setDone(undefined);
             setNotice(refusal);
@@ -112,24 +110,33 @@ export function RecordScreen<T>({
           typed is kept.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
           That is not a {noun} reference.
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the {noun}.</Loading> : null}
-      {valid && state.phase === 'failed' ? <CredentialNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <CredentialNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <CredentialNotice refusal={state.stale} />
+        <CredentialNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
-        <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+        <ShellContext.Provider
+          value={{
+            ...shell,
+            staleLists: actionsOff,
+            readFailed: state.stale !== undefined,
+            readingAgain: busy,
+          }}
+        >
           {children({
             data: state.data,
             context,
             userId: shell.userId,
-            onBlock: setBlocked,
+            onBlock: code.onBlock,
             notice,
           })}
         </ShellContext.Provider>

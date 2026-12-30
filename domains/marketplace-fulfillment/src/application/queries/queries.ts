@@ -34,8 +34,14 @@ import {
   type VisitAction,
   assigneeMayAct,
 } from '../../domain/state-machines/visit-allowance.js';
+import { isTimeZone } from '../../domain/state-machines/booking-blocks.js';
+import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
+import {
+  type HomeownerContactDto,
+  homeownerContacts,
+} from '../commands/close-before-work-commands.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
 import { CANCEL_REASONS_PROVISIONAL, homeownerCancellation } from '../commands/request-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
@@ -57,7 +63,8 @@ import { type LocatedVisit, type RescheduleFacts, visitAllowance } from './visit
 /**
  * The Part A queries (FIX-FUL-002 plan section 4): purpose-built DTOs, never rows. Authorization is
  * the route's (ADR-0011 S5): each query here assumes the caller was already permitted for the
- * resource. No query returns an address, a name, a contact, a requester or a diagnostic case id:
+ * resource. No query returns an address, a name, a contact or a requester, and only the household's own
+ * `getServiceRequest` names the home and the diagnostic case:
  * technician-facing fields are area level only until OD-W4-09 is decided.
  */
 
@@ -95,7 +102,26 @@ export async function getServiceRequest(
     found,
     await runtime.appointments.currentAppointmentIdOfRequest(tx, found.id),
     viewer === undefined ? undefined : await cancelReasonsFor(runtime, tx, found, viewer),
+    await closedByStaff(runtime, tx, found),
   );
+}
+
+/**
+ * Whether a person at Fixora closed the request, and why when it was closed before the work (Q7a). The
+ * reason of an ended visit is the staff's own word and is not told.
+ */
+async function closedByStaff(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  request: ServiceRequest,
+): Promise<{ readonly reasonCode: string | null } | undefined> {
+  if (request.state !== 'CANCELLED') return undefined;
+  const closing = (await runtime.decisions.listDecisions(tx, request.id)).findLast(
+    (one) => one.decisionCode === 'REQUEST_CANCELLED',
+  );
+  if (closing?.reasonCodes.includes('CLOSED_BY_STAFF') !== true) return undefined;
+  const told = STAFF_CLOSE_REASONS.find((reason) => closing.reasonCodes.includes(reason));
+  return { reasonCode: told ?? null };
 }
 
 export interface ServiceRequestViewer {
@@ -127,6 +153,8 @@ export interface MatchCandidateDto {
   readonly eligibility_result: string;
   readonly rank: number | null;
   readonly withdrawn: boolean;
+  /** The technician's latest assignment to this request was ended by a staff takeover. */
+  readonly assignment_ended_by_takeover: boolean;
 }
 
 /** Staff only: who was admitted and in what order. Never shown to a homeowner or a technician. */
@@ -140,6 +168,7 @@ export async function getMatchCandidates(
     throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
   }
   const candidates = await runtime.candidates.listCandidates(tx, id);
+  const takenOff = await runtime.assignments.listTechniciansTakenOff(tx, id);
   return Object.freeze(
     candidates.map((c) =>
       Object.freeze({
@@ -148,6 +177,7 @@ export async function getMatchCandidates(
         eligibility_result: c.eligibilityResult,
         rank: c.rank,
         withdrawn: c.withdrawnAt !== null,
+        assignment_ended_by_takeover: takenOff.has(c.technicianId),
       }),
     ),
   );
@@ -305,16 +335,24 @@ export async function listOpenDispatchExceptions(
 /**
  * `GetDispatchRequest` (FIX-OPSW-006, closes G-OPSW-006-2): one request in any state, so a person can
  * act on one the open exceptions do not list (an `ASSIGNED` request whose technician is still active,
- * or one past the first page). It returns what the list returns and decides nothing.
+ * or one past the first page). It returns what the list returns, and the tries to reach the homeowner
+ * (G-FUL-002-1, Q7a); it decides nothing.
  */
+export interface DispatchRequestDto extends DispatchExceptionDto {
+  readonly homeowner_contacts: readonly HomeownerContactDto[];
+}
+
 export async function getDispatchRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   requestId: string,
-): Promise<DispatchExceptionDto> {
+): Promise<DispatchRequestDto> {
   const found = await runtime.requests.loadServiceRequest(tx, readId(requestId, 'requestId'));
   if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
-  return dispatchView(runtime, tx, found);
+  return Object.freeze({
+    ...(await dispatchView(runtime, tx, found)),
+    homeowner_contacts: await homeownerContacts(runtime, tx, found.id),
+  });
 }
 
 // Part B: the technician's and the appointment's reads ------------------------------------------
@@ -584,21 +622,23 @@ export async function technicianAppointmentView(
   standing: AssigneeStanding,
   zones?: RegionTimeZonePort,
 ): Promise<TechnicianAppointmentDto> {
+  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
+  // stated here (review m1): no screen reads it from this read, and asking it would need a second
+  // preview beside the allowance's
+  const { request } = gathered.visit;
+  const byRegion = await timeZonesByRegion(zones, [request.serviceRegionId]);
+  const zone =
+    request.serviceRegionId === null ? null : (byRegion.get(request.serviceRegionId) ?? null);
   const allowed = await visitAllowance(
     runtime,
     gathered.visit,
     { side: 'TECHNICIAN', isParty: true, permitted, standing },
     gathered.reschedule,
+    isTimeZone(zone) ? zone : null,
   );
-  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
-  // stated here (review m1): no screen reads it from this read, and asking it would need a second
-  // preview beside the allowance's
-  const { request } = gathered.visit;
-  const zone = await timeZonesByRegion(zones, [request.serviceRegionId]);
   return Object.freeze({
     ...toTechnicianAppointmentDto(gathered.visit.appointment, allowed),
-    time_zone:
-      request.serviceRegionId === null ? null : (zone.get(request.serviceRegionId) ?? null),
+    time_zone: zone,
   });
 }
 

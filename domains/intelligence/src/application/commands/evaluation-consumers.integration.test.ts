@@ -519,7 +519,9 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
       ),
       await send(C.humanReview, withPayload(l.e.humanReview, { analysis_id: null })),
       await send(CONSENT_WITHDRAWN_CONSUMER, withdrawal(l.ids.user, 'marketing')),
-    ]).toEqual(['skipped', 'skipped', 'skipped', 'skipped']);
+      // FIX-ID-010
+      await send(CONSENT_WITHDRAWN_CONSUMER, withdrawal(l.ids.user, 'voice_input')),
+    ]).toEqual(['skipped', 'skipped', 'skipped', 'skipped', 'skipped']);
 
     for (const [name, envelope] of [
       [C.prediction, withPayload(l.e.prediction, { analysis_id: newId(), outcome: 'FINE' })],

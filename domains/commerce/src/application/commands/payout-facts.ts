@@ -27,6 +27,7 @@ import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
+import { requestOfState } from './payout-outcome.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
 import { openItemOfRelease, payoutFailureConfirmed, resolveApplied } from './payout-stuck.js';
 import { handOver } from './runtime.js';
@@ -152,6 +153,25 @@ export async function lockRequestsOfHeldReport(
   }
 }
 
+/**
+ * G-COM-002-20 part 3: the company whose provider account sent this payout report, when Fixora holds the
+ * account. A report that joins no call may turn out to be about any payout of that company, so its company
+ * is locked until the report is saved: a send that is being claimed waits, and then sees it.
+ */
+export async function lockCompanyOfHeldReport(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  provider: string,
+  fact: PaymentProviderFact,
+  account: string | null,
+): Promise<string | null> {
+  if (account === null || !isPayoutFactSubject(fact.subject)) return null;
+  const payee = await runtime.payeeReferences.loadPayeeByReference(tx, provider, account);
+  if (payee === undefined) return null;
+  if (fact.ask.kind === 'HELD') await runtime.payeeReferences.lockPayoutReports(tx, payee.id);
+  return payee.id;
+}
+
 const settled = (
   disposition: ProviderEventDisposition,
   itemId: string | null = null,
@@ -216,7 +236,14 @@ export async function applyPayoutFact(
     // already with a person: kept with an open item of this release, also one the sweep opened again
     // or an earlier report opened (G-COM-005-9); with none open, an item of its own
     const held = await openItemOfRelease(runtime, tx, intent.operationId);
-    if (held !== undefined) return settled('KEPT', held);
+    // whoever loaded the page before this report has not seen it (G-COM-005-15). The payment is not locked here:
+    // the event's own row holds a shared lock on it, and two reports would each wait for the other
+    if (
+      held !== undefined &&
+      (await runtime.reconciliation.reportJoinedItem(tx, held, context.providerEventId))
+    ) {
+      return settled('KEPT', held);
+    }
     return unlinked(unsettledKind);
   }
   const open = intent.resolution === null;
@@ -238,6 +265,11 @@ export async function applyPayoutFact(
     // repeated decline is already applied, and nothing else it reports may move the payout, which
     // now belongs to the later attempt
     if (!last) {
+      // G-COM-005-19: two people confirmed that this earlier request paid; a failure of it is news
+      const paidHere =
+        payout.state === 'PAID' &&
+        (await requestOfState(runtime, tx, payout)) === intent.operationId;
+      if (paidHere && fact.outcome === 'DECLINED') return unlinked('PROVIDER_DECLINED');
       if (fact.subject === 'PAYOUT_RELEASE' && fact.outcome === 'DECLINED') {
         return settled('ALREADY_APPLIED');
       }

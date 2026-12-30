@@ -34,6 +34,7 @@ import {
 } from './test-support/identity-api.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-004 Part 1 (plan `docs/implementation/FIX-VS-004-plan.md`): the server-side proof of the
@@ -373,6 +374,9 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     ends_at: iso(days * DAY + 4 * HOUR),
   });
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /** A request booked by the homeowner from the published result, through the real route. */
   async function book(
     step: string,
@@ -393,11 +397,14 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
       (r) => `request ${String((r.data.request as { state?: string } | undefined)?.state)}`,
     );
     expect([created.status, created.code]).toEqual([201, undefined]);
-    return { id: (created.data.request as { id: string }).id, window };
+    const { id } = created.data.request as { id: string };
+    bookedRequests.push(id);
+    return { id, window };
   }
   const matchingSteps = async (requestId: string, prefix: string) => {
     const started = await act(
@@ -1217,6 +1224,46 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     for (const r of others) refused(r, 403, 'FULFILLMENT_ACTOR_NOT_PERMITTED');
     allIdentical(others);
     expect(await fingerprint(requestId)).toBe(before);
+    // G-FUL-007-1: the visit is days ahead. The assigned technician is not offered "on the way" and is
+    // refused it with its own reason, so the homeowner keeps the free cancellation until the day comes
+    const words = async (
+      name: string,
+      who: Parameters<typeof act>[1],
+      operationId: string,
+      path: string,
+    ) =>
+      (await act(name, who, operationId, 'GET', `${path}/${journeyAppointment}`)).data
+        .allowed_actions;
+    expect(
+      await words(
+        'technician reads the visit days before',
+        t,
+        'getTechnicianAppointment',
+        '/technician/appointments',
+      ),
+    ).not.toContain('MARK_EN_ROUTE');
+    const tooEarly = await act(
+      'technician marks en route days before the visit',
+      t,
+      'markTechnicianEnRoute',
+      'POST',
+      `/technician/appointments/${journeyAppointment}/en-route`,
+    );
+    refused(tooEarly, 409, 'FULFILLMENT_PRECONDITION_NOT_MET');
+    expect(JSON.stringify(tooEarly.body)).toContain('VISIT_DAY_NOT_REACHED');
+    expect(await fingerprint(requestId)).toBe(before);
+    expect(
+      await words('homeowner reads the visit', homeowner1(), 'getAppointment', '/appointments'),
+    ).toHaveProperty('cancel.reason_codes.0');
+    await visitDayHasCome(sql, journeyAppointment);
+    expect(
+      await words(
+        'technician reads the visit on its day',
+        t,
+        'getTechnicianAppointment',
+        '/technician/appointments',
+      ),
+    ).toContain('MARK_EN_ROUTE');
     const enRoute = await act(
       'technician marks en route',
       t,
@@ -1479,6 +1526,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       id,
       booked.window,
     );
+    await visitDayHasCome(sql, apt);
     expect(
       (
         await act(
@@ -1620,6 +1668,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       ]),
     ).toEqual([{ technician_id: techA }]);
     const apt = await schedule('the assigned technician schedules', techA, id, booked.window);
+    await visitDayHasCome(sql, apt);
     expect(
       (
         await act(
@@ -1724,6 +1773,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       id,
       booked.window,
     );
+    await visitDayHasCome(sql, apt);
     // the assigned technician is suspended before going en route (the worker is running)
     expect((await suspend(y.technician_id)).status).toBe(200);
     // by design (specification A-9) nothing is reassigned automatically: the worker records a decision a person reads
@@ -1946,6 +1996,28 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     ).map((row) => row.id);
     const next = active[0];
     if (next === undefined) throw new Error('no eligible technician is left');
+    // staff find that technician on the list for this request, over the real ports of three domains
+    const choices = await act(
+      'ops lists the technicians for the request',
+      ops(),
+      'listTechniciansForRequest',
+      'GET',
+      `/manage/service-requests/${flagged.requestId}/technicians`,
+    );
+    expect([choices.status, choices.code]).toEqual([200, undefined]);
+    const named = choices.data.technicians as {
+      technician_id: string;
+      company_name: string;
+      eligible_now: string;
+      reason_codes: string[];
+    }[];
+    expect(named.find((one) => one.technician_id === next)).toMatchObject({
+      eligible_now: 'YES',
+      reason_codes: [],
+    });
+    expect(named.every((one) => one.company_name !== '')).toBe(true);
+    // the suspended technician is not a choice
+    expect(named.map((one) => one.technician_id)).not.toContain(flagged.technicianId);
     const assigned = await act(
       'ops assigns another eligible technician',
       ops(),

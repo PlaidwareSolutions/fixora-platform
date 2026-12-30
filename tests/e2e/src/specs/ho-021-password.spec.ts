@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
 
+import { withoutRandomIds } from '@fixora/test-utils/leak-check';
+
 import { errorAssociation } from '../harness/a11y-baseline.js';
 import { IDP_WEB_ORIGIN, rowsByCorrelation, serverLogs } from '../harness/index.js';
 import { expect, test } from '../harness/idp-fixtures.js';
@@ -230,10 +232,11 @@ test('AC-02, AC-03: confirming the code on the pending screen moves the account 
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Terms of service' })).toBeVisible();
   expect(idp.isVerified(EMAIL)).toBe(true);
-  // AC-08: the code is nowhere in what the browser sent or wrote, nor in the server logs
+  // AC-08: the code is nowhere in what the browser sent or wrote, nor in the server logs (a random
+  // id can hold the same six digits by chance, so random ids are taken out first)
   const everything = `${leaks.all()}\n${await leaks.storage(page)}`;
-  expect(everything).not.toContain(code);
-  expect(serverLogs()).not.toContain(code);
+  expect(withoutRandomIds(everything)).not.toContain(code);
+  expect(withoutRandomIds(serverLogs())).not.toContain(code);
 });
 
 test('AC-04: a verified password account signs in and is taken on', async ({ page, idp }) => {
@@ -411,10 +414,10 @@ test('AC-08: the sign-up flow leaves no password or code in the browser, the API
   await expect(page.getByRole('heading', { name: 'Terms of service' })).toBeVisible();
   const everything = `${leaks.all()}\n${await leaks.storage(page)}`;
   expect(everything).not.toContain(PASSWORD);
-  expect(everything).not.toContain(code);
+  expect(withoutRandomIds(everything)).not.toContain(code);
   const logs = serverLogs();
   expect(logs).not.toContain(PASSWORD);
-  expect(logs).not.toContain(code);
+  expect(withoutRandomIds(logs)).not.toContain(code);
 });
 
 test('AC-08: a planted token is found by the browser capture (the URL search can fail)', async ({

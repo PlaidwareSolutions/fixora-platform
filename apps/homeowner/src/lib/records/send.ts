@@ -1,6 +1,7 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import { type Draft, draftBody, maintenanceBody, warrantyBody } from './form';
 import { type RecordEntry, readEntry } from './read';
 
@@ -91,9 +92,10 @@ export function settleAction(outcome: CommandOutcome<unknown>, action: RecordAct
   if (code === 'HOME_PROPERTY_NOT_FOUND') {
     return { kind: 'property_gone', reference: outcome.failure.correlationId };
   }
-  if (outcome.state === 'forbidden') return { kind: 'refused' };
-  if (outcome.state === 'validation') return { kind: 'invalid' };
-  return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+  const state = stateToSay(outcome);
+  if (state === 'forbidden') return { kind: 'refused' };
+  if (state === 'validation') return { kind: 'invalid' };
+  return { kind: 'failed', state, reference: outcome.failure.correlationId };
 }
 
 /** Whether the page reads the lists again after this result: every answer but a failed send. */

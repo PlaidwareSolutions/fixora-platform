@@ -663,7 +663,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 - **Stripe is not switched on for onboarding.** The adapter withholds `onboardPayee` until the connected-account configuration is decided (asked of the owner on 2026-12-02). Until then the route answers `COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE` in a Stripe deployment.
 - **A new hosted address for a company that already has its account** (the first one lapsed, or the company did not finish): the port had no operation for it. Built 2026-12-25 for test money: G-COM-002-11 (a).
 - **An unclear onboarding call has no staff close** (the company stays held): register G-COM-002-11, as G-COM-002-9 for the payer's customer reference.
-- **The payee's status at the provider is not read at evaluation** (`getPayeeStatus`; the second half of G-COM-002-7's remedy): a company that has its account and has not finished onboarding counts as active until the provider declines.
+- **The payee's status at the provider is not read at evaluation** (`getPayeeStatus`; the second half of G-COM-002-7's remedy): a company that has its account and has not finished onboarding counts as active until the provider declines. **Built 2026-12-29** (P3-D4 replaced: only the provider's own recent answer `ACTIVE` counts; ADR-0021, amendment of that date).
 - No contractor screen (the owner's statement 3). FIX-COM-002 stays IN PROGRESS.
 
 ---
@@ -883,7 +883,7 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 
 | What | Register | State |
 | --- | --- | --- |
-| **A raise or refund whose answer is lost, and that the provider does not know, can never be ended.** A lost raise always ends here with Stripe, because a read never finds a raise | G-COM-002-16; blocks live keys | Nobody |
+| **A raise or refund whose answer is lost, and that the provider does not know, can never be ended.** A lost raise always ends here with Stripe, because a read never finds a raise | G-COM-002-16; built 2026-12-29 (FIX-COM-005 plan) | Two staff members |
 | **A charge whose answer is lost** has the same end with Stripe, unless a report arrives | G-COM-005-12; blocks live keys | Being built: a staff read of the hold (2026-12-25) |
 | A contradicting answer from before #815 was never kept and cannot be found again. No alert fires when the sweep itself does not run: its limit is not set | G-COM-002-13, OD-DATA-007-01; the limit is owed before live keys | Nobody |
 | No payment could be created once the work was completed, and one on a work order whose job was taken over could name the next company | G-COM-002-21; blocks live keys until merged | Built 2026-12-25, its own pull request |
@@ -902,7 +902,7 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | A declined refund cannot be sent again. It reaches a person | OD-COM-003-03 | #795 |
 | A refund recorded as declined, which the provider shows as paid, cannot be recorded as paid | G-COM-005-13 (registered in #795) | #821 |
 | A read that fails gives a warning and a count, but no alert | G-COM-002-5 | G-COM-002-31 for the worker's own reads; nobody for a staff `READ` |
-| A payee the provider restricts later is not seen until its payout is declined | G-COM-002-7 | Nobody |
+| ~~A payee the provider restricts later is not seen until its payout is declined~~ Read since 2026-12-29 (ADR-0021, amendment of that date; Commerce specification, amendment of that date) | G-COM-002-7 | Nobody |
 | An onboarding item is not announced | G-COM-004-9 | On `main` (#772) |
 
 **Settled since the first version:** after a stop, a refund whose own answer says it was made gets a conflict item beside the "declined" one (G-COM-002-17, #815: `second-request`, "refund: a report that settled the call, then "succeeded" and a stop"); a homeowner may enter a card again when the provider did not take the hold (G-COM-002-2, #787); staff may try a declined charge again (#770); a staff refund works once a refund rule is active (#809).
@@ -1094,3 +1094,24 @@ Tier HIGH (money). Test money only. Migration 0160: one nullable column. No new 
 - A payout known only from the call's record, not from an answer or a report, is not locked when the report's own data disagrees with it.
 - A stuck payout with a "paid" report that only this data links to it has no command: it stays with a person, under its open item. G-COM-005-9 stays open for it.
 - FIX-COM-002 stays IN PROGRESS.
+
+# Part 22: a payout report that names nobody (G-COM-002-20, part 3; 2026-12-29)
+
+Based on the design adopted on 2026-12-25 (register, G-COM-002-20). Recommended option taken under the part-owner's standing instruction. Test money only.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| P22-D1 | The payments port carries `payoutAccount` for every payout report; a request named without an account stays refused | The adapter knows the account; only Commerce knows the company |
+| P22-D2 | The recorder keeps the company's own reference row on the fact, never the account's text | One place holds account ids; no copy that can differ |
+| P22-D3 | The rule is a step of `earlierPayoutInTheWay`, after what the reports say about the requests themselves | One rule for the retry, the start again, the repeat and the claim |
+| P22-D4 | "Not older" is counted from the first request that was sent before, less five minutes. A request that is sent again counts itself; a first send does not | A request that never left cannot have paid; two clocks differ |
+| P22-D5 | A report whose item no person has closed yet holds, also before the background job opened the item | The gap between report and item must not let a payout go |
+| P22-D6 | A lock on the company, taken after the locks of the requests, by the recorder of an unjoined payout report and by the claim | A report that is still being saved is seen; one order, so neither waits for the other in a circle |
+| P22-D7 | The item's company comes from the report. The list names it, and its members cannot close the item | Closing it lets a payout to that company go |
+| P22-D8 | The rule of G-COM-005-23 is built in the same pull request | Without it, a payout whose releaser closed the item could not be sent by anybody until the 23 hours end |
+
+**Tests:** `payouts.integration.test.ts`, "G-COM-002-20 part 3", and the tables "every order of up to three reports", in which a report without a request now comes from the company's account; `records-repository.integration.test.ts` (migration 0188); the payments port and the Stripe verifier.
+
+**Limits.** Reports recorded before migration `0188` name no company and hold nothing. A payout somebody makes in Stripe's dashboard holds that company's repeated payouts until a person has looked. FIX-COM-002 stays IN PROGRESS.
+
+**Wording.** The staff texts of this part (the item `UNMATCHED_PAYOUT`, the refusals `PAYOUT_REPORT_UNMATCHED` and `JUDGED_AT_UNKNOWN_TIME`, and the note on the payout page) are plain wording for staff only. Taken as approved under the part-owner's standing instruction for routine items. No customer reads them.

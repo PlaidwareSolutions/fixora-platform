@@ -29,7 +29,12 @@ import {
   resolvePaymentCall,
 } from './calls.js';
 import { registerPaymentProviders } from './providers.js';
-import { observeProviderFact, readChargeDisputes, readPayeeStatus } from './reads.js';
+import {
+  observeProviderFact,
+  readChargeDisputes,
+  readChargeRefunds,
+  readPayeeStatus,
+} from './reads.js';
 import { type CaptureInput, MUTATING_OPERATIONS, type MutatingOperation } from './ports.js';
 import { COMPLETE_CALL_SQL, INSERT_CLAIM_SQL, LOCK_CALL_SQL, READ_CALL_SQL } from './sql.js';
 import {
@@ -109,6 +114,16 @@ function request(operation: MutatingOperation): PaymentCallRequest {
       return {
         operation,
         input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
+      };
+    case 'replaceAuthorization':
+      return {
+        operation,
+        input: {
+          operationId,
+          replacedAuthorizationReference: 'pi_1',
+          customerReference: 'cus_1',
+          amount: USD(150n),
+        },
       };
     case 'releaseAuthorization':
       return {
@@ -344,6 +359,8 @@ describe('only registered providers are ever called (review C2)', () => {
       getPayoutStatus: () => Promise.resolve({ found: true }),
       getPayeeStatus: () => Promise.resolve({ status: 'ACTIVE', occurredAt: AT }),
       listDisputes: () => Promise.resolve({ complete: true, disputes: [] }),
+      listRefunds: () => Promise.resolve({ complete: true, refunds: [] }),
+      listHolds: () => Promise.resolve({ complete: true, holds: [] }),
     };
     const database = { transaction: () => Promise.reject(new Error('no statement')) } as never;
     const pair = { provider: 'scripted', gateway: shaped, payouts: shaped } as never;
@@ -362,6 +379,9 @@ describe('only registered providers are ever called (review C2)', () => {
       ),
     ).rejects.toThrow(TypeError);
     await expect(readPayeeStatus(pair, { payeeReference: 'acct_1' }, CONTEXT)).rejects.toThrow(
+      TypeError,
+    );
+    await expect(readChargeRefunds(pair, { captureReference: 'pi_1' }, CONTEXT)).rejects.toThrow(
       TypeError,
     );
     await expect(readChargeDisputes(pair, { disputedReference: 'pi_1' }, CONTEXT)).rejects.toThrow(

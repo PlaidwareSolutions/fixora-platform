@@ -1,4 +1,9 @@
-import { type ApiFailure, isOutcomeUnknown } from '@fixora/api-client';
+import {
+  type ApiFailure,
+  type CommandOutcome,
+  isOutcomeUnknown,
+  mayBeCarriedOut,
+} from '@fixora/api-client';
 
 import { isDefinitiveRefusal } from '../booking/refusal';
 import { actionRefusalOf } from './action-refusal';
@@ -39,6 +44,13 @@ export type Statement =
 export const isUnclear = (failure: ApiFailure): boolean =>
   actionRefusalOf(failure) === undefined &&
   (isOutcomeUnknown(failure) || (failure.kind === 'api' && !isDefinitiveRefusal(failure)));
+
+/** The same of a whole attempt: also refused now, after an earlier try of it got no answer. */
+export const isUnclearOutcome = (
+  outcome: Extract<CommandOutcome<unknown>, { readonly ok: false }>,
+): boolean =>
+  isUnclear(outcome.failure) ||
+  (actionRefusalOf(outcome.failure) === undefined && mayBeCarriedOut(outcome));
 
 const sameWindow = (a: ArrivalWindow, b: ArrivalWindow): boolean =>
   Date.parse(a.startsAt) === Date.parse(b.startsAt) &&

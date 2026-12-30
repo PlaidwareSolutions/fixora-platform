@@ -102,6 +102,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
         windowEndsAt: A_END,
       }),
     );
+    await world.visitDayHasCome(visit.data.appointment.id);
     return { ...assigned, ...t, appointmentId: visit.data.appointment.id };
   }
 
@@ -202,7 +203,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     expect(await listed()).toBeUndefined();
     const stored = await world.loadRequest(visit.requestId);
     const read = await app.queries.getDispatchRequest(visit.requestId);
-    // exactly the seven fields: no address, name, contact, requester, property or case
+    // exactly these fields: no address, name, phone number, requester, property or case
     expect(read).toEqual({
       service_request_id: visit.requestId,
       state: 'SCHEDULED',
@@ -211,6 +212,8 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
       postal_code: stored.postalCode,
       reason: expect.stringMatching(/^[A-Z][A-Z0-9_]*$/) as unknown,
       version: stored.version,
+      // G-FUL-002-1 (Q7a): when staff tried to reach the homeowner; nobody tried here
+      homeowner_contacts: [],
     });
     // a read writes nothing
     const before = await fingerprint(visit.requestId);
@@ -225,7 +228,8 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     // now it is listed, and the list and the single read say the same
     const after = await app.queries.getDispatchRequest(visit.requestId);
     expect(after).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'STAFF_TAKEOVER' });
-    expect(await listed()).toEqual(after);
+    // the list gives the same facts; only the single read adds the tries to reach the homeowner
+    expect({ ...(await listed()), homeowner_contacts: [] }).toEqual(after);
   });
 
   test('FIX-OPSW-006: the single read refuses an unknown request and an id that is not one', async () => {
@@ -235,6 +239,46 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     expect((await appRejection(app.queries.getDispatchRequest('not-an-id'))).code).toBe(
       'FULFILLMENT_REQUEST_INVALID',
     );
+  });
+
+  test('the staff candidate list marks who was taken off, until they are assigned again; no other end and no other request marks anybody', async () => {
+    const [one, two] = [world.technician(), world.technician()];
+    const { requestId } = await world.seedAssigned(one.technicianId);
+    const elsewhere = await world.seedAssigned(two.technicianId);
+    const marked = async (id: string) =>
+      (await app.queries.getMatchCandidates(id))
+        .filter((c) => c.assignment_ended_by_takeover)
+        .map((c) => c.technician_id)
+        .sort();
+    const assign = (technicianId: string) =>
+      inTx((tx) =>
+        app.commands.assignTechnician(tx, {
+          actor: user(STAFF),
+          operationId: randomUUID(),
+          requestId,
+          assigneeTechnicianId: technicianId,
+        }),
+      );
+    expect(await marked(requestId)).toEqual([]);
+    await takeOver(requestId);
+    expect(await marked(requestId)).toEqual([one.technicianId]);
+    // somebody else has the job now: the first one is still the one who was taken off
+    await assign(two.technicianId);
+    expect(await marked(requestId)).toEqual([one.technicianId]);
+    await takeOver(requestId);
+    expect(await marked(requestId)).toEqual([one.technicianId, two.technicianId].sort());
+    // assigned again on purpose, the mark goes; taken off again, it is back
+    await assign(one.technicianId);
+    expect(await marked(requestId)).toEqual([two.technicianId]);
+    await takeOver(requestId);
+    expect(await marked(requestId)).toEqual([one.technicianId, two.technicianId].sort());
+    // the same technician on another request is not marked there, nor when that request is cancelled
+    expect(await marked(elsewhere.requestId)).toEqual([]);
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE service_request_id = $1",
+      [elsewhere.requestId],
+    );
+    expect(await marked(elsewhere.requestId)).toEqual([]);
   });
 
   test('then assignTechnician assigns another eligible technician; the displaced technician reads and does nothing, the new one schedules', async () => {
@@ -498,6 +542,50 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
       'FULFILLMENT_INVALID_STATE_TRANSITION',
     );
     expect(await fingerprint(offering.requestId)).toBe(offeringPrint);
+  });
+
+  test('G-FUL-002-3: a person who is not independent of the job is refused, also when they only proposed or approved it; nothing is written', async () => {
+    const visit = await scheduled();
+    const colleague = world.technician();
+    world.parties.companyOf.set(colleague.technicianId, world.companyOf(visit.technicianId));
+    const member = randomUUID();
+    world.parties.companiesOf.set(member, [world.companyOf(visit.technicianId)]);
+    const neighbour = randomUUID();
+    const { propertyId, requesterUserId } = await world.loadRequest(visit.requestId);
+    world.parties.homesOf.set(neighbour, [propertyId]);
+    const before = await fingerprint(visit.requestId);
+    const by = async (actor: string, alsoDecidedBy?: readonly string[]) =>
+      inTx(async (tx) =>
+        app.commands.takeOverServiceRequest(tx, {
+          actor: user(actor),
+          operationId: randomUUID(),
+          requestId: visit.requestId,
+          expectedVersion: await versionOf(visit.requestId),
+          reasonCode: 'SCHEDULE_AT_RISK',
+          ...(alsoDecidedBy === undefined ? {} : { alsoDecidedBy }),
+        }),
+      );
+    for (const tied of [colleague.userId, member, visit.userId, neighbour, requesterUserId]) {
+      expect((await appRejection(by(tied))).code).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
+      expect((await appRejection(by(STAFF, [randomUUID(), tied]))).code).toBe(
+        'FULFILLMENT_ACTOR_NOT_PERMITTED',
+      );
+    }
+    for (const fact of [
+      'technician',
+      'organizationIdsOfUser',
+      'isTechnicianOfContractor',
+      'propertyIdsOfUser',
+    ] as const) {
+      world.parties.down.add(fact);
+      try {
+        expect((await appRejection(by(STAFF))).code).toBe('FULFILLMENT_PORT_UNAVAILABLE');
+      } finally {
+        world.parties.down.clear();
+      }
+    }
+    expect(await fingerprint(visit.requestId)).toBe(before);
+    expect((await by(STAFF, [randomUUID()])).data.request.state).toBe('MANUAL_DISPATCH');
   });
 
   test('a second takeover with a new key is refused (no edge out of MANUAL_DISPATCH); a replay of the same operation answers the same and writes nothing', async () => {

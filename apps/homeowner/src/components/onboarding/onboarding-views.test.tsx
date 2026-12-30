@@ -142,7 +142,7 @@ describe('the created view and the access states (AC-01, AC-11, AC-14)', () => {
   it('offers no service action for an unserved area', () => {
     const markup = view(null, 'ready');
     expect(markup).toContain('does not serve this area yet');
-    expect(markup).not.toContain('Market</dt>');
+    expect(markup).not.toContain('Area</dt>');
   });
 });
 
@@ -203,7 +203,7 @@ describe('the equipment step (AC-07, AC-12)', () => {
 describe('the confirmation', () => {
   it('shows the status the server returned and links to the dashboard', () => {
     const markup = html(<DoneView twin={twin(1)} />);
-    expect(markup).toContain('Saved as a draft');
+    expect(markup).toContain('>Saved</dd>');
     expect(markup).not.toContain('>DRAFT<');
     expect(markup).toContain('href="/property?property=');
     expect(markup).toContain('Plumbing');

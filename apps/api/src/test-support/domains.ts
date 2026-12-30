@@ -215,6 +215,22 @@ export function stubIntelligenceRoutes(): ApiDomains['intelligence'] {
 }
 
 /** FIX-GROW-002: the Growth routes over a refusing database and ports that answer nothing. */
+/** FIX-MGMT-008 Part 2: the route-table stub reads and writes no business setting. */
+export function stubBusinessSettings(): ApiDomains['businessSettings'] {
+  const refused = () => Promise.reject(new Error('the route-table stub has no business setting'));
+  return Object.freeze({
+    list: refused,
+    supportContact: refused,
+    commands: Object.freeze({
+      draft: refused,
+      validate: refused,
+      approve: refused,
+      activate: refused,
+      decline: refused,
+    }),
+  });
+}
+
 export function stubGrowthRoutes(): ApiDomains['growth'] {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -266,6 +282,9 @@ export const STUB_LABEL_READING: LabelReadingComposition = Object.freeze({
   maxReadsAtOnce: 1,
   callCostCeilingMicroUsd: 1,
   monthlySpendLimitMicroUsd: 1,
+  dailySpendLimitMicroUsd: 1,
+  dailyReadLimit: 1,
+  dayAllowance: { take: () => Promise.reject(new Error('the route-table stub reads no label')) },
   runsAs: { providerKey: 'stub', modelKey: 'stub', promptChecksum: 'a'.repeat(64) },
 });
 
@@ -325,6 +344,8 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
         declineFlagRollout: () => Promise.reject(new Error('the route-table stub writes no flag')),
       }),
     }),
+    // FIX-MGMT-008 Part 2: the route-table stub reads and writes no setting
+    businessSettings: stubBusinessSettings(),
     // G-PLAT-EVT-REDELIVER-1: the route-table stub records and reads no redelivery
     eventRedeliveries: Object.freeze({
       redeliveries: Object.freeze({
@@ -413,6 +434,7 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
         isAssignedTechnician: () =>
           Promise.reject(new Error('the route-table stub reads no work order')),
         homeownerOf: () => Promise.reject(new Error('the route-table stub reads no work order')),
+        propertyOf: () => Promise.reject(new Error('the route-table stub reads no work order')),
       },
     }),
   });

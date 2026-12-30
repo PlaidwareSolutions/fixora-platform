@@ -7,22 +7,25 @@ import {
 
 import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import { tookNothing } from './capture-attempts.js';
+import { paidOnceMore } from './refund-failed.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
  * Whether this person closed an item that held the payout because of a dispute (G-COM-005-4) or of a
  * refund (G-COM-005-28) of the payment. Closing one can let the payout go, so another person sends it.
+ * With `sinceRepeatId`, only since that repeat of the release was asked for (G-COM-005-23).
  */
 export async function closedItemHoldingPayout(
   runtime: Pick<CommerceRuntime, 'reconciliation'>,
   tx: Transaction,
   paymentId: string,
   userId: string,
+  sinceRepeatId?: string,
 ): Promise<boolean> {
   return (
-    (await runtime.reconciliation.closedDisputeItem(tx, paymentId, userId)) ||
-    (await runtime.reconciliation.closedRefundItem(tx, paymentId, userId))
+    (await runtime.reconciliation.closedDisputeItem(tx, paymentId, userId, sinceRepeatId)) ||
+    (await runtime.reconciliation.closedRefundItem(tx, paymentId, userId, sinceRepeatId))
   );
 }
 
@@ -38,6 +41,9 @@ type Records = Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents' |
  * - no report says anything but "declined" about it, and the provider's record did not last show it as
  *   paid, for whatever amount.
  *
+ * One that Fixora never asked for and whose record was taken back (G-COM-005-42) took nothing either, unless the
+ * provider calls it paid since.
+ *
  * And, unless it was never sent, no report of a paid refund is waiting that Fixora cannot join to any
  * request: it may be this one.
  */
@@ -48,10 +54,18 @@ export async function refundsThatMayTakeMoney(
 ): Promise<readonly Refund[]> {
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const counted: Refund[] = [];
-  for (const refund of await runtime.payments.listRefunds(tx, payment.id)) {
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const oncePaid = await paidOnceMore(runtime, tx, payment, refunds);
+  for (const refund of refunds) {
+    if (refund.isTakenOut) {
+      if (oncePaid.has(refund.id)) counted.push(refund);
+      continue;
+    }
     const intent = intents.find((i) => i.refundId === refund.id);
     const unpaid =
       refund.status !== 'COMPLETED' &&
+      // given back another way: it took money all the same (G-COM-005-40)
+      !(refund.outside ?? []).some((o) => o.confirmedAt !== null) &&
       intent !== undefined &&
       (await provablyUnpaid(runtime, tx, payment.provider, intent));
     if (!unpaid) counted.push(refund);
@@ -74,7 +88,7 @@ async function provablyUnpaid(
   if (!(await endedUnpaid(runtime, tx, intent))) return false;
   // a read that showed it as still pending, or in an answer nobody could read: an item told a person,
   // and only a newer read of the same refund says otherwise
-  if ((await readRefundRecord(tx, operationId)).unclear) return false;
+  if ((await readRefundRecord(runtime, tx, operationId)).unclear) return false;
   return !(await runtime.providerEvents.hasUnplacedRefundReport(tx, provider));
 }
 

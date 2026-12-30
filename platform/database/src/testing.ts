@@ -29,9 +29,10 @@ export const TEST_MARKER =
 
 const MIGRATION_FILE = /^\d{4}_[a-z0-9-]+\.sql$/;
 const QUALIFIED_NAME = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/;
-// A signature: no argument, or argument types such as `(text)` or `(text, uuid)` (FIX-ID-003).
+// A signature: no argument, or argument types such as `(text)`, `(text, uuid)` (FIX-ID-003) or
+// `(text,uuid)`, as PostgreSQL itself writes one.
 const QUALIFIED_FUNCTION =
-  /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\((?:[a-z][a-z0-9_ ]*(?:, [a-z][a-z0-9_ ]*)*)?\)$/;
+  /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\((?:[a-z][a-z0-9_ ]*(?:, ?[a-z][a-z0-9_ ]*)*)?\)$/;
 
 /**
  * The tables the bundled migration set creates, sorted by name, one per line, for the `tables` of a
@@ -47,19 +48,31 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.check_failures',
   'commerce.customer_payment_profile_references',
   'commerce.customer_reference_intents',
+  'commerce.dispute_check_returns',
   'commerce.dispute_checks',
   'commerce.disputes',
   'commerce.false_charge_reviews',
+  'commerce.found_refund_looks',
+  'commerce.found_refund_records',
+  'commerce.found_refund_take_backs',
+  'commerce.found_refunds',
   'commerce.kept_hold_charges',
   'commerce.kept_hold_decisions',
+  'commerce.not_taken_confirmations',
+  'commerce.not_taken_read_holds',
+  'commerce.not_taken_reads',
   'commerce.payee_amounts',
   'commerce.payee_onboarding_intents',
   'commerce.payee_provider_references',
+  'commerce.payee_setup_people',
+  'commerce.payee_status_items',
+  'commerce.payee_status_readings',
   'commerce.payment_authorizations',
   'commerce.payment_captures',
   'commerce.payments',
   'commerce.payout_adjustments',
   'commerce.payout_claim_holds',
+  'commerce.payout_outcome_reviews',
   'commerce.payout_release_intents',
   'commerce.payout_release_repeats',
   'commerce.payouts',
@@ -74,7 +87,14 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.provider_events',
   'commerce.reconciliation_item_operations',
   'commerce.reconciliation_items',
+  'commerce.refund_checks',
+  'commerce.refund_confirmations',
+  'commerce.refund_fee_readings',
+  'commerce.refund_outside_decisions',
+  'commerce.refund_outside_records',
+  'commerce.refund_take_backs',
   'commerce.refunds',
+  'commerce.unreadable_provider_events',
   'commerce.work_order_service_facts',
   'diagnosis.ai_analyses',
   'diagnosis.ai_hypotheses',
@@ -221,6 +241,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'operations.slas',
   'operations.timeline_entries',
   'platform.audit_events',
+  'platform.business_setting_changes',
+  'platform.business_settings',
   'platform.event_redeliveries',
   'platform.feature_flag_rollouts',
   'platform.feature_flags',
@@ -230,6 +252,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'platform.payment_call_answer_amounts',
   'platform.payment_call_answers',
   'platform.payment_closed_call_charges',
+  'platform.payment_closed_call_fees',
   'platform.payment_closed_call_reads',
   'platform.payment_payout_reads',
   'platform.payment_provider_call_amounts',
@@ -300,14 +323,20 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'commerce.disputes_guard()',
   'commerce.false_charge_reviews_guard()',
   'commerce.kept_hold_decisions_guard()',
+  'commerce.lock_payee_people(uuid,text)',
   'commerce.payee_onboarding_intents_guard()',
+  'commerce.payee_setup_by_another_person()',
+  'commerce.payments_beside_live_guard()',
   'commerce.payments_guard()',
   'commerce.payout_claim_holds_guard()',
+  'commerce.payout_outcome_reviews_guard()',
+  'commerce.payout_release_by_another_person()',
   'commerce.payout_release_intents_guard()',
   'commerce.payout_release_repeats_guard()',
   'commerce.payouts_guard()',
   'commerce.provider_call_intents_guard()',
   'commerce.reconciliation_items_guard()',
+  'commerce.refund_outside_decisions_guard()',
   'commerce.refunds_guard()',
   'commerce.reject_append_only_change()',
   'commerce.reject_delete()',
@@ -422,12 +451,16 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'operations.reject_delete()',
   'operations.runbook_references_guard()',
   'platform.audit_events_append_only()',
+  'platform.business_setting_changes_guard()',
+  'platform.business_setting_value_valid(text,jsonb)',
+  'platform.business_settings_guard()',
   'platform.feature_flag_rollouts_guard()',
   'platform.feature_flag_rules_valid(jsonb)',
   'platform.feature_flags_guard()',
   'platform.outbox_events_event_immutable()',
   'platform.payment_call_answers_guard()',
   'platform.payment_closed_call_charges_append_only()',
+  'platform.payment_closed_call_fees_append_only()',
   'platform.payment_closed_call_reads_append_only()',
   'platform.payment_payout_reads_append_only()',
   'risk.deletion_decisions_guard()',
@@ -522,6 +555,18 @@ export interface DatabaseTestAdmin {
 const SCHEMA_STATE_SQL = `
   SELECT n.nspname AS name, obj_description(n.oid, 'pg_namespace') AS comment
   FROM pg_catalog.pg_namespace n WHERE n.nspname = ANY($1::text[]) ORDER BY n.nspname`;
+
+const EXISTING_TABLES_SQL =
+  'SELECT name FROM unnest($1::text[]) AS t (name) WHERE to_regclass(name) IS NOT NULL';
+const EXISTING_FUNCTIONS_SQL =
+  'SELECT name FROM unnest($1::text[]) AS f (name) WHERE to_regprocedure(name) IS NOT NULL';
+
+/**
+ * How many objects `tearDown` drops in one transaction. One each took most of the time of a suite's
+ * reset (about 500 objects, four round trips and a commit for each); all in one would hold a lock on
+ * every table and index at once, beside the other packages' suites on the same server.
+ */
+const DROPS_PER_TRANSACTION = 40;
 
 function schemaOf(qualified: string, kind: string, pattern: RegExp): string {
   const schema = pattern.exec(qualified)?.[1];
@@ -628,14 +673,23 @@ export function createDatabaseTestAdmin(
     return new Map(result.rows.map((row) => [row.name, row.comment]));
   };
 
-  const present = async (sql: string, name: string): Promise<boolean> => {
-    const result = await database.transaction((tx) => tx.query<{ present: boolean }>(sql, [name]));
-    return result.rows[0]?.present === true;
+  /** The `names` that exist, in the order given: one read for all of them. */
+  const existing = async (sql: string, names: readonly string[]): Promise<string[]> => {
+    if (names.length === 0) return [];
+    const result = await database.transaction((tx) => tx.query<{ name: string }>(sql, [names]));
+    const found = new Set(result.rows.map((row) => row.name));
+    return names.filter((name) => found.has(name));
   };
-  const tableExists = (name: string) =>
-    present('SELECT to_regclass($1) IS NOT NULL AS present', name);
-  const functionExists = (signature: string) =>
-    present('SELECT to_regprocedure($1) IS NOT NULL AS present', signature);
+  const existingTables = (names: readonly string[]) => existing(EXISTING_TABLES_SQL, names);
+  const existingFunctions = (names: readonly string[]) => existing(EXISTING_FUNCTIONS_SQL, names);
+  /** Drops one object per statement, in order, `DROPS_PER_TRANSACTION` statements to a transaction. */
+  const dropAll = async (statements: readonly string[]): Promise<void> => {
+    for (let from = 0; from < statements.length; from += DROPS_PER_TRANSACTION) {
+      await database.transaction(async (tx) => {
+        for (const sql of statements.slice(from, from + DROPS_PER_TRANSACTION)) await tx.query(sql);
+      });
+    }
+  };
 
   /** The one guard: an approved schema without the marker means this is not the test database. */
   const refuseUnlessDedicated = async (purpose: string): Promise<void> => {
@@ -671,30 +725,19 @@ export function createDatabaseTestAdmin(
     async tearDown() {
       await refuseUnlessDedicated('tear down'); // before any drop
       const state = await approvedSchemaState();
-      for (const probe of [...probeTables].reverse()) {
-        if (await tableExists(probe.name)) {
-          await run(`DROP TABLE ${probe.name}`);
-        }
-      }
+      const dropTable = (name: string) => `DROP TABLE ${name}`; // its triggers go with it
+      const probes = await existingTables([...probeTables].reverse().map((probe) => probe.name));
+      await dropAll(probes.map(dropTable));
       const references = await database.transaction((tx) =>
         tx.query<{ child: string; parent: string }>(FOREIGN_KEYS_SQL),
       );
-      for (const table of dropOrder(tables, references.rows)) {
-        if (await tableExists(table)) {
-          await run(`DROP TABLE ${table}`); // its triggers go with it
-        }
-      }
-      for (const fn of functions) {
-        if (await functionExists(fn)) {
-          await run(`DROP FUNCTION ${fn}`);
-        }
-      }
-      if (await tableExists('platform.schema_versions')) {
-        await run('DROP TABLE platform.schema_versions');
-      }
-      for (const name of [...state.keys()].filter(isApprovedSchema).sort()) {
-        await run(`DROP SCHEMA "${name}"`); // never CASCADE; every schema was checked first
-      }
+      const declared = await existingTables(tables);
+      await dropAll(dropOrder(declared, references.rows).map(dropTable));
+      await dropAll((await existingFunctions(functions)).map((fn) => `DROP FUNCTION ${fn}`));
+      await dropAll((await existingTables(['platform.schema_versions'])).map(dropTable));
+      // never CASCADE; every schema was checked first
+      const schemas = [...state.keys()].filter(isApprovedSchema).sort();
+      await dropAll(schemas.map((name) => `DROP SCHEMA "${name}"`));
     },
     async rows<Row extends QueryRow>(sql: string, params: readonly QueryParam[] = []) {
       const result = await database.transaction((tx) => tx.query<Row>(sql, params));

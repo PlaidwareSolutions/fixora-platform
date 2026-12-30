@@ -37,7 +37,9 @@ describe('the AI cost in words (FIX-MGMT-007 Part 2, D-20 to D-22)', () => {
 
   it('shows the sums as sent beside the ceiling, with the month in UTC, and no verdict while under', () => {
     const words = costWords(MONTH);
-    expect(words?.period).toBe('Dec 2026: from 1 Dec 2026 up to, not including, 1 Jan 2027 (UTC)');
+    expect(words?.period).toBe(
+      'Dec 2026: from Dec 1, 2026 up to, not including, Jan 1, 2027 (UTC)',
+    );
     expect(texts(MONTH)).toEqual({
       cost: '$12.345678',
       label: '$0.345678',

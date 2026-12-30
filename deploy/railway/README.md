@@ -173,13 +173,23 @@ Development and Staging, and no key has been created. Production refuses a provi
 Switching it on is the owners' step, in this order: a key used for nothing else, **with a spend limit
 of its own at the provider**, because this service faces the internet; the sealed variable; then in
 the manifest the month's limit (`LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD`, OD-W12-08), the rate
-limit (`LABEL_READING_RATE_LIMIT`, `LABEL_READING_RATE_WINDOW_MS`), `REDIS_URL` (the private reference)
-and the provider. The rules refuse a manifest, and the API refuses to start, with only some of them.
+limit (`LABEL_READING_RATE_LIMIT`, `LABEL_READING_RATE_WINDOW_MS`), the day's limits
+(`LABEL_READING_PERSON_DAILY_LIMIT`, `LABEL_READING_HOME_DAILY_LIMIT`, `LABEL_READING_DAILY_LIMIT`,
+`LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD`), `REDIS_URL` (the private reference) and the provider.
+Nobody has decided the day's limits: outside Production a missing one is a low placeholder for tests
+(5 reads a person, 10 a home, 25 in all, one US dollar), and the start line of the log says so. The rules refuse a manifest, and the API refuses to start, with only some of them.
+The API also refuses to start when the day's or the month's money does not cover one call at its highest
+cost, or when one person may have as many reads in a day as everybody together.
 Even then no label is read before an approved rollout of label reading is active.
 
 `PUBLIC_LABEL_PHOTO` of `homeowner-web` (FIX-HO-023) is **`off` in all three manifests**. It shows the
 photo of a label on the equipment pages, and is the last switch: the rules refuse `on` while the API's
 provider is `none`, and Production refuses it.
+
+`PUBLIC_LABEL_PHOTO` of `technician-web` (FIX-TECH-023) is **`off` in all three manifests** as well. It
+shows the photo of a label on the parts screen. The same rule holds, and it may be `on` in Development
+only: anywhere else the app answers every page with an error (it checks the setting on each request, not
+at its start), because the API reads no photo of a technician outside Development (OD-W12-04).
 
 ### The scripted partner (FIX-VS-012 Part 2b)
 
@@ -189,6 +199,14 @@ exists for the partner run on Staging (`docs/runbooks/partner-staging-run.md`), 
 one secret, `INTEGRATION_SECRET_TEST_RECEIVER`, to the same value on both services, and then the
 switch to `answering` or `down`. Both programs refuse to start on an unknown value, or without the
 secret while it is on. Production refuses every value but `off`, in the programs and in the rules.
+
+### The address of a job for its technician (OD-W4-09)
+
+`TECHNICIAN_CUSTOMER_DISCLOSURE` of `fixora-api` is **set in no manifest**, which is `off`: no address is
+read for a technician. `test-data` is accepted in Development and Staging, where every home is made up. Nothing checks that:
+tell testers not to enter a real address before the switch goes on.
+`fixora-api` refuses to start with it in Production, and the rules refuse it there, until counsel's
+answer is recorded.
 
 ### The AI provider of the AI worker (FIX-DIAG-007 Part 2, ADR-0016)
 
@@ -642,7 +660,7 @@ status is still pending or already terminal: run the smoke for the newer commit.
 `gh api --method GET` and the local login (the combined status, which keeps the latest state per
 context; never the raw status list); Railway only with `railway deployment list --json` and
 `railway logs <deploymentId> --deployment|--http --lines N --json` (the tool's guard admits exactly
-`link`, `status`, `deployment list` and `logs`, so never `deployment up` or `redeploy`), every log
+the whole forms of `link`, `status`, `deployment list` and `logs` that it uses, flags included, so never `deployment up` or `redeploy`), every log
 read naming its deployment, never a streaming or ID-less log read (without an ID the CLI reads the
 service's latest successful deployment, whatever the commit); the hosts with anonymous GET and
 preflight requests, `node:tls` and `node:dns`. Hosts, origins and services come from
@@ -652,7 +670,8 @@ preflight requests, `node:tls` and `node:dns`. Hosts, origins and services come 
 deployment needed"): (1) exactly the eight statuses, each `success`; a skipped service's current
 deployment (the newest SUCCESS, SLEEPING or CRASHED one: a newer deployment still building or failed
 before going live never took the traffic, and is printed as a NOTE) healthy, and the commit it runs
-recorded; (2) `/health` on each bound web host, `/health/live` and `/health/ready` on the API host,
+recorded; a public service deployed at the commit whose deployment is CRASHED fails, although its status
+stays green (in Production its deployment must also still be the current one, below); (2) `/health` on each bound web host, `/health/live` and `/health/ready` on the API host,
 TLS 1.2 or 1.3, `cf-ray`, `cf-cache-status` never `HIT`, http redirected to https; (3) the
 `GET /api/v1` envelope with `meta.request_id` equal to `x-request-id`, `API_ROUTE_NOT_FOUND`, bound
 origins' preflights allowed and a foreign one refused; (4) routing: the API envelope on the API host
@@ -685,6 +704,24 @@ Staging API, which needs an uploading feature and is assigned to FIX-HO-005 (OD-
 bucket-level `r2.mjs prove` result of FIX-DEP-002 section 2.2 is the interim evidence), the pages
 of Operations and Management while they have no public origin (a NOTE, check 8), and any
 authenticated or mutating request.
+
+**Production** is judged by what serves, not by what `main` deployed later: the deployment of every
+public service must be the current one and SUCCESS (or SLEEPING where the app may sleep). A crashed one
+fails; a newer one of another commit, one on its way, or a missing one is no pass (exit 2). On Staging
+and Development only a crash of the running deployment fails. For a staff app, whose page is behind
+Cloudflare Access, these are not noticed there: another commit deployed by hand, an empty deployment
+list, a state the tool does not know, and a FAILED or REMOVED deployment with nothing running. Refusing
+every newer deployment would also refuse a healthy redeploy of the same commit.
+
+**A Staging that was rolled back on purpose** (FIX-DEP-008 D-8): `--environment staging --sha <older
+commit> --rolled-back`. The commit is always given, never guessed. Staging is then judged like Production,
+by what serves: every service has to run that commit now (or, where the commit did not touch it, a build
+that is current up to it), healthy, with no deployment on its way. Nothing else changes, and one check is
+stricter: each backend deployed at the commit must find its database at exactly the version its build
+expects (6). Refused, exit 2: without `--sha`, outside Staging, when `main` has deployed nothing newer, and when a
+migration lies between the commit and the newest one of `main` (also one whose release failed: its
+migration may have run). The SUMMARY line carries
+`rolled_back=true`, and `promote.mjs` does not accept it for a promotion.
 
 **A proven skip.** When a merge touches no path a service watches, Railway marks that service's
 deployment at the commit `SKIPPED` and keeps the previous one serving. The smoke accepts that only
@@ -720,8 +757,15 @@ its start line is there, no FAIL line and every other check passing. After the m
 
 ## A bad Staging deployment (FIX-DEP-007 D9)
 
-- **No migration between the two commits:** redeploy the previous deployment in Railway, or revert
-  the pull request on `main`; the pre-deploy then plans nothing and the API starts.
+- **No migration between the two commits:** in Railway's dashboard, open each service the release changed,
+  its Deployments, the menu of its previous deployment, **Rollback**; or revert the pull request on `main`.
+  The CLI has `railway deployment redeploy --commit <sha>` (5.71.0 or newer), which deploys an older commit
+  once; whether that comes to the same as the dashboard's Rollback is not established, so the rehearsal uses
+  the dashboard. If the pre-deploy step runs, it finds nothing to apply; whether a Rollback runs it is not known
+  before the Staging rehearsal. Freeze merges to `main` meanwhile: the next green
+  commit deploys over the rollback. Then run the smoke for the older commit with the option for it:
+  `node scripts/railway/smoke.mjs --environment staging --sha <older commit> --rolled-back`. Without the
+  option every service is superseded (exit 2).
 - **Across a migration:** roll forward with a fix commit. Never revert or delete a migration file:
   the older build's runner sees the database ahead and refuses (`DATABASE_MIGRATION_DRIFT`), which
   fails closed, while the migration gate lets an older worker run against the newer ledger.
@@ -730,8 +774,11 @@ its start line is there, no FAIL line and every other check passing. After the m
   redeploys it until a later commit touches its paths. Once the smoke shows the ledger current
   (check 6 on the API), redeploy that commit for the worker:
   `railway deployment redeploy --service <worker> --environment staging --commit <sha>` from
-  `.railway-link/staging/`, a live write recorded with its commit and UTC time, then rerun the
-  smoke.
+  `.railway-link/staging/` (needs CLI 5.71.0 or newer; an older one does not know `--commit`), or in the
+  dashboard the worker's Deployments, the menu of the failed deployment **of that commit**, **Redeploy**. A
+  live write, recorded with its commit and UTC time; then rerun the smoke. If the smoke then
+  refuses with "the newer deployment ... of commit <the same commit> now runs", Railway kept the first
+  deployment's name in its status; the next release that touches the worker settles it.
 
 The Production rollback is the next section (FIX-DEP-008, finding M5).
 
@@ -741,7 +788,9 @@ Written before Production exists (FIX-DEP-008 Part 1, plan `docs/implementation/
 the Staging rehearsal of the rollback and the first promotion are Part 2. Nothing here creates
 Production, a login or a key: those are the owner's (OD-W11-03, OD-W11-06, OD-W11-15).
 
-**Production never deploys on its own.** Development and Staging release every green `main` commit
+**Production must never deploy on its own.** That is the rule; `production.json` does not follow it yet
+(G-DEP-008-3 in `docs/execution/wave-11/founder-decisions-needed.md`: it would deploy every green
+commit), so it is changed before the first `apply` of Production. Development and Staging release every green `main` commit
 (FIX-DEP-007 D1); Production releases one commit at a time with the owner's recorded approval
 (Deployment Manifest section 15).
 
@@ -787,15 +836,19 @@ owner's (spend, with FIX-DEP-003).
    holds every migration their build carries **and none newer** (D-3: `DATABASE_MIGRATION_AHEAD` in
    Production).
 5. **Smoke:** `smoke.mjs --environment production --sha <commit>`, once FIX-DEP-003 adds the
-   Production manifest (hand-off H-1). A failure or exit 2 stops every further promotion until it is
+   Production manifest (hand-off H-1). It judges the released commit: `main` may be ahead, but a service
+   left out of the release fails, and every service has to run that commit now, the staff apps too. A failure or exit 2 stops every further promotion until it is
    fixed or reverted.
 6. **Record:** the smoke SUMMARY line and the UTC time as a comment on the approval pull request.
 
 **Rollback ("Bad deployment rollback", IDS section 57).**
 
-- **No migration between the running commit and `rollback_to`:** redeploy the previous deployment in
-  Railway; the record of the bad release names `rollback_to`. Note the time and the reason on the
-  approval pull request, then run the Production smoke.
+- **No migration between the running commit and `rollback_to`:** roll each service back to its previous
+  deployment in Railway's dashboard (the menu of that deployment, Rollback); the record of the bad release names `rollback_to`. Note the time and the reason on the
+  approval pull request, then run the Production smoke **for the commit that runs again**
+  (`--sha <rollback_to>`). It passes although `main` had a newer release, and a service the rollback
+  forgot is no pass. What Railway writes on the older commit after a redeploy is seen at the Staging
+  rehearsal.
 - **Across a migration:** never redeploy the older build. In Production the gate refuses it
   (`DATABASE_MIGRATION_AHEAD`) and the runner refuses a ledger ahead of the repository
   (`DATABASE_MIGRATION_DRIFT`), so it fails closed instead of running old code on a new schema. Roll
@@ -811,16 +864,16 @@ owner's (spend, with FIX-DEP-003).
 Production exists only when the owner creates it (OD-W11-03). Until then this file describes it and
 nothing applies it:
 
-| Field                                     | Value and rule                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace`, `project`, `environment` IDs | `null`; the workspace name too (where Production lives is OD-W11-03). `apply`, `plan`, `verify` and the smoke refuse, exit 2, no call (D1). No project ID, environment ID or project name in two manifests (`RAILWAY_ISOLATION`)                                                                                                                                                                                    |
-| every service's `region`                  | `null` until OD-W11-03; once set, only `us-east4-eqdc4a` passes until a decision amends `REGION` (`RAILWAY_REGION`)                                                                                                                                                                                                                                                                                                 |
-| `budget`                                  | `null` until OD-W11-03; once set, a monitored budget of Production alone: no `shared`, and no test environment's `shared` may name `production` (`RAILWAY_BUDGET`, D-3). `spend.mjs` refuses it while null                                                                                                                                                                                                          |
-| `recovery`                                | exactly `{ providerBackups: null, pitr: null, drill }` until OD-W11-05; no other value passes until that answer amends `RAILWAY_RECOVERY` (D-4)                                                                                                                                                                                                                                                                     |
-| adapters                                  | `AUTH_PROVIDER` `unselected`, `PUBLIC_AUTH_PROVIDER` `none`, `EMAIL_PROVIDER` `none`, `DIAGNOSIS_AI_PROVIDER` `none`, `DIAGNOSIS_PROCESSING` `off`, `LABEL_READING_PROVIDER` `none`, `PUBLIC_LABEL_PHOTO` `off`, `FULFILLMENT_MATCHING_ENABLED` `false`; no `R2_*` key, no `PUBLIC_STORAGE_ORIGIN` and no `PUBLIC_EVIDENCE_ORIGIN`. Anything else is `RAILWAY_PRODUCTION` (D-5); switching one on is FIX-PROD-008's |
-| sealed variables                          | `fixora-api` seals exactly `DATABASE_MIGRATION_URL`, the three public web clients only `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`, every other service nothing (`PRODUCTION_SEALED_ALLOWED`): an adapter or storage key moved into `sealedVariables` is `RAILWAY_PRODUCTION`, since `verify` reads a sealed name by presence only                                                                                          |
-| `fixora-api` migration login              | `DATABASE_MIGRATION_URL`, the migration login `db:migrate` requires in Production (FIX-DEP-008 D-2); its absence is `RAILWAY_PRODUCTION`                                                                                                                                                                                                                                                                            |
-| host-derived web keys                     | `PUBLIC_API_BASE_URL`, `PUBLIC_TECHNICIAN_APP_ORIGIN` and `PUBLIC_CONTRACTOR_APP_ORIGIN` are absent while the role has no Production host, and exactly its `https://` origin once it has one (D-6)                                                                                                                                                                                                                  |
+| Field                                     | Value and rule                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace`, `project`, `environment` IDs | `null`; the workspace name too (where Production lives is OD-W11-03). `apply`, `plan`, `verify` and the smoke refuse, exit 2, no call (D1). No project ID, environment ID or project name in two manifests (`RAILWAY_ISOLATION`)                                                                                                                                                                                                                                 |
+| every service's `region`                  | `null` until OD-W11-03; once set, only `us-east4-eqdc4a` passes until a decision amends `REGION` (`RAILWAY_REGION`)                                                                                                                                                                                                                                                                                                                                              |
+| `budget`                                  | `null` until OD-W11-03; once set, a monitored budget of Production alone: no `shared`, and no test environment's `shared` may name `production` (`RAILWAY_BUDGET`, D-3). `spend.mjs` refuses it while null                                                                                                                                                                                                                                                       |
+| `recovery`                                | exactly `{ providerBackups: null, pitr: null, drill }` until OD-W11-05; no other value passes until that answer amends `RAILWAY_RECOVERY` (D-4)                                                                                                                                                                                                                                                                                                                  |
+| adapters                                  | `AUTH_PROVIDER` `unselected`, `PUBLIC_AUTH_PROVIDER` `none`, `EMAIL_PROVIDER` `none`, `DIAGNOSIS_AI_PROVIDER` `none`, `DIAGNOSIS_PROCESSING` `off`, `LABEL_READING_PROVIDER` `none`, `PUBLIC_LABEL_PHOTO` `off`, `FULFILLMENT_MATCHING_ENABLED` `false`, `ACCOUNT_ERASURE_DECISIONS_ENABLED` `false`; no `R2_*` key, no `PUBLIC_STORAGE_ORIGIN` and no `PUBLIC_EVIDENCE_ORIGIN`. Anything else is `RAILWAY_PRODUCTION` (D-5); switching one on is FIX-PROD-008's |
+| sealed variables                          | `fixora-api` seals exactly `DATABASE_MIGRATION_URL`, the three public web clients only `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`, every other service nothing (`PRODUCTION_SEALED_ALLOWED`): an adapter or storage key moved into `sealedVariables` is `RAILWAY_PRODUCTION`, since `verify` reads a sealed name by presence only                                                                                                                                       |
+| `fixora-api` migration login              | `DATABASE_MIGRATION_URL`, the migration login `db:migrate` requires in Production (FIX-DEP-008 D-2); its absence is `RAILWAY_PRODUCTION`                                                                                                                                                                                                                                                                                                                         |
+| host-derived web keys                     | `PUBLIC_API_BASE_URL`, `PUBLIC_TECHNICIAN_APP_ORIGIN` and `PUBLIC_CONTRACTOR_APP_ORIGIN` are absent while the role has no Production host, and exactly its `https://` origin once it has one (D-6)                                                                                                                                                                                                                                                               |
 
 `apply.mjs` checks, in order: the IDs (D1), then `productionUnset` (region, budget,
 `recovery.providerBackups`, `recovery.pitr`), then every rule, and only then links. Because

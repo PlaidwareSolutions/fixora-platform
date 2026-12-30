@@ -1,9 +1,15 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { OPERATION_ID, PERSON_ID, READ_ID, intent, payment, usd } from './fixtures';
+import { OPERATION_ID, PERSON_ID, READ_ID, intent, item, payment, usd } from './fixtures';
 import type { PaymentIntent } from './offer';
-import { type ProviderRead, readInWords, readOffer, reportedInWords } from './read-offer';
+import {
+  type ProviderRead,
+  isEarlierHold,
+  readInWords,
+  readOffer,
+  reportedInWords,
+} from './read-offer';
 
 /**
  * Which charge or hold the page offers to read and confirm (FIX-OPSW-008), as a table held against the
@@ -112,6 +118,31 @@ describe('a charge that may have been made after all (G-COM-005-12)', () => {
 });
 
 describe('a hold of another amount than asked (G-COM-005-15)', () => {
+  it('beside another hold that was told of: asked about again, never confirmed by the one that is gone', () => {
+    const gone = {
+      id: 'read-1',
+      found: 'DECLINED' as const,
+      read_at: '2026-12-21T12:00:00.000Z',
+    };
+    const of = (every_hold: boolean) =>
+      readOffer(
+        payment({
+          state: 'AUTHORIZATION_PENDING',
+          intents: [
+            intent({
+              command: 'AuthorizePayment',
+              resolution: 'RECONCILIATION',
+              provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: false },
+              provider_read: gone,
+              not_taken: { possible_from: '2026-12-21T10:00:00.000Z', every_hold, read: null },
+            }),
+          ],
+        }),
+      );
+    expect(of(false)?.confirm).toEqual(gone);
+    expect(of(true)).toMatchObject({ check: true, confirm: undefined });
+  });
+
   it.each([
     [
       'another amount',
@@ -200,7 +231,53 @@ describe('the hold of an ended job that the provider refused to free (G-COM-004-
   ])('%s', (_name, data, expected) => {
     expect(offered(data)).toBe(expected);
   });
+
+  it('what does not fit together goes to a second person, by the same request', () => {
+    const doubt = (shown: 'GONE' | 'CHARGED') => ({
+      ...freeing({
+        provider_answer: answer('DECLINED'),
+        provider_read: read(shown === 'GONE' ? 'DECLINED' : 'NOTHING'),
+      }),
+      reported_charge: {
+        operation_id: OPERATION_ID,
+        read_by_user_id: PERSON_ID,
+        shown,
+        charged_amount: shown === 'CHARGED' ? usd(700) : null,
+      },
+    });
+    expect(offered(doubt('GONE'))).toBe('reported check confirm');
+    expect(offered(doubt('CHARGED'))).toBe('reported check confirm');
+    expect(readOffer(doubt('CHARGED'))?.request.command).toBe('ReleaseAuthorization');
+  });
 });
+
+it.each([
+  ['a charge', 'CAPTURE_PENDING', 'CapturePayment'],
+  ['a hold of another amount', 'AUTHORIZATION_PENDING', 'AuthorizePayment'],
+] as const)(
+  '%s that waits, reported as charged and shown as gone, goes to a second person by its own request',
+  (_name, state, command) => {
+    const data = payment({
+      state,
+      intents: [
+        intent({
+          ...closed,
+          command,
+          provider_answer: answer('DECLINED'),
+          provider_read: read('DECLINED'),
+        }),
+      ],
+      reported_charge: {
+        operation_id: OPERATION_ID,
+        read_by_user_id: PERSON_ID,
+        shown: 'GONE',
+        charged_amount: null,
+      },
+    });
+    expect(offered(data)).toBe('reported check confirm');
+    expect(readOffer(data)?.request.command).toBe(command);
+  },
+);
 
 describe('a charge that was reported after the payment had ended (FIX-COM-005)', () => {
   const ended = (
@@ -232,6 +309,16 @@ describe('a charge that was reported after the payment had ended (FIX-COM-005)',
     ['nobody can ask', ended(null, { ...unseen, operation_id: null }), 'nothing'],
     // a read from before the report is not an answer to it
     ['an older read', ended('DECLINED', unseen), 'reported check'],
+    [
+      'a kept hold, read as gone before its charge was disputed',
+      { ...ended('DECLINED', unseen), state: 'AUTHORIZED' as const },
+      'reported check',
+    ],
+    [
+      'a kept hold, read as still there before its charge was disputed',
+      { ...ended('NOTHING', unseen), state: 'AUTHORIZED' as const },
+      'reported check',
+    ],
     ['shown as gone', ended('DECLINED', seen), 'reported check confirm'],
     ['shown as charged', ended('SUCCEEDED', unseen), 'reported check'],
     ['nothing shown', ended('NOTHING', unseen), 'reported check'],
@@ -256,6 +343,64 @@ describe('a charge that was reported after the payment had ended (FIX-COM-005)',
   });
 });
 
+describe('one of two holds of a payment (ADR-0023 RH-14)', () => {
+  const newHold = (overrides: Partial<PaymentIntent> = {}): PaymentIntent =>
+    intent({ command: 'AdjustAuthorization', replaces_hold: true, ...at(2), ...overrides });
+  const wrong = newHold({
+    ...closed,
+    reconciliation_item_id: 'refused',
+    provider_answer: answer('CONFIRMED', 28000),
+  });
+  const refused = item({ id: 'refused', kind: 'PROVIDER_FACT_REFUSED' });
+  const first = intent({ command: 'AuthorizePayment', resolution: 'APPLIED', ...at(1) });
+
+  it('a new hold of another amount is read and confirmed while its item is open', () => {
+    const data = payment({ intents: [first, wrong], reconciliation_items: [refused] });
+    expect(offered(data)).toBe('hold check');
+    expect(
+      offered({ ...data, intents: [first, { ...wrong, provider_read: read('DECLINED') }] }),
+    ).toBe('hold check confirm');
+    // its own answer was lost, and only a report named the amount
+    expect(offered({ ...data, intents: [{ ...wrong, provider_answer: answer('UNKNOWN') }] })).toBe(
+      'hold check',
+    );
+    // settled, or a new hold that was only declined
+    const settled = [item({ id: 'refused', kind: refused.kind, status: 'RESOLVED' })];
+    expect(offered({ ...data, reconciliation_items: settled })).toBe('nothing');
+    expect(
+      offered({
+        ...data,
+        intents: [newHold({ ...closed, provider_answer: answer('DECLINED') })],
+        reconciliation_items: [item({ kind: 'PROVIDER_DECLINED' })],
+      }),
+    ).toBe('nothing');
+  });
+
+  it('knows the earlier hold by a newer one that was made', () => {
+    const made = newHold({ resolution: 'APPLIED' });
+    expect(isEarlierHold(payment({ intents: [first, made] }), first)).toBe(true);
+    expect(isEarlierHold(payment({ intents: [first, made] }), made)).toBe(false);
+    expect(isEarlierHold(payment({ intents: [first, wrong] }), first)).toBe(false);
+  });
+
+  it('a second charge is shown and never offered to be recorded', () => {
+    const request = { ...first, provider_read: read('NOTHING') };
+    const twice = payment({
+      state: 'CAPTURED',
+      capture: { id: 'capture', amount: usd(30000), captured_at: '2026-12-21T09:00:00.000Z' },
+      intents: [request],
+      reported_charge: {
+        operation_id: request.operation_id,
+        read_by_user_id: null,
+        shown: 'CHARGED',
+        charged_amount: usd(28000),
+      },
+    });
+    expect(offered(twice)).toBe('reported check');
+    expect(reportedInWords(twice, request)).toMatch(/charged as well: \$280\.00.*commerce lead/);
+  });
+});
+
 it('the same finding means the opposite for a charge and a hold, and a refund has its own words', () => {
   const words = (command: PaymentIntent['command'], found: ProviderRead['found']) =>
     readInWords(intent({ command, provider_read: read(found) }));
@@ -264,4 +409,20 @@ it('the same finding means the opposite for a charge and a hold, and a refund ha
   expect(words('CapturePayment', 'NOTHING')).toContain('no proof');
   expect(words('RefundPayment', 'SUCCEEDED')).toBeUndefined();
   expect(readInWords(intent())).toBeUndefined();
+});
+
+describe('a hold about which the provider’s words do not fit together (G-COM-005-29)', () => {
+  const asked = { ...closed, provider_answer: answer('CONFIRMED', 30000), amount: usd(30000) };
+  const withItem = (kind: string): StaffPaymentResponse => ({
+    ...hold(asked),
+    reconciliation_items: [item({ kind })],
+  });
+
+  it.each([
+    ['its answer and its report disagree', 'PROVIDER_ANSWER_CONFLICT', 'hold check'],
+    ['its number had carried another request', 'PROVIDER_CALL_MISMATCH', 'hold check'],
+    ['anything else about a hold as asked', 'PROVIDER_OUTCOME_UNKNOWN', 'nothing'],
+  ])('%s', (_case, kind, expected) => {
+    expect(offered(withItem(kind))).toBe(expected);
+  });
 });

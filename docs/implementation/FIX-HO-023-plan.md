@@ -44,7 +44,7 @@ Each is the recommended option, taken under the part-owner's standing instructio
 | Reading | The photo, "Reading the label", Cancel |
 | Read in full or in part | The photo beside the values; what was not found; what to look at twice |
 | Not readable, no numbers, wrong picture | What to try, another photo, typing |
-| Picture refused, offline, failed, too many tries | What happened, one way on, typing |
+| Picture refused, offline, failed, too many tries, no more today | What happened, one way on, typing |
 | Not available | One line, once; the offer is gone |
 
 ## 4. Tests
@@ -71,4 +71,5 @@ Run on 2026-12-26 on one machine. The answer of the label read was scripted in e
 - Not tested: a real phone, its camera, a HEIC photo, Safari, a screen reader, a slow connection, a real label or provider. At 200% text the buttons of this app break long words on a phone; that is the shared button style.
 - `main` merged in, 2026-12-28. "Add equipment" keeps both sides: the archived-home page and the kinds that fit the system (`main`), and the unfinished item with its saved numbers (this change). The unfinished item takes the place of `main`'s signature of the four fields: it does what that did, a repeated press adds nothing twice, and also when a number was corrected in between. Its type is the one that was sent, not one chosen before for another system. An archived home shows neither the form for missing numbers nor the photo. The two draft notes and the Production setting are in the release gate register (RG-19, RG-12).
 - After the approval of #970, 2026-12-28, no rule changed: "Correct model and serial number" is offered on an item's page only once a number is recorded; before that the page's own form adds the first one. Three rules had no test of their own and now have one: a number corrected after a lost reply, and a request that never arrived while the home changed elsewhere, both add one item ("Add equipment"); a save refused because the home changed elsewhere is saved by the next press (an item's page). Each rule was broken by hand once and its test failed. The setting's `off` when nobody sets it has a unit test, and its refusal in Production is in the release gate register (RG-12).
+- The limits of a day (FIX-DIAG-013 step 5), 2026-12-28: a full day says "No more photos today" and offers typing, not another photo. When the server cannot count reads, the page says that the photo could not be read this time. Both are in the browser test of failed reads, which also checks that the typed number stays and that one request was sent.
 - Status: built, **not DONE** (section 5).

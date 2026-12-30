@@ -30,6 +30,7 @@ import {
   payout,
   refund,
   usd,
+  ITEM_ID,
   OPERATION_ID,
 } from './fixtures.test-support.js';
 import {
@@ -37,13 +38,17 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmAuthorizationRelease,
+  confirmAuthorizationReplacement,
   endRefusedRelease,
   confirmCapture,
   endUntakenAuthorization,
   endUnchargedPayment,
   failAuthorization,
   openDispute,
+  recordFoundRefund,
+  takeBackRefund,
   prepareAuthorizationAdjustment,
+  prepareAuthorizationReplacement,
   prepareRefund,
   requestAuthorization,
   requestAuthorizationRelease,
@@ -55,6 +60,7 @@ import {
   retryDeclinedCapture,
   resolveDispute,
   retryDeclinedRefund,
+  giveBackOutside,
   withdrawUnsentRefund,
 } from './payment-operations.js';
 import {
@@ -66,6 +72,8 @@ import {
   requestPayoutRelease,
   retryPayoutRelease,
   failReleasedPayout,
+  failPaidPayout,
+  confirmFailedPayoutPaid,
   startPayoutAgain,
 } from './payout-operations.js';
 import { amendmentEdges, edgesOf, specificationEdges } from './spec-states.test-support.js';
@@ -94,14 +102,19 @@ import {
  *  - every (from, to) state pair is asserted legal or refused.
  */
 
-/** The arrow the amendment of 2026-12-28 adds: a payment whose hold ended before the charge (G-COM-005-14). */
-const HOLD_ENDED = 'CAPTURE_PENDING>AUTH_FAILED';
-const isHoldEnded = (edge: string): boolean => edge === HOLD_ENDED;
-const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isHoldEnded)];
+/**
+ * The arrows the amendments of 2026-12-28 and 2026-12-29 add: a payment whose hold ended before the charge
+ * (G-COM-005-14), also before one was asked for (G-COM-002-16).
+ */
+const HOLD_ENDED = ['AUTHORIZED>AUTH_FAILED', 'CAPTURE_PENDING>AUTH_FAILED'];
+/** And a refund that was recorded as paid and failed at the provider afterwards (G-COM-005-37). */
+const REFUND_TAKEN_BACK = ['PARTIALLY_REFUNDED>CAPTURED', 'REFUNDED>PARTIALLY_REFUNDED'];
+const isOfPayment = (edge: string): boolean => [...HOLD_ENDED, ...REFUND_TAKEN_BACK].includes(edge);
+const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isOfPayment)];
 // section 5 as drawn, with the arrows of the dated amendment of 2026-12-02 (the failed payout)
 const PAYOUT_EDGES = [
   ...specificationEdges('Payout'),
-  ...amendmentEdges().filter((edge) => !isHoldEnded(edge)),
+  ...amendmentEdges().filter((edge) => !isOfPayment(edge)),
 ];
 
 function outcome(run: () => unknown): { readonly code: string } | { readonly value: unknown } {
@@ -114,7 +127,7 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 }
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
-  test('the Payment arrows are parsed as drawn: 16 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+  test('the Payment arrows are parsed as drawn: 19 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
     expect(specificationEdges('Payment').sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
@@ -125,6 +138,8 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         'CAPTURED>PARTIALLY_REFUNDED',
         'PARTIALLY_REFUNDED>REFUNDED',
         'CAPTURED>DISPUTED',
+        // G-COM-005-16: a dispute of a recorded charge of which a part was given back
+        'PARTIALLY_REFUNDED>DISPUTED',
         // G-COM-004-1 step 3: the hold of an ended job is freed (ADR-0023)
         'AUTHORIZED>VOID_PENDING',
         'CAPTURE_PENDING>VOID_PENDING',
@@ -134,6 +149,9 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         // FIX-COM-005 box 4: a charge the provider reported, and a decided charge taken back
         'VOID_PENDING>CAPTURED',
         'AUTHORIZED>CAPTURED',
+        // G-COM-005-16: a charge of a hold that Fixora never recorded, or on a payment that had ended
+        'AUTHORIZATION_PENDING>CAPTURED',
+        'AUTH_FAILED>CAPTURED',
         'CAPTURE_PENDING>AUTHORIZED',
       ].sort(),
     );
@@ -165,10 +183,13 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the one of a hold that ended (G-COM-005-14)', () => {
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02), the two of a payout corrected by two people (2026-12-29), the two of a hold that ended (G-COM-005-14, G-COM-002-16) and the two of a refund taken back (G-COM-005-37)', () => {
     expect(amendmentEdges().sort()).toEqual([
-      HOLD_ENDED,
+      ...HOLD_ENDED,
+      'FAILED>PAID',
       'FAILED>RELEASE_PENDING',
+      'PAID>FAILED',
+      ...REFUND_TAKEN_BACK,
       'RELEASED>FAILED',
     ]);
   });
@@ -191,6 +212,9 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
               'VOID_PENDING>VOIDED',
               // FIX-COM-005 box 4: a charge that Fixora asked for, and one that only the provider told of
               'CAPTURE_PENDING>CAPTURED',
+              // a refund that Fixora asked for, and one that only the provider's list tells of
+              'CAPTURED>PARTIALLY_REFUNDED',
+              'PARTIALLY_REFUNDED>REFUNDED',
             ]
           : [];
       expect([...table].sort()).toEqual([...edges, ...shared].sort());
@@ -257,13 +281,9 @@ describe('every machine is well formed', () => {
     expect(PAYOUT_MACHINE.states).toBe(PAYOUT_STATES);
     expect(PAYMENT_MACHINE.initial).toBe('CREATED');
     expect(PAYOUT_MACHINE.initial).toBe('NOT_ELIGIBLE');
-    expect([...PAYMENT_MACHINE.terminal]).toEqual([
-      'AUTH_FAILED',
-      'REFUNDED',
-      'DISPUTED',
-      'VOIDED',
-    ]);
-    expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID']);
+    expect([...PAYMENT_MACHINE.terminal]).toEqual(['DISPUTED', 'VOIDED']);
+    // a payout recorded as paid can turn out failed (FIX-COM-005 box 4)
+    expect([...PAYOUT_MACHINE.terminal]).toEqual([]);
   });
 
   test('every operation names at least one row', () => {
@@ -323,9 +343,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       captures: [],
       fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
       confirmer: STAFF,
-      ...(p.state === 'AUTHORIZED' || p.state === 'CAPTURE_PENDING'
-        ? { heldAsk: usd(10_000n) }
-        : {}),
+      ...(p.state === 'VOID_PENDING' ? {} : { heldAsk: usd(10_000n) }),
     }),
   withdrawKeptHoldCharge: (p) => withdrawKeptHoldCharge(p, { chargeAskedBefore: false }),
   requestAuthorizationRelease: (p) =>
@@ -365,6 +383,23 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
           refundId: refund(usd(4_000n)).id,
           fact: confirmed({ subject: 'REFUND', amount: usd(4_000n) }),
         }),
+  takeBackRefund: (p) =>
+    takeBackRefund(p, {
+      refunds: [refund(usd(4_000n), 'COMPLETED')],
+      refundId: refund(usd(4_000n)).id,
+      readByUserId: 'staff-who-asked',
+      confirmedByUserId: 'staff-who-confirms',
+    }),
+  recordFoundRefund: (p) =>
+    recordFoundRefund(p, {
+      captures: [capture()],
+      refunds: p.state === 'PARTIALLY_REFUNDED' ? [refund(usd(4_000n), 'COMPLETED')] : [],
+      amount: p.state === 'PARTIALLY_REFUNDED' ? usd(6_000n) : usd(4_000n),
+      providerReference: 're_FOUND_1',
+      readByUserId: 'staff-who-asked',
+      confirmedByUserId: 'staff-who-confirms',
+      outside: usd(0n),
+    }),
   openDispute: (p) =>
     openDispute(p, {
       appliedAt: APPLIED_AT,
@@ -373,8 +408,16 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       amount: usd(5_000n),
       providerReference: 'dp_TEST_1',
       fact: confirmed({ subject: 'DISPUTE', amount: usd(5_000n) }),
+      // after a part refund only a charge that two people took into the record has this arrow (G-COM-005-16)
+      recordedCharge: p.state === 'PARTIALLY_REFUNDED',
     }),
 };
+
+/** The provider's own record, read by a person. */
+const READ_SOURCE = Object.freeze({
+  kind: 'RECONCILIATION' as const,
+  reconciliationItemId: ITEM_ID,
+});
 
 const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
   markPayoutEligible: (p) => markPayoutEligible(p, { facts: favourable(), rule: RULE, now: NOW }),
@@ -402,6 +445,18 @@ const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
     failReleasedPayout(p, {
       askedUnder: OPERATION_ID,
       fact: declined({ subject: 'PAYOUT_PAID' }),
+    }),
+  failPaidPayout: (p) =>
+    failPaidPayout(p, {
+      askedUnder: OPERATION_ID,
+      fact: declined({ subject: 'PAYOUT_PAID', source: READ_SOURCE }),
+      confirmer: STAFF,
+    }),
+  confirmFailedPayoutPaid: (p) =>
+    confirmFailedPayoutPaid(p, {
+      askedUnder: OPERATION_ID,
+      fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n), source: READ_SOURCE }),
+      confirmer: STAFF,
     }),
 };
 
@@ -431,6 +486,8 @@ const ALREADY_APPLIED_PAIRS = new Set([
   'AUTH_FAILED|failAuthorization',
   'FAILED|failPayoutRelease',
   'FAILED|failReleasedPayout',
+  'FAILED|failPaidPayout',
+  'PAID|confirmFailedPayoutPaid',
   'RELEASED|confirmPayoutRelease',
   'PAID|confirmPayoutRelease',
   'PAID|confirmPayoutPaid',
@@ -440,7 +497,8 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
   test.each(
     PAYMENT_STATES.flatMap((s) => PAYMENT_OPERATIONS.map((o) => [s, o] as const))
       // G-COM-005-5: a further dispute, which moves no state (`openFurtherDispute` below)
-      .filter(([s, o]) => !(s === 'DISPUTED' && o === 'openDispute')),
+      // and a record taken back beside a dispute (G-COM-002-26): the payment stays DISPUTED
+      .filter(([s, o]) => !(s === 'DISPUTED' && (o === 'openDispute' || o === 'takeBackRefund'))),
   )('Payment %s x %s', (state: PaymentState, operation: PaymentOperation) => {
     const to = targetOf(PAYMENT_MACHINE, state, operation);
     const result = outcome(() => PAYMENT_RUNS[operation](payment(state)));
@@ -470,6 +528,13 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
     },
   );
 
+  test('G-COM-002-26: a refund that failed afterwards is taken back beside a dispute without a move', () => {
+    expect(PAYMENT_RUNS.takeBackRefund(payment('DISPUTED'))).toMatchObject({
+      change: { state: 'DISPUTED' },
+      transitions: [],
+    });
+  });
+
   test('the refusal names the machine, the state and the operation; on a provider path it asks for reconciliation (review M2)', () => {
     try {
       PAYMENT_RUNS.confirmCapture(payment('AUTHORIZED'));
@@ -492,6 +557,9 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
 const PLANNED_CHILD_STATES = {
   prepareAuthorizationAdjustment: ['AUTHORIZED'],
   confirmAuthorizationAdjustment: ['AUTHORIZED'],
+  // ADR-0023 RH-11: a new hold in place of the one that is held
+  prepareAuthorizationReplacement: ['AUTHORIZED'],
+  confirmAuthorizationReplacement: ['AUTHORIZED'],
   prepareRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   // G-COM-005-5: one more dispute of a payment already disputed
   openFurtherDispute: ['DISPUTED'],
@@ -500,6 +568,8 @@ const PLANNED_CHILD_STATES = {
   // FIX-COM-005 box 4: after an earlier charge that took nothing
   requestKeptHoldCharge: ['CAPTURE_PENDING'],
   retryDeclinedRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
+  // G-COM-005-40
+  giveBackOutside: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   withdrawUnsentRefund: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED'],
 } as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
 
@@ -518,6 +588,26 @@ describe('operations that move no state run only in their states', () => {
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
         fact: confirmed({ subject: 'AUTHORIZATION_ADJUSTMENT', amount: PRICE_2.amount }),
+      }),
+    prepareAuthorizationReplacement: (p) =>
+      prepareAuthorizationReplacement(p, {
+        actor: PAYER,
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+        now: authorization(1).authorizedAt,
+      }),
+    confirmAuthorizationReplacement: (p) =>
+      confirmAuthorizationReplacement(p, {
+        askedUnder: OPERATION_ID,
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+        replacedAuthorizationId: authorization(1).id,
+        fact: confirmed({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          amount: PRICE_2.amount,
+          providerReference: 'pi_TEST_2',
+        }),
       }),
     prepareRefund: (p) =>
       prepareRefund(p, {
@@ -579,7 +669,18 @@ describe('operations that move no state run only in their states', () => {
           otherItemOpen: false,
           conflictClosedByActor: false,
         },
+        stillOwed: null,
         requestedAt: NOW,
+      }),
+    giveBackOutside: (p) =>
+      giveBackOutside(p, {
+        actor: STAFF,
+        captures: [capture()],
+        counted: [],
+        refund: refund(usd(1_000n)),
+        amount: usd(1_000n),
+        stillOwed: usd(1_000n),
+        outside: usd(0n),
       }),
     withdrawUnsentRefund: (p) =>
       withdrawUnsentRefund(p, {

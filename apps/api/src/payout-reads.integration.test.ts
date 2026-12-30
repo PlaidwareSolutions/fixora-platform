@@ -24,6 +24,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS, createApprovedScopeAdapter } from './composition/commerce.js';
+import { scopeSeenFor } from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
@@ -251,7 +252,12 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
   const earnings = (who: Person, contractorId: string) =>
     call('getMyEarnings', 'GET', `/technician/contractors/${contractorId}/earnings`, who.principal);
   const report = (who: Person, contractorId: string) =>
-    call('listContractorPayouts', 'GET', `/contractors/${contractorId}/payouts`, who.principal);
+    call(
+      'listContractorPayoutsV2',
+      'GET',
+      `/contractors/${contractorId}/payouts/v2`,
+      who.principal,
+    );
 
   /** The technician's completion row, which the read lists; answers its id. */
   async function completed(id: string): Promise<string> {
@@ -331,11 +337,15 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     const { id: paymentId, version } = created.data.payment as { id: string; version: number };
     fake.scripts.authorize.script(answer());
     const asked = await call(
-      'authorizePayment',
+      'authorizePaymentV2',
       'POST',
-      `/payments/${paymentId}/authorize`,
+      `/payments/${paymentId}/authorize/v2`,
       owner.principal,
-      { expected_version: version, payment_method_reference: 'pm_fixture' },
+      {
+        expected_version: version,
+        scope_version_id: await scopeSeenFor(a(), paymentId),
+        payment_method_reference: 'pm_fixture',
+      },
     );
     expect(asked.status, JSON.stringify(asked.body)).toBe(202);
     const staffView = () => commerce.queries.getPaymentAsStaff(paymentId);

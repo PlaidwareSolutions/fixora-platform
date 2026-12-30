@@ -26,7 +26,7 @@ The requirement is IN PROGRESS after Part 1 merges; DONE only with Part 2.
 | D-6 | The document and the check agree | Every open gate has one row (`RG-nn`) in the checklist that is not marked met; a missing row, or a row for a gate that does not exist, blocks | Trusting two lists to stay equal |
 | D-7 | Output | File, line, the register's words. Never a code line, a value or a variable's content. No network, no process started, no environment read, no file written | Printing the matched line |
 | D-8 | Exit codes | 0 nothing blocks; 1 something blocks; 2 the check could not read what it needs | Treating an unreadable file as no findings |
-| D-9 | CI | Not a CI check in this part (instruction for Part 1). Its unit tests run with the other script tests and use fixtures only, so a new refusal elsewhere never fails another person's pull request | Requirement step 3 asks for CI: raised as an open point (section 5) |
+| D-9 | CI | Not a CI check in this part (instruction for Part 1). Its unit tests run with the other script tests and use fixtures only, so a new refusal elsewhere never fails another person's pull request | Requirement step 3 asks for CI: raised as an open point (section 5). **Amended 2026-12-29:** the register is held current in CI; see the last note |
 
 ## 3. What the check reads
 
@@ -41,7 +41,7 @@ Unit tests over fixtures for each rule, and by hand on this repository (recorded
 
 ## 5. Limits and open points
 
-1. **CI (open).** The requirement's step 3 and its second acceptance criterion ask for the check in CI; Part 1 was told not to add it. It exits 1 while any gate is open, so a CI step would have to run it only for unregistered, stale or disagreeing entries, or accept the exit code until the pilot. To be settled with the lead before Part 2; the criterion stays unticked.
+1. **CI (open).** The requirement's step 3 and its second acceptance criterion ask for the check in CI; Part 1 was told not to add it. It exits 1 while any gate is open, so a CI step would have to run it only for unregistered, stale or disagreeing entries, or accept the exit code until the pilot. To be settled with the lead before Part 2; the criterion stays unticked. **2026-12-29:** the first way is built (last note).
 2. **What the search cannot see.** A refusal that uses none of the searched words, such as a lower-case constant or a rule that lives only in a database; an active policy version (`OUT-01` lists the policies declared); whether a sealed value is right; and whether approved wording has replaced a placeholder that stays in the code for tests. Also not found:
    - an environment map that simply has no Production entry;
    - a switch written as an empty `{}`;
@@ -95,3 +95,34 @@ The check reported 26 unregistered lines and 5 register entries that matched not
 The register now holds the lines as they are: 36 gates open, 0 unregistered, 0 stale, 0 disagreements.
 
 It went unnoticed because the check is not in CI (D-9, open point 1), and its own tests read small trees, not this repository. It also exits 1 as long as any gate is open, so its exit code did not change. Open point 1 stays open. The smallest answer to it is a step that fails only on unregistered, stale or disagreeing entries and lets open gates pass; it would also fail a pull request that only rewords a registered line.
+
+## Note 2026-12-28 (second): lines added since
+
+| Merge | Pull request | What was added | Registered as |
+| --- | --- | --- | --- |
+| #1088 | #1070 (G-FUL-002-1, Q7a) | The policy `fulfillment.unreached-homeowner`. Its numbers are not decided and it has no version | `OUT-01`; its refusal of a sample in Production is the protection `PR-12` |
+
+A count was behind as well: checklist line Z-27 said nineteen policies. The code declares twenty-one with this one.
+
+## Note 2026-12-29: six lines of two merges
+
+| Pull request | What was added | Registered as |
+| --- | --- | --- |
+| #1093 | Label reading has four limits a day. Nobody has decided them; with a provider named, the API does not start in Production without them (three lines) | The gate `RG-12`: it already waits for the owner's spending limit, so no new gate is counted |
+| #1075 | Whoever proposed to charge a kept card hold may confirm it alone outside Production only (three lines) | The protection `PR-06`: the same rule, for one more decision |
+
+The result again is 37 gates open, 0 unregistered, 0 stale, 0 disagreements. The class of each is an engineering classification, not an owner decision.
+
+## Note 2026-12-29 (second): four lines of the management app, and CI
+
+| Line | What it is | Registered as |
+| --- | --- | --- |
+| `policy-screen.tsx`, `pricing-screen.tsx`: `NO_VERSIONS` | The empty list a page uses while its versions are still being read. It refuses nobody | `N-03`, like the other empty lists |
+| `price-list.ts`: the mark "(Placeholder)" | Stands beside every price of the price page. Prices entered there are always saved as examples (OD-W9-19) | The protection `PR-11` |
+| `price-refusals.ts` | Tells the person that the live service does not accept an example price. The server's refusal is `PR-06` | The protection `PR-11` |
+
+No new number and no new gate; no price or threshold is set or approved. The same kinds of line of the support contact are in `PR-13`. The result again is 37 gates open, 0 unregistered, 0 stale, 0 disagreements.
+
+**CI (amends D-9, open point 1).** `scripts/release-gates/register-current.test.mjs` runs the existing check over this repository, in `pnpm workspace:test`. It fails on an unregistered line, a stale entry, a checklist row that disagrees, or an unsound register. Open gates do not fail it. The reason for the change: the register fell behind four times, found by hand each time. The cost: a pull request that adds or rewords such a line must update the register too.
+
+**Still true:** the search sees only the words and forms of section 5. The second acceptance criterion stays unticked for the lead to judge.

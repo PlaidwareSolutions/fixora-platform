@@ -176,8 +176,8 @@ const STATE_TEXT: Readonly<Record<MediaState, string>> = {
 const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   consent_required: 'Your consent is needed before this can be sent.',
   safety_denied: 'This case cannot take files.',
-  limit: 'This is over what the case can hold.',
-  not_editable: 'This case can no longer take files.',
+  limit: 'There is no room for this file.',
+  not_editable: 'Files can no longer be added here.',
   offline: 'You are offline. Press Resume when you are back online; nothing was lost.',
   unavailable: 'Fixora could not take this just now. Try again in a moment.',
   session: 'Your session ended. Sign in again, then try again.',
@@ -193,8 +193,8 @@ const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
 const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   empty: 'That file is empty.',
   type: 'That kind of file is not accepted.',
-  size: 'That file is larger than this case accepts.',
-  count: 'This case cannot take more files.',
+  size: 'That file is too large to add here.',
+  count: 'No more files can be added here.',
 };
 
 export function refusalText(refusal: Refusal): string {
@@ -420,7 +420,7 @@ export function CaptureView({
             </button>
           ) : null}
           {live ? (
-            <div data-testid="viewfinder">
+            <div className="viewfinder" data-testid="viewfinder">
               <video ref={videoRef} autoPlay muted playsInline aria-label="Camera view" />
               <p className="actions">
                 {device === 'recording' ? (

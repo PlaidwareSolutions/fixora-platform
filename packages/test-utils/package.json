@@ -25,6 +25,14 @@
       "types": "./dist/integration-worker.d.ts",
       "default": "./dist/integration-worker.js"
     },
+    "./stop-after-timeout": {
+      "types": "./dist/stop-after-timeout.d.ts",
+      "default": "./dist/stop-after-timeout.js"
+    },
+    "./leak-check": {
+      "types": "./dist/leak-check.d.ts",
+      "default": "./src/leak-check.ts"
+    },
     "./pins": {
       "types": "./dist/pins.d.ts",
       "default": "./dist/pins.js"

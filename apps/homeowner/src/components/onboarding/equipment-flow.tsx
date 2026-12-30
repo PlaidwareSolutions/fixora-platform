@@ -18,13 +18,14 @@ import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import { ROUTES } from '../../lib/routes';
 import { LabelPhoto } from '../label-photo/label-photo';
-import { ArchivedHome } from '../property-edit/edit-gate';
+import { ArchivedHome, ReadingAgain } from '../property-edit/edit-gate';
 import { StateView, type ViewState } from '../state-view';
 import {
   EquipmentStepView,
   type EquipmentValues,
   type UnfinishedItem,
 } from './equipment-step-view';
+import { TryAgain } from '../try-again';
 
 interface Notice {
   readonly state: ViewState;
@@ -44,9 +45,9 @@ export function EquipmentFlow() {
   // opened from a home that is already set up: no longer a step of adding it
   const later = query.get('back') === 'list';
   const propertyId = isUuid(raw) ? raw : undefined;
-  const { access, recheck } = usePropertyAccess(propertyId);
+  const { access, recheck, reread: readHomeAgain } = usePropertyAccess(propertyId);
   const alive = useAlive();
-  const commands = useCommandBook(recheck);
+  const commands = useCommandBook(readHomeAgain);
   const [values, setValues] = useState<EquipmentValues>({
     systemCategory: 'heating_cooling',
     systemId: '',
@@ -80,6 +81,10 @@ export function EquipmentFlow() {
     if (document.activeElement === document.body)
       document.getElementById('equipment-save')?.focus();
   }, [equipmentNotice, nothingTyped]);
+  useEffect(() => {
+    if (systemNotice === undefined) return;
+    if (document.activeElement === document.body) document.getElementById('system-save')?.focus();
+  }, [systemNotice]);
   // the label photo of one item: a new one after each item that was added
   const [round, setRound] = useState(0);
 
@@ -90,9 +95,7 @@ export function EquipmentFlow() {
     return (
       <section role="status" data-testid="access-pending">
         <p>Your home is saved. We are still finishing setting up access.</p>
-        <button className="secondary" type="button" onClick={recheck}>
-          Check again
-        </button>
+        <TryAgain inRegion onRetry={recheck} label="Check again" />
       </section>
     );
   if (access.phase === 'error')
@@ -300,6 +303,7 @@ export function EquipmentFlow() {
         ) : null}
         <StateView
           state={value.mismatch ? 'validation' : value.state}
+          change
           reference={value.reference}
           retryAfterMs={value.retryAfterMs}
           alwaysRetry
@@ -329,8 +333,18 @@ export function EquipmentFlow() {
         restarted.current = true;
         startAnother();
       }}
-      systemNotice={notice(systemNotice, () => void addSystem())}
-      equipmentNotice={notice(equipmentNotice, () => void addEquipment())}
+      systemNotice={
+        <>
+          <ReadingAgain on={commands.rereading === 'system'} />
+          {notice(systemNotice, () => void addSystem())}
+        </>
+      }
+      equipmentNotice={
+        <>
+          <ReadingAgain on={commands.rereading !== undefined && commands.rereading !== 'system'} />
+          {notice(equipmentNotice, () => void addEquipment())}
+        </>
+      }
       labelPhoto={
         <LabelPhoto
           key={round}

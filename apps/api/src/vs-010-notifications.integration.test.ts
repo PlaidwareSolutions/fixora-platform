@@ -54,6 +54,7 @@ import {
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-010 Part 1 (plan `docs/implementation/FIX-VS-010-plan.md`): the server-side proof that a
@@ -117,6 +118,12 @@ const PROOFS = {
   WORK_COMPLETED: {
     event: 'fixora.service_execution.work_completed',
     related: 'WORK_ORDER',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
+  REQUEST_CLOSED_BEFORE_WORK: {
+    event: 'fixora.marketplace_fulfillment.request_closed_before_work',
+    related: 'SERVICE_REQUEST',
     topic: 'service_updates',
     channels: ['IN_APP'],
   },
@@ -202,6 +209,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
   let owner: Actor & { userId: string };
   let other: Actor & { userId: string };
   let technician: Actor & { userId: string };
+  let technicianId = '';
   let opsAgent: Actor & { userId: string };
   let skillId = '';
   let companyA: Awaited<ReturnType<SupplyWorld['company']>>;
@@ -355,6 +363,15 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       throw new Error(`setContractorServiceZones answered ${String(set.status)}`);
   }
 
+  /** The technician's plumbing skill (fixture): without it no technician fits a request. */
+  const skill = (id: string, has: boolean) =>
+    sql(
+      has
+        ? 'INSERT INTO supply.technician_skills (technician_id, skill_id) VALUES ($1, $2)'
+        : 'DELETE FROM supply.technician_skills WHERE technician_id = $1 AND skill_id = $2',
+      [id, skillId],
+    );
+
   /** The technician through the real onboarding path to ACTIVE, with the skill and their availability. */
   async function onboardTechnician(): Promise<{ id: string; person: Person }> {
     const control = a().supply.control;
@@ -362,10 +379,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     const ref = await world.technicianAt(companyA, 'ACTIVE');
     control.requirements = 'real';
     if (ref.person === undefined) throw new Error('no technician person');
-    await sql('INSERT INTO supply.technician_skills (technician_id, skill_id) VALUES ($1, $2)', [
-      ref.id,
-      skillId,
-    ]);
+    await skill(ref.id, true);
     const slot = await world.get(companyA.admin, 'getTechnician', `/technicians/${ref.id}`);
     const set = await world.post(
       ref.person,
@@ -762,13 +776,14 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       `INSERT INTO supply.trades (trade_code) VALUES ('PLUMBING')
          ON CONFLICT (trade_code) DO UPDATE SET trade_code = EXCLUDED.trade_code RETURNING id`,
     );
-    const skill = await sql<{ id: string }>(
+    const added = await sql<{ id: string }>(
       `INSERT INTO supply.skills (trade_id, skill_code) VALUES ($1, 'PLUMBING_GENERAL') RETURNING id`,
       [trade[0]?.id ?? ''],
     );
-    skillId = skill[0]?.id ?? '';
+    skillId = added[0]?.id ?? '';
     companyA = await world.company();
     const tech = await onboardTechnician();
+    technicianId = tech.id;
     technician = {
       name: 'technician',
       principal: tech.person.principal,
@@ -840,28 +855,75 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       journeys++
     ];
     if (window === undefined) throw new Error('no offered block');
-    const booked = await step(
-      'homeowner books from the result',
-      owner,
-      'createServiceRequest',
-      'POST',
-      '/service-requests',
-      {
-        property_id: diagnosis.propertyId,
-        diagnostic_case_id: caseId,
-        trade_code: 'PLUMBING',
-        urgency: 'STANDARD',
-        availability_windows: [{ starts_at: window.starts_at, ends_at: window.ends_at }],
-      },
+    // the case is booked again while an earlier request is open: each booking names the earlier ones
+    const bookedRequests: string[] = [];
+    const book = async (stepName: string): Promise<string> => {
+      const booked = await step(
+        stepName,
+        owner,
+        'createServiceRequest',
+        'POST',
+        '/service-requests',
+        {
+          property_id: diagnosis.propertyId,
+          diagnostic_case_id: caseId,
+          trade_code: 'PLUMBING',
+          urgency: 'STANDARD',
+          availability_windows: [{ starts_at: window.starts_at, ends_at: window.ends_at }],
+          known_request_ids: bookedRequests,
+        },
+      );
+      ok(booked, 201);
+      const { id } = booked.data.request as { id: string };
+      bookedRequests.push(id);
+      return id;
+    };
+    // G-FUL-002-1 (Q7a): a first request that finds nobody, so it waits for a person
+    await skill(technicianId, false);
+    const waitingId = await book('homeowner books while no technician has the skill');
+    await kick([SEND_JOB, RETRY_JOB, 'fulfillment-match-service-request']);
+    const waiting = async () =>
+      (
+        await sql<{ state: string; version: number }>(
+          'SELECT state, version::int AS version FROM fulfillment.service_requests WHERE id = $1',
+          [waitingId],
+        )
+      )[0];
+    await until(
+      'the request to wait for a person',
+      async () => (await waiting())?.state === 'MANUAL_DISPATCH',
     );
-    ok(booked, 201);
-    const requestId = (booked.data.request as { id: string }).id;
+    await skill(technicianId, true);
+    const requestId = await book('homeowner books from the result');
     await kick([SEND_JOB, RETRY_JOB, 'fulfillment-match-service-request']);
     // that run may have sent the first result's notice: a further result stands for its type
     if (unsent) {
       const later = await anotherResult('reviewer concludes a further case');
       made.set('DIAGNOSTIC_RESULT_READY', { eventId: later.eventId, recordId: later.caseId });
     }
+    // after that run: the homeowner asks staff to close the first request, and its notice is unsent
+    const closer: Actor = { name: 'staff', principal: staff.principal };
+    ok(
+      await step(
+        'staff record that the homeowner asked to close',
+        closer,
+        'recordHomeownerContact',
+        'POST',
+        `/manage/service-requests/${waitingId}/homeowner-contacts`,
+        { channel: 'PHONE', outcome: 'ASKED_TO_CLOSE' },
+      ),
+    );
+    ok(
+      await step(
+        'staff close the request before any work',
+        closer,
+        'closeServiceRequestBeforeWork',
+        'POST',
+        `/manage/service-requests/${waitingId}/close-before-work`,
+        { expected_version: (await waiting())?.version, reason_code: 'HOMEOWNER_ASKED' },
+      ),
+    );
+    await record('REQUEST_CLOSED_BEFORE_WORK', 'service_request_id', waitingId);
     await until(
       'the worker to offer the job',
       async () =>
@@ -899,6 +961,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
     await record('APPOINTMENT_SCHEDULED', 'appointment_id', appointmentId);
+    await visitDayHasCome(sql, appointmentId);
     ok(
       await step(
         'technician marks en route',
@@ -1138,6 +1201,11 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       );
       expect([type, row?.actor_type, row?.actor_id]).toEqual([type, 'user', technician.userId]);
     }
+    const [closed] = await sql<{ actor_type: string; actor_id: string }>(
+      'SELECT actor_type, actor_id::text FROM platform.outbox_events WHERE id = $1',
+      [produced(made, 'REQUEST_CLOSED_BEFORE_WORK').eventId],
+    );
+    expect(closed).toEqual({ actor_type: 'user', actor_id: staff.userId });
     // nobody else was told: not the other homeowner, not the technician, nothing on EMAIL
     expect(await noticesOf(other.userId)).toEqual([]);
     expect(await noticesOf(technician.userId)).toEqual([]);
@@ -1407,6 +1475,9 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       TECHNICIAN_ASSIGNED: [
         'SELECT to_jsonb(t) FROM fulfillment.service_requests t WHERE id = $1',
         'SELECT to_jsonb(t) FROM fulfillment.assignments t WHERE service_request_id = $1 ORDER BY id',
+      ],
+      REQUEST_CLOSED_BEFORE_WORK: [
+        'SELECT to_jsonb(t) FROM fulfillment.service_requests t WHERE id = $1',
       ],
       APPOINTMENT_SCHEDULED: ['SELECT to_jsonb(t) FROM fulfillment.appointments t WHERE id = $1'],
       SCOPE_CHANGE_REQUESTED: [

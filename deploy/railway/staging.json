@@ -128,6 +128,7 @@
         "PUBLIC_API_BASE_URL": "https://fixora-staging-api.nawazcoded.me",
         "PUBLIC_AUTH_PROVIDER": "stytch",
         "PUBLIC_STORAGE_ORIGIN": "https://db356ac44b40bc2b194b6838d03eb84b.r2.cloudflarestorage.com",
+        "PUBLIC_LABEL_PHOTO": "off",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
       },
@@ -482,6 +483,7 @@
         "ORGANIZATION_INVITATION_EXPIRY_RUN_BOUND_MS": "300000",
         "SUPPLY_EXPIRY_WARNING_WINDOW_DAYS": "30",
         "FULFILLMENT_MATCHING_ENABLED": "false",
+        "ACCOUNT_ERASURE_DECISIONS_ENABLED": "false",
         "EMAIL_PROVIDER": "none",
         "PAYMENT_PROVIDER": "unselected",
         "INTEGRATION_SCRIPTED_PARTNER": "off",

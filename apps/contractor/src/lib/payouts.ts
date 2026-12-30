@@ -4,13 +4,13 @@ import { readAtText } from './job-report';
 
 /**
  * The company's payout report (FIX-CON-010 plan D-6 to D-12; OD-W6-20 option A). Pure: it reads the
- * server's answer to `listContractorPayouts`, maps each payout state to words, decides what is
+ * server's answer to `listContractorPayoutsV2`, maps each payout state to words, decides what is
  * current and builds the CSV file. It computes no payout truth: no total, sum, fee or share, and no
  * figure the server did not send (Contractor App Specification section 7, journey 5: Commerce
  * remains financial truth). Nothing is ever written to the device: the last good answer lives in the
  * screen's memory only (D-11).
  */
-export const PAYOUTS_OPERATIONS = Object.freeze(['listContractorPayouts'] as const);
+export const PAYOUTS_OPERATIONS = Object.freeze(['listContractorPayoutsV2'] as const);
 
 /** The words for each payout state Commerce records (D-10); no time is promised (OD-W6-07 A). */
 export const PAYOUT_STATUS_WORDS = Object.freeze({
@@ -57,6 +57,12 @@ export function amountText(wire: unknown): string | undefined {
   return places === 0 ? whole : `${whole}.${digits.slice(digits.length - places)}`;
 }
 
+/** An amount as this app shows it: "$1,250.00", and with its code in any other currency. The file keeps the bare text. */
+export const moneyInWords = (amount: string, currency: string): string => {
+  const grouped = amount.replace(/\B(?=(?:\d{3})+(?:\.|$))/g, ',');
+  return currency === 'USD' ? `$${grouped}` : `${grouped} ${currency}`;
+};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -76,7 +82,10 @@ export interface PayoutRow {
   readonly recordedText: string;
 }
 
-/** FIX-COM-005 box 4: what Fixora decided about a job of the company that ended unfinished. Never a payout. */
+/**
+ * FIX-COM-005 box 4: what Fixora decided about a job of the company that ended unfinished. Never a payout, and
+ * never what the homeowner was charged or got back (OD-W6-20 option A).
+ */
 export const UNFINISHED_JOB_WORDS = Object.freeze({
   NOTHING_CHARGED: 'Nothing was charged to the homeowner',
   BEING_CHARGED: 'The homeowner is being charged',
@@ -88,9 +97,6 @@ type UnfinishedOutcome = keyof typeof UNFINISHED_JOB_WORDS;
 export interface UnfinishedJobRow {
   readonly workOrderId: string;
   readonly outcome: UnfinishedOutcome;
-  /** The exact decimal text of what the homeowner is charged; undefined when nothing is, or it is checked. */
-  readonly amount: string | undefined;
-  readonly currency: string | undefined;
   readonly decidedAt: string;
   readonly decidedText: string;
 }
@@ -108,23 +114,38 @@ function readUnfinishedJobs(list: unknown): readonly UnfinishedJobRow[] | undefi
       return undefined;
     }
     const decidedText = readAtText(item.decided_at);
-    const amount = amountText(item.amount);
-    // an amount stands beside a charge, and only there
-    if (decidedText === undefined || (amount === undefined) !== (item.amount === null)) {
-      return undefined;
-    }
-    const none = outcome === 'NOTHING_CHARGED' || outcome === 'BEING_CHECKED';
-    if (none !== (amount === undefined)) return undefined;
+    if (decidedText === undefined) return undefined;
     rows.push(
       Object.freeze({
         workOrderId,
         outcome: outcome as UnfinishedOutcome,
-        amount,
-        currency: amount === undefined ? undefined : (item.amount as { currency: string }).currency,
         decidedAt: item.decided_at as string,
         decidedText,
       }),
     );
+  }
+  return Object.freeze(rows);
+}
+
+/** G-COM-005-16: the company's pay for a job waits for a person at Fixora. No amount and no reason is sent. */
+export interface PayWaitingRow {
+  readonly workOrderId: string;
+  readonly since: string;
+  readonly sinceText: string;
+}
+
+/** The rows, or undefined when any of them is out of contract. Absent: an API older than this app. */
+function readPayWaiting(list: unknown): readonly PayWaitingRow[] | undefined {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return undefined;
+  const rows: PayWaitingRow[] = [];
+  for (const item of list as unknown[]) {
+    if (!isRecord(item)) return undefined;
+    const { work_order_id: workOrderId, since } = item;
+    const sinceText = readAtText(since);
+    if (typeof workOrderId !== 'string' || !UUID.test(workOrderId)) return undefined;
+    if (sinceText === undefined) return undefined;
+    rows.push(Object.freeze({ workOrderId, since: since as string, sinceText }));
   }
   return Object.freeze(rows);
 }
@@ -136,6 +157,7 @@ export interface PayoutReport {
   readonly hasMore: boolean;
   readonly rows: readonly PayoutRow[];
   readonly unfinishedJobs: readonly UnfinishedJobRow[];
+  readonly payWaiting: readonly PayWaitingRow[];
 }
 
 /**
@@ -150,7 +172,8 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
   if (asOfText === undefined || typeof data.has_more !== 'boolean') return undefined;
   if (!Array.isArray(data.payouts)) return undefined;
   const unfinishedJobs = readUnfinishedJobs(data.unfinished_jobs);
-  if (unfinishedJobs === undefined) return undefined;
+  const payWaiting = readPayWaiting(data.pay_waiting);
+  if (unfinishedJobs === undefined || payWaiting === undefined) return undefined;
   const rows: PayoutRow[] = [];
   for (const item of data.payouts as unknown[]) {
     if (!isRecord(item)) return undefined;
@@ -186,6 +209,7 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
     hasMore: data.has_more,
     rows: Object.freeze(rows),
     unfinishedJobs,
+    payWaiting,
   });
 }
 

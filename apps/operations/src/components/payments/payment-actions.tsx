@@ -6,16 +6,17 @@ import { askInWords } from '../../lib/payments/ask-words';
 import { latestHold } from '../../lib/payments/charge-again';
 import {
   COMMAND_LABEL,
-  DISPUTE_CLOSE_EFFECT,
+  disputeCloseEffect,
   beforeClosing,
-  itemKind,
+  itemText,
 } from '../../lib/payments/labels';
 import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
+import { newHoldItem } from '../../lib/payments/new-hold';
 import {
   type CallAction,
-  type ProviderRequest,
   type PaymentItem,
-  isAboutPayout,
+  type ProviderRequest,
+  kindOf,
 } from '../../lib/payments/offer';
 import {
   type Asker,
@@ -26,9 +27,9 @@ import {
   reconcilePayment,
   refundPayment,
 } from '../../lib/payments/payment-api';
-import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
+import { customerRecordItem } from '../../lib/payments/lost-records';
 import { readInWords } from '../../lib/payments/read-offer';
-import { alreadyListed } from '../../lib/payments/refund-offer';
+import { alreadyListed, refundItemText, settleFirst } from '../../lib/payments/refund-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
@@ -145,6 +146,10 @@ export function RefundForm({ context, payment, asker }: FormProps & { readonly a
   const { reason, typed, setTyped, forget } = useRefundDraft(payment.id);
   const amount = readTypedAmount(typed, payment.currency);
   const shown = amount === undefined ? undefined : formatAmount(amount);
+  const first = settleFirst(payment);
+  if (first !== undefined) {
+    return <p data-testid="payment-refund-waits">A new refund cannot be asked for yet. {first}</p>;
+  }
   return (
     <PaymentCommand
       context={context}
@@ -187,8 +192,8 @@ export function RefundForm({ context, payment, asker }: FormProps & { readonly a
 
 /** What the provider answered, for the statement of a confirmation; undefined when it is unreadable. */
 function answerInWords(intent: ProviderRequest): string | undefined {
-  const { provider_answer: answer, command } = intent;
-  const asked = `the request to ${COMMAND_LABEL[command]} ${amountText(intent.amount)}`;
+  const { provider_answer: answer } = intent;
+  const asked = `the request to ${COMMAND_LABEL[kindOf(intent)]} ${amountText(intent.amount)}`;
   if (answer.status === 'DECLINED') return `The provider DECLINED ${asked}.`;
   if (answer.status !== 'CONFIRMED') return undefined;
   if (answer.amount === null) return `The provider confirmed ${asked}, and stated no amount.`;
@@ -207,7 +212,7 @@ export function CallForm({
   const id = `${action}-${intent.operation_id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
-  const asked = `${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}`;
+  const asked = `${COMMAND_LABEL[kindOf(intent)]} ${amountText(intent.amount)}`;
   const found = answerInWords(intent);
   const read = readInWords(intent);
   const confirm = action === 'confirm';
@@ -234,7 +239,7 @@ export function CallForm({
           payment.id,
           payment.version,
           intent.operation_id,
-          confirm ? 'CONFIRM' : 'READ',
+          confirm ? 'CONFIRM' : ask.action,
           reason.toSend,
         )
       }
@@ -267,17 +272,17 @@ export function CloseItemForm({
   const id = `close-${item.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
-  const aboutPayout = isAboutPayout(payment, item);
-  const lost = isLostCustomerRecord(item);
-  const text = lost ? CUSTOMER_ITEM : itemKind(item.kind, aboutPayout);
-  const before = lost ? text.before : beforeClosing(item, aboutPayout);
+  const special =
+    customerRecordItem(item) ?? refundItemText(payment, item) ?? newHoldItem(payment, item);
+  const text = special ?? itemText(payment, item);
+  const before = special?.before ?? beforeClosing(item, false, text);
   return (
     <PaymentCommand
       context={context}
       id={id}
       reportAs="close_item"
       title={`Close the item: ${text.label}`}
-      statement={`${before} ${text.dispute ? `${DISPUTE_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      statement={`${before} ${text.dispute ? `${disputeCloseEffect(payment)} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => closeItem(context.deps, payment.id, item.id, item.version, reason.toSend)}
       onOk={() => {

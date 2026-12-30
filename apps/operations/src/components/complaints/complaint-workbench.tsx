@@ -15,13 +15,15 @@ import {
 import { COMPLAINT_STEP_KEY, complaintOffer } from '../../lib/complaints/offer';
 import { useComplaint } from '../../lib/complaints/use-complaint-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { complaintCategory } from '../../lib/risk-lists';
 import { ClaimCommand, type ClaimContext } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { shortRef } from '../review/labels';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
-import { Coded, Done, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { DoneHere, type DoneMessage, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * One complaint's workbench (FIX-OPSW-009 Part 2 D-15, D-16): the Trust & Risk record and the one
@@ -31,7 +33,7 @@ import { PageHead, RefreshButton } from '../page-head';
  */
 
 const NO_EFFECT =
-  'Nothing else changes: no finding, outcome, block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule).';
+  'Nothing else changes: no finding, outcome, block, suspension, eligibility effect, payout hold or notification follows.';
 
 export const COMPLAINT_STEP_STATEMENT: Readonly<Record<ComplaintStep, string>> = Object.freeze({
   triage: `This records that the complaint is triaged. ${NO_EFFECT}`,
@@ -81,10 +83,7 @@ export function ComplaintBody({
                 {COMPLAINT_STATUS[complaint.status]}
               </Fact>
               <Fact label="About">{SUBJECT_KIND[complaint.subject_kind]}</Fact>
-              <Fact label="Category">
-                <Coded code={complaint.category_code} />
-                <span className="row-note">category list {complaint.policy_version}</span>
-              </Fact>
+              <Fact label="Category">{complaintCategory(complaint.category_code)}</Fact>
               <Fact label="Opened">
                 <When iso={complaint.opened_at} />
               </Fact>
@@ -99,9 +98,18 @@ export function ComplaintBody({
               </Fact>
             </dl>
             <p className="hint">
-              A complaint holds no text, severity or party: only what it is about and its category.
-              Nothing follows from it on this screen (the placeholder rule).
+              Fixora keeps only what a complaint is about and its category. What the customer wrote
+              is not here, and nothing else changes when you move it to its next step.
             </p>
+            <details className="support">
+              <summary>Details for support</summary>
+              <dl className="facts">
+                <Fact label="Category code">
+                  <code>{complaint.category_code}</code>
+                </Fact>
+                <Fact label="Category list">{complaint.policy_version}</Fact>
+              </dl>
+            </details>
           </section>
         </div>
         <div className="bench-main">
@@ -146,9 +154,9 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
   const deps = useClaimDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<ClaimRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/complaints' });
@@ -156,11 +164,8 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (readRefusal?.effect === 'second_factor' ? readRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(readRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   const context: ClaimContext | undefined =
     deps === undefined
@@ -169,11 +174,11 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
           deps,
           scope: complaintScope(complaintId),
           onDone: (message) => {
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefetch: refresh,
-          onBlock: setBlocked,
+          onBlock: code.onBlock,
           onNotice: (refusal) => {
             if (refusal !== undefined) setDone(undefined);
             setNotice(refusal);
@@ -203,19 +208,28 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
           Actions are switched off; the complaint is read again when you are back online.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
           That is not a complaint reference.
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the complaint.</Loading> : null}
-      {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ClaimNotice refusal={state.stale} />
+        <ClaimNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
-        <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+        <ShellContext.Provider
+          value={{
+            ...shell,
+            staleLists: actionsOff,
+            readFailed: state.stale !== undefined,
+            readingAgain: busy,
+          }}
+        >
           <ComplaintBody complaint={state.data} context={context} notice={notice} />
         </ShellContext.Provider>
       ) : null}

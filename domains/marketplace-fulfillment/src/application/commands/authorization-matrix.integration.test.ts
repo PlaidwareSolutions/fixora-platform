@@ -197,7 +197,8 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
             reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
           }),
         ),
-      expect: USERS_AND_MATCHING,
+      // G-FUL-002-2: it withdraws the offers of the person's own job
+      expect: { ...USERS_AND_MATCHING, requester: NOT_PERMITTED },
       otherwise: 'TypeError',
     },
     {
@@ -313,9 +314,38 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       // a user is the actor of the audited script; the route's staff key is the HTTP matrix's. The
       // command's own rule: nobody dispatches themself (OD-SEC-H-S1-01)
       expect: {
-        requester: 'ok',
+        requester: NOT_PERMITTED,
         otherHomeowner: 'ok',
         otherTech: 'ok',
+        noRowUser: 'ok',
+        staff: 'ok',
+        offeredTech: NOT_PERMITTED,
+      },
+      otherwise: 'TypeError',
+    },
+    {
+      // G-FUL-002-2: a member of the technician's company, with or without a technician row, is not independent
+      command: 'assignTechnician (a technician of the same company)',
+      make: async () => {
+        const ctx = await manual();
+        const company = world.companyOf(ctx.offeredTech.technicianId);
+        world.parties.companyOf.set(ctx.otherTech.technicianId, company);
+        world.parties.companiesOf.set(ctx.requester, [company]);
+        return ctx;
+      },
+      run: (ctx, actor) =>
+        inTx((tx) =>
+          app.commands.assignTechnician(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            assigneeTechnicianId: ctx.offeredTech.technicianId,
+          }),
+        ),
+      expect: {
+        requester: NOT_PERMITTED,
+        otherHomeowner: 'ok',
+        otherTech: NOT_PERMITTED,
         noRowUser: 'ok',
         staff: 'ok',
         offeredTech: NOT_PERMITTED,
@@ -339,7 +369,56 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
           }),
         );
       },
-      expect: ALL_USERS,
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED, offeredTech: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
+      // G-FUL-002-1, Q7a: the same rule for a note about a try to reach the homeowner
+      command: 'recordHomeownerContact',
+      make: manual,
+      run: (ctx, actor) =>
+        inTx((tx) =>
+          app.commands.recordHomeownerContact(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            channel: 'PHONE',
+            outcome: 'NOT_REACHED',
+          }),
+        ),
+      // no technician was ever on this job, so an offered one has no tie; the requester has
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
+      command: 'closeServiceRequestBeforeWork',
+      make: async () => {
+        const ctx = await manual();
+        await inTx((tx) =>
+          app.commands.recordHomeownerContact(tx, {
+            actor: user(randomUUID()),
+            operationId: op(),
+            requestId: ctx.requestId,
+            channel: 'PHONE',
+            outcome: 'ASKED_TO_CLOSE',
+          }),
+        );
+        return ctx;
+      },
+      run: async (ctx, actor) => {
+        const version = (await world.loadRequest(ctx.requestId)).version;
+        return inTx((tx) =>
+          app.commands.closeServiceRequestBeforeWork(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            expectedVersion: version,
+            reasonCode: 'HOMEOWNER_ASKED',
+            readWork: () => Promise.resolve([]),
+          }),
+        );
+      },
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED },
       otherwise: 'TypeError',
     },
     {

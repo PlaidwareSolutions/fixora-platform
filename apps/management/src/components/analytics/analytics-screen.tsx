@@ -4,7 +4,7 @@ import type {
   AnalyticsCatalogProjection,
   AnalyticsDashboardProjectionResponse,
 } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -82,7 +82,9 @@ function Counts({
         </div>
         <div>
           <dt>Since</dt>
-          <dd>{at(changed)}</dd>
+          <dd>
+            <When iso={changed} />
+          </dd>
         </div>
       </dl>
       {cleared ? (
@@ -238,7 +240,12 @@ export function AnalyticsScreen() {
           )
         }
       />
-      {outcome === undefined ? null : <AnalyticsOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <AnalyticsOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the analytics.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice

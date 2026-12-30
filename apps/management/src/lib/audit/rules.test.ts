@@ -1,3 +1,4 @@
+import { instantOfLocal } from '@fixora/staff-shell';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,7 +7,8 @@ import {
   actorLink,
   filterOf,
   filterProblems,
-  instantOf,
+  NO_FILTER,
+  isUnfiltered,
   recordLink,
   recordedParts,
 } from './rules';
@@ -65,10 +67,10 @@ describe('the filter (D-2)', () => {
       filterProblems(draft({ fromLocal: '2026-11-01T00:00', beforeLocal: '2026-11-01T00:00' })),
     ).toHaveProperty('beforeLocal');
     expect(filterOf(draft({ actorId: 'x' }))).toBeUndefined();
-    expect(instantOf('not a time')).toBeUndefined();
-    expect(instantOf('2026-02-30T10:00')).toBeUndefined();
-    expect(instantOf('2026-01-01T24:00')).toBeUndefined();
-    expect(instantOf('2028-02-29T10:00')).toBe(new Date('2028-02-29T10:00').toISOString());
+    expect(instantOfLocal('not a time')).toBeUndefined();
+    expect(instantOfLocal('2026-02-30T10:00')).toBeUndefined();
+    expect(instantOfLocal('2026-01-01T24:00')).toBeUndefined();
+    expect(instantOfLocal('2028-02-29T10:00')).toBe(new Date('2028-02-29T10:00').toISOString());
   });
 
   it('offers every area the requirement names, and "every area" first', () => {
@@ -112,5 +114,19 @@ describe('what an entry recorded (D-4)', () => {
       recordedParts(event({ reason_recorded: true, before_recorded: true, after_recorded: true })),
     ).toEqual(['a reason', 'the state before', 'the state after']);
     expect(recordedParts(event({ after_recorded: true }))).toEqual(['the state after']);
+  });
+});
+
+describe('whether anything is filtered', () => {
+  it('compares the four fields, so a form sent empty is no filter', () => {
+    expect(isUnfiltered(NO_FILTER)).toBe(true);
+    expect(isUnfiltered({ ...NO_FILTER })).toBe(true);
+    for (const change of [
+      { area: 'market' as const },
+      { actorId: ID },
+      { from: '2026-01-01T00:00:00.000Z' },
+      { before: '2026-01-01T00:00:00.000Z' },
+    ])
+      expect(isUnfiltered({ ...NO_FILTER, ...change })).toBe(false);
   });
 });

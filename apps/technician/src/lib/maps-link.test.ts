@@ -10,8 +10,11 @@ describe('the maps hand-off link (FIX-TECH-005, OD-W4-06)', () => {
       `${PREFIX}12%20Elm%20St%2C%20Richmond%20TX%2077406`,
     );
   });
+  it('is there for the longest address the contract allows', () => {
+    expect(mapsLinkFor('x'.repeat(640))).toBe(`${PREFIX}${'x'.repeat(640)}`);
+  });
   it('is nothing when there is no usable address', () => {
-    for (const none of [undefined, '', '   ', 'x'.repeat(301)]) {
+    for (const none of [undefined, '', '   ', 'x'.repeat(641)]) {
       expect(mapsLinkFor(none), String(none)).toBeUndefined();
     }
   });

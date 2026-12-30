@@ -25,7 +25,10 @@ export {
   refusedWith,
   repeatable,
   withEarlier,
+  type ReadSince,
+  withReadAgain,
 } from './repeatable.js';
+export { type ScreenReads, useReadSince } from './read-since.js';
 export { createNoticeStore } from './notices.js';
 export type { NoticeName, NoticeStore } from './notices.js';
 export { consoleSink, createReporter, silentSink } from './reporting.js';
@@ -50,4 +53,30 @@ export { AccessGate, GateView } from './access-gate.js';
 export { SecondFactor } from './second-factor.js';
 export { SignInForm } from './sign-in-form.js';
 export { SignOutButton } from './sign-out-button.js';
+export { PageTitle } from './page-title.js';
+export { AboutThisApp } from './about-app.js';
+export {
+  SKIPPED_TIME,
+  TwiceNote,
+  When,
+  clockText,
+  dayText,
+  instantOfLocal,
+  localTimeProblem,
+  ownZone,
+  twiceText,
+  type WhenOptions,
+  utcText,
+  whenText,
+} from './when.js';
 export { StateView } from './state-view.js';
+export { useAnnounced, useGiven } from './use-announced.js';
+export {
+  focusIsOwed,
+  nothingFocused,
+  personInField,
+  takeFocus,
+  useConfirmFocus,
+  useFieldInPlace,
+  useFocusIsOwed,
+} from './use-confirm-focus.js';

@@ -86,3 +86,16 @@ If the answer to question 2 is "staff press a button", RH-3 changes to a staff c
 - **RH-1, a job taken back only moments ago** counts as still running. A technician's "start" that began before may be saved after it. Fixora frees the hold only when ten minutes have passed since the assignment ended: the platform's longest lease of a running request (`MAX_LEASE_MS`), and the API's own request limit may be half of that at most. A cancelled work order needs no wait, because a start is refused under its lock.
 - **RH-4, no time limit for sending a release again.** A release that did not reach the provider may be sent again at any time under its operation id, unlike a raise, a charge or a refund (G-COM-005-25). Asked twice it moves no money, and the provider answers that the hold is gone.
 - **Not decided:** a fee, a part payment, and who frees or earns the rest of a hold once work was started.
+
+## Amendment 2026-12-29: a new hold takes the place of the old one (G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer.
+
+**Example.** Dana's card holds $125.00. She approves extra work, and the new total is $185.50. The account cannot raise a hold (ADR-0021, amendment of the same date). Until now the job could then not be paid at all.
+
+- **RH-11, the new hold first.** Fixora asks for a second hold for the full new total. Only when it is confirmed is the old one freed. So the work that was approved is covered at every moment. For a short time the bank may show both holds, and the homeowner reads that before they ask.
+- **RH-12, the old hold is freed whole, once for each hold.** The order to free it is recorded in the same transaction as the new hold, and sent afterwards. The payment does not move: it stays `AUTHORIZED` on its new hold. RH-4 ("one release for each payment") goes on for the release of a job that ended.
+- **RH-13, a release that fails or is unclear** reaches a person and blocks nothing else. The bank lets the old hold go after 7 days at the latest.
+- **RH-14, only one of them is ever charged:** the newest. Nothing charges a hold that was replaced. When anything says that a replaced hold was charged, the new one is not charged and a person decides. **How it ends:** one staff member asks the provider about that hold, another confirms what it shows. Charged: the charge is recorded and every other hold is freed. Not charged: the report is set aside for that hold only. A new hold made for another amount than asked is never charged; once the provider shows it gone, the request ends and the earlier hold goes on. Settling one hold never closes an item that is only about another one, such as an earlier hold that could not be freed.
+- **RH-15, the job ends while both stand.** The old hold is freed in any case. The new one follows RH-1: freed, or kept for a person once work was started.
+- **Rejected:** freeing the old hold first (nothing would be held in between, and the new one can be declined); a second payment for the job (two payments could be charged); holding only the difference (two charges for one job).

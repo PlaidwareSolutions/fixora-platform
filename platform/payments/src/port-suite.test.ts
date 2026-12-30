@@ -8,6 +8,7 @@ import {
   type PortSuiteHost,
   type PortUnderTest,
   PORT_SUITE_AMOUNTS,
+  PORT_SUITE_OPERATION_ID,
   PORT_SUITE_OTHER_AMOUNT,
   createScriptedPaymentProvider,
   paymentPortSuite,
@@ -41,6 +42,36 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
         disputes: listed(references.dispute).map(({ reference }, n) => ({
           providerReference: reference,
           standing: n === 0 ? 'WON' : 'OPEN',
+          amount: PORT_SUITE_AMOUNTS.refund,
+        })),
+      };
+    case 'listRefunds':
+      return {
+        complete: true,
+        refunds: listed(references.refund).map(({ reference }, n) => ({
+          providerReference: reference,
+          status: n === 0 ? 'SUCCEEDED' : 'PENDING',
+          amount: PORT_SUITE_AMOUNTS.refund,
+        })),
+      };
+    case 'listPayouts':
+      return {
+        complete: true,
+        payouts: listed(references.payout).map(({ reference }, n) => ({
+          providerReference: reference,
+          status: n === 0 ? 'SUCCEEDED' : 'PENDING',
+          amount: PORT_SUITE_AMOUNTS.createPayout,
+          occurredAt,
+          operationId: n === 0 ? PORT_SUITE_OPERATION_ID : null,
+        })),
+      };
+    case 'listHolds':
+      return {
+        complete: true,
+        holds: listed(references.authorization).map(({ reference }, n) => ({
+          providerReference: reference,
+          operationId: null,
+          gone: n === 0,
         })),
       };
     case 'findCustomerReferences':
@@ -90,6 +121,7 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
 const ACTED: Partial<Record<PortMethod, keyof typeof references>> = {
   authorize: 'authorization',
   adjustAuthorization: 'authorization',
+  replaceAuthorization: 'replacement',
   capture: 'capture',
   refund: 'refund',
   getPaymentStatus: 'capture',
@@ -102,6 +134,7 @@ const references = {
   customer: 'cus_1',
   paymentMethod: 'pm_1',
   authorization: 'pi_1',
+  replacement: 'pi_2',
   capture: 'ch_1',
   refund: 're_1',
   payout: 'po_1',
@@ -142,6 +175,11 @@ describe('the suite finds what it is for', () => {
   const gatewayWith = (extra: object) => (ports: PortUnderTest) => ({
     ...ports,
     gateway: { ...ports.gateway, ...extra },
+  });
+
+  const payoutsWith = (extra: object) => (ports: PortUnderTest) => ({
+    ...ports,
+    payouts: { ...ports.payouts, ...extra },
   });
 
   test('nothing changed: nothing fails', async () => {
@@ -226,6 +264,7 @@ describe('the suite finds what it is for', () => {
       [
         'authorize',
         'adjustAuthorization',
+        'replaceAuthorization',
         'releaseAuthorization',
         'capture',
         'refund',
@@ -266,13 +305,69 @@ describe('the suite finds what it is for', () => {
   });
 
   test('a list of disputes that leaves an open one out, or shows it as won', async () => {
-    const won = { providerReference: references.dispute, standing: 'WON' };
+    const won = {
+      providerReference: references.dispute,
+      standing: 'WON',
+      amount: PORT_SUITE_AMOUNTS.refund,
+    };
     const answers = (...disputes: unknown[]) =>
       gatewayWith({ listDisputes: () => Promise.resolve({ complete: true, disputes }) });
     expect(await failing(answers(won))).toContain('listDisputes: SEVERAL');
     expect(await failing(answers(won, { ...won, providerReference: 'dp_2' }))).toContain(
       'listDisputes: SEVERAL',
     );
+  });
+
+  test('a list of refunds that leaves a pending one out, or shows it as declined', async () => {
+    const amount = PORT_SUITE_AMOUNTS.refund;
+    const paid = { providerReference: references.refund, status: 'SUCCEEDED', amount };
+    const answers = (...refunds: unknown[]) =>
+      gatewayWith({ listRefunds: () => Promise.resolve({ complete: true, refunds }) });
+    expect(await failing(answers(paid))).toContain('listRefunds: SEVERAL');
+    expect(
+      await failing(answers(paid, { ...paid, providerReference: 're_2', status: 'DECLINED' })),
+    ).toContain('listRefunds: SEVERAL');
+  });
+
+  test('a list of payouts that leaves a pending one out, or does not say whose request a payout names', async () => {
+    const paid = {
+      providerReference: references.payout,
+      status: 'SUCCEEDED',
+      amount: PORT_SUITE_AMOUNTS.createPayout,
+      occurredAt,
+      operationId: PORT_SUITE_OPERATION_ID,
+    };
+    const answers = (...payouts: unknown[]) =>
+      payoutsWith({ listPayouts: () => Promise.resolve({ complete: true, payouts }) });
+    expect(await failing(answers(paid))).toContain('listPayouts: SEVERAL');
+    expect(await failing(answers({ ...paid, operationId: null }))).toContain('listPayouts: FOUND');
+  });
+
+  test('a list of holds that leaves a standing one out, or shows it as gone', async () => {
+    const gone = { providerReference: references.authorization, operationId: null, gone: true };
+    const answers = (...holds: unknown[]) =>
+      gatewayWith({ listHolds: () => Promise.resolve({ complete: true, holds }) });
+    expect(await failing(answers(gone))).toContain('listHolds: SEVERAL');
+    expect(await failing(answers(gone, { ...gone, providerReference: 'pi_2' }))).toContain(
+      'listHolds: SEVERAL',
+    );
+  });
+
+  test('refunds in another order pass; the statuses of two refunds exchanged do not', async () => {
+    const amount = PORT_SUITE_AMOUNTS.refund;
+    const list = (first: string, second: string) =>
+      gatewayWith({
+        listRefunds: () =>
+          Promise.resolve({
+            complete: true,
+            refunds: [
+              { providerReference: 're_2', status: second, amount },
+              { providerReference: references.refund, status: first, amount },
+            ],
+          }),
+      });
+    expect(await failing(list('SUCCEEDED', 'PENDING'))).not.toContain('listRefunds: SEVERAL');
+    expect(await failing(list('PENDING', 'SUCCEEDED'))).toContain('listRefunds: SEVERAL');
   });
 
   test('a search that names one of two records, or a record of another call', async () => {

@@ -80,6 +80,43 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     expect(ps.violations).toEqual([]);
   });
 
+  test('the list names the versions activated and never says that one applies now: one has ended, one starts later', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    const v1 = ps.policy(VETO)?.versions[0];
+    if (v1 === undefined) throw new Error('fixture');
+    v1.effective_to = '2026-11-21T10:00:00.000Z';
+    ps.policy(FLAGS)?.versions.push({
+      ...v1,
+      policy_version_id: '60000000-0000-4000-8000-000000000060',
+      policy_version: 'v7',
+      effective_from: '2099-01-01T00:00:00.000Z',
+      effective_to: null,
+    });
+    const stubs = await stub(page, POLICY_ADMIN_ME);
+    stubs.handler = ps.handler;
+    await page.goto('/manage/policies');
+    await signInWithEmailCode(page);
+    for (const chip of [page.getByText('Activated: v1'), page.getByText('Activated: v7')]) {
+      await expect(chip).toBeVisible();
+      // the look of "in force" belongs to a version that is
+      await expect(chip).not.toHaveAttribute('data-tone');
+    }
+    // two: how many, in the same plain look
+    ps.policy(VETO)?.versions.push({
+      ...v1,
+      policy_version_id: '60000000-0000-4000-8000-000000000061',
+      policy_version: 'v2',
+      effective_from: v1.effective_to,
+      effective_to: null,
+    });
+    await page.reload();
+    const both = page.getByText('2 versions activated');
+    await expect(both).toBeVisible();
+    await expect(both).not.toHaveAttribute('data-tone');
+  });
+
   test("a policy's versions with state, scope and window; values on request; nothing editable (AC-2); axe", async ({
     page,
   }) => {
@@ -89,7 +126,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const row = page.locator('[data-version="v1"]');
     await expect(row.getByTestId('version-state')).toHaveText('Active');
     await expect(row).toContainText('Global (everywhere)');
-    await expect(row).toContainText('20 Nov 2026, 10:00 UTC to no end');
+    await expect(row).toContainText('Nov 20, 2026, 4:00 AM CST to no end');
     await row.getByRole('button', { name: 'Show the values of v1' }).click();
     await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('Veto window, in hours');
     await expect(row.locator('[data-codes]')).toContainText('vetoWindowHours');

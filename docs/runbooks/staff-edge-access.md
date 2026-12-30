@@ -31,11 +31,59 @@ Merging the change does not touch Railway or Cloudflare. Until the steps below a
 
 | Date (UTC) | Environment | Host | `/` | page | `/api/v1/me` | static | `/health` | Smoke (2) and (8) | Sign-in |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| not yet run | | | | | | | | | |
+| 2026-12-30 | Staging | `fixora-staging-operations` | 403 | 403 (`/ops`) | 403 | 403 | 200 | PASS and PASS, at `1071bbe14` | not yet |
+| 2026-12-30 | Staging | `fixora-staging-management` | 403 | 403 (`/manage`) | 403 | 403 | 200 | PASS and PASS, at `1071bbe14` | not yet |
+| not yet run | Development | both | | | | | | | |
+
+The status codes are those of requests sent directly to the origin, around the edge (step 4).
+
+**Staging, 2026-12-29, part of the way.** The certificates of the two Staging staff hosts were issued with the DNS records set to DNS only (next section). In that state every page answered `403` and only `/health` answered `200`. On 2026-12-30 (UTC) both records were proxied again and the gate was checked: the two rows above. **Not done yet:** the first sign-in (step 6), the sessions over a redeploy (step 7), and Development.
 
 Until the table is filled, AC-14 is not met, rule R-1 stands and FIX-SEC-005 stays IN PROGRESS.
 
+## The certificate of a staff host
+
+**What happened on Staging (2026-12-29).** With the Cloudflare proxy on, Access answers the certificate authority's check in place of Railway. Railway's certificate for the host stays "issuing" and then fails. With the record on DNS only and one retry, both certificates were issued within about two minutes. Railway documents the same steps ([Troubleshooting SSL](https://docs.railway.com/networking/troubleshooting/ssl)).
+
+**The manual step, for one host at a time.** The owner does it or approves it: with the proxy off, the edge is not in front of the host (`cloudflare-issue.md`, step 6).
+
+1. In Cloudflare, set the host's traffic record to **DNS only** (grey). Change no other record.
+2. Ask Railway again:
+
+   `railway domain certificate retry <host> --service <service> --project <project> --environment <environment>`
+
+3. While it is grey, check the origin: `403` for `/` and for a page, `200` for `/health` only. Anything else: go to step 5 at once. Nobody signs in while it is grey.
+4. Wait until Railway shows the certificate as issued. Do not delete and add the domain again: the certificate authority limits how often it issues.
+5. Set the record back to **Proxied** (orange), whether or not the certificate was issued.
+6. Check the gate again: steps 4 and 5 of the list above. Write the date and the results in the record.
+
+**It comes back.** Railway's certificates are valid for 90 days and are renewed when 30 days are left. The ones issued on 2026-12-29 are due for renewal from about **2027-02-27** and end about **2027-03-29**; Railway shows the exact dates. A renewal meets the same proxy, so expect it to fail the same way. The zone's encryption mode is Full, in which Cloudflare does not check the origin's certificate, so staff may notice nothing. Do not count on that: what Railway serves for a host after a failed renewal was not tested.
+
+**Proposal for a permanent answer (G-SEC-005-10, not decided, not applied).**
+
+| | A. Open only the certificate path (recommended, after a test) | B. Manual step, by date |
+| --- | --- | --- |
+| What | In the Access application, a public path override for `/.well-known/acme-challenge/*` on each staff host | The steps above at each renewal, with a dated reminder |
+| Edge in front of the host | Always | Off for some minutes, for each host, about every 60 days |
+| What becomes public | That one path. Access does not check it; the application still answers `403` there without an assertion | The hosting address is in public DNS for those minutes; the application still answers `403` |
+| If it goes wrong | A pattern that is too wide opens more than the path | Forgotten, or left on DNS only |
+| Work | Once, then the check below | Every renewal, by a person |
+
+Cloudflare's [path override](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/#make-specific-paths-public) needs no second application and no Bypass policy. Everything outside the pattern stays behind Access. Cloudflare's warning: a matching request skips every Access check.
+
+**Test A before relying on it.** Railway does not document which kind of check it uses. A helps only if the check is an ordinary web request to that path; a check made inside the TLS connection would end at Cloudflare and fail all the same.
+
+1. The owner approves the override: step 2 of the list above and ADR-0015 allow named staff only, and both are amended with it.
+2. Add it on **one** Staging host, with the record proxied.
+3. In a private window: the path is not sent to the Access sign-in and shows no page of the application; `/`, a page, `/api/v1/me` and `/.well-known/other` are still sent there.
+4. The proof is a certificate that Railway issues or renews while the record is proxied. A retry on a host whose certificate is still valid may prove nothing.
+5. If it works, add the other three hosts. If it does not, remove the override and keep B.
+
+**Until then: B**, first due about 2027-02-27.
+
 ## When something is wrong
+
+- **Railway shows a staff host's certificate as "issuing" for more than an hour, or as failed.** Access is in front of the certificate check: see "The certificate of a staff host".
 
 - **Every staff request is `403`.** The service has no `STAFF_EDGE_ACCESS_*` keys (a deployed service without them is closed), or they are not a valid pair. The service's log carries one `staff_edge_access_misconfigured` line naming the keys, never a value.
 - **`503` on staff requests.** The service could not read the team's signing keys (`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`): the network or the team domain. It tries again after five seconds.

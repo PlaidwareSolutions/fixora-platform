@@ -126,8 +126,8 @@ const controls = (page: Page): Promise<string[]> =>
 
 /** A day well in the future, as the date field takes it. */
 const FUTURE_DATE = `${String(new Date().getUTCFullYear() + 1)}-03-01`;
-/** The same day at 09:30, as a page writes it. */
-const FUTURE_TEXT = `1 Mar ${String(new Date().getUTCFullYear() + 1)}, 09:30 UTC`;
+/** The same day at 09:30 of the computer (Winnipeg), as a page writes it. */
+const FUTURE_TEXT = `Mar 1, ${String(new Date().getUTCFullYear() + 1)}, 9:30 AM CST`;
 
 /** A seeded draft with a version naming the seeded audience, validated by `ME_ID`. */
 async function validated(page: Page, campaigns: CampaignsStub): Promise<void> {
@@ -389,7 +389,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     expect(campaigns.commands()[5]?.path).toBe(`${BASE}/campaigns/${id}/schedule`);
     expect(campaigns.commands()[5]?.body).toEqual({
       campaign_version_id: versionId,
-      scheduled_for: `${FUTURE_DATE}T09:30:00.000Z`,
+      scheduled_for: `${FUTURE_DATE}T15:30:00.000Z`,
       expected_version: 3,
       reason: 'Read the audience, agreed',
     });
@@ -592,6 +592,35 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await expect(page.getByText('The campaign could not be read again')).toHaveCount(0);
     await expect(trigger(page, 'validate')).toBeEnabled();
     expect(campaigns.violations).toEqual([]);
+  });
+
+  test('a refused change while the campaign cannot be read: the page never says that it was read again', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const campaigns = CampaignsStub.seeded();
+    const stubs = await enter(page, campaigns, DETAIL);
+    await oneReady(page, 'Autumn heating check', 'DRAFT');
+    await review(page, 'add-version', 'First version');
+    campaigns.touchBehind(SEEDED_CAMPAIGN);
+    const answer = campaigns.handler;
+    stubs.handler = (request) =>
+      request.method === 'GET' && request.path.startsWith(`${BASE}/campaigns/`)
+        ? {
+            status: 503,
+            body: {
+              error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+            },
+          }
+        : answer(request);
+    await press(page, 'add-version');
+    const conflict = page.locator('[data-refusal="conflict"]');
+    await expect(conflict).toContainText('could not be read again just now');
+    await expect(conflict).not.toContainText('was read again');
+    await expect(page.getByText('The campaign could not be read again')).toBeVisible();
+    stubs.handler = answer;
+    await page.getByRole('button', { name: READ_ONE }).click();
+    await expect(conflict).toContainText('was read again');
   });
 
   test('without a recent sign-in the sign-in opens in place, what was typed is kept, and the same approval is sent after', async ({

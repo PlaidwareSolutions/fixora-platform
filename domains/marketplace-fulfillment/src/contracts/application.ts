@@ -16,8 +16,16 @@ import { isRecord } from '@fixora/shared-types';
 import { randomUUID } from 'node:crypto';
 
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
+import type { AreaTechniciansPort } from '../application/ports/area-technicians.js';
 import type { JobPartiesPort } from '../application/ports/job-parties.js';
 import type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
+import type { ServiceAddressPort } from '../application/ports/service-address.js';
+import {
+  type CustomerDisclosureDto,
+  type CustomerDisclosureInput,
+  type CustomerDisclosureUnavailable,
+  discloseCustomer,
+} from '../application/queries/customer-disclosure.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
 import type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 import type { TransitionSink } from '../application/ports/transition-sink.js';
@@ -57,9 +65,19 @@ import {
   assignTechnician,
 } from '../application/commands/dispatch-commands.js';
 import {
+  type CloseBeforeWorkInput,
+  type RecordHomeownerContactInput,
+  closeServiceRequestBeforeWork,
+  recordHomeownerContact,
+} from '../application/commands/close-before-work-commands.js';
+import {
   type EndVisitUnderWayInput,
   endVisitUnderWay,
 } from '../application/commands/end-visit-commands.js';
+import {
+  type TechniciansForRequestInput,
+  listTechniciansForRequest,
+} from '../application/queries/technicians-for-request.js';
 import {
   type VisitsForStaffInput,
   listVisitsForStaff,
@@ -161,6 +179,11 @@ export {
   schedulingPolicy,
 } from '../policies/scheduling.js';
 export { ELIGIBILITY_FRESHNESS_POLICY_NAME } from '../policies/eligibility-freshness.js';
+export {
+  UNREACHED_HOMEOWNER_POLICY_NAME,
+  contextSchema as unreachedHomeownerContextSchema,
+  unreachedHomeownerPolicy,
+} from '../policies/unreached-homeowner.js';
 export { MATCHING_POLICY_NAME } from '../policies/matching.js';
 // founder round 34 item 4: the approved staff reason lists, for a composition that must check a
 // reason before it reaches these commands (the Operations manual-action takeover)
@@ -176,6 +199,7 @@ export { FULFILLMENT_RULE_ERRORS } from '../domain/errors/fulfillment-rule-error
 export * from '../application/commands/permissions.js';
 export {
   BOOKABLE_CASE_STATUSES,
+  MAX_KNOWN_REQUESTS,
   CANCEL_REASONS_PROVISIONAL,
 } from '../application/commands/request-commands.js';
 export type { CommandResult, UserActor } from '../application/commands/runtime.js';
@@ -254,6 +278,7 @@ export { MATCHING_JOB_KEY, OFFER_EXPIRY_JOB_KEY } from '../application/commands/
 export type {
   AssignmentPage,
   DispatchExceptionDto,
+  DispatchRequestDto,
   HomeownerAppointmentViewer,
   MatchCandidateDto,
   TechnicianAssignmentListDto,
@@ -266,14 +291,21 @@ export {
   type VisitAction,
   type VisitSide,
 } from '../domain/state-machines/visit-allowance.js';
+export type { AreaTechniciansPort } from '../application/ports/area-technicians.js';
 export type { JobPartiesPort } from '../application/ports/job-parties.js';
 export type {
   EndVisitNextStep,
   EndVisitUnderWayResult,
 } from '../application/commands/end-visit-commands.js';
+export type {
+  HomeownerContactDto,
+  HomeownerContactResult,
+} from '../application/commands/close-before-work-commands.js';
+export type { TechniciansForRequestDto } from '../application/queries/technicians-for-request.js';
 export type { VisitsForStaffDto } from '../application/queries/visits-for-staff.js';
 export type { AssignmentWork, VisitWork } from '../domain/value-objects/visit-work.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
+export type { ServiceAddressPort } from '../application/ports/service-address.js';
 export type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
 export type {
@@ -377,10 +409,22 @@ export interface FulfillmentApplicationDeps {
    */
   readonly regionTimeZones?: RegionTimeZonePort;
   /**
+   * OD-W4-09 (recommendation A): the address of a job for its assigned technician. Supplied only where
+   * the switch is on. Absent: no address is read and nothing of the customer is told.
+   */
+  readonly serviceAddresses?: ServiceAddressPort;
+  /**
    * G-FUL-002-1: who has a tie to a job, for `EndVisitUnderWay` and `ListVisitsForStaff`. Absent:
    * nobody is shown to be independent and no technician's status is known.
    */
   readonly jobParties?: JobPartiesPort;
+  /** Who works in the trade and area of a request, for `ListTechniciansForRequest`. Absent: the list is unavailable. */
+  readonly areaTechnicians?: AreaTechniciansPort;
+  /**
+   * G-FUL-002-1, Q7a: `true` where a policy version marked as a placeholder may act (every environment
+   * but Production). Absent: it never does.
+   */
+  readonly acceptPlaceholderValues?: boolean;
   /**
    * The transactional outbox the commands append their canonical events through
    * (`createOutbox({ contracts: loadEventContracts(...) })`). Required unless a test passes its own
@@ -429,6 +473,15 @@ export interface FulfillmentApplication {
       tx: Transaction,
       input: EndVisitUnderWayInput,
     ) => ReturnType<typeof endVisitUnderWay>;
+    /** G-FUL-002-1, Q7a: staff keep a try to reach the homeowner, and close a job before its work. */
+    readonly recordHomeownerContact: (
+      tx: Transaction,
+      input: RecordHomeownerContactInput,
+    ) => ReturnType<typeof recordHomeownerContact>;
+    readonly closeServiceRequestBeforeWork: (
+      tx: Transaction,
+      input: CloseBeforeWorkInput,
+    ) => ReturnType<typeof closeServiceRequestBeforeWork>;
     // Part B
     readonly acceptJobOffer: (
       tx: Transaction,
@@ -505,6 +558,10 @@ export interface FulfillmentApplication {
     readonly listOpenDispatchExceptions: () => ReturnType<typeof listOpenDispatchExceptions>;
     /** FIX-OPSW-006: one request in any state, the fields of an exceptions entry (G-OPSW-006-2). */
     readonly getDispatchRequest: (requestId: string) => ReturnType<typeof getDispatchRequest>;
+    /** The technicians staff can choose from for a request in `MANUAL_DISPATCH`; every page is audited. */
+    readonly listTechniciansForRequest: (
+      input: TechniciansForRequestInput,
+    ) => ReturnType<typeof listTechniciansForRequest>;
     /** G-FUL-002-1 step 1: the live jobs only staff can move on, and the ended visits not checked. */
     readonly listVisitsForStaff: (
       input: VisitsForStaffInput,
@@ -538,6 +595,13 @@ export interface FulfillmentApplication {
       /** The technician row the route already proved for this user (review M3: proved once). */
       proven?: string,
     ) => ReturnType<typeof technicianAppointmentView>;
+    /**
+     * OD-W4-09 (recommendation A): what the assigned technician is told of the customer, with its audit
+     * row; `undefined` whenever nothing is given, whatever the cause.
+     */
+    readonly discloseCustomer: (
+      input: CustomerDisclosureInput,
+    ) => Promise<CustomerDisclosureDto | CustomerDisclosureUnavailable | undefined>;
     /** FIX-FUL-007 D-8: `scope` names the organizations the caller is authorised in, per technician row. */
     readonly listMyAppointments: (
       userId: string,
@@ -610,6 +674,8 @@ type RuntimeDeps = Pick<
   | 'systemActors'
   | 'regionTimeZones'
   | 'jobParties'
+  | 'areaTechnicians'
+  | 'acceptPlaceholderValues'
 >;
 
 /** The command runtime over the domain's own repositories and the ports the composition supplies. */
@@ -633,6 +699,8 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     // FIX-FUL-006: the booking offer and the create command read the region's zone through it
     regionTimeZones: deps.regionTimeZones,
     jobParties: deps.jobParties,
+    areaTechnicians: deps.areaTechnicians,
+    acceptPlaceholderValues: deps.acceptPlaceholderValues === true,
     transitions: sink,
     refusals: deps.refusalDatabase,
     systemActors: deps.systemActors,
@@ -680,6 +748,8 @@ export function composeFulfillmentApplication(
     cancelServiceRequest: (tx, input) => cancelServiceRequest(runtime, tx, input),
     takeOverServiceRequest: (tx, input) => takeOverServiceRequest(runtime, tx, input),
     endVisitUnderWay: (tx, input) => endVisitUnderWay(runtime, tx, input),
+    recordHomeownerContact: (tx, input) => recordHomeownerContact(runtime, tx, input),
+    closeServiceRequestBeforeWork: (tx, input) => closeServiceRequestBeforeWork(runtime, tx, input),
     acceptJobOffer: (tx, input) => acceptJobOffer(runtime, tx, input),
     declineJobOffer: (tx, input) => declineJobOffer(runtime, tx, input),
     expireJobOffer: (tx, input) => expireJobOffer(runtime, tx, input),
@@ -709,6 +779,7 @@ export function composeFulfillmentApplication(
     getBookingOffer: (input) => bookingOffer(runtime, input),
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
     getDispatchRequest: (requestId) => read((tx) => getDispatchRequest(runtime, tx, requestId)),
+    listTechniciansForRequest: (input) => listTechniciansForRequest(runtime, read, input),
     listVisitsForStaff: (input) => listVisitsForStaff(runtime, read, input),
     getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),
     listMyJobOffers: async (userId, scope) => {
@@ -740,6 +811,7 @@ export function composeFulfillmentApplication(
         deps.regionTimeZones,
       );
     },
+    discloseCustomer: (input) => discloseCustomer(runtime, read, deps.serviceAddresses, input),
     // the organizations, and (FIX-FUL-008 GAP-1) the caller's standing, are read BEFORE the read
     // transaction opens: no authorizer or Supply call while a Fulfillment connection is held
     listMyAppointments: async (userId, scope) => {

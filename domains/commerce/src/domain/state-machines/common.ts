@@ -191,9 +191,25 @@ export const PRECONDITIONS = Object.freeze([
   'DISPUTE_REPORTED',
   // G-COM-005-4: this person closed an item about a dispute of the payment; another must act
   'SECOND_PERSON_NEEDED',
+  // OD-COM-002-06: this person had a hand in setting up the company's account; another must send the money
+  'PAYEE_SET_UP_BY_YOU',
+  // and the other way round: this person released or repeated a payout of the company; another must set it up
+  'PAYOUT_SENT_BY_YOU',
   // FIX-COM-005 (a declined charge may be tried again, a declined refund sent again): why it is refused
   'CHARGE_REPORTED',
   'REFUND_REPORTED_PAID',
+  // FIX-COM-005 RS-12: later refunds give this money back already
+  'REFUND_COVERED',
+  // FIX-COM-005 RS-18: they give back a part of it, so staff ask for a refund of the rest
+  'REFUND_PARTLY_COVERED',
+  // G-COM-005-40, money given back outside the provider: nothing is owed for this refund; it is less than that
+  // amount; the provider was never asked to pay it; the record was decided, or a newer one took its place; and a
+  // record of this payment waits, so no refund is asked for or sent until people settled it
+  'REFUND_NOT_OWED',
+  'MORE_THAN_OWED',
+  'REFUND_NEVER_SENT',
+  'OUTSIDE_RECORD_REPLACED',
+  'OUTSIDE_RECORD_WAITING',
   'DECLINE_NOT_PROVEN',
   // G-COM-005-13: withdrawing a refund that was, or may still be, sent to the provider
   'REFUND_SENT',
@@ -207,11 +223,18 @@ export const PRECONDITIONS = Object.freeze([
   'REPEAT_NOT_APPLICABLE',
   // G-COM-005-9: the provider may have forgotten the first request, so the same id proves nothing
   'REPEAT_WINDOW_OVER',
+  // G-COM-005-23: whoever released the payout closed an item about it before closings kept their moment, so
+  // nobody can show that a repeat was asked for after that
+  'JUDGED_AT_UNKNOWN_TIME',
   // G-COM-005-9: the provider reported on a request of this payout, so a person looks first
   'PROVIDER_REPORTED',
   // G-COM-002-14, G-COM-005-9 (C, D): an earlier hold, raise, refund or payout request may still have
   // moved money
   'EARLIER_REQUEST_UNDECIDED',
+  // G-COM-002-20: the company was reported as paid by a report that names no request and no known payout
+  'PAYOUT_REPORT_UNMATCHED',
+  // FIX-COM-005 box 2 (G-COM-005-13): nobody saw at the provider that an earlier refund paid nothing
+  'EARLIER_REFUND_NOT_CHECKED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
   'EARLIER_HOLDS_NEED_REVIEW',
   // review m3: the provider names another payout object than the one recorded; G-COM-005-13: or a

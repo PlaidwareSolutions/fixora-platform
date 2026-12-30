@@ -230,6 +230,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'work-order.',
       // FIX-PLAT-010 (OD-W9-18 A, OD-W9-06): no flag permission for the operations agent
       'feature-flag.',
+      // FIX-MGMT-008 Part 2: no business setting permission for the operations agent
+      'business-setting.',
       // FIX-INT-002 (OD-W9-06 shape): no analytics permission for the operations agent
       // (analytics., analytics-metric., analytics-projection., analytics-evaluation.)
       'analytics',
@@ -287,12 +289,12 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     ).toEqual([]);
   });
 
-  test('AC-05: the consent types are exactly the five of FD-14 as amended, equal to the domain constant', async () => {
+  test('AC-05: the consent types are exactly the six of FD-14 as amended, equal to the domain constant', async () => {
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.consent_types ORDER BY key',
     );
     expect(keys.map((row) => row.key)).toEqual([...CONSENT_TYPES].sort());
-    expect(keys).toHaveLength(5);
+    expect(keys).toHaveLength(6);
   });
 
   test('the seeds name no wording: each vocabulary table holds its key and creation time only', async () => {

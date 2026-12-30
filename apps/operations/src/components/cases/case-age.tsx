@@ -23,18 +23,17 @@ export function CaseAgeSection({ age }: { readonly age: CaseRead<CaseAge> }) {
     >
       <h2 id="case-age-title">Time since opened</h2>
       {state.phase === 'loading' ? <Loading>Reading the time since opened.</Loading> : null}
-      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} withAction={false} /> : null}
+      {state.phase === 'failed' ? (
+        <CaseNotice refusal={state.refusal} reads="unsaid" withAction={false} />
+      ) : null}
       {state.phase === 'ready' ? (
         <>
           {state.stale === undefined ? null : (
-            <CaseNotice refusal={state.stale} withAction={false} />
+            <CaseNotice refusal={state.stale} reads="unsaid" withAction={false} />
           )}
           <dl className="facts">
             <Fact label="Since opened" testId="case-age">
               {ageText(state.data.age_seconds)}
-            </Fact>
-            <Fact label="Opened">
-              <When iso={state.data.opened_at} />
             </Fact>
             <Fact label="Measured" testId="case-age-measured">
               <When iso={state.data.measured_at} />

@@ -2,7 +2,7 @@ import type { ApiFailure } from '@fixora/api-client';
 import type { EarlierUnknown } from '@fixora/staff-shell';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
-import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
+import { type RefusalCopy, type RefusalId, recordCopy, refusalOf } from '../review/refusals';
 
 /**
  * What the server's refusal of a credential review call means on screen (FIX-OPSW-007 D-8). The
@@ -217,8 +217,8 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
     body: 'It was cleared or expired. The blocks were read again.',
   },
   clear_reason_mismatch: {
-    title: 'That clear reason does not fit this block',
-    body: 'Fixora refused the clear reason for this kind of block. Choose another. What you typed is kept. Nothing was changed.',
+    title: 'That reason for clearing does not fit this block',
+    body: 'Fixora refused this reason for this kind of block. Choose another. What you typed is kept. Nothing was changed.',
   },
   override_company_person: {
     title: 'Someone independent of this company must clear this block',
@@ -272,6 +272,6 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
 
 export function credentialCopy(id: CredentialRefusal['id']): RefusalCopy {
   return (
-    (CREDENTIAL_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? REFUSAL_COPY[id as RefusalId]
+    (CREDENTIAL_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? recordCopy(id as RefusalId)
   );
 }

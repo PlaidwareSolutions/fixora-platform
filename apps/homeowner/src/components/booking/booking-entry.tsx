@@ -15,7 +15,7 @@ import { ROUTES } from '../../lib/routes';
  * hide the action). Both come from Fulfillment's routes, never from the result response. The client
  * never infers eligibility: no offer, or a failed read, shows no action.
  */
-const STATE_WORDS: Readonly<Record<Outcome, string>> = {
+export const STATE_WORDS: Readonly<Record<Outcome, string>> = {
   matching: 'looking for a technician',
   manual: 'waiting for a person at Fixora',
   none: 'no technician available',

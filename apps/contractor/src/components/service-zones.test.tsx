@@ -36,7 +36,7 @@ describe('the zone list', () => {
     );
     expect(markup).toContain('data-coverage="covered"');
     expect(markup).toContain('data-coverage="outside"');
-    expect(markup).toContain('Outside coverage');
+    expect(markup).toContain('Fixora does not work here yet');
     expect(markup).toContain('ZIP 55501');
     expect(markup).toContain('every trade');
     expect((markup.match(/>Remove</g) ?? []).length).toBe(2);
@@ -80,6 +80,18 @@ describe('the screen resets per scope (FIX-CON-007 N-1)', () => {
   it('keys the panel by the selected scope so notices do not carry over', () => {
     const source = readFileSync(join(import.meta.dirname, 'service-zones.tsx'), 'utf8');
     expect(source).toMatch(/<ZonePanel\s+key=\{scopeValue\}/);
+  });
+});
+
+describe('nothing to choose from', () => {
+  it('does not ask for an area that cannot be added', () => {
+    const none = { regions: [], trades: [], held_retired_trades: [] };
+    const empty = renderToStaticMarkup(<ZoneList zones={[]} options={none} />);
+    expect(empty).toContain('No service areas yet.');
+    expect(empty).not.toContain('Add the first one');
+    expect(renderToStaticMarkup(<ZoneList zones={[]} options={options} />)).toContain(
+      'Add the first one here, then save.',
+    );
   });
 });
 

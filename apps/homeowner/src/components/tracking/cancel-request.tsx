@@ -6,11 +6,12 @@ import { useState } from 'react';
 import { ROUTES } from '../../lib/routes';
 import {
   type CancelRefusal,
-  cancelRefusalOf,
+  cancelRefusalAfter,
   useRequestCancel,
 } from '../../lib/tracking/use-request-cancel';
 import { CANCEL_FREE } from '../../lib/tracking/cancel-words';
 import { useStepFocus } from '../booking/booking-views';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { CancelForm } from './tracking-views';
 
 /**
@@ -27,7 +28,7 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
   },
   changed: {
     title: 'We could not cancel this request',
-    text: 'It changed in the meantime. Nothing was cancelled. What is shown here is what Fixora holds now.',
+    text: 'It changed in the meantime. Nothing was cancelled.',
   },
   unclear: {
     title: 'We could not confirm the cancellation',
@@ -37,6 +38,12 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
 
 export type Ends = 'request' | 'assignment' | 'visit';
 const LATER = 'If you need help later, you can send a new request.';
+/** What the wider choice does, beside "Cancel this appointment", before the person opens it. */
+const MEANS: Readonly<Record<Ends, string>> = Object.freeze({
+  request: 'This ends the whole request. Nobody will come.',
+  assignment: 'This ends the whole request. Nobody will come.',
+  visit: 'This ends the whole request, not only this visit. Nobody will come.',
+});
 const TERMS: Readonly<Record<Ends, string>> = Object.freeze({
   request: `This closes the whole request, and no technician will come. ${LATER}`,
   assignment: `This closes the whole request. Your technician is taken off the job, and nobody will come. ${CANCEL_FREE} ${LATER}`,
@@ -49,6 +56,9 @@ export function CancelRequestView({
   open,
   sending,
   refusal,
+  underWay,
+  since = 'landed',
+  yields = false,
   reference,
   onOpen,
   onSend,
@@ -60,13 +70,19 @@ export function CancelRequestView({
   readonly open: boolean;
   readonly sending: boolean;
   readonly refusal: CancelRefusal | undefined;
+  /** The technician is on the way or there, as read: a request that changed cannot be cancelled here any more. */
+  readonly underWay: boolean;
+  /** The read that followed the refusal. */
+  readonly since?: ReadSince;
+  /** The person opened a form of the visit instead: it has the focus. */
+  readonly yields?: boolean;
   readonly reference: string | undefined;
   readonly onOpen: (open: boolean) => void;
   readonly onSend: (reasonCode: string) => void;
   /** From a refusal back to the request. */
   readonly onBack: () => void;
 }) {
-  const heading = useStepFocus(refusal ?? (open ? 'form' : 'closed'));
+  const heading = useStepFocus(refusal ?? (open ? 'form' : 'closed'), false, yields);
   if (reasons.length === 0 && refusal === undefined) return null;
   return (
     <section data-testid="cancel-request" aria-labelledby="cancel-request-heading">
@@ -78,7 +94,25 @@ export function CancelRequestView({
       </p>
       {refusal !== undefined ? (
         <div role="alert" data-testid="cancel-request-refused" data-kind={refusal}>
-          <p>{REFUSED[refusal].text}</p>
+          <p>
+            {refusal === 'changed'
+              ? withNewest(REFUSED.changed.text, since)
+              : REFUSED[refusal].text}
+          </p>
+          {refusal === 'changed' && underWay ? (
+            <p>
+              Your technician is on the way or has arrived, so only a person at Fixora can stop this
+              visit now.
+              {reference === undefined ? (
+                <>
+                  {' '}
+                  <Link href={ROUTES.support} className="in-text">
+                    Contact support
+                  </Link>
+                </>
+              ) : null}
+            </p>
+          ) : null}
           {reference === undefined ? null : (
             <p>
               Support reference: <code data-testid="support-reference">{reference}</code>.{' '}
@@ -109,18 +143,28 @@ export function CancelRequestView({
           }}
         />
       ) : (
-        <p className="actions">
-          <button
-            className="secondary"
-            type="button"
-            onClick={() => {
-              onOpen(true);
-            }}
-            data-testid="cancel-request-open"
+        <>
+          <p className="actions">
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => {
+                onOpen(true);
+              }}
+              data-testid="cancel-request-open"
+              aria-describedby="cancel-request-means"
+            >
+              Cancel this request
+            </button>
+          </p>
+          <p
+            id="cancel-request-means"
+            className="help cancel-means"
+            data-testid="cancel-request-means"
           >
-            Cancel this request
-          </button>
-        </p>
+            {MEANS[ends]}
+          </p>
+        </>
       )}
     </section>
   );
@@ -130,6 +174,10 @@ export function CancelRequest({
   requestId,
   ends,
   reasons,
+  underWay,
+  reads,
+  yields,
+  onForm,
   onSent,
   onLeft,
   onReadAgain,
@@ -137,6 +185,12 @@ export function CancelRequest({
   readonly requestId: string;
   readonly ends: Ends;
   readonly reasons: readonly string[];
+  readonly underWay: boolean;
+  readonly reads: { readonly failed: boolean; readonly running: boolean };
+  /** A form of the visit was opened: this one closes. */
+  readonly yields: boolean;
+  /** Whether this form is open: if the request ends meanwhile, the page takes the focus. */
+  readonly onForm: (open: boolean) => void;
   /** The send is over, whatever came of it: the request, read again, says what holds now. */
   readonly onSent: () => void;
   /** The person left a refusal and nothing is offered any more: this section goes, the page takes the focus. */
@@ -144,11 +198,22 @@ export function CancelRequest({
   readonly onReadAgain: () => void;
 }) {
   const { state, cancel, reset } = useRequestCancel(requestId);
-  const [open, setOpen] = useState(false);
-  const failure = state.phase === 'failed' ? state.outcome.failure : undefined;
+  const [open, setOpenHere] = useState(false);
+  /** The person just left a refusal: the focus stays in this section, whatever else is open. */
+  const [back, setBack] = useState(false);
+  const setOpen = (next: boolean): void => {
+    setOpenHere(next);
+    setBack(false);
+    onForm(next);
+  };
+  if (yields && open && state.phase === 'idle') setOpenHere(false);
+  const failed = state.phase === 'failed' ? state.outcome : undefined;
+  const failure = failed?.failure;
   // the choice went away while the person was making it: said, not taken from under them
   const gone = open && state.phase === 'idle' && reasons.length === 0;
-  const refusal = failure === undefined ? (gone ? 'changed' : undefined) : cancelRefusalOf(failure);
+  const refusal =
+    failed === undefined ? (gone ? 'changed' : undefined) : cancelRefusalAfter(failed);
+  const since = useReadSince(failure, reads);
   return (
     <CancelRequestView
       ends={ends}
@@ -156,6 +221,9 @@ export function CancelRequest({
       open={open}
       sending={state.phase === 'sending'}
       refusal={refusal}
+      underWay={underWay}
+      since={since}
+      yields={yields && !back}
       reference={failure?.correlationId}
       onOpen={setOpen}
       onSend={(code) => {
@@ -168,8 +236,12 @@ export function CancelRequest({
       }}
       onBack={() => {
         // after a refusal the choice is over; without a clear answer the same choice can be sent again
-        if (refusal !== 'unclear') {
+        if (refusal === 'unclear') {
+          // its form opens again, so one of the visit closes
+          setOpen(true);
+        } else {
           setOpen(false);
+          setBack(true);
           if (reasons.length === 0) onLeft();
         }
         reset();

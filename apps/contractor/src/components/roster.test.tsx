@@ -36,22 +36,24 @@ describe('the roster views (FIX-CON-003)', () => {
     expect(markup).not.toMatch(/>NEW_VALUE</);
   });
 
-  it('renders eligibility exactly as reported, with the reasons as codes', () => {
+  it('renders eligibility exactly as reported, with each reason in words', () => {
     const markup = renderToStaticMarkup(
       <EligibilityBlock
         eligibility={{
           technician_id: T.id,
           eligible: false,
-          reason_codes: ['NO_ACTIVE_POLICY'],
-          policy_name: null,
-          policy_version: null,
+          reason_codes: ['NO_ACTIVE_POLICY', 'TECHNICIAN_NOT_ACTIVE'],
+          policy_name: 'fixture.internal_policy',
+          policy_version: 7,
         }}
       />,
     );
     expect(markup).toContain('data-eligible="false"');
-    expect(markup).toContain('Not eligible');
+    expect(markup).toContain('Cannot take jobs');
     expect(markup).toContain('<li data-code="NO_ACTIVE_POLICY">No active policy</li>');
-    expect(markup).not.toContain('Checked against');
+    expect(markup).toContain('Their profile is not active.');
+    // the name and version of the rule set are internal
+    expect(markup).not.toMatch(/policy_|internal policy|version 7/i);
     // the reasons are in the open, never behind a closed line
     expect(markup).not.toContain('<details');
   });
@@ -74,11 +76,11 @@ describe('the roster views (FIX-CON-003)', () => {
         ]}
       />,
     );
-    expect(markup).toContain('Licence');
+    expect(markup).toContain('License');
     expect(markup).toContain('Verified');
     expect(markup).toContain('expires Jan 2, 2027');
     expect(renderToStaticMarkup(<CredentialList credentials={[]} />)).toContain(
-      'No credentials recorded.',
+      'No credentials yet.',
     );
   });
 });

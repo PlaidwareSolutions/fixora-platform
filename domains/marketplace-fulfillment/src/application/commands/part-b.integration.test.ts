@@ -11,7 +11,15 @@ import {
 import { appointmentRepository } from '../../infrastructure/repositories/appointment-repository.js';
 import { assignmentRepository } from '../../infrastructure/repositories/assignment-repository.js';
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
-import { ALL, EVERY_ROW, FIXTURE, NOW, at, householdViewer } from './application.test-support.js';
+import {
+  ALL,
+  CHICAGO_REGION,
+  EVERY_ROW,
+  FIXTURE,
+  NOW,
+  at,
+  householdViewer,
+} from './application.test-support.js';
 import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -720,6 +728,7 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       const stranger = world.technician();
       const assigned = await world.seedAssigned(t.technicianId);
       const appointment = (await schedule(t.userId, assigned.requestId)).data.appointment;
+      await world.visitDayHasCome(appointment.id);
       const go = (userId: string, kind: 'markTechnicianEnRoute' | 'markTechnicianArrived') =>
         inTx((tx) =>
           app.commands[kind](tx, {
@@ -999,6 +1008,117 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
     });
 
+    test('G-FUL-002-2: who asked for the job, or lives at its home, does not send it to manual dispatch; the matching job does', async () => {
+      const t = world.technician();
+      const seeded = await world.seedOffering([t.technicianId]);
+      const { propertyId, requesterUserId } = await world.loadRequest(seeded.requestId);
+      const neighbour = randomUUID();
+      world.parties.homesOf.set(neighbour, [propertyId]);
+      const escalate = (actor: unknown) =>
+        inTx((tx) =>
+          app.commands.escalateManualDispatch(tx, {
+            actor,
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+            reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
+          }),
+        );
+      for (const tied of [requesterUserId, neighbour]) {
+        expect((await appRejection(escalate(user(tied)))).code).toBe(
+          'FULFILLMENT_ACTOR_NOT_PERMITTED',
+        );
+      }
+      world.parties.down.add('propertyIdsOfUser');
+      try {
+        expect((await appRejection(escalate(user(randomUUID())))).code).toBe(
+          'FULFILLMENT_PORT_UNAVAILABLE',
+        );
+        expect((await world.loadRequest(seeded.requestId)).state).toBe('OFFERING');
+        await escalate(SYSTEM_MATCHING());
+      } finally {
+        world.parties.down.clear();
+      }
+      expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
+    });
+
+    test.each([
+      'technician',
+      'organizationIdsOfUser',
+      'isTechnicianOfContractor',
+      'propertyIdsOfUser',
+    ] as const)(
+      'G-FUL-002-2: whether the staff member is independent cannot be read (%s): refused as retryable, and nothing is written',
+      async (fact) => {
+        const t = world.technician();
+        const seeded = await world.seedOffering([t.technicianId]);
+        await inTx((tx) =>
+          app.commands.escalateManualDispatch(tx, {
+            actor: SYSTEM_MATCHING(),
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+            reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
+          }),
+        );
+        const staff = randomUUID();
+        const assign = () =>
+          inTx((tx) =>
+            app.commands.assignTechnician(tx, {
+              actor: user(staff),
+              operationId: randomUUID(),
+              requestId: seeded.requestId,
+              assigneeTechnicianId: t.technicianId,
+            }),
+          );
+        world.parties.down.add(fact);
+        try {
+          expect((await appRejection(assign())).code).toBe('FULFILLMENT_PORT_UNAVAILABLE');
+        } finally {
+          world.parties.down.clear();
+        }
+        expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
+        expect((await assign()).data.request.state).toBe('ASSIGNED');
+      },
+    );
+
+    test('G-FUL-002-3: nobody behind the assignment has a tie to the job or the technician; nothing is written', async () => {
+      const t = world.technician();
+      const seeded = await world.seedOffering([t.technicianId]);
+      await inTx((tx) =>
+        app.commands.escalateManualDispatch(tx, {
+          actor: SYSTEM_MATCHING(),
+          operationId: randomUUID(),
+          requestId: seeded.requestId,
+          reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
+        }),
+      );
+      const { propertyId, requesterUserId } = await world.loadRequest(seeded.requestId);
+      const [staff, member, neighbour] = [randomUUID(), randomUUID(), randomUUID()];
+      world.parties.companiesOf.set(member, [world.companyOf(t.technicianId)]);
+      world.parties.homesOf.set(neighbour, [propertyId]);
+      const assign = (actor: string, alsoDecidedBy: readonly string[] = []) =>
+        inTx((tx) =>
+          app.commands.assignTechnician(tx, {
+            actor: user(actor),
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+            assigneeTechnicianId: t.technicianId,
+            alsoDecidedBy,
+          }),
+        );
+      for (const tied of [t.userId, member, neighbour, requesterUserId]) {
+        for (const [actor, others] of [
+          [tied, []],
+          [staff, [randomUUID(), tied]],
+        ] as const) {
+          expect((await appRejection(assign(actor, others))).code).toBe(
+            'FULFILLMENT_ACTOR_NOT_PERMITTED',
+          );
+        }
+      }
+      expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
+      expect((await assign(staff, [randomUUID()])).data.request.state).toBe('ASSIGNED');
+    });
+
     test('a technician at two companies can answer both companies offers; another user cannot answer either', async () => {
       const t = world.technician();
       const second = world.addRow(t.userId);
@@ -1014,6 +1134,61 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       // the assignment is the SECOND row's: en route is answered by that same user
       const scheduled = await schedule(t.userId, seeded.requestId);
       expect(scheduled.data.appointment.state).toBe('CONFIRMED');
+    });
+
+    test('G-FUL-007-1: before the day of the visit, in the zone of its area, "on the way" is not offered and is refused, and nothing is written', async () => {
+      const zones = {
+        chicago: { serviceRegionId: CHICAGO_REGION },
+        // no area, and a source that is down: only what is certain in every zone is refused
+        none: {},
+      };
+      const down = world.build({
+        regionTimeZones: { timeZonesOf: () => Promise.reject(new Error('zones down')) },
+      }).app;
+      for (const [name, instance, options, lastRefused, firstAccepted] of [
+        // the visit starts 2026-11-12T10:00Z, 4 in the morning in Chicago
+        ['chicago', app, zones.chicago, '2026-11-12T05:59:59Z', '2026-11-12T06:00:00Z'],
+        ['none', app, zones.none, '2026-11-11T09:00:00Z', '2026-11-11T09:00:01Z'],
+        ['down', down, zones.chicago, '2026-11-11T09:00:00Z', '2026-11-11T09:00:01Z'],
+      ] as const) {
+        const t = world.technician();
+        const seeded = await world.seedAssigned(t.technicianId, options);
+        const { id } = (await schedule(t.userId, seeded.requestId)).data.appointment;
+        const setOut = () =>
+          inTx((tx) =>
+            instance.commands.markTechnicianEnRoute(tx, {
+              actor: user(t.userId),
+              operationId: randomUUID(),
+              appointmentId: id,
+            }),
+          );
+        const words = async () =>
+          (
+            await instance.queries.getTechnicianAppointment(
+              t.userId,
+              id,
+              new Set(['MARK_EN_ROUTE']),
+            )
+          ).allowed_actions;
+        try {
+          for (const early of ['2026-11-10T12:00:00Z', lastRefused]) {
+            world.setNow(at(early));
+            const { version } = await world.loadRequest(seeded.requestId);
+            const refused = await appRejection(setOut());
+            expect([refused.code, refused.details], `${name} ${early}`).toEqual([
+              'FULFILLMENT_PRECONDITION_NOT_MET',
+              { precondition: 'VISIT_DAY_NOT_REACHED' },
+            ]);
+            expect(await words(), `${name} ${early}`).not.toContain('MARK_EN_ROUTE');
+            expect((await world.loadRequest(seeded.requestId)).version).toBe(version);
+          }
+          world.setNow(at(firstAccepted));
+          expect(await words(), name).toContain('MARK_EN_ROUTE');
+          expect((await setOut()).data.appointment.state, name).toBe('EN_ROUTE');
+        } finally {
+          world.resetClock();
+        }
+      }
     });
 
     test('scheduling a NEW visit re-checks eligibility: an ineligible, stale or unknown finding refuses and writes nothing', async () => {
@@ -1067,6 +1242,7 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       }));
       const appointment = (await app.queries.listMyAppointments(t.userId, EVERY_ROW))[0];
       if (appointment === undefined) throw new Error('appointment');
+      await world.visitDayHasCome(appointment.id);
       const en = await inTx((tx) =>
         app.commands.markTechnicianEnRoute(tx, {
           actor: user(t.userId),

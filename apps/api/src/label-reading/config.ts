@@ -19,6 +19,28 @@ export const SAFE_MAX_PHOTO_BYTES = 7_500_000;
 /** The most reads at once the measurement covers; the API has 1 GiB. More needs a new measurement. */
 export const SAFE_MAX_READS_AT_ONCE = 4;
 
+type DayLimitKey =
+  | 'LABEL_READING_PERSON_DAILY_LIMIT'
+  | 'LABEL_READING_HOME_DAILY_LIMIT'
+  | 'LABEL_READING_DAILY_LIMIT'
+  | 'LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD';
+
+/**
+ * The day's limits while nobody has decided them (plan D-47): low, for tests, and never used in Production.
+ * The spend is one US dollar, about 14 reads at the most one can cost.
+ */
+export const PLACEHOLDER_DAY_LIMITS: Readonly<Record<DayLimitKey, number>> = Object.freeze({
+  LABEL_READING_PERSON_DAILY_LIMIT: 5,
+  LABEL_READING_HOME_DAILY_LIMIT: 10,
+  LABEL_READING_DAILY_LIMIT: 25,
+  LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD: 1_000_000,
+});
+const DAY_LIMIT_KEYS = Object.freeze(Object.keys(PLACEHOLDER_DAY_LIMITS) as DayLimitKey[]);
+
+/** Written out per field below: the Railway rules read the section from its source text. */
+const UNDECIDED =
+  'Nobody has decided it: a low placeholder outside production, required in production';
+
 /**
  * Label reading in `fixora-api` (ADR-0016, amendment of 2026-12-25). **Off unless a provider is named**,
  * and no environment names one. With a provider named, the key and the three values nobody has decided
@@ -64,6 +86,34 @@ export const labelReadingSection = defineSection('labelReading', {
       owner: OWNER,
     })
     .optional(),
+  LABEL_READING_PERSON_DAILY_LIMIT: field
+    .integer({
+      min: 1,
+      description: `Label reads one person may have in a day. ${UNDECIDED}`,
+      owner: OWNER,
+    })
+    .optional(),
+  LABEL_READING_HOME_DAILY_LIMIT: field
+    .integer({
+      min: 1,
+      description: `Label reads one home may have in a day. ${UNDECIDED}`,
+      owner: OWNER,
+    })
+    .optional(),
+  LABEL_READING_DAILY_LIMIT: field
+    .integer({
+      min: 1,
+      description: `Label reads the whole environment may start in one UTC day. ${UNDECIDED}`,
+      owner: OWNER,
+    })
+    .optional(),
+  LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD: field
+    .integer({
+      min: 1,
+      description: `The spend limit of one UTC day for label reading, in millionths of a US dollar. ${UNDECIDED}`,
+      owner: OWNER,
+    })
+    .optional(),
   LABEL_READING_MAX_PHOTO_BYTES: field
     .integer({
       min: 1,
@@ -88,6 +138,14 @@ export interface LabelReadingSettings {
   readonly apiKey: SecretValue;
   readonly monthlySpendLimitMicroUsd: number;
   readonly rate: { readonly limit: number; readonly windowMs: number };
+  readonly day: {
+    readonly readsPerPerson: number;
+    readonly readsPerHome: number;
+    readonly reads: number;
+    readonly spendMicroUsd: number;
+    /** At least one of them is a placeholder nobody decided. */
+    readonly placeholder: boolean;
+  };
   readonly maxPhotoBytes: number;
   readonly maxReadsAtOnce: number;
 }
@@ -118,6 +176,18 @@ export function labelReadingSettingsFrom(
       owner: OWNER,
     }),
   );
+  const undecided = DAY_LIMIT_KEYS.filter((key) => config[key] === undefined);
+  if (appEnv === 'production') {
+    findings.push(
+      ...undecided.map((key) => ({
+        code: 'CONFIG_MISSING' as const,
+        section: SECTION,
+        key,
+        message: 'is required in production: its placeholder is for tests only',
+        owner: OWNER,
+      })),
+    );
+  }
   if (appEnv === 'production' && !termsSigned) {
     findings.push({
       code: 'CONFIG_INVALID',
@@ -142,11 +212,55 @@ export function labelReadingSettingsFrom(
   ) {
     throw new ConfigError(findings);
   }
+  const day = { ...PLACEHOLDER_DAY_LIMITS };
+  for (const key of DAY_LIMIT_KEYS) day[key] = config[key] ?? day[key];
+  if (day.LABEL_READING_PERSON_DAILY_LIMIT >= day.LABEL_READING_DAILY_LIMIT) {
+    throw new ConfigError([
+      {
+        code: 'CONFIG_INVALID',
+        section: SECTION,
+        key: 'LABEL_READING_PERSON_DAILY_LIMIT',
+        message:
+          'must be below LABEL_READING_DAILY_LIMIT, a placeholder too: one person could use up the day of everybody',
+        owner: OWNER,
+      },
+    ]);
+  }
   return Object.freeze({
     apiKey,
     monthlySpendLimitMicroUsd,
     rate: Object.freeze({ limit, windowMs }),
+    day: Object.freeze({
+      readsPerPerson: day.LABEL_READING_PERSON_DAILY_LIMIT,
+      readsPerHome: day.LABEL_READING_HOME_DAILY_LIMIT,
+      reads: day.LABEL_READING_DAILY_LIMIT,
+      spendMicroUsd: day.LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD,
+      placeholder: undecided.length > 0,
+    }),
     maxPhotoBytes: config.LABEL_READING_MAX_PHOTO_BYTES,
     maxReadsAtOnce: config.LABEL_READING_MAX_READS_AT_ONCE,
   });
+}
+
+/**
+ * The spend limits that one call at its highest cost does not fit into. A read reserves that cost before it
+ * is sent, so with such a limit every read would be refused, for good and without a word at the start.
+ */
+export function spendLimitsBelow(
+  settings: LabelReadingSettings,
+  callCostCeilingMicroUsd: number,
+): ConfigFinding[] {
+  const limits = {
+    LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD: settings.day.spendMicroUsd,
+    LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD: settings.monthlySpendLimitMicroUsd,
+  };
+  return Object.entries(limits)
+    .filter(([, limit]) => limit < callCostCeilingMicroUsd)
+    .map(([key]) => ({
+      code: 'CONFIG_INVALID',
+      section: SECTION,
+      key,
+      message: `must cover one call at its highest cost, ${String(callCostCeilingMicroUsd)}: every read would be refused`,
+      owner: OWNER,
+    }));
 }

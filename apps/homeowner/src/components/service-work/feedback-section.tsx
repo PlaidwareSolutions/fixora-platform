@@ -13,12 +13,14 @@ import {
   type FeedbackRead,
   type FeedbackResult,
   clearChoice,
+  feedbackAnswers,
   keepsFeedback,
   loadFeedback,
   sendFeedback,
 } from '../../lib/service-work/feedback';
 import { useServiceFunnel } from '../../lib/telemetry/service-funnel';
 import { StateView } from '../state-view';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
 
 /**
@@ -36,7 +38,10 @@ export const FEEDBACK_IDS = Object.freeze({
   notice: 'completion-feedback-notice',
 });
 
-export function feedbackNotice(result: FeedbackResult | undefined): string | undefined {
+export function feedbackNotice(
+  result: FeedbackResult | undefined,
+  since: ReadSince = 'landed',
+): string | undefined {
   switch (result?.kind) {
     case undefined:
     case 'failed':
@@ -44,11 +49,13 @@ export function feedbackNotice(result: FeedbackResult | undefined): string | und
     case 'sent':
       return FEEDBACK_WORDS.sent;
     case 'conflict':
-      return FEEDBACK_WORDS.conflict;
+      return withNewest(FEEDBACK_WORDS.conflict, since, FEEDBACK_WORDS.conflictNext);
     case 'refused':
       return FEEDBACK_WORDS.refused;
     case 'invalid':
       return FEEDBACK_WORDS.invalid;
+    case 'empty':
+      return FEEDBACK_WORDS.empty;
     case 'offline':
       return FEEDBACK_WORDS.offline;
     case 'step_up':
@@ -61,6 +68,12 @@ export interface FeedbackViewProps {
   readonly choices: FeedbackChoices;
   readonly busy: boolean;
   readonly result: FeedbackResult | undefined;
+  /** Refused as out of date: the request is being read again, so nothing can be sent yet. */
+  readonly rereading?: boolean;
+  /** The read that followed `result`. */
+  readonly since?: ReadSince;
+  /** Reads the request again, where the read that followed `result` failed. */
+  readonly onReadAgain: () => void;
   readonly onChoose: (key: FeedbackQuestionKey, code: string) => void;
   readonly onSend: () => void;
   /** Takes back the answer to one question (it is then not answered). */
@@ -73,17 +86,21 @@ export function FeedbackView({
   choices,
   busy,
   result,
+  rereading = false,
+  since = 'landed',
+  onReadAgain,
   onChoose,
   onSend,
   onClear,
 }: FeedbackViewProps) {
   const base = useId();
   if (read.kind === 'none') return null;
-  const words = feedbackNotice(result);
+  const words = feedbackNotice(result, since);
   return (
     <section data-testid="completion-feedback" aria-labelledby={FEEDBACK_IDS.heading}>
       <h2 id={FEEDBACK_IDS.heading}>{FEEDBACK_WORDS.heading}</h2>
       <div aria-live="polite" data-testid="completion-feedback-region">
+        {rereading ? <p className="notice">{FEEDBACK_WORDS.reading}</p> : null}
         {words === undefined ? null : (
           <p
             id={FEEDBACK_IDS.notice}
@@ -95,6 +112,19 @@ export function FeedbackView({
           </p>
         )}
       </div>
+      {result?.kind === 'conflict' && since === 'failed' ? (
+        <p>
+          <button
+            className="secondary"
+            type="button"
+            onClick={onReadAgain}
+            data-testid="completion-feedback-read-again"
+            aria-describedby={FEEDBACK_IDS.notice}
+          >
+            {FEEDBACK_WORDS.readAgain}
+          </button>
+        </p>
+      ) : null}
       {read.kind === 'sent' ? (
         result?.kind === 'sent' ? null : (
           <p data-testid="completion-feedback-sent">{FEEDBACK_WORDS.sent}</p>
@@ -169,20 +199,26 @@ export interface FeedbackSectionProps {
   readonly workOrderId: string;
   /** The page's successful loads: each new one re-reads the request. */
   readonly pageRevision: number;
+  /** The server holds a feedback request for this person: their sign-off is recorded. */
+  readonly onAsked: (workOrderId: string) => void;
 }
 
-export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionProps) {
+export function FeedbackSection({ workOrderId, pageRevision, onAsked }: FeedbackSectionProps) {
   const { api } = useServices();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reread, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadFeedback(api, workOrderId, correlationId, signal),
     `feedback:${workOrderId}`,
   );
-  const commands = useCommandBook(retry);
+  const commands = useCommandBook(reread);
   const funnel = useServiceFunnel();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [choices, setChoices] = useState<FeedbackChoices>({});
   const [result, setResult] = useState<FeedbackResult | undefined>(undefined);
+  const since = useReadSince(result, {
+    failed: state.phase === 'success' && state.stale,
+    running: reading,
+  });
   const [focus, setFocus] = useState<{ readonly id: string; readonly n: number } | undefined>(
     undefined,
   );
@@ -197,6 +233,11 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
     retry();
   }, [pageRevision, retry]);
 
+  const asked = state.phase === 'success' && state.data.kind !== 'none';
+  useEffect(() => {
+    if (asked) onAsked(workOrderId);
+  }, [asked, onAsked, workOrderId]);
+
   if (state.phase !== 'success') {
     // loading, pending or a failed read: no section (feedback is optional and never blocks the page)
     return null;
@@ -206,6 +247,12 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
   async function send(): Promise<void> {
     // a second tap in the same tick, or while a send is in flight, sends nothing
     if (sending.current || read.kind !== 'requested') return;
+    // every question is optional, but a send without one answer would tell Fixora nothing
+    if (Object.keys(feedbackAnswers(choices)).length === 0) {
+      setResult({ kind: 'empty' });
+      setFocus((last) => ({ id: FEEDBACK_IDS.notice, n: (last?.n ?? 0) + 1 }));
+      return;
+    }
     sending.current = true;
     setBusy(true);
     setResult(undefined);
@@ -237,6 +284,13 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
         choices={choices}
         busy={busy || commands.pending !== undefined}
         result={result}
+        rereading={commands.rereading !== undefined}
+        since={since}
+        onReadAgain={() => {
+          // the button goes once the read answers; the notice stays
+          setFocus((last) => ({ id: FEEDBACK_IDS.notice, n: (last?.n ?? 0) + 1 }));
+          retry();
+        }}
         onChoose={(key, code) => {
           setResult(undefined);
           setChoices((last) => ({ ...last, [key]: code }));
@@ -252,6 +306,7 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
       {result?.kind === 'failed' ? (
         <StateView
           state={result.state}
+          change
           {...(result.reference === undefined ? {} : { reference: result.reference })}
         />
       ) : null}

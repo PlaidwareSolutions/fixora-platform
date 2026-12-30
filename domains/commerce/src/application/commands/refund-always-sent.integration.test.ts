@@ -25,7 +25,6 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -43,6 +42,8 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { requestInTheWay } from './earlier-requests.js';
 
@@ -142,6 +143,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
 
   const refund = async (id: string, minor: number) => {
     const { version } = await paymentOf(id);
+    await inTx((tx) => seenUnpaid(tx, id));
     return inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -300,6 +302,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
     await app.providerCalls.advance(followUpOf(second));
     const retry = async (asked: typeof old) => {
       const { version } = await paymentOf(id);
+      await inTx((tx) => seenUnpaid(tx, id));
       return inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(STAFF),
@@ -641,10 +644,10 @@ describe('G-COM-002-23: a refund is always sent', () => {
     });
 
     /**
-     * G-COM-002-29, not solved: nothing says it was paid, and nobody can give the money back in Fixora. It
-     * fails closed. This test shows the state as it is; whoever solves it changes it.
+     * G-COM-002-29: closing the items proves nothing, so the amount goes on counting. Two people end it with
+     * the provider's record (`CONFIRM_NOT_TAKEN`): `refund-shown.integration`, "tried twice and never taken".
      */
-    test('tried twice, and every item closed: the amount is stuck, with nothing open', async () => {
+    test('tried twice, and every item closed: closing alone does not free the amount', async () => {
       const { id } = await captured();
       const first = await refund(id, 12_000);
       fake.scripts.refund.script(

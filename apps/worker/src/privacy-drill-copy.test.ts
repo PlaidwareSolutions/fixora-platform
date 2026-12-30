@@ -1,7 +1,7 @@
 import { BUNDLED_MIGRATION_TABLES } from '@fixora/platform-database/testing';
 import { describe, expect, test } from 'vitest';
 
-import { COPY, type CopyLine } from './test-support/privacy-drill-copy.js';
+import { COPY, type CopyLine, leadsUnsaid } from './test-support/privacy-drill-copy.js';
 import { REGISTER } from './test-support/privacy-drill-register.js';
 
 /**
@@ -41,6 +41,24 @@ describe('the list of the person’s copy', () => {
       'service.new_table: no line in the register',
       'service.work_orders: neither in the copy nor left out',
       'service.work_tasks: no reason',
+    ]);
+  });
+
+  test('a new table with any ..._user_id column is refused until it has a line, also through another table', () => {
+    const columns = new Map(
+      Object.entries({
+        'growth.new_notes': ['id', 'closed_by_user_id'],
+        'growth.new_note_lines': ['id', 'new_note_id'],
+        'growth.new_counts': ['id', 'approved_by', 'user_identity'],
+      }).map(([table, names]) => [table, names.map((name) => ({ name, references: null }))]),
+    );
+    const said = "and the copy's list does not name it";
+    expect(leadsUnsaid(columns)).toEqual([
+      `growth.new_notes.closed_by_user_id: leads to identity.users, ${said}`,
+    ]);
+    const listed = { ...COPY, 'growth.new_notes': { leftOut: 'not decided yet' } };
+    expect(leadsUnsaid(columns, listed)).toEqual([
+      `growth.new_note_lines.new_note_id: leads to growth.new_notes, ${said}`,
     ]);
   });
 });

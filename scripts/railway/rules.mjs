@@ -75,9 +75,13 @@ import {
 } from '../cloudflare/rules.mjs';
 import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
+import { readUnprovenCaseNames } from '../unproven-payment-cases.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 
 export const MANIFEST_DIR = 'deploy/railway';
+
+/** This repository: the unproven payment cases are read from it, whatever tree is checked. */
+const repositoryRoot = join(import.meta.dirname, '../..');
 
 /** The manifest of one environment (FIX-DEP-002 D3). */
 export const manifestPathOf = (environment) => `${MANIFEST_DIR}/${environment}.json`;
@@ -253,6 +257,8 @@ export const SECTION_SOURCES = Object.freeze({
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
   organizationInvitationsSection: 'apps/worker/src/event-consumer-config.ts',
   fulfillmentMatchingSection: 'apps/worker/src/fulfillment-config.ts',
+  // FIX-PROD-005: Trust & Risk's half of an account erasure, off in every manifest
+  accountErasureSection: 'apps/worker/src/account-erasure-config.ts',
   // FIX-ENG-006 (plan D-14): composed by fixora-api (the webhook) and fixora-worker (sending)
   emailProviderSection: 'platform/notifications/src/resend/config.ts',
   // FIX-ENG-007 (plan D-12): the promotional delivery mode, off unless set; never in a manifest yet
@@ -348,6 +354,13 @@ export const LABEL_READING_REQUIRED_KEYS = Object.freeze([
   'LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD',
   'LABEL_READING_RATE_LIMIT',
   'LABEL_READING_RATE_WINDOW_MS',
+]);
+/** The day's limits: a placeholder stands in for a missing one everywhere but in Production (D-47). */
+export const LABEL_READING_DAY_LIMIT_KEYS = Object.freeze([
+  'LABEL_READING_PERSON_DAILY_LIMIT',
+  'LABEL_READING_HOME_DAILY_LIMIT',
+  'LABEL_READING_DAILY_LIMIT',
+  'LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD',
 ]);
 /** The AI worker's processing settings (FIX-DIAG-009 D-4), set together or not at all. */
 export const PROCESSING_SETTING_KEYS = Object.freeze([
@@ -1102,9 +1115,17 @@ function checkCrossField(service, variables) {
   if (scriptedPartner !== undefined && !['off', 'answering', 'down'].includes(scriptedPartner)) {
     fail('INTEGRATION_SCRIPTED_PARTNER must be off, answering or down');
   }
+  // OD-W4-09. MIRROR: the enum of `TECHNICIAN_CUSTOMER_DISCLOSURE` in apps/api/src/config.ts
+  const disclosure = variables.TECHNICIAN_CUSTOMER_DISCLOSURE;
+  if (disclosure !== undefined && !['off', 'test-data'].includes(disclosure)) {
+    fail('TECHNICIAN_CUSTOMER_DISCLOSURE must be off or test-data');
+  }
   // FIX-DIAG-013 step 3. MIRROR: `labelReadingFrom` in apps/api/src/label-reading/index.ts
   if ((variables.LABEL_READING_PROVIDER ?? 'none') !== 'none') {
-    const absent = LABEL_READING_REQUIRED_KEYS.filter((key) => variables[key] === undefined);
+    const absent = [
+      ...LABEL_READING_REQUIRED_KEYS,
+      ...(variables.APP_ENV === 'production' ? LABEL_READING_DAY_LIMIT_KEYS : []),
+    ].filter((key) => variables[key] === undefined);
     if (absent.length > 0) {
       fail(`LABEL_READING_PROVIDER is on without ${absent.join(', ')} (the API refuses to start)`);
     }
@@ -1633,6 +1654,8 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   DIAGNOSIS_AI_PROVIDER: 'none',
   DIAGNOSIS_PROCESSING: 'off',
   FULFILLMENT_MATCHING_ENABLED: 'false',
+  // FIX-PROD-005: no erasure decision in Production while no erasure pass is scheduled
+  ACCOUNT_ERASURE_DECISIONS_ENABLED: 'false',
   // FIX-COM-006 Part 2: no payment provider in Production (OD-W6-09: no live key until Wave 11)
   PAYMENT_PROVIDER: 'unselected',
   // FIX-DIAG-013: no customer photo reaches the provider before its signed terms (OD-W2-09)
@@ -1640,6 +1663,8 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   PUBLIC_LABEL_PHOTO: 'off',
   // FIX-VS-012 Part 2b: the scripted partner is never composed in Production (OD-W10-03 A)
   INTEGRATION_SCRIPTED_PARTNER: 'off',
+  // OD-W4-09: no real address is told to a technician before the answer of counsel is recorded
+  TECHNICIAN_CUSTOMER_DISCLOSURE: 'off',
 });
 
 /**
@@ -1677,6 +1702,9 @@ const PRODUCTION_NO_STORAGE = Object.freeze([
   'PUBLIC_EVIDENCE_ORIGIN',
 ]);
 
+/** A payment key: every payment setting but the selector itself. */
+const PAYMENT_KEY = /^PAYMENT_(?!PROVIDER$)/;
+
 /** The sealed migration login `db:migrate` requires in Production (FIX-DEP-008 D-2). */
 export const PRODUCTION_MIGRATION_SEALED = 'DATABASE_MIGRATION_URL';
 
@@ -1695,11 +1723,14 @@ export const PRODUCTION_SEALED_ALLOWED = Object.freeze({
 /**
  * `RAILWAY_PRODUCTION` (FIX-DEP-003 D-5): the rules a Production manifest meets beyond every other
  * rule. Every adapter starts off (`PRODUCTION_ADAPTERS_OFF`), no service holds a storage key, and
- * `fixora-api` seals the migration login (FIX-DEP-008 D-2). Empty for any other environment.
+ * `fixora-api` seals the migration login (FIX-DEP-008 D-2). While a payment case is unproven
+ * (FIX-COM-006 box 4), a payment provider and every payment key, sealed or as a plain value, are
+ * refused for that reason also, so that neither list above opens live payments when it is widened. Empty for any other environment.
  */
-export function checkProduction(manifest) {
+export function checkProduction(manifest, unproven = undefined) {
   if (manifest?.environment?.name !== PRODUCTION) return [];
   const findings = [];
+  const unprovenCount = (unproven ?? readUnprovenCaseNames(repositoryRoot)).length;
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
   for (const service of services) {
     const value = service?.variables;
@@ -1718,6 +1749,20 @@ export function checkProduction(manifest) {
       if (Object.hasOwn(variables, key)) {
         fail(
           `${key} is set: Production has no object store until the owner's R2 exists (OD-W11-03)`,
+        );
+      }
+    }
+    if (unprovenCount > 0) {
+      const held = [
+        ...(![undefined, 'unselected'].includes(variables.PAYMENT_PROVIDER)
+          ? ['PAYMENT_PROVIDER']
+          : []),
+        ...Object.keys(variables).filter((key) => PAYMENT_KEY.test(key)),
+        ...sealedNamesOf(service).filter((key) => /^PAYMENT_/.test(key)),
+      ];
+      for (const key of held) {
+        fail(
+          `holds ${key}: no payment provider and no live key in Production while ${String(unprovenCount)} payment case(s) are unproven (FIX-COM-006, unproven-cases.json)`,
         );
       }
     }
@@ -1926,21 +1971,38 @@ export function checkEmailSendBudget(entries, caps) {
 }
 
 /**
- * FIX-HO-023 D-1: the homeowner app offers the photo of a label only where the API reads one. The app
- * cannot know it by itself, so the two switches are held together here.
+ * FIX-HO-023 D-1, FIX-TECH-023 D-1: an app offers the photo of a label only where the API reads one. The
+ * apps cannot know it by themselves, so the switches are held together here. The technician app also
+ * answers every page with an error while it is on outside development, because the server reads no
+ * technician's photo there.
  */
 export function checkLabelPhoto(manifest) {
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
   const variablesOf = (name) => services.find((service) => service?.name === name)?.variables ?? {};
-  if ((variablesOf('homeowner-web').PUBLIC_LABEL_PHOTO ?? 'off') === 'off') return [];
-  if ((variablesOf('fixora-api').LABEL_READING_PROVIDER ?? 'none') !== 'none') return [];
-  return [
-    finding(
-      'RAILWAY_VARIABLE_INVALID',
-      'homeowner-web',
-      'PUBLIC_LABEL_PHOTO is on while LABEL_READING_PROVIDER of fixora-api is none: the app would offer what the API refuses',
-    ),
-  ];
+  const reads = (variablesOf('fixora-api').LABEL_READING_PROVIDER ?? 'none') !== 'none';
+  return ['homeowner-web', 'technician-web'].flatMap((name) => {
+    if ((variablesOf(name).PUBLIC_LABEL_PHOTO ?? 'off') === 'off') return [];
+    const findings = [];
+    if (!reads) {
+      findings.push(
+        finding(
+          'RAILWAY_VARIABLE_INVALID',
+          name,
+          'PUBLIC_LABEL_PHOTO is on while LABEL_READING_PROVIDER of fixora-api is none: the app would offer what the API refuses',
+        ),
+      );
+    }
+    if (name === 'technician-web' && manifest?.environment?.name !== 'development') {
+      findings.push(
+        finding(
+          'RAILWAY_VARIABLE_INVALID',
+          name,
+          'PUBLIC_LABEL_PHOTO is on outside development: the app answers every page with an error and the API reads no photo of a technician (OD-W12-04)',
+        ),
+      );
+    }
+    return findings;
+  });
 }
 
 /**

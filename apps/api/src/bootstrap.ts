@@ -93,10 +93,13 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
+import { composeCustomerDisclosure } from './composition/customer-disclosure.js';
+import { createAreaTechniciansAdapter } from './composition/area-technicians.js';
 import { createJobPartiesAdapter } from './composition/end-visit.js';
 import { composeWorkOrderLabels } from './composition/label-reading.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
+import { composeBusinessSettingRoutes } from './composition/business-settings.js';
 import {
   composeFeatureFlagRoutes,
   composeFlagCatalog,
@@ -145,6 +148,7 @@ import {
   engagementUnsubscribeSection,
 } from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
+import { watchProviderReads } from './composition/provider-read-alert.js';
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
@@ -510,7 +514,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(objectStore === undefined ? {} : { objectStore }),
       // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (fail closed)
       mediaLimits: settings.mediaLimits,
-      ...(labelReading === undefined ? {} : { labelReading: labelReading.composition }),
+      ...(labelReading === undefined || labelReads === undefined
+        ? {}
+        : {
+            labelReading: { ...labelReading.composition, dayAllowance: labelReads.dayAllowance },
+          }),
     });
     // FIX-SUP-002 D1, D2 (ADR-0011 S2, P1): the Marketplace Supply application; its ports run over the
     // Customer & Identity, Trust & Risk and Home Intelligence facades on the decision pool. No object
@@ -568,8 +576,18 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // the decision pool; displayed to technicians and read by the booking rule (the blocks' wall
       // clock). API-only wiring, not a port of the shared spread
       regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
+      // OD-W4-09 (open with counsel): the address of a job for its assigned technician, on the decision
+      // pool. Without the switch the port does not exist, so no address is read. API-only wiring
+      ...composeCustomerDisclosure(
+        settings.technicianCustomerDisclosure,
+        homeOnDecisionPool.queries,
+      ),
       // G-FUL-002-1: who has a tie to a job, for the staff command that ends a visit. API-only wiring
       jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
+      // who works in the trade and area of a request, for the staff list. API-only wiring
+      areaTechnicians: createAreaTechniciansAdapter(fulfillmentSupply),
+      // G-FUL-002-1, Q7a: a sample rule for an unreached homeowner acts outside production only
+      acceptPlaceholderValues: acceptPlaceholderValues(config.runtime.APP_ENV),
       // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
       // composition module's, the same call the worker makes
       ...composeFulfillmentPorts({
@@ -615,8 +633,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       technicians: createServiceTechnicianAdapter(fulfillmentSupply),
       // C-10: the trade of a job, for a minimum price of one trade (Supply, on the decision pool)
       trades: createServiceTradeAdapter(fulfillmentSupply),
-      // OD-SVC-003-04 option D: the staff close refuses the request's household (Customer &
-      // Identity's property access, on the decision pool)
+      // OD-SVC-003-04 option D: who has a tie to the job by home or company (Customer &
+      // Identity, on the decision pool)
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       // OD-SVC-003-03 option D (founder round 25): the provisional closed list of close reasons
       closeReasons: PROVISIONAL_CLOSE_REASONS,
@@ -675,7 +693,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // FIX-HO-013 Part 2 (P2-1): the public browser key the card-entry answer carries
       ...(payments === undefined
         ? {}
-        : { providers: payments.providers, entryClientKey: payments.publishableKey }),
+        : {
+            // G-COM-002-5: a failed read is counted, and a refused key shows on the failed jobs list
+            providers: watchProviderReads(payments.providers, { database, logger, telemetry }),
+            entryClientKey: payments.publishableKey,
+          }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
@@ -795,6 +817,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 payments: payments.webhook(
                   commerce.providerWebhooks.recorder,
                   database,
+                  // G-COM-002-7: an account the provider reports as changed is asked about again
+                  commerce.payeeStatus.askAfterReport,
                   // G-COM-006-3: an event acknowledged and not applied, by its type and id only
                   (event) => {
                     logger.info('payment webhook acknowledged, not applied', {
@@ -823,6 +847,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             database,
             catalog: flagCatalog,
             staffGrants: customerIdentity.application.staffGrants,
+          }),
+          // FIX-MGMT-008 Part 2 (ADR-0024): the business settings and the public support contact
+          businessSettings: composeBusinessSettingRoutes({
+            database,
+            staffGrants: customerIdentity.application.staffGrants,
+            environment: config.runtime.APP_ENV,
           }),
           // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
           eventRedeliveries: {
@@ -1028,6 +1058,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         log_level: settings.logLevel,
         auth_provider: config.stytch.AUTH_PROVIDER,
         label_reading: config.labelReading.LABEL_READING_PROVIDER,
+        label_reading_placeholder_limits: labelReading?.placeholderLimits ?? false, // FIX-DIAG-013 D-47
         authorizer: customerIdentity.authorizer.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
@@ -1146,6 +1177,9 @@ function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActio
 }
 
 const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: call.actorUserId });
+/** G-FUL-002-2, G-OPS-006-4: the owning domain asks about whoever proposed and authorized the action too. */
+const decidedBy = (call: ManualActionCall): readonly string[] =>
+  [call.proposedByUserId, call.authorizedByUserId].filter((id) => id !== null);
 
 /**
  * Founder round 34 item 4: the reason codes each manual-action kind's owning command accepts, read
@@ -1179,6 +1213,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           requestId: call.targetId,
           expectedVersion: current.version,
           reasonCode: call.reasonCode,
+          alsoDecidedBy: decidedBy(call),
         }),
       );
     }),
@@ -1189,6 +1224,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           actor: actorOf(call),
           operationId: call.idempotencyKey,
           workOrderId: call.targetId,
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1201,12 +1237,13 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           workOrderId: call.targetId,
           reasonCode: call.reasonCode,
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
     // FIX-OPS-006 D-3: the technician is the one the proposal recorded and the authorizer saw.
-    // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, never the
-    // executor's own technician row. The request is read first for one reason only: a request
+    // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, and nobody
+    // behind the action with a tie to the job or the technician. The request is read first for one reason only: a request
     // Fulfillment does not hold is its NOT_FOUND, a refusal, and never an unknown answer that
     // leaves the action EXECUTING (the command records its operation against the request before
     // it loads it). Nothing of the read is sent on
@@ -1218,6 +1255,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           requestId: call.targetId,
           assigneeTechnicianId: recordedText(call, 'assignee_technician_id'),
+          alsoDecidedBy: decidedBy(call),
         }),
       );
     }),
@@ -1230,6 +1268,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           credentialId: call.targetId,
           body: { expected_version: recordedNumber(call, 'credential_version') },
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1243,6 +1282,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
             expected_version: recordedNumber(call, 'credential_version'),
             reason_code: call.reasonCode,
           },
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),

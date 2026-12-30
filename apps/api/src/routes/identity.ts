@@ -106,6 +106,9 @@ const HOUSEHOLD_NOT_FOUND = identityError('IDENTITY_HOUSEHOLD_NOT_FOUND');
 const HOUSEHOLD_OWNER_REQUIRED = identityError('IDENTITY_HOUSEHOLD_OWNER_REQUIRED');
 const ALREADY_MAPPED = identityError('IDENTITY_ALREADY_MAPPED');
 const MARKETING_CONSENT_REQUIRED = identityError('IDENTITY_MARKETING_CONSENT_REQUIRED');
+// FIX-ID-010 D-9: the consent is not offered, or was given for another wording than the current
+const CONSENT_NOT_OFFERED = identityError('IDENTITY_CONSENT_NOT_OFFERED');
+const CONSENT_WORDING_NOT_CURRENT = identityError('IDENTITY_CONSENT_WORDING_NOT_CURRENT');
 const INVITATIONS_UNAVAILABLE = identityError('IDENTITY_INVITATIONS_UNAVAILABLE');
 const ROLE_NOT_FOUND = identityError('IDENTITY_ROLE_NOT_FOUND');
 const ROLE_SCOPE_NOT_ALLOWED = identityError('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
@@ -424,13 +427,26 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       handle: async (request) => ok(await queries.getConsentHistory(actingUser(request).userId)),
     }),
     route({
+      method: 'GET',
+      path: '/me/voice-input-consent',
+      operationId: 'getVoiceInputConsent',
+      access: access(CONSENT_READ, self),
+      errors: [STATE_INVALID],
+      handle: async (request) => ok(await queries.getVoiceInputConsent(actingUser(request).userId)),
+    }),
+    route({
       method: 'POST',
       path: '/me/consents/:consentType/grant',
       operationId: 'grantConsent',
       body: 'json',
       idempotency: 'required',
       access: access(CONSENT_GRANT, self),
-      errors: [...COMMAND_ERRORS, TRANSITION_NOT_ALLOWED],
+      errors: [
+        ...COMMAND_ERRORS,
+        TRANSITION_NOT_ALLOWED,
+        CONSENT_NOT_OFFERED,
+        CONSENT_WORDING_NOT_CURRENT,
+      ],
       handle: async (request) =>
         answer(
           await commands.grantConsent(transactionOf(request), {

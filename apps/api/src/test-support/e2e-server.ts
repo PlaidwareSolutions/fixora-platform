@@ -119,6 +119,7 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from '../composition/fulfillment.js';
+import { createAreaTechniciansAdapter } from '../composition/area-technicians.js';
 import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
@@ -135,6 +136,7 @@ import {
   createWorkRecordsAdapter,
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
+import { composeBusinessSettingRoutes } from '../composition/business-settings.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
 import { composeIntelligenceRoutes } from '../composition/intelligence.js';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
@@ -154,6 +156,7 @@ import {
 import {
   SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
+  createServicePropertyAccessAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
   createServiceTradeAdapter,
@@ -172,6 +175,7 @@ import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
 import { createHomeLearning } from './e2e-home-learning.js';
 import { createE2eStorage } from './e2e-storage.js';
 import { fulfillmentRows, seedActiveTechnicians, seedFulfillmentWorld } from './e2e-fulfillment.js';
+import { visitDayHasCome } from './visit-day.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
@@ -795,6 +799,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // a port of the shared spread
     regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
     jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
+    areaTechnicians: createAreaTechniciansAdapter(fulfillmentSupply),
+    acceptPlaceholderValues: acceptPlaceholderValues(IDENTITY.environment),
     // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
     ...composeFulfillmentPorts({
       decisionDatabase,
@@ -975,6 +981,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     ),
     technicians: createServiceTechnicianAdapter(fulfillmentSupply),
     trades: createServiceTradeAdapter(fulfillmentSupply),
+    // as the bootstrap: without it no path is confirmed and no work order closed by staff
+    propertyAccess: createServicePropertyAccessAdapter(identityFacade),
     // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
     objectStore: storage.store,
     evidenceLimits: {
@@ -1066,6 +1074,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             database,
             catalog: composeFlagCatalog([]),
             staffGrants: application.staffGrants,
+          }),
+          // FIX-MGMT-008 Part 2: the business settings; the contact is read again at every request, so
+          // a browser test sees an activation at once
+          businessSettings: composeBusinessSettingRoutes({
+            database,
+            staffGrants: application.staffGrants,
+            environment: IDENTITY.environment,
+            contactTtlMs: 0,
           }),
           // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
           eventRedeliveries: {
@@ -1910,7 +1926,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           return;
         }
         if (request.method === 'GET' && url.pathname === '/payments/holds') {
-          send(response, 200, { holds: payments.holdsAsked(), raises: payments.raisesAsked() });
+          send(response, 200, {
+            holds: payments.holdsAsked(),
+            raises: payments.raisesAsked(),
+            new_holds: payments.newHoldsAsked(),
+          });
           return;
         }
         // FIX-VS-008 Part 2a: the worker's Home learning consumers on or off (off by default), with
@@ -1951,6 +1971,21 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         }
         if (request.method === 'GET' && url.pathname === '/partner/state') {
           send(response, 200, partner.state());
+          return;
+        }
+        // G-FUL-007-1: a visit's days pass in the store (a browser run cannot wait for them)
+        if (request.method === 'POST' && url.pathname === '/fulfillment/visit-day') {
+          const { appointment_id: appointmentId } = (await readJson(request)) as {
+            appointment_id?: unknown;
+          };
+          if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/.test(appointmentId)) {
+            send(response, 400, {});
+            return;
+          }
+          await database.transaction(async (tx) => {
+            await visitDayHasCome((text, values) => tx.query(text, values), appointmentId);
+          });
+          send(response, 200, {});
           return;
         }
         // FIX-TECH-003: counts the browser run left (assignments and offer states), ids and counts only

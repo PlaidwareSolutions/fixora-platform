@@ -2,12 +2,14 @@
 
 import { isUuid } from '@fixora/api-client';
 import { useSearchParams } from 'next/navigation';
-import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
 import { isActive, loadServiceWork } from '../../lib/service-work/load';
 import { STARTED_MEMORY, refreshesWork, startedFor } from '../../lib/service-work/work-memory';
+import { signoffWordingShown } from '../../lib/service-work/completion-actions';
+import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -15,14 +17,25 @@ import { POLL } from '../../lib/status/polling';
 import { actionRefusalOf } from '../../lib/tracking/action-refusal';
 import { type AppointmentView, readAppointment } from '../../lib/tracking/appointment-view';
 import { readTechnician } from '../../lib/tracking/technician';
-import { afterAction, isStillOpen, isUnclear, statementOf } from '../../lib/tracking/after-action';
+import { type VisitRead, type WorkStage, visitStageOf } from '../../lib/tracking/visit-stage';
+import { stateToSay } from '../../lib/commands';
+import {
+  afterAction,
+  isStillOpen,
+  isUnclearOutcome,
+  statementOf,
+} from '../../lib/tracking/after-action';
+import { loadReportedHome, loadReportedWords } from '../../lib/tracking/reported';
+import { requestSteps } from '../../lib/tracking/request-steps';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
-import { RequestOutcomeView } from '../booking/booking-views';
+import { RequestFootLinks, RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
 import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
 import { CancelRequest } from './cancel-request';
+import { ReportedProblem } from './reported-problem';
+import { RequestSteps } from './request-steps';
 import {
   ActionRefusalView,
   AppointmentPanelView,
@@ -39,12 +52,23 @@ function AppointmentPanel({
   appointmentId,
   tick,
   onChanged,
+  yields,
+  onForm,
+  onOutcome,
 }: {
   readonly requestId: string;
   readonly appointmentId: string;
   readonly tick: number;
   /** Read the request again after a change was sent. */
   readonly onChanged: () => void;
+  /** The form for the whole request was opened: a form of this card closes. */
+  readonly yields: boolean;
+  readonly onForm: (open: boolean) => void;
+  /**
+   * The visit as read, with its id: the page's own words must agree with this card. Undefined once it
+   * was refused or could not be read at all; `current` is false while the card only shows older data.
+   */
+  readonly onOutcome: (read: VisitRead | undefined, current: boolean) => void;
 }) {
   const { api } = useServices();
   const { state, retry } = useRevalidatingLoad<{
@@ -69,13 +93,30 @@ function AppointmentPanel({
     reset,
     forget,
   } = useAppointmentAction(appointmentId);
-  const [refocus, setRefocus] = useState(false);
+  /** The visit whose refusal the person left: only its own card takes the focus, once, never that of a new visit. */
+  const [backTo, setBackTo] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState<Mode>('view');
+  // a change that is being sent finishes first
+  if (yields && mode !== 'view' && action.phase !== 'sending') setMode('view');
   useEffect(() => {
     if (tick > 0 && action.phase !== 'sending') retry();
     // a poll tick only: the action state is read, not a trigger
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
+  const shown = state.phase === 'success' ? state.data.model : undefined;
+  const [readId, read] = [shown?.id, shown?.outcome];
+  const answered = state.phase === 'success' || state.phase === 'error';
+  const current = state.phase === 'success' && !state.stale;
+  useEffect(() => {
+    if (readId !== undefined && read !== undefined)
+      onOutcome({ appointmentId: readId, outcome: read }, current);
+    else if (answered) onOutcome(undefined, false);
+  }, [readId, read, answered, current, onOutcome]);
+  /** Shows the visit or one of its forms, and says so to the page. */
+  const show = (next: Mode): void => {
+    setMode(next);
+    onForm(next !== 'view');
+  };
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
@@ -104,13 +145,14 @@ function AppointmentPanel({
     );
   }
   const stillOpen = acted !== undefined && isStillOpen(acted, model);
-  const unclear = action.phase === 'failed' && isUnclear(action.outcome.failure);
+  const unclear = action.phase === 'failed' && isUnclearOutcome(action.outcome);
   // after an unclear answer the visit read again may show that it moved on: then it speaks, not the failure
   if (action.phase === 'failed' && (!unclear || stillOpen)) {
     if (unclear) {
       return (
         <StateView
-          state={action.outcome.state}
+          state={stateToSay(action.outcome)}
+          change
           reference={action.outcome.failure.correlationId}
           alwaysRetry
           onRetry={reset}
@@ -123,16 +165,16 @@ function AppointmentPanel({
         kind={actionRefusalOf(action.outcome.failure) ?? 'other'}
         reference={action.outcome.failure.correlationId}
         onBack={() => {
-          setRefocus(true);
+          setBackTo(appointmentId);
           reset();
-          setMode('view');
+          show('view');
           retry();
         }}
       />
     );
   }
   const readAgain = (result: 'answered' | 'unclear' | undefined): void => {
-    afterAction(result, { setMode, retryAppointment: retry, retryRequest: onChanged });
+    afterAction(result, { setMode: show, retryAppointment: retry, retryRequest: onChanged });
   };
   return (
     <>
@@ -145,9 +187,13 @@ function AppointmentPanel({
         statement={statementOf(acted, model)}
         onMode={(next) => {
           forget();
-          setMode(next);
+          show(next);
         }}
-        focusOnMount={refocus}
+        focusOnMount={backTo === appointmentId}
+        onFocusTaken={() => {
+          setBackTo(undefined);
+        }}
+        yields={yields}
         onReschedule={(w) => {
           void reschedule(w).then(readAgain);
         }}
@@ -160,6 +206,12 @@ function AppointmentPanel({
   );
 }
 
+interface WorkRead {
+  readonly stage: WorkStage;
+  /** Only what the server says now: `none` without a work order, absent while it is not known. */
+  readonly outcome: WorkOutcome | 'none' | undefined;
+}
+
 /**
  * The work on the request's current work order (FIX-HO-011 D-1, D-2; OD-W5-10 option A): one read
  * per refresh (the work-order list). `children` renders the appointment panel and is told whether
@@ -169,10 +221,15 @@ function AppointmentPanel({
 function ServiceWork({
   requestId,
   tick,
+  onWork,
+  steps,
   children,
 }: {
   readonly requestId: string;
   readonly tick: number;
+  readonly onWork: (work: WorkRead) => void;
+  /** The usual steps: after the work, so that what waits for the household comes first. */
+  readonly steps: ReactNode;
   readonly children: (started: boolean) => ReactNode;
 }) {
   const { api, session } = useServices();
@@ -196,6 +253,27 @@ function ServiceWork({
     [session],
   );
   const started = startedFor(STARTED_MEMORY, requestId, work);
+  const stage: WorkStage =
+    work?.kind !== 'work' || work.outcome === 'neutral'
+      ? started
+        ? 'started'
+        : 'none'
+      : work.outcome === 'cancelled'
+        ? 'cancelled'
+        : workCompleted(work.outcome)
+          ? 'done'
+          : started
+            ? 'in_progress'
+            : 'none';
+  const outcome =
+    state.phase !== 'success' || state.stale || work === undefined || work.kind === 'unreadable'
+      ? undefined
+      : work.kind === 'none'
+        ? 'none'
+        : work.outcome;
+  useEffect(() => {
+    onWork({ stage, outcome });
+  }, [stage, outcome, onWork]);
   return (
     <>
       {children(started)}
@@ -211,6 +289,7 @@ function ServiceWork({
           completeHref={ROUTES.serviceComplete(requestId)}
         />
       ) : null}
+      {steps}
       {work?.kind === 'work' ? <PaymentLink requestId={requestId} /> : null}
     </>
   );
@@ -237,8 +316,8 @@ function EndedWorkPayment({ requestId }: { readonly requestId: string }) {
  * one taken from the address.
  */
 function RequestScreen({ requestId }: { readonly requestId: string }) {
-  const { api, reporter } = useServices();
-  const { state, retry } = useRevalidatingLoad(async (correlationId) => {
+  const { api, reporter, settings } = useServices();
+  const { state, retry, reading } = useRevalidatingLoad(async (correlationId) => {
     const answer = await api.call('getServiceRequest', {
       params: { requestId },
       correlationId,
@@ -252,16 +331,44 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         id: requestId,
         state: '',
         outcome: 'neutral' as const,
+        tradeCode: undefined,
+        propertyId: undefined,
+        caseId: undefined,
         currentAppointmentId: undefined,
         noAppointment: false,
         cancelReasons: [],
+        closedByFixora: undefined,
       },
     } as const;
   }, `request:${requestId}`);
   const [tick, setTick] = useState(0);
   const [cancelSent, setCancelSent] = useState(false);
   const [left, setLeft] = useState(0);
+  // one form at a time: the visit's own, or the one for the whole request
+  const [form, setForm] = useState<'visit' | 'request' | undefined>(undefined);
+  /** A form says that it closed: only its own turn ends, never that of the other one. */
+  const onForm = (which: 'visit' | 'request', open: boolean): void => {
+    setForm((now) => (open ? which : now === which ? undefined : now));
+  };
+  const [visit, setVisit] = useState<VisitRead | undefined>(undefined);
+  /** Whether `visit` is what the server says now, not only the last that was read. */
+  const [visitCurrent, setVisitCurrent] = useState(false);
+  const onVisit = useCallback((read: VisitRead | undefined, current: boolean): void => {
+    setVisit(read);
+    setVisitCurrent(current);
+  }, []);
+  const [work, setWork] = useState<WorkRead>({ stage: 'none', outcome: undefined });
   const reported = useRef<string | undefined>(undefined);
+  const { propertyId, caseId } =
+    state.phase === 'success' ? state.data : { propertyId: undefined, caseId: undefined };
+  const home = useRevalidatingLoad(
+    (correlationId) => loadReportedHome(api, propertyId, correlationId),
+    `request-home:${propertyId ?? ''}`,
+  );
+  const words = useRevalidatingLoad(
+    (correlationId) => loadReportedWords(api, caseId, correlationId),
+    `request-words:${caseId ?? ''}`,
+  );
   const outcome = state.phase === 'success' ? state.data.outcome : undefined;
   useEffect(() => {
     if (outcome === undefined || state.phase !== 'success' || state.stale) return;
@@ -311,45 +418,90 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     );
   }
   const appointmentId = state.data.currentAppointmentId;
+  const { stage: visitStage, underWay } = visitStageOf({
+    request: state.data.outcome,
+    currentAppointmentId: appointmentId,
+    visit,
+    work: work.stage,
+  });
+  // nothing is said to come next from a request that is only the last one read
+  const steps = state.stale ? null : (
+    <RequestSteps
+      steps={requestSteps(
+        {
+          request: state.data.outcome,
+          currentAppointmentId: appointmentId,
+          visit: visitCurrent ? visit : undefined,
+          work: work.outcome,
+          stage: work.stage,
+        },
+        signoffWordingShown(settings.appEnv),
+      )}
+    />
+  );
   return (
     <>
       <RequestOutcomeView
         outcome={state.data.outcome}
+        closedByFixora={state.data.closedByFixora}
+        tradeCode={state.data.tradeCode}
+        home={home.state.phase === 'success' ? home.state.data : undefined}
         noVisit={state.data.noAppointment}
+        visitStage={visitStage}
         stale={state.stale}
         onRetry={retry}
         focusStep={
-          cancelSent && state.data.outcome === 'cancelled' ? 'cancelled' : `read:${String(left)}`
+          // also when somebody else cancelled it while the person had a form open
+          (cancelSent || form !== undefined) && state.data.outcome === 'cancelled'
+            ? 'cancelled'
+            : `read:${String(left)}`
         }
       />
       {isActive(state.data.outcome) ? (
-        <ServiceWork requestId={requestId} tick={tick}>
-          {(started) =>
-            appointmentId === undefined || started ? null : (
-              <AppointmentPanel
-                requestId={requestId}
-                appointmentId={appointmentId}
-                tick={tick}
-                onChanged={retry}
-              />
-            )
-          }
+        <ServiceWork requestId={requestId} tick={tick} onWork={setWork} steps={steps}>
+          {(workStarted) => (
+            <>
+              {appointmentId === undefined || workStarted ? null : (
+                <AppointmentPanel
+                  requestId={requestId}
+                  appointmentId={appointmentId}
+                  tick={tick}
+                  onChanged={retry}
+                  yields={form === 'request'}
+                  onForm={(open) => {
+                    onForm('visit', open);
+                  }}
+                  onOutcome={onVisit}
+                />
+              )}
+            </>
+          )}
         </ServiceWork>
       ) : (
-        <EndedWorkPayment requestId={requestId} />
+        <>
+          {steps}
+          <EndedWorkPayment requestId={requestId} />
+        </>
       )}
+      <ReportedProblem home={home} words={words} />
       {/* in every other state, not only where it is offered: a refusal is read after the request moved on */}
       {state.data.outcome === 'cancelled' ? null : (
         <CancelRequest
           requestId={requestId}
           ends={
-            state.data.outcome === 'scheduled'
+            state.data.outcome === 'scheduled' && visitStage !== 'cancelled'
               ? 'visit'
-              : state.data.outcome === 'assigned'
+              : isActive(state.data.outcome)
                 ? 'assignment'
                 : 'request'
           }
           reasons={state.data.cancelReasons}
+          underWay={underWay}
+          reads={{ failed: state.stale, running: reading }}
+          yields={form === 'visit'}
+          onForm={(open) => {
+            onForm('request', open);
+          }}
           onSent={() => {
             setCancelSent(true);
           }}
@@ -364,6 +516,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
       )}
+      <RequestFootLinks />
     </>
   );
 }

@@ -27,7 +27,6 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
   type Job,
@@ -42,6 +41,8 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { RECONCILE_PAYMENTS_SETTINGS } from './sweep.js';
 
@@ -167,6 +168,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       );
     }
     const expectedVersion = await versionOf(paymentId);
+    if (kind === 'refund') await inTx((tx) => seenUnpaid(tx, paymentId));
     return inTx((tx) =>
       kind === 'adjustAuthorization'
         ? app.commands.adjustAuthorization(tx, {
@@ -301,7 +303,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
   const reconcile = async (
     paymentId: string,
     operationId: string,
-    action: 'READ' | 'CONFIRM' = 'READ',
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM' = 'READ',
   ) => {
     const expectedVersion = await versionOf(paymentId);
     return inTx((tx) =>
@@ -317,15 +319,18 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
   };
 
   /** Asks again and sends it: how often the provider was called. */
-  async function again(call: Call): Promise<number> {
-    const before = fake.scripts[call.kind].callCount;
+  async function again(call: Call, by = call.kind as Kind | 'replaceAuthorization') {
+    const before = fake.scripts[by].callCount;
     const asked = await ask(call.kind, call.job, call.paymentId);
-    fake.scripts[call.kind].script(
+    fake.scripts[by].script(
       succeed(answered('SUCCEEDED', `y_${randomUUID().slice(0, 8)}`, call.amount) as never),
     );
     await app.providerCalls.advance(followUpOf(asked));
-    return fake.scripts[call.kind].callCount - before;
+    return fake.scripts[by].callCount - before;
   }
+  /** After its own decline a raise is followed by a new hold (ADR-0023 RH-11); the others ask the same again. */
+  const afterDecline = (kind: Kind) =>
+    kind === 'adjustAuthorization' ? 'replaceAuthorization' : kind;
   const refusedAgain = async (call: Call, refusal: typeof UNDECIDED) => {
     const before = await app.queries.getPaymentAsStaff(call.paymentId);
     await expect(ask(call.kind, call.job, call.paymentId)).rejects.toMatchObject(refusal);
@@ -369,7 +374,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
           const call = await declined();
           await call.answer(answered('DECLINED', call.reference, null));
           expect(await openKinds(call.paymentId)).toEqual(ofReport);
-          expect(await again(call)).toBe(1);
+          expect(await again(call, afterDecline(kind))).toBe(1);
         });
 
         test('the late answer is pending about the same request: no conflict, but still undecided', async () => {
@@ -409,7 +414,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     test(`${kind}: the call's own decline never holds the next request back`, async () => {
       const call = await inFlight(kind);
       await call.answer(answered('DECLINED', call.reference, null));
-      expect(await again(call)).toBe(1);
+      expect(await again(call, afterDecline(kind))).toBe(1);
     });
 
     test(`${kind}: a contradicting report between the request and the send: nothing is sent, and a person is told`, async () => {
@@ -423,14 +428,15 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
           ? ['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_DECLINED']
           : ['PROVIDER_ANSWER_CONFLICT'],
       );
-      const before = fake.scripts[kind].callCount;
+      const next = afterDecline(kind);
+      const before = fake.scripts[next].callCount;
       const outcome = await app.providerCalls.advance(followUpOf(asked));
       expect(outcome).toEqual({ kind: 'WAITING', reason: 'IN_PROGRESS' });
-      expect(fake.scripts[kind].callCount).toBe(before);
+      expect(fake.scripts[next].callCount).toBe(before);
       await anHourLater(call.operationId);
       await sweep();
       expect(await openKinds(asked.aggregateId)).toContain('PROVIDER_CALL_NOT_SENT');
-      expect(fake.scripts[kind].callCount).toBe(before);
+      expect(fake.scripts[next].callCount).toBe(before);
     });
   }
 
@@ -697,7 +703,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       );
       await app.providerCalls.advance(asked);
       expect(await openKinds(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
-      const pressed = followUpOf(await reconcile(paymentId, asked.operationId));
+      const pressed = followUpOf(await reconcile(paymentId, asked.operationId, 'SEND_AGAIN'));
       fake.scripts.adjustAuthorization.script(succeed(answered('DECLINED', null, null) as never));
       await app.providerCalls.advance(pressed, { resolverUserId: STAFF });
       expect(

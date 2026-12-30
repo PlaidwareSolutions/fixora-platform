@@ -25,11 +25,13 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication, PaymentEntryDto } from '../../contracts/application.js';
+import type { PaymentEntryDto } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { customerReferenceIntentRepository } from '../../infrastructure/repositories/customer-reference-repository.js';
+import { customerPaymentProfileRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   type Job,
   type World,
@@ -39,7 +41,9 @@ import {
   person,
   seedJob,
   seedPayeeReference,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { whileWaiting } from './waiting-request.test-support.js';
 
 /**
  * G-COM-002-1 (`docs/implementation/G-COM-002-1-plan.md`, section 3) on a real PostgreSQL with the
@@ -264,6 +268,63 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     }
     expect(fake.scripts.createCustomerReference.callCount).toBe(1);
     expect(await profiles(job)).toHaveLength(1);
+    expect(await asks(job)).toHaveLength(1);
+  });
+
+  test('a first request that waited while another one created the customer uses that one: never a second customer', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    const { provider } = fake.providers;
+    const { payerUserId, payeeOrganizationId } = job;
+    fake.scripts.createCustomerReference.script(customer('acct_payee/cus_late'));
+    fake.scripts.createPaymentEntry.script(fields(1));
+    let payeeProviderReferenceId = '';
+    const { late } = await whileWaiting(inTx, {
+      lock: async (tx) => {
+        await customerReferenceIntentRepository.lockAsks(
+          tx,
+          payerUserId,
+          provider,
+          payeeOrganizationId,
+        );
+        const payee = await tx.query<{ readonly id: string }>(
+          'SELECT id FROM commerce.payee_provider_references WHERE payee_organization_id = $1',
+          [payeeOrganizationId],
+        );
+        payeeProviderReferenceId = String(payee.rows[0]?.id);
+        // a request that does not wait at its start waits here, with its reads done, when it records its ask
+        await tx.query(
+          'LOCK TABLE commerce.customer_reference_intents IN SHARE ROW EXCLUSIVE MODE',
+        );
+      },
+      waitsIn: "query LIKE '%advisory%' OR query LIKE '%customer_reference_intents%'",
+      late: () => prepare(job, paymentId),
+      write: async (tx) => {
+        const operationId = randomUUID();
+        await customerReferenceIntentRepository.recordIntent(tx, {
+          operationId,
+          payerUserId,
+          provider,
+          payeeOrganizationId,
+          payeeProviderReferenceId,
+          paymentId,
+          askedAt: AT,
+        });
+        await customerPaymentProfileRepository.recordProfileReference(tx, {
+          payerUserId,
+          provider,
+          payeeOrganizationId,
+          providerCustomerReference: 'acct_payee/cus_first',
+        });
+        await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', AT);
+      },
+    });
+    await late;
+    expect(fake.scripts.createCustomerReference.callCount).toBe(0);
+    expect(fake.scripts.createPaymentEntry.callCount).toBe(1);
+    expect((await profiles(job)).map((row) => row.provider_customer_reference)).toEqual([
+      'acct_payee/cus_first',
+    ]);
     expect(await asks(job)).toHaveLength(1);
   });
 
@@ -560,6 +621,149 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     });
   });
 
+  describe('the payer has a customer reference, and an older request is still open (an older version of the server)', () => {
+    const items = (paymentId: string) =>
+      rows<{ id: string; kind: string; version: number }>(
+        'SELECT id, kind, version FROM commerce.reconciliation_items WHERE payment_id = $1 ORDER BY detected_at, id',
+        [paymentId],
+      );
+    const has = (job: Job, reference: string) =>
+      inTx((tx) =>
+        customerPaymentProfileRepository.recordProfileReference(tx, {
+          payerUserId: job.payerUserId,
+          provider: fake.providers.provider,
+          payeeOrganizationId: job.payeeOrganizationId,
+          providerCustomerReference: reference,
+        }),
+      );
+    const lost = () => fail(new Error('the answer was lost'));
+    const notTaken = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference');
+
+    test.each([
+      { name: 'was never sent', ends: 'NOT_APPLIED', told: [] },
+      { name: 'was not taken', answer: notTaken, ends: 'NOT_APPLIED', told: [] },
+      {
+        name: 'made the same customer',
+        answer: notTaken,
+        made: 'cus_own',
+        ends: 'RECORDED',
+        told: [],
+      },
+      {
+        name: 'made a second customer',
+        answer: notTaken,
+        made: 'cus_spare',
+        ends: 'RECORDED',
+        told: ['CONFIRMATION_REQUIRED'],
+      },
+      {
+        name: 'stopped on its way',
+        answer: notTaken,
+        stalled: true,
+        ends: 'RECORDED',
+        told: ['CONFIRMATION_REQUIRED'],
+      },
+      {
+        name: 'is with a person already',
+        answer: lost,
+        ends: 'RECORDED',
+        told: ['PROVIDER_OUTCOME_UNKNOWN'],
+      },
+    ])(
+      'one that $name: the payer enters a card with the recorded one, a person hears once',
+      async (older) => {
+        const job = seedJob(world);
+        const paymentId = await payable(job);
+        const suffix = job.payerUserId.slice(0, 12);
+        const own = `acct_payee/cus_own_${suffix}`;
+        const { provider } = fake.providers;
+        if (older.answer === undefined) {
+          await inTx(async (tx) => {
+            const payee = await tx.query<{ readonly id: string }>(
+              'SELECT id FROM commerce.payee_provider_references WHERE payee_organization_id = $1',
+              [job.payeeOrganizationId],
+            );
+            await customerReferenceIntentRepository.recordIntent(tx, {
+              operationId: randomUUID(),
+              payerUserId: job.payerUserId,
+              provider,
+              payeeOrganizationId: job.payeeOrganizationId,
+              payeeProviderReferenceId: String(payee.rows[0]?.id),
+              paymentId,
+              askedAt: world.now,
+            });
+          });
+        } else {
+          fake.scripts.createCustomerReference.script(older.answer());
+          await appRejection(prepare(job, paymentId));
+        }
+        const operationId = String((await asks(job))[0]?.operation_id);
+        if (older.stalled === true) {
+          await inTx((tx) => setTestPaymentCall(tx, operationId, 'STALLED'));
+        }
+        const { made } = older;
+        if (made !== undefined) {
+          await inTx((tx) =>
+            setTestPaymentCall(tx, operationId, {
+              ANSWERED_BY_A_READ: `acct_payee/${made}_${suffix}`,
+            }),
+          );
+        }
+        const calls = fake.scripts.createCustomerReference.callCount;
+        await has(job, own);
+        fake.scripts.createPaymentEntry.script(fields(1), fields(2), fields(3));
+        for (let press = 0; press < 2; press += 1) await prepare(job, paymentId);
+        expect(fake.sentInputs('createPaymentEntry')).toEqual([
+          expect.objectContaining({ customerReference: own }),
+          expect.objectContaining({ customerReference: own }),
+        ]);
+        expect(fake.scripts.createCustomerReference.callCount).toBe(calls);
+        expect((await asks(job)).map((ask) => ask.resolution)).toEqual([older.ends]);
+        expect((await profiles(job)).map((row) => row.provider_customer_reference)).toEqual([own]);
+        const opened = await items(paymentId);
+        expect(opened.map((item) => item.kind)).toEqual(older.told);
+        // a person can close it, and nothing opens again
+        for (const item of opened) {
+          await inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(STAFF),
+              paymentId,
+              reconciliationItemId: item.id,
+              reason: 'the spare customer stands unused',
+              expectedVersion: item.version,
+            }),
+          );
+        }
+        await prepare(job, paymentId);
+        expect(await items(paymentId)).toHaveLength(older.told.length);
+      },
+    );
+
+    test('another customer is recorded while this one is on its way: both requests use the recorded one', async () => {
+      const job = seedJob(world);
+      const paymentId = await payable(job);
+      const suffix = job.payerUserId.slice(0, 12);
+      const own = `acct_payee/cus_own_${suffix}`;
+      fake.scripts.createPaymentEntry.script(fields(1), fields(2));
+      duringCall = async () => {
+        await has(job, own);
+        await prepare(job, paymentId);
+        // the call may still be answered: its ask is left to it
+        expect((await asks(job)).map((ask) => ask.resolution)).toEqual([null]);
+        expect(await items(paymentId)).toEqual([]);
+      };
+      fake.scripts.createCustomerReference.script(customer(`acct_payee/cus_spare_${suffix}`));
+      await prepare(job, paymentId);
+      expect(fake.sentInputs('createPaymentEntry')).toEqual([
+        expect.objectContaining({ customerReference: own }),
+        expect.objectContaining({ customerReference: own }),
+      ]);
+      expect((await asks(job)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+      expect((await profiles(job)).map((row) => row.provider_customer_reference)).toEqual([own]);
+      expect((await items(paymentId)).map((item) => item.kind)).toEqual(['CONFIRMATION_REQUIRED']);
+    });
+  });
+
   test('rejected: the ask closes NOT_APPLIED and the next request asks anew under a new id', async () => {
     const job = seedJob(world);
     const paymentId = await payable(job);
@@ -659,11 +863,11 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       stranger.message,
       stranger.details,
     ]);
-    // the payee is not active at the provider
+    // the company has no account at the provider (G-COM-002-7)
     const inactive = seedJob(world);
     const inactivePayment = await payable(inactive, { payee: false });
     expect((await appRejection(prepare(inactive, inactivePayment))).code).toBe(
-      'COMMERCE_PARTIES_UNAVAILABLE',
+      'COMMERCE_PAYEE_NOT_READY',
     );
     // a cancelled work order is not charged, so no customer is made for it
     const cancelled = seedJob(world);
@@ -703,7 +907,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     ).toBe('COMMERCE_REQUEST_INVALID');
   });
 
-  test('a payment past CREATED has no card entry; its authorization uses the customer of its payee', async () => {
+  test('a payment whose hold holds has no card entry; its authorization uses the customer of its payee', async () => {
     const job = seedJob(world);
     const paymentId = await payable(job);
     fake.scripts.createCustomerReference.script(customer('acct_payee/cus_7'));
@@ -738,8 +942,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       }),
     ]);
     expect(await appRejection(prepare(job, paymentId))).toMatchObject({
-      code: 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
-      details: { operation: 'preparePaymentEntry', state: 'AUTHORIZED' },
+      details: { precondition: 'SCOPE_VERSION_ALREADY_HELD' },
     });
     expect(fake.scripts.createPaymentEntry.callCount).toBe(1);
   });

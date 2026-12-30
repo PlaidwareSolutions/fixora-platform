@@ -539,3 +539,14 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 
 - **Section 9, Published canonical events.** `PRIVACY_EXPORT_REQUESTED` v1 is unchanged and is now also consumed by Marketplace Fulfillment and Service Execution. The bundle is complete only with their sections.
 - **In-process read, no route.** The worker's composition asks which homes a person can open now: those a household they belong to has an active grant for, and none unless the account is active. A grant made to a person directly does not count, as in the app's own authorisation (FIX-ID-005 reading R-D). Ids only, read in the asking consumer's transaction.
+
+# Amendment 2026-12-29: The consent to voice input (FIX-ID-010)
+
+**Recorded by the FIX-ID-010 plan (`docs/implementation/FIX-ID-010-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03), after the founder direction of 2026-12-28 and the FD-14 amendment of 2026-12-29. The text above is unchanged; no wording and no founder, legal or commercial value is set.**
+
+- **Section 5, State machines.** The consent machine gains one arrow, for a consent bound to its wording, which is `voice_input` only: `GRANTED -> GRANTED` when `GrantConsent` names another wording version than the effective grant. It appends a record and publishes `CONSENT_GRANTED`, like every other grant. The status and the version are read from one row under the user-row lock. The same version again is a repeat and writes nothing. A grant that names no version never replaces one. `WithdrawConsent` of such a consent records the version of the grant it withdraws. The other five types keep their rules (G-HO-CONSENT-1 stays open for them).
+- **Section 6, Invariants.** `voice_input` can be granted only under the current wording version, which a composition names. No composition names one, and no environment variable can. Withdrawing is always open to whoever granted, also without a role and in a suspended account; a version sent with the withdrawal is ignored.
+- **Section 8, Query Contract.** `GetVoiceInputConsent` (Query, `consent.read`) answers the person's own state: whether it is offered, the current version, and `NOT_GRANTED`, `GRANTED`, `WITHDRAWN` or `OUTDATED`.
+- **Section 8, Query Contract.** `MayUseVoiceInput` (Query, facade only) answers whether a person's speech may be sent now, from current data and never cached: only for an active account whose latest record is a grant of the current wording. A failed read is an error, which the caller treats as no.
+- **Section 9 (two existing events, one more value).** `CONSENT_GRANTED` and `CONSENT_WITHDRAWN` stay at version 1 and accept the value `voice_input`. No new event and no version 2.
+- **Requirements.** FIX-ID-010 implements it. FIX-PLAT-012 asks `MayUseVoiceInput` before every send; FIX-TECH-024 and FIX-HO-024 bring the settings entry of their app.

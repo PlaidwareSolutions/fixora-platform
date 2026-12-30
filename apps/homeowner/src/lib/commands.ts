@@ -1,9 +1,11 @@
 import {
   type ApiResult,
+  type ClientState,
   type CommandOutcome,
   type Intent,
   classifyFailure,
   createIntent,
+  mayBeCarriedOut,
   runCommand,
 } from '@fixora/api-client';
 import type { BoundSession, SessionController } from '@fixora/auth-client';
@@ -32,8 +34,14 @@ export interface SubmitOptions<T> {
   readonly send: (intent: Intent) => Promise<ApiResult<T>>;
   /** The intent of an earlier failed attempt of this same submission, if any. */
   readonly intent?: Intent;
-  /** Reloads what the screen shows; called once on a version conflict, before the conflict state. */
-  readonly refetch?: () => void;
+  /** The outcome of that attempt: what was unclear then stays so (`mayBeCarriedOut`). */
+  readonly earlier?: CommandOutcome<unknown> | undefined;
+  /**
+   * Reloads what the screen shows; called once on a version conflict, before the conflict state. When
+   * it answers a promise the conflict is said only once that is settled: a new try is then offered
+   * together with the version it needs, never with the one that was just refused.
+   */
+  readonly refetch?: () => unknown;
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
@@ -59,10 +67,21 @@ export async function submitCommand<T>(options: SubmitOptions<T>): Promise<Comma
     (intent) => bound.withRenewal(() => options.send(intent), isExpiredAnswer),
     {
       ...(options.intent === undefined ? {} : { intent: options.intent }),
+      earlier: options.earlier,
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       stillCurrent: bound.current,
     },
   );
-  if (!outcome.ok && outcome.state === 'conflict') options.refetch?.();
+  if (!outcome.ok && outcome.state === 'conflict') await options.refetch?.();
   return outcome;
+}
+
+/**
+ * What to say of a submission that did not succeed. Refused now, but an earlier try got no answer:
+ * nobody can say here that nothing was changed, so the person is asked to check first.
+ */
+export function stateToSay(
+  outcome: Extract<CommandOutcome<unknown>, { readonly ok: false }>,
+): ClientState {
+  return outcome.state === 'forbidden' && mayBeCarriedOut(outcome) ? 'key_reused' : outcome.state;
 }

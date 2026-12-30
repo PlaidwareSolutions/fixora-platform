@@ -26,7 +26,6 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
   type Job,
@@ -41,6 +40,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -91,10 +91,10 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
       }),
     );
   };
-  const answered = (amount: Money) =>
+  const answered = (amount: Money, reference = `pi_${randomUUID()}`) =>
     succeed({
       status: 'SUCCEEDED',
-      providerReference: `pi_${randomUUID()}`,
+      providerReference: reference,
       amount,
       occurredAt: new Date(),
     } as never);
@@ -113,7 +113,7 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     );
   }
   /** The same, with the approved price held on the card. */
-  async function held(): Promise<void> {
+  async function held(reference?: string): Promise<void> {
     await created();
     const { id, version } = await read();
     const asked = await inTx((tx) =>
@@ -124,7 +124,7 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
         paymentMethodReference: 'pm_test_1',
       }),
     );
-    fake.scripts.authorize.script(answered(job.price));
+    fake.scripts.authorize.script(answered(job.price, reference));
     expect((await app.providerCalls.advance(followUpOf(asked))).kind).toBe('APPLIED');
   }
   /** The command, refused, with the reason it gives. */
@@ -161,8 +161,77 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     },
   );
 
+  describe('G-COM-005-33: extra work was approved in another tab after the page was read', () => {
+    const seenNow = () => world.scopes.get(job.workOrderId)?.current?.scopeVersionId;
+    const authorize = async (scopeVersionId: unknown) => {
+      const { id, version } = await read();
+      return inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: id,
+          expectedVersion: version,
+          scopeVersionId,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+    };
+    const raise = async (scopeVersionId: unknown) => {
+      const { id, version } = await read();
+      return inTx((tx) =>
+        app.commands.adjustAuthorization(tx, {
+          actor: person(job.payerUserId),
+          paymentId: id,
+          expectedVersion: version,
+          scopeVersionId,
+        }),
+      );
+    };
+
+    test('the payment did not change, so its version says nothing: the hold is refused, and asked again for what is shown now it is made', async () => {
+      await created();
+      const before = await read();
+      const seen = seenNow();
+      approveChange(world, job, RAISED);
+      expect(await read()).toEqual(before);
+      await expect(authorize(seen)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      expect(await read()).toEqual(before);
+
+      fake.scripts.authorize.script(answered(RAISED));
+      await app.providerCalls.advance(followUpOf(await authorize(seenNow())));
+      expect(fake.sentInputs('authorize')).toMatchObject([{ amount: RAISED }]);
+    });
+
+    test('the same for raising the hold', async () => {
+      await held();
+      approveChange(world, job, RAISED);
+      const seen = seenNow();
+      const before = await read();
+      approveChange(world, job, usd(20_000n));
+      await expect(raise(seen)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      expect(await read()).toEqual(before);
+      expect(fake.sentInputs('adjustAuthorization')).toHaveLength(0);
+      await expect(raise(seenNow())).resolves.toBeDefined();
+    });
+
+    test('what was seen is a scope version, or the request is not valid', async () => {
+      await created();
+      await expect(authorize('150')).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID' });
+      // `null` is what the retired first versions say: nothing was seen
+      await expect(authorize(null)).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID' });
+      expect(fake.sentInputs('authorize')).toHaveLength(0);
+    });
+
+    test('the same for raising the hold: nothing seen, nothing asked', async () => {
+      await held();
+      approveChange(world, job, RAISED);
+      await expect(raise(null)).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID' });
+      expect(fake.sentInputs('adjustAuthorization')).toHaveLength(0);
+    });
+  });
+
   test('NEEDED, WAITING while asked, and null once the new total is held', async () => {
-    await held();
+    const reference = `pi_${randomUUID()}`;
+    await held(reference);
     approveChange(world, job, RAISED);
     const needed = await read();
     expect(needed.hold_raise).toBe('NEEDED');
@@ -175,11 +244,16 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     expect(waiting.version).toBeGreaterThan(needed.version);
     expect(await refusal()).toBe('EARLIER_REQUEST_UNDECIDED');
 
-    fake.scripts.adjustAuthorization.script(answered(RAISED));
+    // the provider raises the hold under the reference it has
+    fake.scripts.adjustAuthorization.script(answered(RAISED, reference));
     expect((await app.providerCalls.advance(followUpOf(asked))).kind).toBe('APPLIED');
     expect((await read()).hold_raise).toBeNull();
     expect(fake.sentInputs('adjustAuthorization')).toHaveLength(1);
     expect(fake.sentInputs('capture')).toHaveLength(0);
+    // it is the same hold, raised: no earlier one is left beside it
+    const raised = await app.queries.getPaymentAsStaff(needed.id);
+    expect(raised.intents.map((i) => i.replaces_hold)).toEqual([undefined, undefined]);
+    expect(raised.authorizations.map((a) => a.replaces_hold)).toEqual([undefined, undefined]);
   });
 
   test('NOT_RAISED after a decline: the earlier hold stays, nothing is charged, and it may be asked again', async () => {
@@ -199,7 +273,8 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
 
     const again = await ask();
     expect((await read()).hold_raise).toBe('WAITING');
-    fake.scripts.adjustAuthorization.script(answered(RAISED));
+    // after a declined raise a new hold is asked for instead (ADR-0023 RH-11)
+    fake.scripts.replaceAuthorization.script(answered(RAISED));
     expect((await app.providerCalls.advance(followUpOf(again))).kind).toBe('APPLIED');
     expect((await read()).hold_raise).toBeNull();
   });
@@ -233,6 +308,78 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
         expect(hold_raise).toBe('CHECKING');
         expect(await refusal()).toBe('EARLIER_REQUEST_UNDECIDED');
       }
+    },
+  );
+
+  test('G-HO-013-H5-2: a provider that raises no hold: staff are told, and neither total is charged', async () => {
+    await held();
+    approveChange(world, job, RAISED);
+    fake.scripts.adjustAuthorization.script(
+      scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+    );
+    await app.providerCalls.advance(followUpOf(await ask()));
+    const { id, version, state, hold_raise } = await read();
+    // the payer reads that nothing confirms the new total, and where to get help
+    expect({ state, hold_raise }).toEqual({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
+    const staff = await app.queries.getPaymentAsStaff(id);
+    expect(staff.reconciliation_items).toMatchObject([
+      { kind: 'PROVIDER_NOT_APPLIED', status: 'OPEN' },
+    ]);
+    expect(staff.authorizations).toHaveLength(1);
+    await expect(
+      inTx((tx) =>
+        app.commands.capturePayment(tx, {
+          actor: person(STAFF),
+          paymentId: id,
+          expectedVersion: version,
+          reason: 'the work is done',
+        }),
+      ),
+    ).rejects.toMatchObject({ details: { precondition: 'HOLD_NOT_CURRENT' } });
+    expect(fake.sentInputs('capture')).toHaveLength(0);
+  });
+
+  test.each([
+    ['less than the approved price', usd(14_999n)],
+    ['more than the approved price', usd(15_001n)],
+  ])(
+    'G-COM-005-15: raised to %s: a person looks at it, then the raise is asked for again and the price is held',
+    async (_, amount) => {
+      await held();
+      approveChange(world, job, RAISED);
+      fake.scripts.adjustAuthorization.script(answered(amount));
+      expect((await app.providerCalls.advance(followUpOf(await ask()))).kind).not.toBe('APPLIED');
+      const { id, hold_raise } = await read();
+      expect(hold_raise).toBe('CHECKING');
+      expect(await refusal()).toBe('EARLIER_REQUEST_UNDECIDED');
+      const staff = await app.queries.getPaymentAsStaff(id);
+      // neither amount is taken as held, and nothing is charged beside it
+      expect(staff.authorizations).toHaveLength(1);
+      expect(staff.reconciliation_items).toMatchObject([
+        { kind: 'PROVIDER_FACT_REFUSED', status: 'OPEN' },
+      ]);
+      const [item] = staff.reconciliation_items;
+
+      await app.jobs.reconcilePayments({
+        now: new Date(Date.now() + 3_600_000),
+        marginMs: 0,
+        batch: 1000,
+      });
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId: id,
+          reconciliationItemId: item?.id,
+          reason: 'checked at the provider',
+          expectedVersion: item?.version,
+        }),
+      );
+      expect((await read()).hold_raise).toBe('NOT_RAISED');
+      const again = await ask();
+      fake.scripts.adjustAuthorization.script(answered(RAISED));
+      expect((await app.providerCalls.advance(followUpOf(again))).kind).toBe('APPLIED');
+      expect((await read()).hold_raise).toBeNull();
+      expect(fake.sentInputs('capture')).toHaveLength(0);
     },
   );
 
@@ -272,7 +419,7 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
       app.commands.reconcilePayment(tx, {
         ...staff,
         operationId: first.operationId,
-        action: 'READ',
+        action: 'SEND_AGAIN',
         reason: 'look at the provider',
       }),
     );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { OPS_CASE_READ_PERMISSION } from '../../lib/access';
+import { DISPATCH_ASSIGN_PERMISSION, OPS_CASE_READ_PERMISSION } from '../../lib/access';
 import { type DispatchCaseLink, OPS_CASE_CREATE_PERMISSION } from '../../lib/dispatch/case-link';
 import type { DispatchDeps } from '../../lib/dispatch/dispatch-api';
 import {
@@ -38,6 +38,7 @@ function body(
     stale?: boolean;
     reading?: boolean;
     notice?: DispatchRefusal;
+    noticeFrom?: string | undefined;
     permissions?: readonly string[];
     caseLink?: DispatchCaseLink;
   } = {},
@@ -68,7 +69,11 @@ function body(
           caseLink: options.caseLink,
           onCaseLink: noop,
         }}
-        notice={options.notice}
+        notice={
+          options.notice === undefined
+            ? undefined
+            : { refusal: options.notice, from: options.noticeFrom }
+        }
       />
     </ShellContext.Provider>,
   );
@@ -88,20 +93,24 @@ const ACTIONS = [
   'escalate',
   'assign',
   'take-over',
+  'record-contact',
+  'close-asked',
 ];
 
 /** Every enabled "Review and confirm" button of the markup. */
 const enabledConfirms = (markup: string): number =>
-  [...markup.matchAll(/<button type="button"( disabled="")?>Review and confirm<\/button>/g)].filter(
-    (m) => m[1] === undefined,
-  ).length;
+  [
+    ...markup.matchAll(
+      /<button type="button"( disabled="")? aria-label="[^"]*">Review and confirm<\/button>/g,
+    ),
+  ].filter((m) => m[1] === undefined).length;
 
 describe('the actions offered per request state (D-4; AC-1)', () => {
   it.each([
     ['CREATED', ['start-matching']],
     ['MATCHING', ['generate-candidates', 'escalate']],
     ['OFFERING', ['offer', 'escalate']],
-    ['MANUAL_DISPATCH', ['assign']],
+    ['MANUAL_DISPATCH', ['assign', 'record-contact', 'close-asked']],
     ['ASSIGNED', ['take-over']],
     ['SCHEDULED', ['take-over']],
     ['CANCELLED', []],
@@ -122,6 +131,56 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     expect(markup).toContain('The booked times are over or missing');
     expect(markup).toContain(reason);
     expect(markup).not.toContain('No windows');
+  });
+
+  it('the codes are in the details for support and nowhere else', () => {
+    const markup = body(
+      dispatchWorkbench({
+        request: exception({
+          state: 'MANUAL_DISPATCH',
+          reason: 'STAFF_TAKEOVER',
+          trade_code: 'PLUMBING',
+        }),
+        workOrders: [workOrder({ state: 'IN_PROGRESS' })],
+      }),
+    );
+    const from = markup.indexOf('<details class="support"');
+    const to = markup.indexOf('</details>', from);
+    const support = markup.slice(from, to);
+    const rest = markup.slice(0, from) + markup.slice(to);
+    for (const code of ['MANUAL_DISPATCH', 'STAFF_TAKEOVER', 'PLUMBING', 'IN_PROGRESS']) {
+      expect(support, code).toContain(`<code>${code}</code>`);
+      expect(rest, code).not.toContain(code);
+    }
+    expect(rest).toContain('Plumbing');
+    expect(rest).toContain('In progress');
+  });
+
+  it('a candidate without a rank is explained, and only then', () => {
+    const request = exception({ state: 'MANUAL_DISPATCH' });
+    const by = (rank: number | null) =>
+      body(dispatchWorkbench({ request, candidates: [candidate({ rank })] }));
+    expect(by(null)).toContain('data-testid="not-ranked"');
+    expect(by(null)).toContain('not ranked, eligible');
+    expect(by(1)).not.toContain('data-testid="not-ranked"');
+  });
+
+  it('who was taken off is marked from the server’s read, still offered, and never chosen for the person', () => {
+    const request = exception({ state: 'MANUAL_DISPATCH' });
+    const chosen = (off: boolean) => {
+      const c = candidate({ assignment_ended_by_takeover: off });
+      const markup = body(dispatchWorkbench({ request, candidates: [c] }));
+      const option = new RegExp(`<option value="${c.technician_id}"( selected="")?>[^<]*`).exec(
+        markup,
+      );
+      return {
+        row: markup.includes('Taken off this request'),
+        option: option?.[0].includes(', taken off this request'),
+        chosen: option?.[1] !== undefined,
+      };
+    };
+    expect(chosen(true)).toEqual({ row: true, option: true, chosen: false });
+    expect(chosen(false)).toEqual({ row: false, option: false, chosen: true });
   });
 
   it('a job whose technician is a party to it says so', () => {
@@ -213,7 +272,7 @@ describe('assign (D-9)', () => {
     );
     expect(markup).toContain(`value="${TECHNICIAN_ID}"`);
     expect(markup).not.toContain(`value="${OTHER_TECHNICIAN_ID}"`);
-    expect(markup).toContain('Another technician, by reference');
+    expect(markup).toContain('Another technician<');
     // both candidates are shown in the table, the withdrawn one marked
     expect(markup).toContain(`data-candidate="${OTHER_TECHNICIAN_ID}"`);
     expect(enabledConfirms(markup)).toBe(1);
@@ -252,6 +311,82 @@ describe('assign (D-9)', () => {
     expect(markup).toContain('id="assign-technician-id"');
     expect(markup).toContain('data-testid="candidates-none"');
     expect(enabledConfirms(markup)).toBe(0);
+  });
+});
+
+describe('the customer asked, or could not be reached (G-FUL-002-1, Q7a)', () => {
+  const waiting = (contacts: DispatchWorkbenchData['request']['homeowner_contacts']) => {
+    const request: {
+      -readonly [K in keyof DispatchWorkbenchData['request']]: DispatchWorkbenchData['request'][K];
+    } = exception({ state: 'MANUAL_DISPATCH' });
+    // left out, as an older server would: not the same as none
+    delete request.homeowner_contacts;
+    if (contacts !== undefined) request.homeowner_contacts = contacts;
+    return dispatchWorkbench({ request });
+  };
+  const said = (...outcomes: string[]) =>
+    waiting(
+      outcomes.map((outcome) => ({
+        channel: 'PHONE',
+        outcome,
+        recorded_at: '2026-11-20T11:00:00.000Z',
+      })),
+    );
+  const panelOf = (markup: string, action: string): string => {
+    const from = markup.indexOf(`data-action="${action}"`);
+    expect(from).toBeGreaterThan(-1);
+    return markup.slice(from, markup.indexOf('</section>', from));
+  };
+
+  it('the close is switched on only by a recorded wish that nothing later took back', () => {
+    const on = panelOf(body(said('ASKED_TO_CLOSE', 'NOT_REACHED')), 'close-asked');
+    expect(on).toContain('data-wish="asked_to_close"');
+    expect(enabledConfirms(on)).toBe(1);
+    for (const [data, wish, next] of [
+      [said(), 'not_reached_yet', 'record that first'],
+      [said('NOT_REACHED'), 'not_reached_yet', 'record that first'],
+      [said('ASKED_TO_CLOSE', 'WANTS_TO_GO_ON'), 'wants_to_go_on', 'record that first'],
+      [waiting(undefined), 'unread', 'Choose Refresh'],
+    ] as const) {
+      const off = panelOf(body(data), 'close-asked');
+      expect(off).toContain(`data-wish="${wish}"`);
+      expect(off).toContain(next);
+      expect(enabledConfirms(off), wish).toBe(0);
+    }
+  });
+
+  it('"not reached" is said to be closed for now, and no number is made up', () => {
+    const panel = panelOf(body(said('NOT_REACHED', 'NOT_REACHED', 'NOT_REACHED')), 'close-asked');
+    const note = /data-testid="not-reached-closed">([^<]*)</.exec(panel)?.[1] ?? '';
+    expect(note).toContain('The owner has not approved how many tries that needs');
+    expect(note).not.toMatch(/\d|hour|minute/);
+    expect(panel).not.toContain('HOMEOWNER_NOT_REACHED');
+  });
+
+  it('a try is recorded from two lists, with no field to type in and nothing chosen beforehand', () => {
+    const panel = panelOf(body(said()), 'record-contact');
+    expect(panel).toContain('<label for="contact-channel">How you tried</label>');
+    expect(panel).toContain('<label for="contact-outcome">What came of it</label>');
+    expect(panel).not.toMatch(/<input|<textarea/);
+    expect(enabledConfirms(panel)).toBe(0);
+  });
+
+  it('none, and not sent, are told apart', () => {
+    expect(body(said())).toContain('data-testid="tries-none"');
+    const unsent = body(waiting(undefined));
+    expect(unsent).toContain('data-testid="tries-unread"');
+    expect(unsent).not.toContain('data-testid="tries-none"');
+  });
+
+  it('after the close the tries stay readable and nothing more can be done with them', () => {
+    const { request } = said('ASKED_TO_CLOSE');
+    const markup = body(dispatchWorkbench({ request: { ...request, state: 'CANCELLED' } }));
+    expect(markup).toContain('data-testid="tries"');
+    expect(has(markup, 'close-asked')).toBe(false);
+    expect(has(markup, 'record-contact')).toBe(false);
+    // a request that never waited for a person has no such section
+    const never = body(dispatchWorkbench({ request: exception({ state: 'MATCHING' }) }));
+    expect(never).not.toContain('data-section="customer-tries"');
   });
 });
 
@@ -397,11 +532,39 @@ describe('fail closed (D-3, D-11, D-12)', () => {
   });
 });
 
+describe('a refusal stands by the button it answers', () => {
+  const notice: DispatchRefusal = { id: 'unavailable', effect: 'retry', reference: 'corr-1' };
+  const place = (state: string, noticeFrom?: string) => {
+    const markup = body(dispatchWorkbench({ request: exception({ state }) }), {
+      notice,
+      noticeFrom,
+      permissions: [OPS_CASE_CREATE_PERMISSION, DISPATCH_ASSIGN_PERMISSION],
+    });
+    expect(markup.match(/data-refusal=/g)).toHaveLength(1);
+    const panel = markup.lastIndexOf('data-action="', markup.indexOf('data-refusal='));
+    return /^data-action="([a-z-]+)"/.exec(markup.slice(panel))?.[1];
+  };
+  it('in the panel of the action, of the technician list and of the case', () => {
+    expect(place('OFFERING', 'escalate')).toBe('escalate');
+    expect(place('OFFERING', 'offer')).toBe('offer');
+    expect(place('MANUAL_DISPATCH', 'technicians')).toBe('assign');
+    expect(place('OFFERING', 'open-case')).toBe('open-case');
+    expect(place('MANUAL_DISPATCH', 'record-contact')).toBe('record-contact');
+    expect(place('MANUAL_DISPATCH', 'close-asked')).toBe('close-asked');
+  });
+
+  it('above the actions when that panel is gone, or when it is about no action', () => {
+    expect(place('ASSIGNED', 'assign')).toBeUndefined();
+    expect(place('ASSIGNED', 'close-asked')).toBeUndefined();
+    expect(place('ASSIGNED', 'technicians')).toBeUndefined();
+    expect(place('OFFERING')).toBeUndefined();
+  });
+});
+
 describe('the workbench page (AC-4: no data outside the gate)', () => {
-  it('rule R-1 is stated, and without the server nothing but the reading state is rendered', () => {
+  it('without the server nothing but the reading state is rendered', () => {
     const { services } = testServices(scriptedProvider(), CONFIGURED);
     const markup = render(services, <DispatchWorkbench requestId={REQUEST_ID} />);
-    expect(markup).toContain('data-testid="r1-notice"');
     for (const action of ACTIONS) expect(has(markup, action), action).toBe(false);
     expect(markup).not.toContain('data-section="request"');
   });

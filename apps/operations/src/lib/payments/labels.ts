@@ -1,7 +1,13 @@
-import type { ProviderAnswer } from '@fixora/api-client';
+import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
-import type { PaymentCommand, PaymentState, PayoutState } from './offer';
+import {
+  type PaymentItem,
+  type PaymentState,
+  type PayoutState,
+  type RequestKind,
+  isAboutPayout,
+} from './offer';
 
 /** Plain labels for Commerce's closed values (FIX-OPSW-008). Functional text, not for release. */
 export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.freeze({
@@ -31,12 +37,14 @@ export const PAYOUT_STATE: Readonly<Record<PayoutState, string>> = Object.freeze
 });
 
 /** Each completes "asked to ..." and "the request to ...". */
-export const COMMAND_LABEL: Readonly<Record<PaymentCommand, string>> = Object.freeze({
+export const COMMAND_LABEL: Readonly<Record<RequestKind, string>> = Object.freeze({
   AuthorizePayment: 'hold on the card',
   AdjustAuthorization: 'raise the hold on the card to',
   CapturePayment: 'charge the card',
   RefundPayment: 'refund',
   ReleaseAuthorization: 'free the card hold of',
+  NewHold: 'make a new hold on the card of',
+  ReleaseReplacedHold: 'free the earlier card hold of',
 });
 
 export const ANSWERED_AS: Readonly<Record<'APPLIED' | 'RECONCILIATION', string>> = Object.freeze({
@@ -115,6 +123,10 @@ const kind = (
     ...(beforeAtZero === undefined ? {} : { beforeAtZero }),
   });
 
+/** A dispute that Fixora could not record: the report may be all there is to stop a second give-back. */
+const NEVER_RECORDED =
+  'Close it ONLY when you have looked at the provider and seen that there is no dispute of this charge. If one is open, or one has ended, leave this item open: it is what stops the payout and any refund. Write in the reason what you looked at and when.';
+
 const LOOKED =
   'Close it only when you have looked at the payment at the provider and know what happened.';
 
@@ -168,7 +180,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   DISPUTE_NOT_RECORDED: kind(
     'A dispute was reported that Fixora could not record',
-    'Close it ONLY when you have looked at the provider and seen that there is no dispute of this charge. If one is open, or one has ended, leave this item open: it is what stops the payout and any refund. Write in the reason what you looked at and when.',
+    NEVER_RECORDED,
     true,
   ),
   UNMATCHED_AUTHORIZATION: kind('A card hold was reported that matches no payment', LOOKED),
@@ -177,7 +189,17 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'A refund was reported that matches no payment',
     'First find out at the provider which charge the refund is about. If it is one of our own payments, do not close this item: tell the commerce lead. Closing it can let a company’s payout go, and whoever closes it cannot send that payout.',
   ),
-  UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
+  PAYEE_NOT_READY: kind('A company’s account at the provider stopped a payment', LOOKED),
+  // G-COM-006-3; this wording waits for approval
+  UNREADABLE_PROVIDER_EVENT: kind(
+    'The provider sent reports that Fixora could not read',
+    'Nothing was changed because of them, so what they say is missing in Fixora. Look up each report listed here at the provider, by its number. If one is about a dispute, a refund or a payout, tell the commerce lead before that company is paid: Fixora does not stop a payout for it. If more reports came than are shown, press “Show every report”. Close the item when somebody has dealt with every one of them; a report that comes later opens a new item. If Fixora can read such reports later, the provider can send them again.',
+  ),
+  // G-COM-002-20 part 3; this wording waits for approval
+  UNMATCHED_PAYOUT: kind(
+    'A payout was reported that matches none of ours',
+    'Look the payout up at the provider, in the company’s account. If it says that the company was paid, a payout to that company that failed is not sent again while this item is open, because this may be that money. Close the item only when you know what the payout was for. Another staff member must then send the failed payout again, not you.',
+  ),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
     'Close it only when you have found out at the provider which charge the dispute is about. Fixora does not stop a payout for a dispute it cannot match, so nobody should send that company’s payout until you know.',
@@ -186,12 +208,36 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
 });
 
 /**
- * FIX-COM-004: the kind `SWEEP_ADVANCE_FAILED` about a payout has two causes, and in one of them the money
+ * FIX-COM-004: the kind `SWEEP_ADVANCE_FAILED` about a payout has three causes, and in one of them the money
  * may have left. The payment's page cannot tell which: only the payout lists the items of its requests.
  */
 const PAYOUT_STEP_FAILED = kind(
   'Fixora could not finish something about a payout',
-  'Open the payout first. If one of its requests to send it names this item, the money may already have left: ask the provider for the answer on that page. If none names it, Fixora could not check whether the payout may wait for release: close this only when that check works again. Never pay the company outside Fixora because of this item: it could be paid twice.',
+  'Open the payout first. If one of its requests to send it names this item, the money may already have left: ask the provider for the answer on that page. If none names it, look at the check of the disputes on the payment’s page. If it does not show that the bank gave nothing back, the payout waits for that: check the disputes again, or tell the commerce lead. Otherwise Fixora could not check whether the payout may wait for release: close this only when that check works again. Never pay the company outside Fixora because of this item: it could be paid twice.',
+);
+
+/** A refund that ended without paying anything: two people have looked at the provider already (G-COM-002-16). */
+export const OWED_REFUND_ITEM: ItemKindText = kind(
+  'A refund did not go through and is still owed to the customer',
+  'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. If the refund was too large, close this and ask for a new refund of what is really owed. Otherwise send the refund again on this page, which also closes this item. If the card provider cannot give the money back, and Fixora gave it back another way, write that down on this page.',
+);
+
+/** G-COM-005-37: the last such item cannot be closed before the read and its confirmation settled it. */
+export const REFUND_IN_QUESTION_ITEM: ItemKindText = kind(
+  'A refund that was recorded as paid may have failed',
+  'Do not close it yet. Check this refund with the provider on this page. If the provider shows that it failed, another staff member confirms that: the refund then counts as not paid, and it can be asked for again. If the provider shows it as paid, this item can be closed.',
+);
+
+/** The same, once a newer refund counts in its place: that one is on its way, or owed itself (G-COM-005-38). */
+export const REPLACED_REFUND_ITEM: ItemKindText = kind(
+  'A refund did not go through, and a newer refund counts in its place',
+  'See the newer refund on this page: it tells whether the customer got the money. If the customer should get both, finish the newer one first, and then ask for a new refund of this amount. This item can be closed.',
+);
+
+/** The same, once another refund gave the money back: nothing is left to send. */
+export const COVERED_REFUND_ITEM: ItemKindText = kind(
+  'A refund did not go through, and the money was given back since',
+  'Nothing is owed for this refund any more. Close the item.',
 );
 
 /** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */
@@ -200,12 +246,33 @@ export const itemKind = (code: string, aboutPayout = false): ItemKindText =>
   (Object.hasOwn(ITEM_KIND, code) ? ITEM_KIND[code] : undefined) ??
   kind(`Another kind of item (${code})`, LOOKED, true);
 
+/** The rules refused a report about a dispute: it is as strict as one that could not be recorded. */
+const REFUSED_DISPUTE = kind(
+  'A dispute was reported that did not fit the payment',
+  NEVER_RECORDED,
+  true,
+);
+const CHECK_FIRST =
+  'First use “Check the disputes at the provider” on this page. Close this item once that check shows how every dispute ended, and write in the reason what it showed. Closing it alone lets no refund go: the check does.';
+
+/** An item of this payment: its kind, and more where the payment says more (G-COM-005-16). */
+export function itemText(payment: StaffPaymentResponse, item: PaymentItem): ItemKindText {
+  const text =
+    item.kind === 'PROVIDER_FACT_REFUSED' && item.about_dispute
+      ? REFUSED_DISPUTE
+      : itemKind(item.kind, isAboutPayout(payment, item));
+  // where a refund can follow, the provider's list settles such a report
+  return payment.dispute_return !== null && text.before === NEVER_RECORDED
+    ? kind(text.label, CHECK_FIRST, true)
+    : text;
+}
+
 /** What to do or check before this item is closed. */
 export const beforeClosing = (
   item: { readonly kind: string; readonly difference: unknown },
   aboutPayout = false,
+  text = itemKind(item.kind, aboutPayout),
 ) => {
-  const text = itemKind(item.kind, aboutPayout);
   return isNoAmount(item.difference) ? (text.beforeAtZero ?? text.before) : text.before;
 };
 
@@ -213,5 +280,17 @@ export const beforeClosing = (
 export const UNMATCHED_DISPUTE_CLOSE_EFFECT =
   'If the dispute turns out to belong to a payment, closing this item can let that payout be sent. The server then does not let you send it yourself: another staff member must.';
 
+/** The same for a charge that two staff members recorded: it has no payout (G-COM-005-16). */
+export const RECORDED_CLOSE_EFFECT =
+  'No payout follows from this charge. Whoever closes an item about a dispute may not ask for a refund of this charge afterwards: another staff member must.';
+
 export const DISPUTE_CLOSE_EFFECT =
   'Closing an item about a dispute can let the payout be sent, even when the dispute is real. The server then does not let you send that payout yourself: another staff member must.';
+
+/** What closing an item about a dispute does; an ordinary charge can have a payout and a refund (G-COM-005-34). */
+export const disputeCloseEffect = (payment: StaffPaymentResponse): string =>
+  payment.recorded_charge
+    ? RECORDED_CLOSE_EFFECT
+    : payment.dispute_return === null
+      ? DISPUTE_CLOSE_EFFECT
+      : `${DISPUTE_CLOSE_EFFECT} You may not ask for a refund of this charge afterwards either.`;

@@ -104,8 +104,12 @@ describe('FIX-HO-016 D-12: the outcome is the server answer only', () => {
     expect(
       settleAction(failed('not_found', api(404, 'HOME_PROPERTY_NOT_FOUND')), warranty).kind,
     ).toBe('property_gone');
-    expect(settleAction(failed('forbidden', api(403, 'AUTH_FORBIDDEN')), warranty)).toEqual({
-      kind: 'refused',
+    const refused = failed('forbidden', api(403, 'AUTH_FORBIDDEN'));
+    expect(settleAction(refused, warranty)).toEqual({ kind: 'refused' });
+    // refused after a try without an answer: nobody can say that nothing was recorded
+    expect(settleAction({ ...refused, unclear: true } as never, warranty)).toMatchObject({
+      kind: 'failed',
+      state: 'key_reused',
     });
     expect(settleAction(failed('validation', api(400, 'HOME_REQUEST_INVALID')), warranty)).toEqual({
       kind: 'invalid',

@@ -151,6 +151,7 @@ describe('FIX-CON-010: GetContractorPayouts', () => {
       'as_of',
       'contractor_id',
       'has_more',
+      'pay_waiting',
       'payouts',
       'unfinished_jobs',
     ]);

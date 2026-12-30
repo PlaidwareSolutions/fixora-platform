@@ -19,9 +19,12 @@ describe('the stable application errors (FIX-COM-002 D-19)', () => {
       'COMMERCE_PAYEE_ALREADY_ONBOARDED',
       'COMMERCE_PAYEE_NOT_FOUND',
       'COMMERCE_PAYEE_NOT_ONBOARDED',
+      // G-COM-002-7: no recent ACTIVE answer of the provider about the company
+      'COMMERCE_PAYEE_NOT_READY',
       'COMMERCE_PAYEE_ONBOARDING_HELD',
       'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
       // G-COM-002-11 (a): with NOT_ONBOARDED, the refusals of a new setup address
+      'COMMERCE_PAYEE_PAYOUTS_NOT_HELD',
       'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
       'COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE',
       'COMMERCE_PAYEE_SETUP_FINISHED',

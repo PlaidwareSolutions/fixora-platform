@@ -94,6 +94,12 @@ export interface StubRequest {
   visitUnderWay: boolean;
   /** Visits a takeover would cancel. */
   visits: string[];
+  /** The technicians whose latest assignment a takeover ended. */
+  takenOff: string[];
+  /** The tries to reach the customer since the request came to a person. */
+  contacts: { channel: string; outcome: string; recorded_at: string }[];
+  /** What Service Execution says about its work. */
+  work: 'NOT_STARTED' | 'STARTED' | 'COMPLETED';
 }
 
 export interface Recorded {
@@ -125,6 +131,8 @@ const BODY_FIELDS: Record<string, readonly string[]> = {
   escalate: ['reason_code'],
   assign: ['assignee_technician_id'],
   'take-over': ['expected_version', 'reason_code'],
+  'homeowner-contacts': ['channel', 'outcome'],
+  'close-before-work': ['expected_version', 'reason_code'],
   'open-case': ['case_kind', 'subject_id', 'subject_type'],
 };
 
@@ -144,6 +152,9 @@ export function serviceRequest(n: number, overrides: Partial<StubRequest> = {}):
     assignment: null,
     visitUnderWay: false,
     visits: [],
+    takenOff: [],
+    contacts: [],
+    work: 'NOT_STARTED',
     ...overrides,
   };
 }
@@ -164,6 +175,13 @@ export class DispatchStub {
   serviceRequests: StubRequest[] = [];
   /** The technicians a generate admits, in rank order. */
   pool: string[] = [];
+  /** Who works in the trade and area of every request, in the server's order. */
+  areaTechnicians: {
+    technician_id: string;
+    company_name: string;
+    eligible_now: 'YES' | 'NO' | 'UNKNOWN';
+    reason_codes: string[];
+  }[] = [];
   /** Technicians the eligibility check refuses (assign). */
   ineligible = new Set<string>();
   /** The signed-in staff member's own technician row (assigning it is refused). */
@@ -176,6 +194,8 @@ export class DispatchStub {
   cases = new Map<string, string>();
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
+  /** The signed-in staff member has a tie to the job (the contact and the close refuse them). */
+  tied = false;
   /** The session's sign-in is within the 15 minutes of a power action. */
   recentSignIn = true;
   /** Hold every answer of the single-request read this long (a slow read). */
@@ -280,7 +300,28 @@ export class DispatchStub {
       const r = this.find(one[1] ?? '');
       return r === undefined
         ? err(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND')
-        : this.slow(this.dispatchView(r));
+        : this.slow({ ...this.dispatchView(r), homeowner_contacts: [...r.contacts] });
+    }
+    const choices = /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/technicians$/.exec(
+      path,
+    );
+    if (choices !== null) {
+      if (Object.keys(query).some((name) => name !== 'after')) {
+        this.violations.push(`${path}: query`);
+      }
+      if (this.find(choices[1] ?? '')?.state !== 'MANUAL_DISPATCH') {
+        return err(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND');
+      }
+      const all = this.areaTechnicians.filter((t) => t.technician_id !== this.selfTechnicianId);
+      const from =
+        query.after === undefined ? 0 : all.findIndex((t) => t.technician_id === query.after) + 1;
+      if (query.after !== undefined && from === 0) return err(400, 'FULFILLMENT_REQUEST_INVALID');
+      const page = all.slice(from, from + 20);
+      return ok({
+        technicians: page,
+        next_after: from + 20 < all.length ? page.at(-1)?.technician_id : null,
+        limit_reached: false,
+      });
     }
     const m =
       /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/(candidates|work-orders)$/.exec(path);
@@ -305,6 +346,7 @@ export class DispatchStub {
           eligibility_result: c.eligibility_result,
           rank: c.rank,
           withdrawn: c.withdrawn,
+          assignment_ended_by_takeover: r.takenOff.includes(c.technician_id),
         })),
       });
     }
@@ -318,14 +360,16 @@ export class DispatchStub {
       return this.command('open-case', request, key, () => this.openCase(request.body));
     }
     const m =
-      /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/(start-matching|generate-candidates|offer|escalate|assign|take-over)$/.exec(
+      /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/(start-matching|generate-candidates|offer|escalate|assign|take-over|homeowner-contacts|close-before-work)$/.exec(
         request.path,
       );
     if (m === null) return undefined;
     const name = m[2] ?? '';
     const id = m[1] ?? '';
     // the pipeline checks the fresh sign-in before the key is read: nothing is stored
-    if (name === 'take-over' && !this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+    if ((name === 'take-over' || name === 'close-before-work') && !this.recentSignIn) {
+      return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+    }
     return this.command(name, request, key, () => this.run(name, id, request.body));
   }
 
@@ -392,6 +436,8 @@ export class DispatchStub {
   }
 
   private move(r: StubRequest, state: State, reason: string | null = r.reason): void {
+    // each time it comes to a person the tries start again
+    if (state === 'MANUAL_DISPATCH') r.contacts = [];
     r.state = state;
     r.reason = reason;
     r.version += 1;
@@ -507,6 +553,7 @@ export class DispatchStub {
           technician_id: assignee,
           candidate_id: candidate.id,
         };
+        r.takenOff = r.takenOff.filter((technician) => technician !== assignee);
         r.flagged = false;
         r.visits = [visitId(this.counter)];
         this.move(r, 'ASSIGNED', 'MANUAL_DISPATCH');
@@ -538,6 +585,7 @@ export class DispatchStub {
         const ended = r.assignment;
         const cancelled = r.visits;
         r.assignment = null;
+        if (ended !== null) r.takenOff = [...r.takenOff, ended.technician_id];
         r.visits = [];
         r.flagged = false;
         r.liveOffer = false;
@@ -555,6 +603,55 @@ export class DispatchStub {
           },
           cancelled_appointment_ids: cancelled,
         });
+      }
+      case 'homeowner-contacts': {
+        const { channel, outcome } = body;
+        if (
+          !['PHONE', 'TEXT_MESSAGE', 'EMAIL'].includes(String(channel)) ||
+          !['NOT_REACHED', 'ASKED_TO_CLOSE', 'WANTS_TO_GO_ON'].includes(String(outcome))
+        ) {
+          return err(400, 'FULFILLMENT_REQUEST_INVALID');
+        }
+        if (r.state !== 'MANUAL_DISPATCH') {
+          return err(409, 'FULFILLMENT_PRECONDITION_NOT_MET', {
+            precondition: 'REQUEST_NOT_MANUAL_DISPATCH',
+          });
+        }
+        if (this.tied) return err(403, 'FULFILLMENT_ACTOR_NOT_PERMITTED');
+        r.contacts.push({
+          channel: String(channel),
+          outcome: String(outcome),
+          recorded_at: new Date().toISOString(),
+        });
+        r.version += 1;
+        return ok({ request: this.view(r), homeowner_contacts: [...r.contacts] });
+      }
+      case 'close-before-work': {
+        // the screen may send no other reason: the other one has no approved rule
+        if (body.reason_code !== 'HOMEOWNER_ASKED') {
+          this.violations.push(`close-before-work: ${String(body.reason_code)}`);
+          return err(409, 'FULFILLMENT_PRECONDITION_NOT_MET', {
+            precondition: 'CONTACT_RULE_NOT_SET',
+          });
+        }
+        if (body.expected_version !== r.version) {
+          return err(409, 'VERSION_CONFLICT', { current_version: r.version });
+        }
+        const refused = transition(['MANUAL_DISPATCH']);
+        if (refused !== undefined) return refused;
+        if (this.tied) return err(403, 'FULFILLMENT_ACTOR_NOT_PERMITTED');
+        if (r.contacts.findLast((c) => c.outcome !== 'NOT_REACHED')?.outcome !== 'ASKED_TO_CLOSE') {
+          return err(409, 'FULFILLMENT_PRECONDITION_NOT_MET', {
+            precondition: 'HOMEOWNER_DID_NOT_ASK',
+          });
+        }
+        if (r.work !== 'NOT_STARTED') {
+          return err(409, 'FULFILLMENT_PRECONDITION_NOT_MET', {
+            precondition: r.work === 'STARTED' ? 'WORK_STARTED' : 'WORK_COMPLETED',
+          });
+        }
+        this.move(r, 'CANCELLED');
+        return ok({ request: this.view(r), homeowner_contacts: [...r.contacts] });
       }
       default:
         return err(404, 'NOT_FOUND');

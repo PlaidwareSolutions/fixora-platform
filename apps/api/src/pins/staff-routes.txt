@@ -1,8 +1,10 @@
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -19,6 +21,7 @@ closeClaim
 closeComplaint
 closeOpsCase
 closeServiceRegion
+closeServiceRequestBeforeWork
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
@@ -29,6 +32,7 @@ configureIntegration
 confirmKeptHoldCharge
 confirmOnboardingStep
 confirmPaymentReadiness
+confirmRefundOutside
 confirmRejectionPath
 createCampaign
 createCampaignVersion
@@ -46,11 +50,13 @@ createTrade
 createWorkOrder
 decideClaim
 declineAiRollout
+declineBusinessSettingChange
 declineFeatureFlagRollout
 declineRoleChange
 defineAnalyticsMetric
 degradeIntegration
 disableIntegration
+draftBusinessSettingChange
 endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
@@ -115,6 +121,7 @@ listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents
+listBusinessSettings
 listCampaigns
 listClaims
 listComplaints
@@ -142,8 +149,10 @@ listRoleAssignments
 listRoleChangeRequests
 listRoles
 listTechnicianActivationReview
+listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUnreadableProviderEvents
 listUsers
 listVisitsForStaff
 listWorkOrdersForServiceRequestAsStaff
@@ -163,6 +172,7 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeKeptHoldCharge
 proposeOpsManualAction
+proposeRefundOutside
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
@@ -170,6 +180,7 @@ reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recordHomeownerContact
 recoverCustomerRecord
 recoverIntegration
 recoverPayeeAccount
@@ -232,9 +243,11 @@ testIntegration
 triageComplaint
 updateMarket
 updateServiceRegionCoverage
+validateBusinessSettingChange
 validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
 withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

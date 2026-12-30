@@ -124,13 +124,13 @@ describe('property views (AC-01, AC-06, AC-09, AC-12)', () => {
   it('names the model and the serial number of every item', () => {
     const markup = html(<EquipmentList equipment={[equipment]} hrefFor={(id) => `/e/${id}`} />);
     expect(markup).toContain('aria-label="Equipment"');
-    expect(markup).toContain('Model: M-100. Serial number: Not stated.');
+    expect(markup).toContain('Model: M-100. Serial number: not added yet.');
   });
 
   it('names one item above its facts, with what is not stated', () => {
     const markup = html(<EquipmentSummary equipment={equipment} />);
     expect(markup).toContain('<dt>Model</dt><dd>M-100</dd>');
-    expect(markup).toContain('<dt>Serial number</dt><dd>Not stated</dd>');
+    expect(markup).toContain('<dt>Serial number</dt><dd>Not added yet</dd>');
   });
 
   it('shows the empty state with the equipment-step link', () => {

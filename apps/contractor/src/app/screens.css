@@ -5,6 +5,8 @@
 .state:has(> .icon-chip) {
   position: relative;
   padding: 1.125rem 1.25rem 1.125rem 4.875rem;
+  /* with text at 200% on the smallest phone the room beside the picture is narrower than a word */
+  overflow-wrap: anywhere;
 }
 .state > .icon-chip {
   position: absolute;
@@ -45,7 +47,7 @@ main div:has(> .reauth) .state[data-state='session_expired']:not(.reauth) {
   margin-top: 0.75rem;
 }
 /* a lone link in its paragraph is a full touch target */
-main p > a:only-child:not(.button) {
+main p > a:only-child:not(.button, .in-text) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -269,6 +271,21 @@ main:has(> .front) {
   .workspace .board > section:first-child .tile:hover {
     border-color: var(--accent);
   }
+}
+
+/* what waits for the company: across the page, above the ways on */
+.board.to-do {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 0 1.75rem;
+}
+.to-do [role='status'] {
+  margin: 0;
+}
+.to-do ul + [role='status']:not(:empty) {
+  margin-top: 0.75rem;
+}
+.to-do button {
+  margin-top: 0.75rem;
 }
 
 /* records: a row that opens is one target, and what belongs under a row takes its full width */

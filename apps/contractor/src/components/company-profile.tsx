@@ -5,13 +5,15 @@ import { useEffect, useId, useState } from 'react';
 
 import { AGREEMENT_STATUS_COPY, acceptedAt, legalNameProblem } from '../lib/agreement';
 import { useServices } from '../lib/app-context';
+import { stateToSay } from '../lib/commands';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { useCommand, useLoad } from '../lib/use-server';
+import { CommandFailure } from './command-failure';
 import { OrganizationView } from './organization-view';
-import { PageHead, RefusedPage } from './page';
-import { StateView, type ViewState } from './state-view';
+import { PageHead, RefusedPage, focusOnMount } from './page';
+import { StateView } from './state-view';
 
 /**
  * The company profile and the agreement (FIX-CON-002). Everything shown is what the server answered
@@ -44,7 +46,7 @@ export function ProfileForm({
   const shown = local ?? problem;
   return (
     <form
-      aria-label="Business profile"
+      aria-label="Company name"
       data-version={version}
       onSubmit={(event) => {
         event.preventDefault();
@@ -77,12 +79,12 @@ export function ProfileForm({
       )}
       <p className="actions">
         <button type="submit" disabled={pending}>
-          Save profile
+          Save name
         </button>
       </p>
       {saved ? (
-        <p className="done" role="status" data-testid="profile-saved">
-          Profile saved.
+        <p className="done" tabIndex={-1} ref={focusOnMount} data-testid="profile-saved">
+          Name saved.
         </p>
       ) : null}
     </form>
@@ -151,6 +153,7 @@ function ProfileSection({ contractorId }: { readonly contractorId: string }) {
   );
   const command = useCommand<ContractorResponse>(retry);
   const [saved, setSaved] = useState(false);
+  const [sent, setSent] = useState<string | undefined>(undefined);
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
@@ -159,34 +162,36 @@ function ProfileSection({ contractorId }: { readonly contractorId: string }) {
   }
   const company = result.data;
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
-  const state: ViewState | undefined = failed?.state;
   return (
     <section className="card" aria-labelledby="profile-heading">
-      <h2 id="profile-heading">Business profile</h2>
-      {failed !== undefined && state !== undefined && state !== 'validation' ? (
-        <StateView
-          state={state}
-          reference={failed.failure.correlationId}
-          retryAfterMs={failed.retryAfterMs}
-        />
+      <h2 id="profile-heading">Company name</h2>
+      <CommandFailure failed={failed} />
+      {failed?.state === 'conflict' && sent !== undefined && sent !== company.legal_name ? (
+        <p data-testid="profile-sent">
+          You entered: <strong>{sent}</strong>
+        </p>
       ) : null}
       {/* keyed by version: after a save or a reload to the latest version the form starts from it */}
       <ProfileForm
         key={company.version}
         initialName={company.legal_name}
         version={company.version}
-        problem={state === 'validation' ? 'Check the legal name and try again.' : undefined}
+        problem={failed?.state === 'validation' ? 'Check the legal name and try again.' : undefined}
         pending={command.pending}
         saved={saved && command.outcome?.ok === true}
         onSubmit={(legalName) => {
           setSaved(false);
+          setSent(legalName);
+          const request = {
+            params: { contractorId },
+            body: { expected_version: company.version, legal_name: legalName },
+          };
           void command
-            .submit((intent) =>
+            .submit(request, (intent) =>
               api.call('updateContractorProfile', {
-                params: { contractorId },
+                ...request,
                 idempotencyKey: intent.idempotencyKey,
                 correlationId: intent.correlationId,
-                body: { expected_version: company.version, legal_name: legalName },
               }),
             )
             .then((outcome) => {
@@ -224,7 +229,8 @@ function AgreementSection({ contractorId }: { readonly contractorId: string }) {
         <StateView state="conflict" reference={failed.failure.correlationId} />
       ) : (
         <StateView
-          state={failed.state}
+          state={stateToSay(failed)}
+          change
           reference={failed.failure.correlationId}
           retryAfterMs={failed.retryAfterMs}
         />
@@ -233,13 +239,13 @@ function AgreementSection({ contractorId }: { readonly contractorId: string }) {
         agreement={result.data}
         pending={command.pending}
         onAccept={(versionLabel) => {
+          const request = { params: { contractorId }, body: { version_label: versionLabel } };
           void command
-            .submit((intent) =>
+            .submit(request, (intent) =>
               api.call('acceptContractorAgreement', {
-                params: { contractorId },
+                ...request,
                 idempotencyKey: intent.idempotencyKey,
                 correlationId: intent.correlationId,
-                body: { version_label: versionLabel },
               }),
             )
             .then((outcome) => {

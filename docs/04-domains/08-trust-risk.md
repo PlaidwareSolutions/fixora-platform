@@ -481,6 +481,7 @@ This amendment records the second deleting domain under ADR-0017, under the dele
 This amendment records the third deleting domain under ADR-0017, under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it.
 
 - **Section 10, Consumed events.** `ACCOUNT_ERASURE_REQUESTED`: consumed by `trust-risk.identity-deletion-requested`, which runs the same decision as `trust-risk.deletion-requested` (the answer names the domain by `source_domain`, here `customer-identity`). The sweep, the decision table and the three decision events are unchanged.
+- **Section 16, the sweep as a job (added 2026-12-29, FIX-PROD-005).** `fixora-worker` can compose this consumer and the scheduled sweep `trust-risk-deletion-sweep` behind `ACCOUNT_ERASURE_DECISIONS_ENABLED`: off by default, refused in Production while no erasure pass is scheduled. The rules above are unchanged.
 
 # Amendment 2026-11-24: FIX-FUL-007 (the policy preview on the facade)
 
@@ -620,3 +621,9 @@ Recorded under the amendment of ADR-0010 of the same date (founder direction of 
 - **Resolution and conflicts.** ADR-0010 PE-4, PE-5 and PE-7 as written; stored versions now can have a trade.
 - **`ListPolicies`, `ListPolicyVersions`, `GetPolicyVersion` (section 8).** They state whether a policy takes a trade, and the trade of a version. `listActivePolicyValues` of the public facade also states how far each version is narrowed.
 - **`POLICY_VERSION_ACTIVATED`, `POLICY_VERSION_RETIRED` (section 9).** `scope.trade` is present only for a version of one trade.
+
+# Amendment 2026-12-29: values a policy allows no version to hold (FIX-MGMT-008; section 7)
+
+Recorded under the amendment of ADR-0010 of the same date. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+
+- **`ValidatePolicyVersion`, `ApprovePolicyVersion` and `ActivatePolicyVersion` (section 7).** A version whose values are of the right kind, but which its policy allows no version to hold, is refused with `POLICY_VERSION_VALUES_INVALID` (`value-not-allowed`, with the parameter names) and keeps its state. Today that is a lowest job price of zero or less, or one in a currency Fixora has no prices in. `RetirePolicyVersion` does not ask, so such a version can always be taken out of use.

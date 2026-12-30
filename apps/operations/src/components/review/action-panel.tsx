@@ -12,7 +12,8 @@ import { Loading } from '../blocks';
  * states what the action will change, and the server's last refusal. The fields are locked while the
  * statement is shown, so what is confirmed is what is sent. Actions are disabled while the server
  * cannot be reached (Operations App Specification section 11). A refusal is shown by the workbench,
- * not here, because the refusal may remove this panel (the list is read again).
+ * not here, because the refusal may remove this panel (the list is read again); a workbench that knows
+ * that this panel is still there can hand it in as `answer`, to stand by the button that was pressed.
  */
 export function ActionPanel({
   id,
@@ -22,6 +23,7 @@ export function ActionPanel({
   action,
   onReview,
   onConfirm,
+  answer,
   children,
 }: {
   readonly id: string;
@@ -37,12 +39,15 @@ export function ActionPanel({
   /** The statement is about to be shown: the moment to bring what it says up to date. */
   readonly onReview?: () => void;
   readonly onConfirm: () => void;
+  /** What the server answered to this action, shown just before its button. */
+  readonly answer?: ReactNode;
   readonly children?: ReactNode;
 }) {
   const { degraded, staleLists, readingAgain } = useShell();
-  const disabled =
-    degraded !== undefined || staleLists === true || readingAgain === true || action.busy;
-  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, disabled, {
+  // a wait that ends by itself; a list that could not be read is none, so nobody waits for the focus
+  const waiting = readingAgain === true || action.busy;
+  const disabled = degraded !== undefined || staleLists === true || waiting;
+  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, waiting, {
     id,
     refused: action.refusal !== undefined,
   });
@@ -60,6 +65,7 @@ export function ActionPanel({
           What you typed is kept.
         </p>
       ) : null}
+      {answer}
       {action.confirming ? (
         <div
           ref={step}
@@ -93,6 +99,7 @@ export function ActionPanel({
           ref={trigger}
           type="button"
           disabled={disabled || !valid}
+          aria-label={`Review and confirm: ${title}`}
           onClick={() => {
             onReview?.();
             action.clearRefusal();

@@ -7,6 +7,7 @@ import type {
   NewPayoutReleaseIntent,
   PayeeProviderReference,
   PayeeReferenceRepository,
+  PayeeSetupPerson,
   PayoutReleaseIntent,
   PayoutReleaseIntentRepository,
 } from '../../domain/aggregates/model.js';
@@ -122,6 +123,16 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
       return row === undefined ? undefined : toReference(row);
     },
 
+    async lockPayoutReports(tx: Transaction, id) {
+      const operation = 'lockPayoutReports';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      // the row itself is never changed and is read by many; only reports and sends queue here
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `commerce.payout-reports:${id}`,
+      ]);
+    },
+
     async loadPayeeByReference(tx: Transaction, provider, providerPayeeReference) {
       const operation = 'loadPayeeByReference';
       assertTransaction(tx, operation);
@@ -141,7 +152,78 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
       ).rows[0];
       return row === undefined ? undefined : toReference(row);
     },
+
+    async recordPayeeSetupPerson(tx: Transaction, input) {
+      const operation = 'recordPayeeSetupPerson';
+      requireSetupPerson(tx, operation, input);
+      assertThat(isDate(input.at), operation, 'at', 'a valid Date');
+      await write(
+        tx,
+        `INSERT INTO commerce.payee_setup_people
+           (payee_organization_id, provider, user_id, first_at)
+         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+        [input.payeeOrganizationId, input.provider, input.userId, input.at],
+      );
+    },
+
+    async listPayeeSetupPeople(tx: Transaction, input) {
+      const operation = 'listPayeeSetupPeople';
+      assertTransaction(tx, operation);
+      const { rows } = await tx.query<{ readonly user_id: string } & QueryRow>(
+        `SELECT user_id FROM commerce.payee_setup_people
+         WHERE payee_organization_id = $1 AND provider = $2 ORDER BY first_at, user_id`,
+        [input.payeeOrganizationId, input.provider],
+      );
+      return Object.freeze(rows.map((row) => row.user_id));
+    },
+
+    async isPayeeSetupPerson(tx: Transaction, input) {
+      requireSetupPerson(tx, 'isPayeeSetupPerson', input);
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.payee_setup_people
+         WHERE payee_organization_id = $1 AND provider = $2 AND user_id = $3`,
+        [input.payeeOrganizationId, input.provider, input.userId],
+      );
+      return rows.length > 0;
+    },
+
+    async hasSentPayoutTo(tx: Transaction, input) {
+      requireSetupPerson(tx, 'hasSentPayoutTo', input);
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.payout_release_intents i
+          WHERE i.payee_organization_id = $1 AND i.provider = $2
+            AND (i.asked_by_user_id = $3 OR EXISTS (
+              SELECT 1 FROM commerce.payout_release_repeats r
+               WHERE r.operation_id = i.operation_id AND r.asked_by_user_id = $3)) LIMIT 1`,
+        [input.payeeOrganizationId, input.provider, input.userId],
+      );
+      return rows.length > 0;
+    },
+
+    async lockPayeePeople(tx: Transaction, { payeeOrganizationId, provider }) {
+      const operation = 'lockPayeePeople';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      await tx.query('SELECT commerce.lock_payee_people($1::uuid, $2)', [
+        payeeOrganizationId,
+        provider,
+      ]);
+    },
   });
+}
+
+function requireSetupPerson(
+  tx: Transaction,
+  operation: string,
+  input: Omit<PayeeSetupPerson, 'at'>,
+): void {
+  assertTransaction(tx, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  for (const field of ['payeeOrganizationId', 'userId'] as const) {
+    assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+  }
+  assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
 }
 
 // the release intent ------------------------------------------------------------------------------
@@ -260,6 +342,7 @@ function assertNewIntent(input: NewPayoutReleaseIntent, operation: string): void
 
 const RELEASED: PayoutState = 'RELEASED';
 const RELEASE_PENDING: PayoutState = 'RELEASE_PENDING';
+const FAILED: PayoutState = 'FAILED';
 
 export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentRepository {
   const load = async (tx: Transaction, id: string): Promise<PayoutReleaseIntent | undefined> => {
@@ -453,6 +536,37 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
           ORDER BY r.resolved_at, r.operation_id
           LIMIT $1`,
         [input.limit, RELEASE_PENDING],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
+    async listUnshownRepeats(tx: Transaction, input) {
+      const operation = 'listUnshownRepeats';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      const { rows } = await tx.query<IntentRow>(
+        `SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r
+           JOIN commerce.payouts p ON p.id = r.payout_id
+          WHERE p.state = $2 AND r.resolution IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM commerce.payout_release_repeats repeated
+               WHERE repeated.operation_id = r.operation_id)
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.payout_outcome_reviews review
+               WHERE review.operation_id = r.operation_id AND review.confirmed_at IS NOT NULL)
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.reconciliation_item_operations o
+                JOIN commerce.reconciliation_items i ON i.id = o.reconciliation_item_id
+               WHERE o.operation_id = r.operation_id AND i.status = 'OPEN')
+          ORDER BY p.state_changed_at DESC, r.operation_id
+          LIMIT $1`,
+        [input.limit, FAILED],
       );
       return Object.freeze(rows.map(toIntent));
     },

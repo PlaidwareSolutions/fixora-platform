@@ -1,0 +1,272 @@
+import { type Money, isZero, money } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+
+import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
+import { refundedAmount, replacedRefunds } from '../../domain/state-machines/payment-operations.js';
+import type { NotPaid } from '../queries/dto.js';
+import { refundsThatTookNothing } from './earlier-requests.js';
+import { readRefundRecord } from './refund-record.js';
+import type { CommerceRuntime } from './runtime.js';
+
+/**
+ * The refunds whose requests ended while the provider paid nothing, a declined one included. Not one about which
+ * two answers disagree now, or that the provider last showed as still on its way: nobody can say then that it is
+ * still owed.
+ */
+export async function refundsNotPaidOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intents: readonly ProviderCallIntent[],
+  /** Only for what another refund covers: such an alert may tell of a matter that is not about this one. */
+  { despiteConflict = false } = {},
+): Promise<ReadonlyMap<string, NotPaid>> {
+  const [paymentId] = intents.map((i) => i.paymentId);
+  const found = new Map<string, NotPaid>();
+  if (paymentId === undefined) return found;
+  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId, { andDeclined: true });
+  for (const { refundId, operationId } of intents) {
+    if (refundId === null || !tookNothing.has(refundId)) continue;
+    if ((await readRefundRecord(runtime, tx, operationId)).mayStillBePaid) continue;
+    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+    const open = items.filter((item) => item.status === 'OPEN');
+    if (!despiteConflict && open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;
+    found.set(refundId, open.length > 0 ? 'OWED' : 'CLOSED');
+  }
+  return found;
+}
+
+/** The refunds of one payment, and those of them that were not paid. */
+export interface RefundsNow {
+  readonly refunds: readonly Refund[];
+  readonly notPaid: ReadonlyMap<string, NotPaid>;
+}
+
+/** One refund with every try of it: sending a declined one again makes a new row that replaces it. */
+interface Line {
+  /** The newest try, the one that people see. */
+  readonly last: Refund;
+  readonly askedAt: Date;
+  /** Since when nothing is paid for it: from the start, or since two people took the record of it back. */
+  readonly owedSince: Date;
+  /** It is sent again for the same amount only. */
+  readonly amount: bigint;
+  /** Whether a try of it was declined and it was sent again, so it was owed for itself. */
+  readonly isSentAgain: boolean;
+  /** `TAKEN_OUT`: it counted as paid until it was taken back, and was never owed itself (G-COM-005-42). */
+  readonly standing: 'UNPAID' | 'WITHDRAWN' | 'MOVED' | 'TAKEN_OUT';
+  readonly gives: bigint;
+  /** What two people recorded as given back for it outside the provider, and since when (G-COM-005-40). */
+  readonly outside: readonly { readonly at: Date; readonly amount: bigint }[];
+}
+
+const standingOf = (last: Refund, isUnpaid: boolean): Line['standing'] => {
+  if (last.isTakenOut === true) return 'TAKEN_OUT';
+  if (isUnpaid) return 'UNPAID';
+  return last.status === 'FAILED' ? 'WITHDRAWN' : 'MOVED';
+};
+
+function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly Line[] {
+  const replaced = new Set(refunds.map((r) => r.replacesRefundId));
+  return refunds
+    .filter((r) => r.status !== 'FAILED' || !replaced.has(r.id))
+    .map((last) => {
+      // one that counts again although it was sent again, because it was said to be paid, stands by itself
+      const tries = replacedRefunds(refunds, last.id);
+      const paidAfterAll = tries.findIndex((r) => r.status !== 'FAILED');
+      const declined = paidAfterAll < 0 ? tries : tries.slice(0, paidAfterAll);
+      const first = declined.at(-1) ?? last;
+      const isUnpaid = last.status === 'REQUESTED' && notPaid.has(last.id);
+      const isMoved = !isUnpaid && last.status !== 'FAILED';
+      const gives = isMoved && last.status !== 'COMPLETED' && paidOnly ? null : last;
+      return {
+        last,
+        askedAt: first.requestedAt,
+        // the record that was taken back may be that of an earlier try
+        owedSince:
+          [last, ...declined].map((r) => r.takenBackAt).find((d) => d !== undefined) ??
+          first.requestedAt,
+        amount: last.amount.amountMinor,
+        isSentAgain: declined.length > 0 || replaced.has(last.id),
+        standing: standingOf(last, isUnpaid),
+        gives: gives === null ? 0n : refundedAmount(gives).amountMinor,
+        outside: (last.outside ?? []).flatMap((o) =>
+          o.confirmedAt === null ? [] : [{ at: o.confirmedAt, amount: o.amount.amountMinor }],
+        ),
+      };
+    })
+    .sort((a, b) => a.askedAt.getTime() - b.askedAt.getTime());
+}
+
+const smaller = (a: bigint, b: bigint): bigint => (a < b ? a : b);
+
+/** What is left to give back for each line, when those in `setAside` took no other one's place. */
+function allocate(
+  lines: readonly Line[],
+  asking: bigint,
+  setAside: ReadonlySet<Line>,
+): ReadonlyMap<Line, bigint> {
+  const left = new Map(lines.map((l) => [l, l.amount]));
+  const take = (line: Line, upTo: bigint): bigint => {
+    const has = left.get(line) ?? 0n;
+    const goes = smaller(has, upTo);
+    left.set(line, has - goes);
+    return goes;
+  };
+  // Whether nothing had been paid for it when another one was asked for at `at`. Two are never on their way at
+  // once (`requireNoEarlierRequest`), so an earlier one that is not decided now had ended then
+  const wasOwed = ({ last }: Line, since: Date, at: Date): boolean => {
+    const endedAt = last.failedAt ?? last.completedAt;
+    return since < at && (endedAt === null || endedAt > at);
+  };
+  // what one that was taken back covered while it counted. It is owed again since, whole: what was asked for in
+  // between was asked for beside it. One whose own record was taken back is owed since then too: nothing comes
+  // back to it, but what is left of a found one can go against it from there
+  let held: readonly { readonly until: Date; readonly of: Line; readonly amount: bigint }[] = lines
+    .filter(({ askedAt, owedSince }) => owedSince > askedAt)
+    .map((of) => ({ until: of.owedSince, of, amount: 0n }));
+  // what each found one gave beyond what was owed when it was recorded. It covers what is owed again after that: so it
+  // makes no difference which of two is settled first, the one that failed or the one that was made in its place
+  const free = new Map<Line, bigint>();
+  const giveBack = (at?: Date): void => {
+    for (;;) {
+      const [next] = held
+        .filter(({ until }) => at === undefined || until <= at)
+        .sort((a, b) => a.until.getTime() - b.until.getTime());
+      if (next === undefined) return;
+      const { until, of } = next;
+      held = held.filter((one) => one !== next);
+      left.set(of, (left.get(of) ?? 0n) + next.amount);
+      for (const [found, has] of free) {
+        const failedAt = found.last.failedAt;
+        // nobody asked Fixora for one that was found, so nobody can say that it was made beside this one, unless
+        // this one was asked for only after it
+        if (of.askedAt >= found.askedAt || (failedAt !== null && failedAt <= until)) continue;
+        if (!wasOwed(of, of.askedAt, until)) continue;
+        const amount = take(of, has);
+        free.set(found, has - amount);
+        if (failedAt !== null) held = [...held, { until: failedAt, of, amount }];
+      }
+    }
+  };
+  // in the order in which it happened: one that was asked for afterwards is for what was left then
+  const outside = lines
+    .filter((l) => l.standing !== 'MOVED')
+    .flatMap((line) => line.outside.map((o) => ({ line, ...o })))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  /** Everything that happened until then, in the order in which it did. */
+  const settle = (until?: Date): void => {
+    while (outside[0] !== undefined && (until === undefined || outside[0].at < until)) {
+      giveBack(outside[0].at);
+      take(outside[0].line, outside[0].amount);
+      outside.shift();
+    }
+    giveBack(until);
+  };
+  for (const later of lines) {
+    settle(later.askedAt);
+    let { gives, amount: place } = later;
+    // one that was not paid either, or was withdrawn once it was given back, only passes the place on
+    const passesOn = later.standing === 'UNPAID' || later.standing === 'WITHDRAWN';
+    for (const earlier of lines) {
+      if (earlier === later || earlier.standing === 'TAKEN_OUT') continue;
+      if (!wasOwed(earlier, earlier.owedSince, later.askedAt)) continue;
+      const isMoved = earlier.standing === 'MOVED';
+      if (passesOn) {
+        // that one was paid after all, so as much less is owed for the one that was to replace it. It replaced it
+        // only as a whole, with what is left of it beside the others that it replaced
+        if (isMoved) {
+          if (later.standing === 'UNPAID' && earlier.amount <= gives) {
+            take(later, smaller(earlier.amount, earlier.gives));
+            gives -= earlier.amount;
+          }
+          continue;
+        }
+        // it takes the place of an earlier one only as a whole
+        const isWhole = gives >= (left.get(earlier) ?? 0n);
+        if (setAside.has(later) || !isWhole) continue;
+        gives -= take(earlier, gives);
+        continue;
+      }
+      if (later.isSentAgain) {
+        // it was owed beside the earlier one, or had its place as a whole (above), and being paid changes
+        // neither: what is paid for it is for itself. Only what the provider gave beyond the asked amount is free
+        const whole = left.get(earlier) ?? 0n;
+        if (place < whole) {
+          if (gives > place) gives -= take(earlier, gives - place);
+          continue;
+        }
+        place -= whole;
+      }
+      const amount = take(earlier, gives);
+      gives -= amount;
+      const until = later.last.failedAt;
+      if (later.standing === 'TAKEN_OUT' && until !== null) {
+        held = [...held, { until, of: earlier, amount }];
+      }
+    }
+    if (later.last.isFound === true) free.set(later, gives);
+  }
+  settle();
+  let rest = asking;
+  for (const line of lines) if (line.standing === 'UNPAID') rest -= take(line, rest);
+  return left;
+}
+
+/**
+ * The one rule for money that is still owed for refunds that were not paid (RS-14): the payer's page, the staff
+ * page, the items and the commands all ask it. The answer is what is left to give back for each of them. A
+ * refund that is asked for while others are owed goes against them, the oldest first, and what goes against one
+ * is not there for the next. One that is sent again is paid for itself, and takes the place of an earlier one only
+ * as a whole, as it did while it was owed. So one is owed no more when
+ *
+ * - refunds that were asked for since, and are paid or on their way, give back all of it, together with `asking`,
+ *   the one that is asked for now;
+ * - or at least as much was asked for again and that one was not paid either: then that one is owed, until a
+ *   person closes it as not owed;
+ * - or it was asked for in place of an earlier one that turned out to be paid after all.
+ *
+ * A refund that failed after it was recorded as paid (G-COM-005-37) is owed since two people took the record back.
+ * One that was asked for before that was asked for beside it, not in its place. What two people recorded as given
+ * back for it outside the provider (G-COM-005-40) is owed no more from then on.
+ *
+ * One that Fixora never asked for and that was taken back (G-COM-005-42) gives nothing: exactly what it covered is
+ * owed again. What was asked for while it counted was asked for beside that, not in its place. But another one that
+ * Fixora never asked for may have been made by hand in the place of the one that failed, so what is left of it goes
+ * against that too, whichever of the two staff settled first. Otherwise the money could go back twice.
+ *
+ * A refund that was withdrawn keeps what went against it before, so that never moves to another one. With
+ * `paidOnly`, only what was paid counts: not one that is still on its way, nor one that is owed instead.
+ */
+export function amountsStillOwed(
+  now: RefundsNow,
+  { asking = 0n, paidOnly = false } = {},
+): ReadonlyMap<string, Money> {
+  const lines = linesOf(now, paidOnly);
+  const setAside = new Set<Line>();
+  for (;;) {
+    const left = allocate(lines, asking, setAside);
+    // one that a person closed, or withdrew, while nothing gave it back stands in for nothing
+    const isClosed = (l: Line): boolean =>
+      l.standing === 'WITHDRAWN' ||
+      (l.standing === 'UNPAID' && (paidOnly || now.notPaid.get(l.last.id) === 'CLOSED'));
+    const next = lines.findLast((l) => isClosed(l) && !setAside.has(l) && (left.get(l) ?? 0n) > 0n);
+    if (next === undefined) {
+      return new Map(
+        lines
+          .filter((l) => l.standing === 'UNPAID')
+          .map((l) => [l.last.id, money(left.get(l) ?? 0n, l.last.amount.currency)]),
+      );
+    }
+    setAside.add(next);
+  }
+}
+
+/** Whether nothing is owed any more for this refund that was not paid (`amountsStillOwed`). */
+export const isRefundCovered = (
+  owed: Pick<Refund, 'id'>,
+  now: RefundsNow,
+  options?: { readonly asking?: bigint; readonly paidOnly?: boolean },
+): boolean => {
+  const left = amountsStillOwed(now, options).get(owed.id);
+  return left !== undefined && isZero(left);
+};
