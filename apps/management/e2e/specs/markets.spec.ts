@@ -363,7 +363,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     const top = () => name.evaluate((el) => el.getBoundingClientRect().top);
     const before = await top();
     await expect(region.getByTestId('region-status')).toHaveText('Open');
-    await expect(page.getByTestId('outcome')).toContainText('Open');
+    await expect(page.getByTestId('outcome')).toContainText('The region is open');
     await expect(name).toBeFocused();
     // longer than a smooth scroll takes
     await page.waitForTimeout(600);
