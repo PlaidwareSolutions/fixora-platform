@@ -1693,7 +1693,7 @@ test('the keyboard alone charges a payment: every control is reached, with a vis
   await tabTo((f) => f.text === 'Refresh');
   await tabTo((f) => f.id === 'payment-capture-reason');
   await page.keyboard.type(REASON);
-  await tabTo((f) => f.text === 'Review and confirm');
+  await tabTo((f) => f.text === 'Review and confirm: Charge $300.00');
   await page.keyboard.press('Enter');
   // the confirmation takes the focus with its amount and effect, and going back returns it
   const step = panel(page, 'payment-capture').getByRole('group', { name: /^Confirm: / });

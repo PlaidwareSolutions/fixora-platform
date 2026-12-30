@@ -15,6 +15,7 @@ import {
   CompleteAction,
   ConcludeAction,
   type LastSend,
+  OtherWay,
   SafetyCloseAction,
   SendBackAction,
   StartAction,
@@ -304,6 +305,15 @@ export function WorkbenchBody({
 }) {
   const offer = reviewOffer(entry, userId);
   const props = { entry, deps, onDone, onRefetch, onBlock, onNotice, onSend };
+  const sendBackInstead = (
+    <OtherWay
+      entry={entry}
+      summary="Not enough evidence? Ask the household for more"
+      fields={['send-back-notes']}
+    >
+      <SendBackAction {...props} />
+    </OtherWay>
+  );
   return (
     <>
       <SafetyAnswersPanel entry={entry} deps={deps} onBlock={onBlock} />
@@ -367,18 +377,33 @@ export function WorkbenchBody({
               <>
                 <p data-testid="held-intro">{heldIntro(offer)}</p>
                 {offer.result.offered ? (
-                  <ConcludeAction {...props} />
+                  <>
+                    <ConcludeAction {...props} />
+                    {sendBackInstead}
+                  </>
                 ) : (
-                  <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
+                  <>
+                    <p data-testid="result-not-offered">
+                      {WHY_RESULT_NOT_OFFERED[offer.result.why]}
+                    </p>
+                    <SendBackAction {...props} />
+                  </>
                 )}
-                <SendBackAction {...props} />
-                {offer.safetyClose === true ? <SafetyCloseAction {...props} heldForPerson /> : null}
+                {offer.safetyClose === true ? (
+                  <OtherWay
+                    entry={entry}
+                    summary="Close the case instead"
+                    fields={['guidance-id', 'guidance-version']}
+                  >
+                    <SafetyCloseAction {...props} heldForPerson />
+                  </OtherWay>
+                ) : null}
               </>
             ) : null}
             {offer.kind === 'ordinary' ? (
               <>
                 <CompleteAction {...props} />
-                <SendBackAction {...props} />
+                {sendBackInstead}
               </>
             ) : null}
           </section>

@@ -100,9 +100,7 @@ const ACTIONS = [
 /** Every enabled "Review and confirm" button of the markup. */
 const enabledConfirms = (markup: string): number =>
   [
-    ...markup.matchAll(
-      /<button type="button"( disabled="")? aria-label="[^"]*">Review and confirm<\/button>/g,
-    ),
+    ...markup.matchAll(/<button type="button"( disabled="")?>Review and confirm: [^<]+<\/button>/g),
   ].filter((m) => m[1] === undefined).length;
 
 describe('the actions offered per request state (D-4; AC-1)', () => {

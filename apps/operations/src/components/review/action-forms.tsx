@@ -2,6 +2,7 @@
 
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
 import type { DraftStore } from '@fixora/staff-shell';
+import { type ReactNode, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { CODE_PATTERN, MAX_NOTE_LENGTH, guidanceVersionOf } from '../../lib/review/bodies';
@@ -103,6 +104,12 @@ const TEXT_FIELDS = [
 export const hasTyped = (drafts: Pick<DraftStore, 'get'>, reviewId: string): boolean =>
   TEXT_FIELDS.some((field) => (drafts.get(`review-${reviewId}:${field}`) ?? '').trim() !== '');
 
+/** What the button waits for, in words; nothing when it waits for nothing. */
+const stillMissing = (...parts: readonly (string | false)[]): string | undefined => {
+  const asked = parts.filter((part) => part !== false);
+  return asked.length === 0 ? undefined : `To go on, fill in: ${asked.join(' and ')}.`;
+};
+
 const applied = (replayed: boolean): string =>
   replayed ? ' This request had already been applied; nothing was applied twice.' : '';
 
@@ -186,6 +193,11 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
     <ActionPanel
       id="safety-close"
       title="Close with safety guidance"
+      review="Close the case for safety"
+      missing={stillMissing(
+        !CODE_PATTERN.test(guidanceId) && 'the guidance reference',
+        version === undefined && 'the guidance version',
+      )}
       statement={closeStatement(props.heldForPerson === true)}
       valid={CODE_PATTERN.test(guidanceId) && version !== undefined}
       action={action}
@@ -247,6 +259,11 @@ export function ConcludeAction(props: ActionProps) {
     <ActionPanel
       id="conclude"
       title="Write the result"
+      review="Review the result"
+      missing={stillMissing(
+        !CODE_PATTERN.test(code) && 'the recommendation code',
+        !tradeAnswered(trades, trade) && 'the trade the household can book',
+      )}
       statement={`The household will see a preliminary result that a person wrote. It is not confirmed by a technician and carries no price. ${tradeStatement(trade)} This cannot be undone.`}
       valid={
         CODE_PATTERN.test(code) && tradeAnswered(trades, trade) && notes.length <= MAX_NOTE_LENGTH
@@ -336,6 +353,33 @@ const timesSentBack = (times: number): string =>
       ? 'It has been sent back once already.'
       : `It has been sent back ${String(times)} times already.`;
 
+/**
+ * An action that ends the review another way than the one above it, folded so that it is not pressed
+ * by mistake. It is open when something typed in it is kept, so a form somebody began is never hidden.
+ */
+export function OtherWay({
+  entry,
+  summary,
+  fields,
+  children,
+}: {
+  readonly entry: HumanReviewQueueEntry;
+  readonly summary: string;
+  readonly fields: readonly (typeof TEXT_FIELDS)[number][];
+  readonly children: ReactNode;
+}) {
+  const { drafts } = useServices();
+  const [open] = useState(() =>
+    fields.some((field) => (drafts.get(`${scope(entry)}:${field}`) ?? '').trim() !== ''),
+  );
+  return (
+    <details className="fold" open={open}>
+      <summary>{summary}</summary>
+      {children}
+    </details>
+  );
+}
+
 export function SendBackAction(props: ActionProps) {
   const { entry, deps } = props;
   const action = useReviewAction(props, REVIEW_COMPLETED_REPORTS);
@@ -344,6 +388,7 @@ export function SendBackAction(props: ActionProps) {
     <ActionPanel
       id="send-back"
       title="Send back for more evidence"
+      review="Send back to the household"
       statement={`The case goes back to the household for more evidence, and the safety check runs again at the next submit. ${timesSentBack(entry.evidence_returns_used)} Fixora refuses a return beyond its limit. This cannot be undone.`}
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
@@ -394,6 +439,7 @@ export function CompleteAction(props: ActionProps) {
     <ActionPanel
       id="complete"
       title="Complete as result ready"
+      review="Complete the review"
       statement="The review ends with the outcome result ready and the case moves to result ready. Whether the household then sees a result depends on the result being published; this action writes none. This cannot be undone."
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
