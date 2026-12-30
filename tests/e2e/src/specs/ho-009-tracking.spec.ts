@@ -284,6 +284,14 @@ const text = (page: Page) => page.locator('main, body').first().innerText();
 // FIX-FUL-007 D-9: the card is found from the request's current appointment, never from the address
 const open = (page: Page) => page.goto(`/diagnose/request?request=${REQUEST}`);
 
+/** With both offered, the page's one "Cancel" asks which: this goes the way a person goes. */
+async function chooseCancel(page: Page, what: 'visit' | 'request'): Promise<void> {
+  await page.getByTestId('cancel-ask').click();
+  await expect(page.locator('#cancel-request-heading')).toHaveText('What do you want to cancel?');
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  await page.getByTestId(what === 'visit' ? 'cancel-open' : 'cancel-request-open').click();
+}
+
 const STATES: [string, string, string][] = [
   ['CREATED', 'matching', 'Looking for a technician'],
   ['MATCHING', 'matching', 'Looking for a technician'],
@@ -723,7 +731,7 @@ test('no access after a lost answer: the page never says that nothing was change
   // the whole request, cancelled the same way
   stub.posted.splice(0);
   stub.posts = [lost, noAccess, { status: 200 }];
-  await page.getByTestId('cancel-request-open').click();
+  await chooseCancel(page, 'request');
   const refused = page.getByTestId('cancel-request-refused');
   for (const sends of [1, 2]) {
     await page.getByLabel('I no longer need this').check();
@@ -817,24 +825,124 @@ test('one form at a time: opening the form of the visit closes the one of the re
   const stub = await install(page, { requestCancel: ['OTHER'] });
   await open(page);
   const reasons = page.getByTestId('cancel-reason');
-  await page.getByTestId('cancel-open').click();
+  const heading = page.locator('#cancel-request-heading');
+  await chooseCancel(page, 'visit');
   await expect(page.locator('#appointment-heading')).toBeFocused();
   await expect(reasons).toHaveCount(2);
-  await page.getByTestId('cancel-request-open').click();
-  await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  await expect(heading).toHaveText('Need to cancel?');
+  await chooseCancel(page, 'request');
+  await expect(heading).toBeFocused();
   await expect(reasons).toHaveCount(1);
-  await expect(page.getByTestId('cancel-open')).toBeVisible();
   await checkAccessibility();
-  for (const form of ['reschedule', 'cancel']) {
-    await page.getByTestId(`${form}-open`).click();
+  // the form of the visit takes over from the form of the request, and from the question
+  for (const from of ['form', 'question']) {
+    await page.getByTestId('reschedule-open').click();
     await expect(page.locator('#appointment-heading')).toBeFocused();
-    await expect(page.getByTestId(`${form}-form`)).toHaveCount(1);
-    await expect(page.locator('#cancel-request-heading')).toHaveText('No longer need this?');
-    await page.getByTestId('cancel-request-open').click();
-    await expect(page.locator('#cancel-request-heading')).toBeFocused();
+    await expect(page.getByTestId('reschedule-form')).toHaveCount(1);
+    await expect(page.getByTestId('cancel-form'), from).toHaveCount(0);
+    await expect(page.getByTestId('cancel-question')).toHaveCount(0);
+    await expect(heading).toHaveText('Need to cancel?');
+    await page.getByTestId('cancel-ask').click();
+    await expect(heading).toBeFocused();
     await expect(page.getByTestId('reschedule-form')).toHaveCount(0);
   }
+  await page.getByTestId('cancel-open').click();
+  await expect(page.getByTestId('cancel-terms')).toContainText('This cancels the visit only');
+  await expect(reasons).toHaveCount(2);
   expect(stub.posted).toEqual([]);
+});
+
+test('one "Cancel" asks which, by the keyboard too; the way back sends nothing, and each choice goes to its own command', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const heading = page.locator('#cancel-request-heading');
+  const stub = await install(page, { requestCancel: ['OTHER'] });
+  await open(page);
+  // one button for both, not one in each card
+  await expect(page.getByTestId('cancel-ask')).toHaveText('Cancel');
+  await expect(page.getByRole('button', { name: /cancel/i })).toHaveCount(1);
+  await page.getByTestId('cancel-ask').press('Enter');
+  await expect(heading).toHaveText('What do you want to cancel?');
+  await expect(heading).toBeFocused();
+  await expect(page.getByTestId('cancel-question')).not.toContainText(/new time|another time/i);
+  await checkAccessibility();
+  for (const next of ['cancel-open', 'cancel-request-open', 'cancel-question-back']) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId(next)).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
+  await expect(heading).toHaveText('Need to cancel?');
+  await expect(heading).toBeFocused();
+  expect(stub.posted).toEqual([]);
+
+  // only the visit: its own terms, its own command, and the request stays open
+  await chooseCancel(page, 'visit');
+  await expect(page.locator('#appointment-heading')).toBeFocused();
+  await expect(page.getByTestId('cancel-terms')).toHaveText(
+    `${CANCEL_FREE} This cancels the visit only: your request stays open.`,
+  );
+  await page.getByTestId('cancel-back').click();
+  await expect(page.locator('#appointment-heading')).toBeFocused();
+  await chooseCancel(page, 'visit');
+  await page.getByTestId('cancel-reason').first().check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('appointment-status')).toHaveText(
+    'Fixora confirmed the cancellation.',
+  );
+  await expect(page.getByTestId('request-text')).toHaveText(
+    'Your appointment was cancelled. Your request is still open. If a new time is set, you will see it here.',
+  );
+  // only the request is left: straight to its form, without a question
+  await expect(page.getByTestId('cancel-ask')).toHaveCount(0);
+  await page.getByTestId('cancel-request-open').click();
+  await expect(page.getByTestId('cancel-terms')).toContainText('closes the whole request');
+  await page.getByLabel('Another reason').check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  expect(stub.posted.map((p) => p.path)).toEqual(['cancel', 'cancel-request']);
+});
+
+test('nothing to cancel here: the page says what to do instead, and nothing once the request is over', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const none = page.getByTestId('cancel-none');
+  const stub = await install(page, { appointments: { [APPT]: appointment() } });
+  await open(page);
+  await expect(none).toHaveAttribute('data-kind', 'not_here');
+  await expect(none.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
+    'href',
+    '/support',
+  );
+  await checkAccessibility();
+  stub.appointments[APPT] = appointment({ state: 'EN_ROUTE' });
+  await page.reload();
+  await expect(none).toHaveAttribute('data-kind', 'under_way');
+  await expect(none).toContainText('only a person at Fixora can stop this visit now');
+  // a visit that cannot be read: not said either way
+  stub.unreadable = APPT;
+  await page.reload();
+  await expect(page.locator('[data-state]').first()).toBeVisible();
+  await expect(none).toHaveCount(0);
+  delete stub.unreadable;
+  // only the visit can be cancelled: its own card has the button
+  stub.appointments[APPT] = appointment({ allowed_actions: ALLOWED });
+  await page.reload();
+  await expect(page.getByTestId('cancel-open')).toHaveText('Cancel this appointment');
+  await expect(none).toHaveCount(0);
+  stub.workState = 'COMPLETED';
+  await page.reload();
+  await expect(page.getByTestId('request-title')).toHaveText("Your technician's visit is over");
+  await expect(none).toHaveCount(0);
+  stub.requestState = 'CANCELLED';
+  await page.reload();
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  await expect(none).toHaveCount(0);
 });
 
 test('leaving a refusal takes the focus along, also while the other form is open', async ({
@@ -852,20 +960,20 @@ test('leaving a refusal takes the focus along, also while the other form is open
       posts: [{ status, body: error(code) }],
     });
     await open(page);
-    await page.getByTestId('cancel-request-open').click();
+    await chooseCancel(page, 'request');
     await page.getByLabel('Another reason').check();
     await page.getByTestId('cancel-send').click();
     await expect(refused).toBeVisible();
-    await page.getByTestId('cancel-open').click();
+    await page.getByTestId('reschedule-open').click();
     await expect(page.locator('#appointment-heading')).toBeFocused();
     return stub;
   };
   await test.step('a refused request: the form of the visit stays open', async () => {
     await refusedRequest(409, 'VERSION_CONFLICT');
     await refused.getByRole('button', { name: 'Back to your request' }).click();
-    await expect(heading).toHaveText('No longer need this?');
+    await expect(heading).toHaveText('Need to cancel?');
     await expect(heading).toBeFocused();
-    await expect(reasons).toHaveCount(2);
+    await expect(page.getByTestId('reschedule-form')).toHaveCount(1);
   });
   await test.step('no clear answer: "Try again" opens the form of the request again', async () => {
     const stub = await refusedRequest(503, 'DATABASE_UNAVAILABLE');
@@ -874,6 +982,7 @@ test('leaving a refusal takes the focus along, also while the other form is open
     await expect(heading).toBeFocused();
     await expect(page.getByTestId('cancel-terms')).toContainText('closes the whole request');
     await expect(reasons).toHaveCount(1);
+    await expect(page.getByTestId('reschedule-form')).toHaveCount(0);
     // it opens the form and sends nothing: only the person's own confirmation does
     expect(stub.posted).toHaveLength(sent);
   });
@@ -884,7 +993,7 @@ test('leaving a refusal takes the focus along, also while the other form is open
       posts: [{ status: 422, body: error('FULFILLMENT_INVALID_STATE_TRANSITION') }],
     });
     await open(page);
-    await page.getByTestId('cancel-open').click();
+    await chooseCancel(page, 'visit');
     await reasons.first().check();
     await page.getByTestId('cancel-send').click();
     await expect(page.getByTestId('action-refused')).toBeVisible();
@@ -906,12 +1015,12 @@ test('a new visit read while the form of the request is open leaves the focus in
     posts: [{ status: 422, body: error('FULFILLMENT_INVALID_STATE_TRANSITION') }],
   });
   await open(page);
-  await page.getByTestId('cancel-open').click();
+  await chooseCancel(page, 'visit');
   await page.getByTestId('cancel-reason').first().check();
   await page.getByTestId('cancel-send').click();
   await page.getByTestId('action-back').click();
   await expect(page.locator('#appointment-heading')).toBeFocused();
-  await page.getByTestId('cancel-request-open').click();
+  await chooseCancel(page, 'request');
   const reason = page.getByLabel('Another reason');
   await reason.check();
   await expect(reason).toBeFocused();
@@ -940,12 +1049,12 @@ test('the visit read again after a dropped read leaves the focus in the open for
     posts: [{ status: 422, body: error('FULFILLMENT_INVALID_STATE_TRANSITION') }],
   });
   await open(page);
-  await page.getByTestId('cancel-open').click();
+  await chooseCancel(page, 'visit');
   await page.getByTestId('cancel-reason').first().check();
   await page.getByTestId('cancel-send').click();
   await page.getByTestId('action-back').click();
   await expect(page.locator('#appointment-heading')).toBeFocused();
-  await page.getByTestId('cancel-request-open').click();
+  await chooseCancel(page, 'request');
   const reason = page.getByLabel('Another reason');
   await reason.check();
   // the visit cannot be read for a moment, so its card goes and comes back
@@ -1078,23 +1187,23 @@ test('with a technician assigned the whole request can be cancelled, and the pag
   await checkAccessibility();
   expect(stub.posted).toEqual([]);
 
-  // with a visit: beside the visit's own cancel, which leaves the request open
+  // with a visit: the one "Cancel" asks which, and the visit alone leaves the request open
   stub.requestState = 'SCHEDULED';
   stub.current = APPT;
   await open(page);
-  await page.getByTestId('cancel-open').click();
+  await chooseCancel(page, 'visit');
   await expect(terms).toContainText('This cancels the visit only: your request stays open.');
   await page.getByTestId('cancel-back').click();
-  await page.getByTestId('cancel-request-open').click();
+  await chooseCancel(page, 'request');
   await expect(page.locator('#cancel-request-heading')).toBeFocused();
   await expect(terms).toContainText('The planned visit is cancelled');
   await expect(terms).toContainText('your technician is taken off the job');
   await expect(terms).toContainText(CANCEL_FREE);
   await checkAccessibility();
   await page.getByTestId('cancel-back').click();
-  await expect(page.getByTestId('cancel-request-open')).toBeVisible();
+  await expect(page.getByTestId('cancel-ask')).toBeVisible();
   expect(stub.posted).toEqual([]);
-  await page.getByTestId('cancel-request-open').click();
+  await chooseCancel(page, 'request');
   await page.getByLabel('Another reason').check();
   await page.getByRole('button', { name: 'Cancel the whole request' }).click();
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
@@ -1163,7 +1272,7 @@ test('the choice goes away while the person is making it: the page says so and s
   await signInAs('homeowner');
   const stub = await install(page, { requestCancel: ['OTHER'] });
   await open(page);
-  await page.getByTestId('cancel-request-open').click();
+  await chooseCancel(page, 'request');
   await page.getByLabel('Another reason').check();
   stub.requestCancel = [];
   stub.appointments[APPT] = appointment({ state: 'EN_ROUTE' });
@@ -1188,7 +1297,7 @@ test('a refused cancel while the request cannot be read again never says that th
     posts: [{ status: 409, body: error('VERSION_CONFLICT'), meanwhile: { requestDown: true } }],
   });
   await open(page);
-  await page.getByTestId('cancel-request-open').click();
+  await chooseCancel(page, 'request');
   await page.getByLabel('Another reason').check();
   await page.getByTestId('cancel-send').click();
   const refused = page.getByTestId('cancel-request-refused');
@@ -1222,7 +1331,7 @@ test('a refused cancel of a request that changed says who can stop the visit onl
       ],
     });
     await open(page);
-    await page.getByTestId('cancel-request-open').click();
+    await chooseCancel(page, 'request');
     await page.getByLabel('Another reason').check();
     await page.getByTestId('cancel-send').click();
     const refused = page.getByTestId('cancel-request-refused');
@@ -1244,7 +1353,7 @@ test('a request that somebody else cancels while the form is open: the page says
   await signInAs('homeowner');
   const stub = await install(page, { requestCancel: ['OTHER'] });
   await open(page);
-  await page.getByTestId('cancel-request-open').click();
+  await chooseCancel(page, 'request');
   await page.getByLabel('Another reason').check();
   stub.requestState = 'CANCELLED';
   stub.requestCancel = [];
@@ -1623,6 +1732,7 @@ test('after only the visit was cancelled, cancelling the request no longer speak
   await signInAs('homeowner');
   const stub = await install(page, { requestCancel: ['OTHER'] });
   await open(page);
+  await page.getByTestId('cancel-ask').click();
   const button = page.getByTestId('cancel-request-open');
   await expect(button).toHaveAccessibleDescription(
     'This ends the whole request, not only this visit. Nobody will come.',
@@ -1636,6 +1746,9 @@ test('after only the visit was cancelled, cancelling the request no longer speak
   await expect(button).toHaveAccessibleDescription(
     'This ends the whole request. Nobody will come.',
   );
+  // the open question lost a choice: the focus is on it, not lost
+  await expect(page.getByTestId('cancel-open')).toHaveCount(0);
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
   await button.click();
   const terms = page.getByTestId('cancel-terms');
   await expect(terms).toContainText('closes the whole request');
