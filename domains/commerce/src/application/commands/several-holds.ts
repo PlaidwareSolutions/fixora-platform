@@ -21,7 +21,8 @@ import type { CommerceRuntime } from './runtime.js';
  * request ends once every one is settled: seen gone, or recorded as the charge of the payment.
  *
  * It serves every request for a new hold in place of an earlier one, and a first hold once something said that one
- * of its holds was charged; also an open one that the provider answered with "pending" (G-COM-005-48). For a first hold without such a word the homeowner's whole list is read (`every-hold.ts`).
+ * of its holds was charged; also an open one that the provider answered with "pending" (G-COM-005-48). For a first
+ * hold without such a word the homeowner's whole list is read (`every-hold.ts`).
  */
 type Records = Pick<
   CommerceRuntime,

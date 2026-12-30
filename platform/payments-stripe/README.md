@@ -108,7 +108,8 @@ with a stand-in and cannot see whether a real run took place, so the reviewer as
 - Stripe may pay a test payout before it can be read or cancelled. The two cases that need one still on its way
   are then `ALTERED`.
 - `beyond` lists checks that are not cases of the suite and are never counted as such: a wrong key, an unknown
-  company, and refunds of charges without a fee. One that goes another way fails the run.
+  company, refunds of charges without a fee, Fixora's fee beside the refunds, and a hold looked for by the number of
+  its request. One that goes another way fails the run.
 - The record holds no id, key, message or address. `fixtures` compares Stripe's answers with
   `src/fixtures/*.json` by field and kind.
 - **It leaves test objects behind:** about seven new test companies, some customers, charges, holds, refunds and

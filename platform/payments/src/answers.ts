@@ -237,6 +237,7 @@ export function readStatusAnswer(
         ? { raisedBy: answer.raisedBy }
         : {}),
       ...(answer.nothingTaken === true ? { nothingTaken: true as const } : {}),
+      ...(isProviderReference(answer.holdGone) ? { holdGone: answer.holdGone } : {}),
     });
   }
   if (answer.found !== true) return invalid();

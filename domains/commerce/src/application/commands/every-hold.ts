@@ -2,6 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type HoldListItem,
   type HoldsRead,
+  type PaymentProviderFact,
   latestClosedCallRead,
   listOwnAnswers,
   readPaymentCall,
@@ -15,7 +16,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
-import { namedHolds, reportsCountFrom } from './holds.js';
+import { holdSubjectOf, makesHold, namedHolds, reportsCountFrom } from './holds.js';
 import { holdInDoubt, holdReadForGone, isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 import { unsettledHoldsOf } from './several-holds.js';
@@ -42,11 +43,11 @@ const reportsOf = (
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
   payment: Pick<Payment, 'provider'>,
-  intent: Pick<ProviderCallIntent, 'operationId'>,
+  intent: Pick<ProviderCallIntent, 'operationId' | 'providerOperation'>,
 ) =>
   runtime.providerEvents.listRequestReports(tx, {
     provider: payment.provider,
-    subject: 'AUTHORIZATION',
+    subject: holdSubjectOf(intent),
     operationIds: [intent.operationId],
     providerReference: null,
   });
@@ -173,16 +174,18 @@ export async function judgeEveryHold(
 /**
  * For a request of which nothing ever told, while a hold was reported that names no request: whether the
  * homeowner's list, read to its end, shows only holds of other requests of Fixora. The reported one is then
- * somebody else's.
+ * somebody else's, or it is `goneHold`: the one of this request that was just seen cancelled (G-COM-005-46).
  */
 export async function isListWithoutDoubt(
   runtime: Pick<CommerceRuntime, 'intents'>,
   tx: Transaction,
   { operationId }: Pick<ProviderCallIntent, 'operationId'>,
   { listed }: Pick<HoldsRead, 'listed'>,
+  goneHold: string | null,
 ): Promise<boolean> {
   if (!listed.complete) return false;
   for (const hold of listed.holds) {
+    if (hold.gone && hold.providerReference === goneHold) continue;
     if (hold.operationId === operationId || !(await isOfOtherRequest(runtime, tx, hold))) {
       return false;
     }
@@ -197,12 +200,53 @@ type EndedRequest = Pick<
 type EndRecords = Pick<CommerceRuntime, 'providerEvents' | 'intents' | 'payments'>;
 
 /**
- * The holds of a first request that were seen gone when its payment ended, when that read was made, and what the
- * provider reported about the request; `undefined` when no such read ended it. A raise, and a new hold in place
- * of an earlier one, never end this way: the hold that counts stays, and only "it never arrived" closes them.
+ * Whether this check showed the hold gone that the request itself made, or every one of them. For a new hold in place
+ * of an earlier one it is told by the hold that the check kept, never by `holdGone`: that says that the payment has no
+ * hold any more, and the earlier one still counts (G-COM-005-46).
+ */
+export const showsOwnHoldGone = (
+  { providerOperation }: Pick<ProviderCallIntent, 'providerOperation'>,
+  check: Pick<NotTakenCheck, 'nothingTaken' | 'holdGone' | 'shownHolds'>,
+): boolean =>
+  check.holdGone ||
+  (providerOperation === 'replaceAuthorization' &&
+    check.nothingTaken &&
+    check.shownHolds.length > 0);
+
+/**
+ * Whether this report only repeats what two people settled the request with: that this very hold is gone
+ * (G-COM-005-46). It failed, or it is told of without an amount. With an amount it stands, and that is news.
+ */
+export async function isKnownGone(
+  runtime: Pick<CommerceRuntime, 'intents'>,
+  tx: Transaction,
+  intent: ProviderCallIntent | undefined,
+  fact: Pick<PaymentProviderFact, 'subject' | 'outcome' | 'amount' | 'providerReference'>,
+): Promise<boolean> {
+  const { subject, providerReference } = fact;
+  if (intent === undefined || !makesHold(intent) || intent.notTakenAt === null) return false;
+  if (subject !== 'AUTHORIZATION' && subject !== holdSubjectOf(intent)) return false;
+  if (fact.outcome !== 'DECLINED' && fact.amount !== null) return false;
+  const check = await runtime.intents.latestNotTakenCheck(tx, intent.operationId);
+  return (
+    check !== undefined &&
+    showsOwnHoldGone(intent, check) &&
+    providerReference !== null &&
+    check.shownHolds.includes(providerReference)
+  );
+}
+
+/**
+ * The holds of an ended request that were seen gone when it ended, when that read was made, and what the
+ * provider reported about the request; `undefined` when no such read ended it. A raise never ends this way. A new
+ * hold in place of an earlier one only by two people who saw it cancelled (G-COM-005-46); the earlier one stays.
  */
 async function goneAtTheEnd(runtime: EndRecords, tx: Transaction, request: EndedRequest) {
-  if (request.providerOperation !== 'authorize' || request.resolution !== 'RECONCILIATION') {
+  if (request.resolution !== 'RECONCILIATION') return undefined;
+  if (
+    request.providerOperation !== 'authorize' &&
+    (request.providerOperation !== 'replaceAuthorization' || request.notTakenAt === null)
+  ) {
     return undefined;
   }
   const payment = await runtime.payments.loadPayment(tx, request.paymentId);
@@ -212,7 +256,7 @@ async function goneAtTheEnd(runtime: EndRecords, tx: Transaction, request: Ended
   );
   if (request.notTakenAt !== null) {
     const read = await runtime.intents.latestNotTakenCheck(tx, request.operationId);
-    if (read?.holdGone !== true) return undefined;
+    if (read === undefined || !showsOwnHoldGone(request, read)) return undefined;
     return { since: read.startedOrder, seen: new Set(read.shownHolds), reports };
   }
   // one hold was read by its reference: the only one that anything had named by then, so an answer's, or else
