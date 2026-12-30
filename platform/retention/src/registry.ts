@@ -892,6 +892,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'That a later look at the payment provider did not show such a recorded refund as paid: what it showed, who asked, and when. Ids, a code and instants only (no row deleted).',
   ),
   commerceRecord(
+    'commerce-found-refund-take-back',
+    'commerce.found_refund_take_backs',
+    'CONFIDENTIAL',
+    'That such a recorded refund failed at the payment provider afterwards and its record was taken back: who looked, who had recorded it, who confirmed, and when. Ids, a code and instants only (no row deleted).',
+  ),
+  commerceRecord(
     'commerce-refund-outside-record',
     'commerce.refund_outside_records',
     'CONFIDENTIAL',
@@ -1916,7 +1922,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'fulfillment-dispatch-attempt',
     'fulfillment.dispatch_attempts',
     'INTERNAL',
-    'Dispatch attempts of a request (append only).',
+    'Dispatch attempts of a request (append only). Each names who acted: staff, the matching program, or the customer who answered a question in the app.',
     FULFILLMENT_APPEND_ONLY_REASON,
   ),
   fulfillmentRecord(

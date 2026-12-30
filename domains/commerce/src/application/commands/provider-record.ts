@@ -743,18 +743,28 @@ export async function isHoldReportedCharged(
   if (intent.providerOperation === 'replaceAuthorization' && holdReferences.length === 0) {
     return false;
   }
-  return (
+  const known = referencesOf(await holdsOf(runtime, tx, payment));
+  const isReported = async (
+    references: readonly string[],
+    named: string | null = null,
+  ): Promise<boolean> =>
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
       provider,
       operationIds: [intent.operationId],
-      holdReferences,
-      otherHolds: referencesOf(await holdsOf(runtime, tx, payment)).filter(
-        (reference) => !holdReferences.includes(reference),
-      ),
-      since: await reportsCountFrom(runtime, tx, payment.id, [intent]),
-    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references: holdReferences })
-  );
+      holdReferences: references,
+      otherHolds: known.filter((reference) => !references.includes(reference)),
+      since: await reportsCountFrom(runtime, tx, payment.id, [intent], named),
+    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references });
+  const distinct = [...new Set(holdReferences)];
+  if (distinct.length < 2) return isReported(distinct);
+  // each one was found to be charged or not by itself, and a charge that is recorded waits for nobody (RH-16)
+  const charges = await runtime.payments.listCaptures(tx, payment.id);
+  for (const reference of distinct) {
+    if (charges.some((charge) => charge.providerReference === reference)) continue;
+    if (await isReported([reference], reference)) return true;
+  }
+  return false;
 }
 
 /**

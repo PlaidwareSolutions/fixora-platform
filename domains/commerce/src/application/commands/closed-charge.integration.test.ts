@@ -45,6 +45,7 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   runtimeFor,
   seedJob,
@@ -1009,6 +1010,24 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       await confirm(of, readId);
       appended.length = 0;
     }
+  });
+
+  test('an open item about the customer record: the charge gets its own item, and confirming it leaves that one open', async () => {
+    const of = await declined();
+    const spare = await inTx((tx) => openCustomerItem(tx, of, fake.providers.provider));
+    const readId = await seenCharged(of);
+    const statusOfSpare = async () =>
+      (await paymentOf(of.paymentId)).reconciliation_items.find((item) => item.id === spare)
+        ?.status;
+    expect(
+      (await kindsOf(of)).filter((kind) => kind === 'CONFIRMATION_REQUIRED:OPEN'),
+    ).toHaveLength(2);
+    await confirm(of, readId);
+    expect((await paymentOf(of.paymentId)).state).toBe('CAPTURED');
+    expect(await statusOfSpare()).toBe('OPEN');
+    expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([
+      'CONFIRMATION_REQUIRED:OPEN',
+    ]);
   });
 
   test('nor can it when a newer check shows a charge of another amount', async () => {

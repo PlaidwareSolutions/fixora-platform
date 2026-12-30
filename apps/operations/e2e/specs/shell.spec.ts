@@ -90,6 +90,8 @@ test('a refused code: the form says that a code works once and emails a new one'
     page.getByRole('alert').filter({ hasText: 'temporarily unavailable' }),
   ).toBeVisible();
   await expect(code).toHaveValue('123456');
+  // nothing was sent: the person goes on at the button they pressed
+  await expect(again).toBeFocused();
   stubs.sendFails = false;
   await again.click();
   await expect(page.getByText('We emailed a new code to staff@example.test.')).toBeVisible();
