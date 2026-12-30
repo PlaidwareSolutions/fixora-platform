@@ -24,6 +24,8 @@ const said = vi.hoisted(() => ({
   ownAnswer: null as string | null,
   attempts: 1,
   shownPaid: null as string | null,
+  /** What the same read showed of the request for a hold (G-COM-005-44). */
+  holdShown: null as string | null,
   answerExpected: false,
   inRepeatWindow: false,
   until: new Date('2026-12-29T09:00:00.000Z'),
@@ -48,7 +50,12 @@ vi.mock('@fixora/platform-payments', async (original) => ({
     Promise.resolve(
       said.shownPaid === null
         ? undefined
-        : { fact: { outcome: 'CONFIRMED', providerReference: said.shownPaid }, otherRefund: null },
+        : {
+            finding: 'SUCCEEDED',
+            holdShown: said.holdShown,
+            fact: { outcome: 'CONFIRMED', providerReference: said.shownPaid },
+            otherRefund: null,
+          },
     ),
   readPaymentCallStanding: () =>
     Promise.resolve({
@@ -117,6 +124,8 @@ const runtime = () =>
       hasReportOfCall: (_tx: Transaction, _id: string, since?: Date) =>
         Promise.resolve(kept.report && (since === undefined || kept.reportAt >= since)),
       hasReportedRefund: () => Promise.resolve(kept.report),
+      hasAppliedConfirmation: () => Promise.resolve(false),
+      reportedDeclineReferences: () => Promise.resolve(kept.reportedFailed),
       refundsSetAside: () => Promise.resolve([]),
       listRequestReports: () =>
         Promise.resolve(
@@ -537,5 +546,30 @@ describe('a request that two people ended is in nobody’s way (NT-7)', () => {
     expect(await inTheWay()).toBe('EARLIER_REQUEST_UNDECIDED');
     kept.items = [{ ...CONFLICT, status: 'OPEN' }];
     expect(await inTheWay()).toBe('EARLIER_ANSWER_IN_CONFLICT');
+  });
+});
+
+describe('a request that a person confirmed as done from what the provider showed (G-COM-002-16)', () => {
+  const inTheWay = (kind: Kind) =>
+    requestInTheWay(runtime(), tx, request(kind, { resolution: 'APPLIED' }));
+
+  test.each(['refund', 'adjustAuthorization'] as const)(
+    '%s: is in nobody’s way, until a report says that it was refused',
+    async (kind) => {
+      said.ownAnswer = 'PENDING';
+      expect(await inTheWay(kind)).toBe('EARLIER_REQUEST_UNDECIDED');
+      said.shownPaid = 're_1';
+      expect(await inTheWay(kind)).toBeUndefined();
+      kept.reportedFailed = ['re_1'];
+      expect(await inTheWay(kind)).toBe('EARLIER_REQUEST_UNDECIDED');
+    },
+  );
+
+  test('a hold: "succeeded" says that it was charged, not that it stands', async () => {
+    said.ownAnswer = 'PENDING';
+    said.shownPaid = 'pi_1';
+    expect(await inTheWay('authorize')).toBe('EARLIER_REQUEST_UNDECIDED');
+    said.holdShown = 'MADE';
+    expect(await inTheWay('authorize')).toBeUndefined();
   });
 });

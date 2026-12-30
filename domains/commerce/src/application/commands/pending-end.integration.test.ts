@@ -411,6 +411,27 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
       },
     );
 
+    test('failed, beside a refund by hand that the list shows: the difference stays open after "failed" is confirmed', async () => {
+      const of = await pending('refund');
+      const byHand = { providerReference: `re_${randomUUID().slice(0, 12)}`, amount: PART };
+      fake.scripts.listRefunds.script(
+        succeed({
+          complete: true as const,
+          refunds: [
+            { providerReference: of.reference, status: 'DECLINED' as const, amount: PART },
+            { ...byHand, status: 'SUCCEEDED' as const },
+          ],
+        }),
+      );
+      await look(of, [refundIs(of, 'DECLINED')]);
+      expect(await openItems(of.id)).toContain('PROVIDER_ANSWER_CONFLICT');
+      expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
+      expect([...(await openItems(of.id))].sort()).toEqual([
+        'PROVIDER_ANSWER_CONFLICT',
+        'PROVIDER_DECLINED',
+      ]);
+    });
+
     test('paid for another amount: two people confirm that', async () => {
       const of = await pending('refund');
       const other = usd(5_000n);
@@ -520,6 +541,44 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
       });
       await appRejection(reconcile(of, 'CONFIRM', OTHER_STAFF, read));
       expect((await paymentOf(of.id)).authorizations).toHaveLength(2);
+    });
+
+    const reportRaise = (
+      of: Asked,
+      outcome: 'CONFIRMED' | 'DECLINED',
+      amount: Money,
+      operationId: string | null = of.ask.operationId,
+    ) =>
+      report({
+        subject: 'AUTHORIZATION_ADJUSTMENT',
+        outcome,
+        providerReference: of.hold,
+        amount,
+        operationId,
+      });
+
+    test.each(['BEFORE', 'AFTER'] as const)(
+      'a report that names only the hold tells of another raised amount %s the read: nobody confirms the asked one',
+      async (when) => {
+        const of = await pending('adjustAuthorization');
+        const other = () => reportRaise(of, 'CONFIRMED', usd(RAISED.amountMinor - 1n), null);
+        if (when === 'BEFORE') await other();
+        await look(of, [held(RAISED, of.ask.operationId)]);
+        if (when === 'AFTER') await other();
+        expect(await refusalOf(confirm(of))).toEqual({ reason: 'REPORT_DISAGREES' });
+        expect((await paymentOf(of.id)).authorizations).toHaveLength(1);
+      },
+    );
+
+    test('confirmed, and reported as refused after all: no further raise is asked for', async () => {
+      const of = await pending('adjustAuthorization');
+      await look(of, [held(RAISED, of.ask.operationId)]);
+      await confirm(of);
+      await reportRaise(of, 'DECLINED', RAISED);
+      approveChange(world, of.job, usd(RAISED.amountMinor + 1_000n));
+      expect(await refusalOf(askFor('adjustAuthorization', of))).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
     });
 
     test('the hold keeps the old amount: that proves nothing while it is pending', async () => {

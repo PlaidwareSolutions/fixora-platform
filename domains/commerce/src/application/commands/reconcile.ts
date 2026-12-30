@@ -94,14 +94,7 @@ import {
   recordedChargeFor,
   waitsForWrongHold,
 } from './false-charge.js';
-import {
-  type PaymentHold,
-  holdSubjectOf,
-  holdsOf,
-  makesHold,
-  referencesOf,
-  releaseSaidCharged,
-} from './holds.js';
+import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
@@ -1312,6 +1305,12 @@ async function confirmPendingFailed(
         });
   const closed = about.map((i) => i.id).filter((id) => id !== kept && !aboutOthers.has(id));
   for (const id of closed) await closeItem(runtime, tx, id, actor.userId);
+  // nor one about the other refunds of the payment
+  if (await isRefundListInDoubt(runtime, tx, payment)) {
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: personActor(actor),
+    });
+  }
   const after = await loadPayment(runtime, tx, payment.id);
   await auditPayment(runtime, tx, {
     actor,
