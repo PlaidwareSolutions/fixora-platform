@@ -231,7 +231,9 @@ async function isAnsweredCharged(
   attempts: readonly ProviderCallIntent[],
   since: Date | null,
 ): Promise<boolean> {
-  for (const { operationId, notTakenAt } of attempts) {
+  for (const { operationId, notTakenAt, resolution } of attempts) {
+    // that answer is the recorded charge
+    if (resolution === 'APPLIED') continue;
     if (!hold.requests.some((request) => request.operationId === operationId)) continue;
     const said = (await listOwnAnswers(tx, operationId)).some(
       ({ state, savedAt }) =>
