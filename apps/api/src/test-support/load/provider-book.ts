@@ -215,6 +215,8 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     createPayout: (input) =>
       move('createPayout', input.operationId, input.amount, input.payeeReference, () => name('po')),
     getPayoutStatus: (input) => Promise.resolve(recorded(input, ['createPayout'])),
+    // as for refunds: the run asks nobody to settle a payout from the whole list
+    listPayouts: () => Promise.reject(new Error('the load provider lists no payouts')),
     findPayees: () => searchesNothing(),
   } satisfies MarketplacePayoutProvider);
 

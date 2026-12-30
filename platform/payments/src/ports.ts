@@ -364,6 +364,26 @@ export type RefundListAnswer =
       readonly platformFee?: PlatformFeeStanding | null;
     };
 
+/** One payout as the provider keeps it on the payee's account, whoever asked for it. */
+export interface PayoutListItem {
+  readonly providerReference: ProviderReference;
+  /** As `getPayoutStatus`: `SUCCEEDED` is paid, `DECLINED` failed or was canceled. */
+  readonly status: MoneyCallStatus;
+  /** `null`: not a payment to the payee in the platform's currency, so never one Fixora asked for. */
+  readonly amount: Money | null;
+  readonly occurredAt: Date;
+  /** The Fixora request that the payout's own data names; `null` when it names none Fixora can read. */
+  readonly operationId: string | null;
+}
+
+/**
+ * Every payout of one account since a moment (G-COM-005-19), also one that names no request of Fixora.
+ * `complete` as in `DisputeListAnswer`: otherwise the list proves nothing.
+ */
+export type PayoutListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly payouts: readonly PayoutListItem[] };
+
 /** One hold as the provider keeps it, whoever asked for it (G-COM-005-15). */
 export interface HoldListItem {
   readonly providerReference: ProviderReference;
@@ -533,6 +553,11 @@ export interface MarketplacePayoutProvider {
    * 2026-12-24: a person's confirmed read of it settles the payout).
    */
   getPayoutStatus(input: StatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
+  /** Reads every payout of one payee account created since `notBefore`. It never makes or changes one. */
+  listPayouts(
+    input: { readonly payeeReference: ProviderReference; readonly notBefore: Date },
+    context: ProviderCallContext,
+  ): Promise<PayoutListAnswer>;
   /** The payee accounts of the platform that carry the operation id. */
   findPayees(
     input: CreatedRecordQuery,
@@ -562,6 +587,7 @@ export const PAYOUT_PROVIDER_METHODS = Object.freeze([
   'getPayeeStatus',
   'createPayout',
   'getPayoutStatus',
+  'listPayouts',
   'findPayees',
 ] as const);
 export type PaymentGatewayMethod = (typeof PAYMENT_GATEWAY_METHODS)[number];

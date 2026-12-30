@@ -25,7 +25,7 @@ export const NEW_HOLD_SINCE_ITEM: ItemKindText = Object.freeze({
 export const REPLACED_HOLD_ITEM: ItemKindText = Object.freeze({
   label: 'An earlier card hold was not freed',
   before:
-    'A newer hold took its place, and the provider did not free the earlier one. Look at the earlier hold at the provider: it may be gone already, it may still be on the card until it runs out, or it may have been charged. The newer hold is not changed by this. While something says that the earlier hold was charged, the newer one cannot be charged. If it was charged, tell the commerce lead.',
+    'A newer hold took its place, and the provider did not free the earlier one. Look at the earlier hold at the provider: it may be gone already, it may still be on the card until it runs out, or it may have been charged. The newer hold is not changed by this. While something says that the earlier hold was charged, the newer one cannot be charged: use the check with the provider on this page, and another staff member then confirms what it showed.',
   dispute: false,
 });
 

@@ -241,7 +241,9 @@ export function isLegalMove<State extends string, Operation extends string>(
  * earlier charge that took nothing (FIX-COM-005 box 4; before one it is the arrow `requestCapture`).
  *
  * Not in this list, because it is no rule of the state alone: a refund of a `DISPUTED` payment whose charge two
- * people took into the record, once every dispute of it has ended (`PrepareRefundInput.returned`; G-COM-005-16).
+ * people took into the record, once every dispute of it has ended (`PrepareRefundInput.returned`; G-COM-005-16),
+ * and the record of a refund, or that it failed afterwards, that two people confirm on any `DISPUTED` payment
+ * (`completeRefund`, `takeBackRefund`; G-COM-002-26).
  */
 export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
