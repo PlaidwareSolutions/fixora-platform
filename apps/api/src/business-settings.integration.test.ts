@@ -21,6 +21,13 @@ const FIRST = {
   hours: 'Monday to Friday, 8 am to 6 pm',
   placeholder: true,
 };
+/** Not marked as an example: no part of it is one, and none is anybody's. */
+const UNMARKED = {
+  phone: '+19992345678',
+  email: 'help@fixora.zz',
+  hours: 'Every day',
+  placeholder: false,
+};
 const SECOND = { ...FIRST, phone: '+17135550110', hours: 'Every day, 7 am to 9 pm' };
 type Step = 'validate' | 'approve' | 'activate' | 'decline';
 const STEP_OPERATION = {
@@ -186,6 +193,18 @@ describe('FIX-MGMT-008 the business setting routes', () => {
     expect(await written()).toEqual(before);
   });
 
+  test('the hours of a contact that is not marked as an example may not call it one', async () => {
+    const before = await written();
+    const refused = await h().draft(h().author.principal, {
+      kind: 'change',
+      value: { ...UNMARKED, hours: 'Every day (Placeholder)' },
+      reason: 'x',
+    });
+    expect([refused.status, refused.code]).toEqual([422, 'BUSINESS_SETTING_VALUE_INVALID']);
+    expect(JSON.stringify(refused.body)).toContain('"fields":["hours"]');
+    expect(await written()).toEqual(before);
+  });
+
   /** Drafted and validated by the author, approved by the second person, activated by the author. */
   async function putInUse(body: object) {
     const drafted = await h().draft(h().author.principal, { reason: 'a new contact', ...body });
@@ -244,6 +263,35 @@ describe('FIX-MGMT-008 the business setting routes', () => {
     );
     expect((await h().step('decline', h().second.principal, id, 2)).status).toBe(200);
   });
+
+  test('a contact in use that the rules no longer accept is an error, not "no contact", until another is in use', async () => {
+    // the one rule the database does not repeat, so a release without it could have stored this
+    const stored = { ...UNMARKED, hours: 'Every day (Placeholder)' };
+    const admin = h().api.admin;
+    await admin.rows('ALTER TABLE platform.business_settings DISABLE TRIGGER ALL');
+    await admin.rows(
+      'UPDATE platform.business_settings SET value = $1::jsonb WHERE version = 3 RETURNING version',
+      [JSON.stringify(stored)],
+    );
+    await admin.rows('ALTER TABLE platform.business_settings ENABLE TRIGGER ALL');
+    const read = await h().contact();
+    expect(read.status).toBe(500);
+    // the general error and nothing about the contact
+    expect(read.body).toEqual({
+      error: {
+        code: 'INTERNAL_UNEXPECTED',
+        message: 'An unexpected error occurred.',
+        retryable: false,
+      },
+      meta: expect.anything() as unknown,
+    });
+    // staff still see what is stored, and end it with another contact
+    expect((await h().list(h().second.principal)).data).toMatchObject({
+      business_settings: [{ current: { version: 3, value: stored } }],
+    });
+    await putInUse({ kind: 'change', expected_version: 3, value: SECOND });
+    expect((await h().contact()).data).toEqual({ support_contact: SECOND });
+  });
 });
 
 describe('FIX-MGMT-008 the business setting routes in Production', () => {
@@ -301,6 +349,9 @@ describe('FIX-MGMT-008 the business setting routes in Production', () => {
     );
     const read = await h.contact();
     expect(read.status).toBe(500);
-    expect(JSON.stringify(read.body)).not.toMatch(/support_contact|911|not valid/);
+    // the error alone: the ids beside it are random, and one can hold these digits by chance
+    const { error } = read.body as { error: unknown };
+    expect(error).toMatchObject({ code: 'INTERNAL_UNEXPECTED' });
+    expect(JSON.stringify(error)).not.toMatch(/support_contact|911|not valid/);
   });
 });

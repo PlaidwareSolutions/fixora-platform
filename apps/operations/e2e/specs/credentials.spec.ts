@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
+import { expectLargeTextFits } from '../baseline-checks';
 import { DISCONNECTED, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import { STORAGE_ORIGIN } from '../playwright.config';
 import {
@@ -97,6 +98,8 @@ test('queue: what the server listed, paged, with the navigation entry, rule R-1 
   // the test version is said at the sign-in and under "About this app", not on the page itself
   await expect(page.getByTestId('r1-notice')).toBeHidden();
   const rows = page.locator('[data-section="credential-queue"] tbody tr');
+  await expect(rows.first()).toBeVisible();
+  await expectLargeTextFits(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Identity check pending');
   await expect(rows.nth(0)).toContainText('1 of 1');

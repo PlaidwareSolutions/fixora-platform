@@ -700,7 +700,7 @@ export function ScopeRegion({
         {view.current === null ? null : (
           <p>
             The visit is on{' '}
-            <Link href={ROUTES.schedule} data-testid="scope-schedule-link">
+            <Link className="in-text" href={ROUTES.schedule} data-testid="scope-schedule-link">
               your schedule
             </Link>
             .
