@@ -110,7 +110,8 @@ export function watchProviderReads(
 
   function watched<Port extends object>(port: Port, methods: readonly string[]): Port {
     const calls = port as Readonly<Record<string, (...args: unknown[]) => Promise<unknown>>>;
-    const copy: Record<string, unknown> = { provider: providers.provider };
+    // Every field of the port stays, also one that is no method.
+    const copy: Record<string, unknown> = { ...calls, provider: providers.provider };
     for (const method of methods) {
       copy[method] = !isWatchedRead(method)
         ? (...args: unknown[]) => calls[method]?.(...args)

@@ -2,7 +2,14 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { Database } from '@fixora/platform-database';
+import { createLogger, createMemorySink, createTelemetry } from '@fixora/platform-observability';
+import { createMemoryExporter } from '@fixora/platform-observability/testing';
+import { registerPaymentProviders } from '@fixora/platform-payments';
+import { createScriptedPaymentProvider } from '@fixora/platform-payments/testing';
 import { expect, test } from 'vitest';
+
+import { watchProviderReads } from './provider-read-alert.js';
 
 /**
  * G-COM-002-5: no test starts the API with a real provider, so this holds that the bootstrap hands
@@ -36,4 +43,30 @@ test('only the watch of the reads asks whether a key or account was refused', ()
     'platform/adapters/src/failure.ts',
     'platform/adapters/src/index.ts',
   ]);
+});
+
+/** A field a port gains later must not be lost, or the API would not start with the watched ports. */
+test('the watched ports keep every field of the ports', () => {
+  const { gateway, payouts } = createScriptedPaymentProvider().providers;
+  const identity = {
+    service_name: 'fixora-api',
+    service_version: 'test',
+    environment: 'development',
+  } as const;
+  const watched = watchProviderReads(
+    registerPaymentProviders({
+      gateway: { ...gateway, laterField: 'kept' } as typeof gateway,
+      payouts: { ...payouts, laterField: 'kept' } as typeof payouts,
+    }),
+    {
+      database: {} as Database,
+      logger: createLogger({ identity, sink: createMemorySink() }),
+      telemetry: createTelemetry({ identity, exporter: createMemoryExporter() }),
+    },
+  );
+  expect(watched.gateway).toMatchObject({ provider: gateway.provider, laterField: 'kept' });
+  expect(watched.payouts).toMatchObject({ provider: payouts.provider, laterField: 'kept' });
+  expect(Object.keys(watched.gateway).sort()).toEqual(
+    [...Object.keys(gateway), 'laterField'].sort(),
+  );
 });
