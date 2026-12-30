@@ -697,6 +697,16 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Engineering recommendation.** A.
 - **Placeholder until decided.** C.
 
+### G-HO-NOTICE-1 A notice in the signed-in inbox could say what happened (founder with counsel; raised by the walk through the homeowner app, 2026-12-29)
+
+- **Question.** Every notice in the inbox may read "An update from Fixora. You have an update in Fixora." May a notice in the signed-in inbox say what it is about, for example that a diagnosis result is ready or that a time was set for a visit?
+- **Why.** With the neutral text a person has to open each notice to learn what it is about. The neutral text is the recorded placeholder of OD-W7-13, which binds in-app notices too (FIX-HO-017, business rules). Only the founder can change it, with counsel's answer.
+- **Blocks.** Nothing.
+- **Options.** (A) Keep the neutral text. (B) More specific words as new template versions, approved like every template. The app goes on showing the server's words, so release gate R-9 still covers them. (C) The app replaces the neutral text with words of its own. Those words would not pass through R-9.
+- **What the words would have to respect (B).** A notice is often read late, so its sentence must still be true then. Cases to check: the copy of a person's data has expired; the visit was cancelled or moved since; the change to the work was already answered; the completed work is one page further than the page that "Open" leads to; a technician was assigned to a request that has ended since.
+- **Engineering recommendation.** B, once counsel has answered OD-W7-13. Not C.
+- **Placeholder until decided.** A.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.

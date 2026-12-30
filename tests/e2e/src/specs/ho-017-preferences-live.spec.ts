@@ -238,6 +238,10 @@ test('invariant 4: marketing offers no switch-on until the real marketing consen
   await expect(marketing).toHaveAttribute('data-can-enable', 'false');
   await expect(marketing.getByTestId('preference-toggle')).toHaveCount(0);
   await expect(marketing.getByTestId('preference-not-now')).toBeVisible();
+  await marketing.getByTestId('preference-consent-link').click();
+  await expect(page).toHaveURL(/\/account\/privacy$/);
+  await page.goBack();
+  await expect(marketing).toHaveAttribute('data-can-enable', 'false');
 
   data(await api(owner, 'POST', '/me/consents/marketing/grant', {}), 200, 'grantConsent');
   await page.reload();

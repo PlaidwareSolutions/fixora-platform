@@ -2,7 +2,7 @@ import type { Money } from '@fixora/money';
 import { describe, expect, test } from 'vitest';
 
 import type { Dispute, DisputeCheck, DisputeReport } from '../aggregates/model.js';
-import { returnedByDisputes, returnedByList } from './dispute-result.js';
+import { mostOfList, mostReturned, returnedByDisputes, returnedByList } from './dispute-result.js';
 import { dispute, payment, usd } from './fixtures.test-support.js';
 
 /** G-COM-005-16: what the ended disputes of a recorded charge gave back, from the provider's reports alone. */
@@ -20,6 +20,7 @@ describe('returnedByDisputes', () => {
     recorded: true,
     confirmed: true,
     itemOpen: false,
+    amount: null,
     receivedAt: at(minute),
     ...more,
   });
@@ -102,6 +103,7 @@ describe('returnedByDisputes', () => {
       startedAt: at(10),
       knownReports: 3,
       returned: null,
+      most: null,
     };
     expect(returned([ended('LOST')], reports, check)).toEqual(usd(0n));
     expect(returned([ended('LOST')], reports, { ...check, knownReports: 2 })).toBeNull();
@@ -113,6 +115,7 @@ describe('returnedByDisputes', () => {
       startedAt: at(10),
       knownReports: 2,
       returned: null,
+      most: null,
       ...more,
     });
     const won = [opened, report('CLOSED_WON', 5)];
@@ -150,6 +153,7 @@ describe('returnedByDisputes', () => {
       startedAt: at(10),
       knownReports: 2,
       returned: usd(700n),
+      most: null,
       ...more,
     });
 
@@ -201,5 +205,77 @@ describe('returnedByList', () => {
         'LOST',
       ),
     ).toBeNull();
+  });
+});
+
+describe('G-COM-005-34 (b): the most that disputes can have given back', () => {
+  const of = payment('CAPTURED');
+  const said = (providerReference: string | null, amount: Money | null) => ({
+    providerReference,
+    amount,
+  });
+  const listed = (providerReference: string, amount: Money) => ({
+    providerReference,
+    standing: 'WON' as const,
+    amount,
+  });
+  const reports = [said('dp_1', usd(700n)), said('dp_1', usd(900n)), said('dp_2', usd(50n))];
+  const most = (
+    from: Parameters<typeof mostOfList>[1],
+    list: Parameters<typeof mostOfList>[2] = [],
+    finding: Parameters<typeof mostOfList>[3] = 'MISSING_DISPUTE',
+  ) => mostOfList(of, from, list, finding);
+
+  test('the highest amount of each, together', () => {
+    expect(most(reports)).toEqual(usd(950n));
+    expect(most(reports, [listed('dp_2', usd(50n))])).toEqual(usd(950n));
+  });
+
+  test('nobody can say: another finding, no list, no report, or an amount that is not known', () => {
+    for (const finding of [
+      'ALL_WON',
+      'OPEN',
+      'LOST',
+      'OTHER',
+      'UNKNOWN_DISPUTE',
+      'NOT_READ',
+    ] as const) {
+      expect(most(reports, [], finding), finding).toBeNull();
+    }
+    expect(most(reports, null)).toBeNull();
+    expect(most([])).toBeNull();
+    expect(most([...reports, said('dp_1', null)])).toBeNull();
+    expect(most([...reports, said(null, usd(1n))])).toBeNull();
+    const other = { ...usd(1n), currency: 'CAD' as Money['currency'] };
+    expect(most([...reports, said('dp_3', other)])).toBeNull();
+    expect(most(reports, [listed('dp_2', usd(51n))])).toBeNull();
+    expect(most(reports, [listed('dp_3', usd(1n))])).toBeNull();
+  });
+
+  test('it counts only while no report came after the check and no item about one is open', () => {
+    const at = (minute: number) => new Date(Date.UTC(2026, 11, 29, 10, minute));
+    const report = (minute: number, itemOpen = false): DisputeReport => ({
+      id: `report-${String(minute)}`,
+      stage: 'OPENED',
+      providerReference: 'dp_1',
+      amount: usd(700n),
+      occurredAt: at(minute),
+      recorded: false,
+      confirmed: true,
+      itemOpen,
+      receivedAt: at(minute),
+    });
+    const check: DisputeCheck = {
+      finding: 'MISSING_DISPUTE',
+      startedAt: at(10),
+      knownReports: 1,
+      returned: null,
+      most: usd(700n),
+    };
+    expect(mostReturned(check, [report(1)])).toEqual(usd(700n));
+    expect(mostReturned(check, [report(1, true)])).toBeNull();
+    expect(mostReturned(check, [report(1), report(11)])).toBeNull();
+    expect(mostReturned(check, [report(1), report(2)])).toBeNull();
+    expect(mostReturned(null, [report(1)])).toBeNull();
   });
 });

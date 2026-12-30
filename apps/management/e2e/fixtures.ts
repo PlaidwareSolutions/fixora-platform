@@ -389,3 +389,17 @@ export async function holdReads(page: Page, end: string): Promise<() => void> {
     for (const go of waiting) go();
   };
 }
+
+/**
+ * Makes the access check of the layout fail as it starts, after the sign-in page is drawn: nothing below
+ * the layout can answer for that, so `global-error.tsx` replaces the whole page.
+ */
+export async function breakTheLayout(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const real = document.addEventListener.bind(document);
+    document.addEventListener = (type: string, listener: EventListener, options?: unknown) => {
+      if (type === 'visibilitychange') throw new Error('the layout cannot be drawn');
+      real(type, listener, options as AddEventListenerOptions);
+    };
+  });
+}
