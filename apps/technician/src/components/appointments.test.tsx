@@ -18,9 +18,9 @@ const row = (over: Partial<AppointmentView> = {}): AppointmentView => ({
 });
 
 describe('the schedule row (FIX-TECH-004)', () => {
-  it('shows the server window in UTC, the state in words and a link; never the address, contact or request id', () => {
+  it('shows the server window in the zone of the device, the state in words and a link; never the address, contact or request id', () => {
     const html = renderToStaticMarkup(<AppointmentCard appointment={row()} />);
-    expect(html).toContain('Sat, Jan 5, 3:00 PM UTC');
+    expect(html).toContain('Sat, Jan 5, 9:00 AM CST');
     expect(html).toContain('dateTime="2030-01-05T15:00:00Z"');
     expect(html).toContain('Scheduled.');
     expect(html).toContain('href="/schedule/a1"');

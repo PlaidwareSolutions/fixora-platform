@@ -99,12 +99,12 @@ describe('the unsent stage of each form screen (T-ST)', () => {
     const view = {
       windows: [{ startsAt: '2030-01-05T14:00:00Z', endsAt: '2030-01-05T18:00:00Z' }],
     } as unknown as AvailabilityView;
-    const same = [{ start: '2030-01-05T14:00', end: '2030-01-05T18:00' }];
+    const same = [{ start: '2030-01-05T08:00', end: '2030-01-05T12:00' }];
     const readyEditor = { phase: 'ready' } as const;
     expect(availabilityStage(readyEditor, view, same)).toBeUndefined();
     expect(
       availabilityStage(readyEditor, view, [
-        { start: '2030-01-05T14:00', end: '2030-01-05T19:00' },
+        { start: '2030-01-05T08:00', end: '2030-01-05T13:00' },
       ]),
     ).toBe('entry_unsent');
     expect(availabilityStage(readyEditor, view, [])).toBe('entry_unsent');

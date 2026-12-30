@@ -448,13 +448,25 @@ test('a payout request that nobody can explain: two people, and nothing says tha
       },
     ];
     s.readFinds = 'NOTHING';
+    s.tooEarlyUntil = '2026-12-21T12:05:00.000Z';
   });
   const note = page.getByTestId(UNDECIDED);
   await expect(note).toContainText('did not answer it clearly');
   await expect(note).not.toContainText('contradict');
   await axe(page);
   await press(page, ASK);
-  await expect(note).toContainText('the provider’s records did not settle it');
+  await expect(note).toContainText('too soon after the last try to send this payout');
+  await expect(note).toContainText('You can ask again from');
+  // later: a payout that names no request may be this money
+  ps.tooEarlyUntil = undefined;
+  ps.unnamedPayouts = 1;
+  await press(page, ASK);
+  await expect(note).toContainText('1 payout that names no request of Fixora');
+  await expect(note).toContainText('asking again does not help');
+  await axe(page);
+  ps.unnamedPayouts = 0;
+  await press(page, ASK);
+  await expect(note).toContainText('did not settle it. You can ask again later');
   await expect(note).toContainText('tell the commerce lead');
   await expect(panel(page, CONFIRM)).toHaveCount(0);
   expect(ps.payout(1).state).toBe('RELEASE_PENDING');
