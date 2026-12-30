@@ -2100,6 +2100,22 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     }
   });
 
+  test('payee status: only an answer that names the account asked for counts', async () => {
+    for (const body of [
+      {},
+      { message: 'fixture message' },
+      { object: 'list', data: [], has_more: false },
+      object('account', { id: undefined }),
+      object('account', { id: 'acct_Fx0000000002' }),
+    ]) {
+      const p = ports([ok(body, DATE)]);
+      expect(
+        await failureCode(p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT)),
+        JSON.stringify(body),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+    }
+  });
+
   test('payee status: active, pending with requirements due, restricted when disabled', async () => {
     const cases: readonly [Record<string, unknown>, string][] = [
       [{}, 'ACTIVE'],
