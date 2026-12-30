@@ -97,7 +97,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-37: a refund's record taken back, the newest report that it failed, and the items about another
     // refund of the same request (three)
     // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people (nine)
-    expect(entries).toHaveLength(175);
+    // G-COM-005-40: money given back outside the provider, written down and confirmed (two)
+    expect(entries).toHaveLength(183);
   });
 
   test.each(entries)('$name', async ({ call }) => {

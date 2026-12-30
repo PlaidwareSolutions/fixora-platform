@@ -89,6 +89,8 @@ const POWER_ACTIONS = [
   'configureIntegration',
   // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
   'confirmKeptHoldCharge',
+  // G-COM-005-40: two people record money that was given back another way
+  'confirmRefundOutside',
   // FIX-RISK-014 D-2: creating an eligibility block changes a technician's eligibility, a new staff
   // power action under OD-W8-24 A (lead-adopted, founder round 23: every new command on another
   // person's access, money, eligibility or a governed value; the founder told with the report)
@@ -139,6 +141,8 @@ const POWER_ACTIONS = [
   'proposeFeatureFlagRollout',
   // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
   'proposeKeptHoldCharge',
+  // G-COM-005-40, the first of the two people
+  'proposeRefundOutside',
   // FIX-ID-009 D-12 (as approveRoleChange)
   'proposeRoleChange',
   // FIX-INT-005 review M-2 (G-INT-005-3, OD-W8-24 A): a rebuild deletes every fact and value and
@@ -239,6 +243,7 @@ const POWER_ACTIONS = [
   'withdrawClaim',
   // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
   'withdrawKeptHoldCharge',
+  'withdrawRefundOutside',
   // G-COM-005-13: a refund that was never sent withdrawn, as refundPayment
   'withdrawUnsentRefund',
 ];

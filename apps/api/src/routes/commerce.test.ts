@@ -52,6 +52,10 @@ const OPERATIONS = [
   'retryDeclinedRefund',
   // G-COM-005-13: a staff member withdraws a refund that was never sent
   'withdrawUnsentRefund',
+  // G-COM-005-40: two staff members record a refund that was given back another way
+  'proposeRefundOutside',
+  'confirmRefundOutside',
+  'withdrawRefundOutside',
   // FIX-COM-005 box 4: the staff decisions about a kept hold
   'getKeptHoldOptions',
   'freeKeptHold',
@@ -208,6 +212,17 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // G-COM-005-40: money given back another way needs one of each person
+    expect(requestSchema(operation('proposeRefundOutside'))).toMatchObject({
+      required: ['expected_version', 'amount', 'given_back_on', 'reference', 'reason'],
+      additionalProperties: false,
+    });
+    for (const id of ['confirmRefundOutside', 'withdrawRefundOutside']) {
+      expect(requestSchema(operation(id)), id).toMatchObject({
+        required: ['expected_version', 'reason'],
+        additionalProperties: false,
+      });
+    }
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
@@ -243,6 +258,9 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'freeKeptHold',
     'confirmKeptHoldCharge',
     'withdrawKeptHoldCharge',
+    // the second person confirms the amount on record
+    'confirmRefundOutside',
+    'withdrawRefundOutside',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
     (id) => {

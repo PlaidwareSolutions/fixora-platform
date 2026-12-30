@@ -780,6 +780,87 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         return ok(result.data);
       },
     }),
+    route({
+      // G-COM-005-40: money of a refund that the provider did not pay out was given back another way; Fixora
+      // sends nothing. One staff member writes it down, another one confirms it
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records',
+      operationId: 'proposeRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'amount',
+          'given_back_on',
+          'reference',
+          'reason',
+        ]);
+        const result = await commands.proposeRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          amount: body.amount,
+          givenBackOn: body.given_back_on,
+          reference: body.reference,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records/:recordId/confirm',
+      operationId: 'confirmRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.confirmRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          recordId: request.params.recordId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records/:recordId/withdraw',
+      operationId: 'withdrawRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.withdrawRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          recordId: request.params.recordId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
     // FIX-COM-005 box 4: the job ended after work was started and before it was completed, so its hold is
     // kept until staff decide: free it, or charge for the work with a second person
     route({

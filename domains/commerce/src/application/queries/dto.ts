@@ -26,9 +26,15 @@ import type {
   ReconciliationItemAbout,
   ReconciliationItemSubject,
   RecordedChargeJob,
+  FoundRefund,
   Refund,
 } from '../../domain/aggregates/model.js';
-import { latestHold, refundedAmount } from '../../domain/state-machines/payment-operations.js';
+import {
+  latestHold,
+  outsideTotal,
+  outsideWaiting,
+  refundedAmount,
+} from '../../domain/state-machines/payment-operations.js';
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import { isReplacedHoldRelease } from '../commands/capture-attempts.js';
 import type { HoldRaise, HoldReplacement } from '../commands/hold-raise.js';
@@ -85,12 +91,38 @@ export interface RefundDto {
    * refund whose record was taken back is said to be paid after all.
    */
   readonly in_question?: true;
-  /** Staff only: another refund gives this money back, so nothing is owed for this one any more. */
+  /**
+   * Another refund gives this money back, or what is left of it, so nothing is owed for this one any more. The payer
+   * reads it only beside `given_back_outside`, and never where a dispute keeps back what is promised.
+   */
   readonly covered?: true;
   /** Staff only, beside `covered` or `failed_at` (sent again): what gives it back was paid, not only asked for. */
   readonly given_back?: true;
   /** Only beside `not_paid`, when others gave back a part of it since: what is left. */
   readonly still_owed_amount?: MoneyWire;
+  /** G-COM-005-40: what two staff members recorded as given back for it another way than to the card. */
+  readonly given_back_outside?: readonly GivenBackOutsideDto[];
+  /** Staff only: every such record, oldest first, also the one that waits for a second person. */
+  readonly outside_records?: readonly OutsideRecordDto[];
+}
+
+export interface GivenBackOutsideDto {
+  readonly amount: MoneyWire;
+  /** `YYYY-MM-DD`. */
+  readonly given_back_on: string;
+}
+
+export interface OutsideRecordDto extends GivenBackOutsideDto {
+  readonly id: string;
+  /** `WAITING` for another staff member; `REPLACED` when a newer record took its place before anybody decided it. */
+  readonly standing: 'WAITING' | 'CONFIRMED' | 'WITHDRAWN' | 'REPLACED';
+  readonly reference: string;
+  readonly proposed_by_user_id: string;
+  readonly proposed_at: string;
+  readonly confirmed_by_user_id: string | null;
+  readonly confirmed_at: string | null;
+  readonly withdrawn_by_user_id: string | null;
+  readonly withdrawn_at: string | null;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -358,6 +390,18 @@ export interface StaffPaymentDto extends PaymentDto {
    * Fixora's records, and nobody saw it agree since. Left out when there is none.
    */
   readonly refund_list_operation_id?: string;
+  /**
+   * FIX-COM-005 box 4: paid refunds in the provider's list that Fixora never asked for and nobody recorded, by the
+   * newest look at it. Another person than the one who looked records one (`RECORD_FOUND_REFUND`, with its `id` as
+   * the read and this request). Left out when there is none.
+   */
+  readonly found_refunds?: readonly {
+    readonly id: string;
+    readonly operation_id: string;
+    readonly amount: MoneyWire;
+    readonly read_at: string;
+    readonly read_by_user_id: string;
+  }[];
   readonly payouts: readonly PaymentPayoutDto[];
   /** True when the payment has more payouts than the answer lists. */
   readonly payouts_truncated: boolean;
@@ -442,6 +486,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
   /** `dispute_left_aside`. */
   readonly disputeLeftAside: Money | null;
+  /** `found_refunds`. */
+  readonly foundRefunds: readonly FoundRefund[];
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
@@ -497,7 +543,53 @@ export const toRefundDto = (
         }
       : {}),
     ...(inQuestion ? { in_question: true as const } : {}),
+    ...givenBackOutside(refund),
   });
+
+/** A record that nobody confirmed yet is for staff only. */
+function givenBackOutside({ outside = [] }: Refund): Pick<RefundDto, 'given_back_outside'> {
+  const confirmed = outside.filter((o) => o.confirmedAt !== null);
+  return confirmed.length === 0
+    ? {}
+    : {
+        given_back_outside: Object.freeze(
+          confirmed.map((o) =>
+            Object.freeze({ amount: toWire(o.amount), given_back_on: o.givenBackOn }),
+          ),
+        ),
+      };
+}
+
+function outsideRecords({ outside = [] }: Refund): Pick<RefundDto, 'outside_records'> {
+  if (outside.length === 0) return {};
+  const waiting = outsideWaiting({ outside });
+  return {
+    outside_records: Object.freeze(
+      outside.map((o) =>
+        Object.freeze({
+          id: o.id,
+          standing:
+            o.confirmedAt !== null
+              ? ('CONFIRMED' as const)
+              : o.withdrawnAt !== null
+                ? ('WITHDRAWN' as const)
+                : o === waiting
+                  ? ('WAITING' as const)
+                  : ('REPLACED' as const),
+          amount: toWire(o.amount),
+          given_back_on: o.givenBackOn,
+          reference: o.reference,
+          proposed_by_user_id: o.proposedByUserId,
+          proposed_at: iso(o.proposedAt),
+          confirmed_by_user_id: o.confirmedByUserId,
+          confirmed_at: isoOrNull(o.confirmedAt),
+          withdrawn_by_user_id: o.withdrawnByUserId,
+          withdrawn_at: isoOrNull(o.withdrawnAt),
+        }),
+      ),
+    ),
+  };
+}
 
 /**
  * One whose record two people took back, and that nobody can call owed now: it was said to be paid after all, or
@@ -527,17 +619,26 @@ export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
     notPaid: shown,
     stillOwed: shown === 'OWED' ? facts.refundsStillOwed.get(refund.id) : undefined,
   };
-  return toRefundDto(refund, {
+  const dto = toRefundDto(refund, {
     ...words,
     inQuestion: facts.refundsInQuestion.has(refund.id) || isCheckedAgain(refund, words),
   });
+  const covered =
+    notPaid !== undefined &&
+    dto.given_back_outside !== undefined &&
+    facts.refundsCovered.has(refund.id) &&
+    !isNothingPromised(facts);
+  return covered ? Object.freeze({ ...dto, covered }) : dto;
 }
 
 /** For staff also one that another refund gave back since: closed, whether or not its item still is open. */
 export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
   const { refundsNotPaid, refundsCovered, refundsStillOwed, refundsGivenBack } = facts;
   const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
-  const givenBack = refundsGivenBack.has(refund.id) ? { given_back: true as const } : {};
+  const givenBack = {
+    ...(refundsGivenBack.has(refund.id) ? { given_back: true as const } : {}),
+    ...outsideRecords(refund),
+  };
   if (refund.status === 'FAILED')
     return Object.freeze({ ...toRefundDto(refund, {}), ...givenBack });
   return covered
@@ -546,22 +647,30 @@ export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
         covered: true,
         ...givenBack,
       })
-    : toRefundDto(refund, {
-        notPaid: refundsNotPaid.get(refund.id),
-        stillOwed: refundsStillOwed.get(refund.id),
-        inQuestion: facts.refundsInQuestion.has(refund.id),
+    : Object.freeze({
+        ...toRefundDto(refund, {
+          notPaid: refundsNotPaid.get(refund.id),
+          stillOwed: refundsStillOwed.get(refund.id),
+          inQuestion: facts.refundsInQuestion.has(refund.id),
+        }),
+        ...outsideRecords(refund),
       });
 }
 
 /**
  * The refunds as the payer sees them: the one that replaced a failed one, not both; and one that was not paid
- * only while no later refund covers it, by itself or together with other later ones that are paid or on their way.
+ * only while no later refund covers it, by itself or together with other later ones that are paid or on their way,
+ * or when some of it was given back another way: nothing else tells the payer of that money.
  */
 function refundsForPayer(facts: PaymentFacts): readonly RefundDto[] {
   const notPaid = (r: Refund) => r.status === 'REQUESTED' && facts.refundsNotPaid.has(r.id);
+  const isTold = (r: Refund) => (r.outside ?? []).some((o) => o.confirmedAt !== null);
   return Object.freeze(
     facts.refunds
-      .filter((r) => r.status !== 'FAILED' && (!notPaid(r) || !facts.refundsCovered.has(r.id)))
+      .filter(
+        (r) =>
+          r.status !== 'FAILED' && (!notPaid(r) || !facts.refundsCovered.has(r.id) || isTold(r)),
+      )
       .map((r) => toPayerRefundDto(r, facts)),
   );
 }
@@ -666,6 +775,7 @@ function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
   const given = facts.refunds
     .filter((r) => r.status === 'COMPLETED' && !facts.refundsInQuestion.has(r.id))
     .map(refundedAmount);
+  given.push(outsideTotal(capture.amount.currency, facts.refunds));
   if (facts.disputeReturn !== null) given.push(facts.disputeReturn);
   const kept = sum(
     capture.amount.currency,
@@ -792,6 +902,21 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
       ),
     ),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
+    ...(facts.foundRefunds.length === 0
+      ? {}
+      : {
+          found_refunds: Object.freeze(
+            facts.foundRefunds.map((found) =>
+              Object.freeze({
+                id: found.id,
+                operation_id: found.operationId,
+                amount: toWire(found.amount),
+                read_at: iso(found.startedAt),
+                read_by_user_id: found.readByUserId,
+              }),
+            ),
+          ),
+        }),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(

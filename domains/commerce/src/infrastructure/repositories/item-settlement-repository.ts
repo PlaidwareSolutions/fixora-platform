@@ -11,7 +11,7 @@ import { assertTransaction, write } from './sql.js';
 
 /**
  * How an alert about money ends outside Fixora: what one person stated, and who confirmed it (FIX-COM-005
- * box 4; migration `0192`). Also what Fixora knows about the case at a moment, to see whether anything came since.
+ * box 4; migration `0194`). Also what Fixora knows about the case at a moment, to see whether anything came since.
  */
 
 const COLUMNS = `id, reconciliation_item_id, finding, evidence, status, stated_by_user_id, stated_at,
@@ -70,6 +70,9 @@ const EVIDENCE_OF_PAYMENT_SQL = `WITH requests AS (${REQUESTS})
   UNION ALL
   SELECT 'payout:' || id || ':' || version FROM commerce.payouts WHERE payment_id = $1
   UNION ALL
+  SELECT 'outside:' || o.id || ':' || coalesce(d.outcome, 'WAITS') FROM commerce.refund_outside_records o
+    LEFT JOIN commerce.refund_outside_decisions d ON d.record_id = o.id WHERE o.payment_id = $1
+  UNION ALL
   SELECT 'refund-check:' || c.operation_id || ':' || c.clear || ':' || c.refunds_shown FROM (
     SELECT DISTINCT ON (operation_id) operation_id, clear, refunds_shown FROM commerce.refund_checks
      WHERE payment_id = $1
@@ -102,7 +105,8 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
  * Whoever asked for the money that the request `$1` moved, or recorded what became of it. For a payout every
  * request of it counts, because the alert may be about a payout that went out twice. The same for a hold
  * or a charge: a report names only the hold, so everybody counts who asked for a hold or a charge of the payment,
- * decided what to charge of a kept hold, or confirmed what was charged.
+ * decided what to charge of a kept hold, or confirmed what was charged. An alert about a refund that Fixora never
+ * asked for names the request that was asked about, so whoever recorded such a refund counts for the payment too.
  */
 const ACTORS_SQL = `WITH release AS (
     SELECT o.operation_id, o.asked_by_user_id FROM commerce.payout_release_intents r
@@ -119,6 +123,13 @@ const ACTORS_SQL = `WITH release AS (
   UNION SELECT d.person FROM commerce.kept_hold_decisions k
          CROSS JOIN LATERAL (VALUES (k.proposed_by_user_id), (k.decided_by_user_id)) d (person)
          WHERE k.id IN (SELECT kept_hold_decision_id FROM card)
+  UNION SELECT r.confirmed_by_user_id FROM commerce.provider_call_intents i
+          JOIN commerce.found_refund_records r ON r.payment_id = i.payment_id
+         WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
+  UNION SELECT proposed_by_user_id FROM commerce.refund_outside_records
+         WHERE refund_id IN (SELECT refund_id FROM refund)
+  UNION SELECT decided_by_user_id FROM commerce.refund_outside_decisions
+         WHERE refund_id IN (SELECT refund_id FROM refund)
   UNION SELECT confirmed_by_user_id FROM commerce.false_charge_reviews
          WHERE payment_id IN (SELECT payment_id FROM card)
   UNION SELECT asked_by_user_id FROM release

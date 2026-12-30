@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
+import { foundRefundsOf, listRequestApart } from '../../lib/payments/found-refund';
 import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
 import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
@@ -41,6 +42,7 @@ import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/rea
 import {
   isRefundJudged,
   isWithBank,
+  outsideOffer,
   refundInWords,
   refundItemText,
   refundOffer,
@@ -61,12 +63,14 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
+import { FoundRefundActions } from './found-refunds';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
 import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 import { ReadActions } from './read-actions';
-import { RefundActions } from './refund-actions';
+import { RefundActions, RefundListForm } from './refund-actions';
+import { RefundOutsideActions } from './refund-outside';
 
 /**
  * One payment's workbench (FIX-OPSW-008 D-1): what Commerce recorded, what the provider answered, the
@@ -335,8 +339,17 @@ export function PaymentBody({
     // no refund is sent beside one that may be unanswered (D-15)
     return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
   });
+  const found = foundRefundsOf(payment);
+  const listApart = listRequestApart(payment);
+  // G-COM-005-40: the provider did not pay it, and staff may have given the money back another way
+  const outside = payment.refunds.flatMap((refund) => {
+    const offer = outsideOffer(payment, refund);
+    if (offer === undefined || (held !== undefined && offer.waiting === undefined)) return [];
+    return [{ refund, offer: held === undefined ? offer : { ...offer, owed: undefined } }];
+  });
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
-  const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
+  const refundSteps =
+    count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw])) + outside.length;
   const refundReads = count(
     refunds.flatMap(({ offer }) => [
       offer.check,
@@ -345,7 +358,10 @@ export function PaymentBody({
       offer.failed !== undefined,
     ]),
   );
-  const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
+  const reads =
+    refundReads +
+    found.length +
+    count([toRead?.check === true, toRead?.confirm !== undefined, listApart !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const kept = isHoldKept(payment);
   const offered =
@@ -427,6 +443,24 @@ export function PaymentBody({
             offer={toRead}
           />
         ) : null}
+        {holds('ask')
+          ? found.map((one) => (
+              <FoundRefundActions
+                key={`found:${one.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                found={one}
+              />
+            ))
+          : null}
+        {listApart !== undefined && holds('ask') ? (
+          <RefundListForm
+            key={`list:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            request={listApart}
+          />
+        ) : null}
         {isRefundJudged(payment) && holds('refund') ? (
           <NeedsAnotherPerson
             who="Whoever confirmed that an earlier refund of this payment paid nothing"
@@ -445,6 +479,17 @@ export function PaymentBody({
             mayReconcile={holds('ask')}
           />
         ))}
+        {holds('refundAgain')
+          ? outside.map(({ refund, offer }) => (
+              <RefundOutsideActions
+                key={`given-back:${refund.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                refund={refund}
+                offer={offer}
+              />
+            ))
+          : null}
         {unsettled !== null && holds('ask') ? (
           <CheckChargeForm
             key={`check-charge:${String(payment.version)}`}

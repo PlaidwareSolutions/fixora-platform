@@ -1641,15 +1641,23 @@ Area: refunds and charges, the checks at the provider that people confirm. Wheth
 
 ### G-COM-005-40 A refund that the provider cannot return to the card (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
-Area: refunds, one that the provider does not pay out in the end. The amount stays owed and visible, and an item stays open. **Remedy:** two different people record that it was given back outside the card provider, with the date, the amount and a reference. Fixora moves no money by it, never records more than is owed, and opens an item if the provider reports the refund as paid after all. **Question for an owner:** which way is allowed (for example a bank transfer or a check), and who does it. **Deadline:** before live keys. Owner: the lead; the rule is the owner's.
+Area: refunds, one that the provider does not pay out in the end. The amount stays owed and visible, and an item stays open. **Remedy:** two different people record that it was given back outside the card provider, with the date, the amount and a reference. Fixora moves no money by it, never records more than is owed, and opens an item if the provider reports the refund as paid after all. **Built 2026-12-29 for test money only** (`docs/implementation/FIX-COM-005-plan.md`, RO-1 to RO-16). The page names no way of paying back. **Still open, a question for an owner:** which way is allowed (for example a bank transfer or a check), and who does it. **Also open, engineering:** a refund of which a part was given back another way still counts as a whole when a further refund is checked against the charge. Fixora then refuses more than it must, never less. **The order matters too (raised by the review of #1246, 2026-12-30):** when a refund that Fixora never asked for is recorded first and covers what was owed, money that was also given back another way can no longer be written down. Fixora then believes that less was given back than really was. **Remedy:** both can be recorded in either order. **Deadline:** before live keys. Owner: the lead; the rule is the owner's.
 
 ### G-COM-005-41 Fixora's fee stays returned when a refund fails later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
 Area: Fixora's fee, in the record of a refund. A payout is not too high by it. **Remedy:** record the fee that each refund returned, also after it failed, and show staff what Fixora really kept. Whether the company gives it back is a question for an owner. **Deadline:** before live keys. Owner: the lead.
 
+### G-COM-005-42 A refund that Fixora never asked for, recorded and then really failed, stays in the record (lead item; raised by the review of #1225, 2026-12-29). **Blocks live keys.**
+
+Area: refunds that somebody made by hand at the provider and that two people recorded. **Now:** when such a refund fails later, it no longer counts as money that the customer has back, no further refund goes out, and an item stays open. Nothing takes the record back, so it goes on counting against what can still be refunded, and paying again by hand at the provider does not end it. The payment has no way out until this is built. **Remedy:** two different people take the record back once the provider's list shows that refund as failed (missing from the list is no proof); what it covered is then owed again, once, and it counts against no limit any more. **Deadline:** before live keys, and before box 4 of FIX-COM-005 is ticked. Owner: engineering; no founder value is needed.
+
 ### G-COM-005-43 The list of waiting pay reads every given-back charge of a company (lead item; raised by the review of #1240, 2026-12-30). **Before live keys.**
 
 For each charge beside another payment, the list asks one by one whether the homeowner really has the money back, and nothing limits how many a company can have. **To build,** once #1225 is on `main`, because it adds to that question: read the given-back state of a whole page in one go. Owner: the lead.
+
+### G-COM-005-45 More was given back than Fixora can record (lead item; raised by the review of #1246, 2026-12-30). **Before live keys.**
+
+Area: refunds that somebody made at the provider, beside money given back another way. **Now:** a refund that would take everything given back above the charge is not recorded. Its item stays open, the customer's total reads too low, and further refunds and the company's payout stay held. When the provider reports a refund that Fixora did ask for as paid, money given back another way is not counted in the limit. **Remedy:** record what the provider really paid, and open an item for the part above the charge, in both cases. Owner of the preparation: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

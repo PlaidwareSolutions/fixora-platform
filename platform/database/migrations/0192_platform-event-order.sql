@@ -1,4 +1,4 @@
--- 0190_platform-event-order.sql (FIX-COM-005; G-COM-005-39)
+-- 0192_platform-event-order.sql (FIX-COM-005; G-COM-005-39)
 -- owner: platform
 --
 -- The order in which a provider's reports, its answers and the checks that people ask for became known, by one
