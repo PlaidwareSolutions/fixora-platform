@@ -313,10 +313,14 @@ export function createReconciliationRepository(): ReconciliationRepository {
                 e.occurred_at AS record_occurred_at, a.currency AS record_currency,
                 a.amount_minor::text AS record_amount_minor
            FROM (SELECT ${ITEM_COLUMNS},
-                (SELECT n.payee_organization_id
-                   FROM commerce.reconciliation_item_operations o
-                   JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
-                  WHERE o.reconciliation_item_id = reconciliation_items.id) AS payee_organization_id
+                COALESCE(
+                  (SELECT n.payee_organization_id
+                     FROM commerce.reconciliation_item_operations o
+                     JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
+                    WHERE o.reconciliation_item_id = reconciliation_items.id),
+                  (SELECT s.payee_organization_id FROM commerce.payee_status_items s
+                    WHERE s.reconciliation_item_id = reconciliation_items.id)
+                ) AS payee_organization_id
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
           ORDER BY detected_at, id LIMIT $1) i
            LEFT JOIN commerce.provider_events e ON e.id = i.provider_event_id

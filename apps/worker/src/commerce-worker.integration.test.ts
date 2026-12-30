@@ -49,12 +49,15 @@ const composedWith = vi.hoisted(
     /** And for the two halves of the provider job. */
     reported: unknown;
     created: unknown;
+    /** The question about waiting companies (G-COM-002-7): fails instead of running. */
+    asking: boolean;
   } => ({
     commerce: [],
     evaluated: undefined,
     reconciled: undefined,
     reported: undefined,
     created: undefined,
+    asking: true,
   }),
 );
 vi.mock('@fixora/domain-commerce/application', async (original) => {
@@ -64,7 +67,7 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       const app = real.composeCommerceApplication(deps);
-      const { evaluated, reconciled, reported, created } = composedWith;
+      const { evaluated, reconciled, reported, created, asking } = composedWith;
       const answers = <T>(value: unknown, job: T): T =>
         value === undefined ? job : ((() => Promise.resolve(value)) as T);
       const evaluatePayouts = answers(evaluated, app.jobs.evaluatePayouts);
@@ -79,6 +82,9 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
           reconcilePayments,
           reconcileProviderFacts,
           createCapturePayouts,
+          ...(asking
+            ? {}
+            : { readPayeeStatuses: () => Promise.reject(new Error('the read is broken')) }),
         },
       };
     },
@@ -567,6 +573,21 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
         "UPDATE commerce.check_failures SET failures = 0, counted_at = NULL, last_error_code = NULL WHERE check_name <> 'PAYOUT_ELIGIBILITY'",
       );
       await ta().rows("DELETE FROM platform.job_failures WHERE job_type LIKE 'commerce-check-%'");
+    });
+
+    test('G-COM-002-7: the provider job also asks about waiting companies; a failure there stops nothing', async () => {
+      const lines = () => sink.records.map((line) => JSON.stringify(line));
+      const before = lines().length;
+      await providerRun(0, {});
+      expect(lines().slice(before).join()).toContain('commerce read-payee-statuses run');
+      composedWith.asking = false;
+      try {
+        await providerRun(30, {});
+      } finally {
+        composedWith.asking = true;
+      }
+      expect(lines().slice(before).join()).toContain('commerce read-payee-statuses failed');
+      expect(await told()).toEqual([]);
     });
 
     test('the payment check breaks on every run, with a restart before each: one record at the fifth, closed when it works', async () => {

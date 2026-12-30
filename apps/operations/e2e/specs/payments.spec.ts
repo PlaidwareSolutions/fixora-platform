@@ -545,6 +545,67 @@ test('a version conflict reads again and sends nothing until it is confirmed aga
   noViolations(ps);
 });
 
+test('a version conflict: the page says that the record was read again only once a newer read is there', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  await giveReason(page, 'payment-capture');
+  ps.payment(1).version = 4;
+  // the read that follows the answer waits, and then fails
+  let letGo = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route(/\/api\/v1\/manage\/payments\/[0-9a-f-]{36}$/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await confirm(page, 'payment-capture');
+  await expect(refusal(page)).toContainText('The record is being read again.');
+  await expect(refusal(page)).not.toContainText('check what you see');
+  ps.failAll = { match: /^GET .*\/payments\/[0-9a-f-]{36}$/, answer: UNAVAILABLE };
+  letGo();
+  await expect(refusal(page)).toContainText(
+    'The record could not be read again just now. Refresh before you act.',
+  );
+  await expect(refusal(page)).not.toContainText('check what you see');
+  await axe(page);
+  ps.failAll = undefined;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(refusal(page)).toContainText(
+    'The record was read again; check what you see before you act.',
+  );
+  expect(posts(ps)).toHaveLength(1);
+  noViolations(ps);
+});
+
+test('the open items: a refused close says that they were read again only when they were', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = unmatchedStub();
+  await enter(page, ps, '/ops/payments');
+  await giveReason(page, LOOSE);
+  ps.failAll = {
+    match: /^POST .*\/resolve$/,
+    answer: {
+      status: 409,
+      body: { error: { code: 'VERSION_CONFLICT', message: 'x', retryable: false, details: {} } },
+    },
+  };
+  await confirm(page, LOOSE);
+  await expect(refusal(page)).toContainText('The record was read again');
+  // a later read that fails takes it back
+  ps.failAll = { match: /^GET .*\/reconciliation-items$/, answer: UNAVAILABLE };
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(refusal(page)).toContainText('could not be read again just now');
+  await expect(refusal(page)).not.toContainText('was read again');
+  noViolations(ps);
+});
+
 test('a charge without a fresh sign-in asks for it once and resends the same request', async ({
   page,
 }) => {

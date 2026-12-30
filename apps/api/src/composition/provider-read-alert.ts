@@ -32,7 +32,9 @@ import { isAppError } from '@fixora/platform-errors';
  *   them without its request id, so for a money call nothing proves that it did not act (ADR-0021 SC-8). The
  *   adapter marks them (`accessRefusedFailure`), and they count here as the refusal they are.
  * - The next read the provider answers closes it. An answered read waits for that one small update of the
- *   database, also when no record is open, inside the time the caller allows for the whole read.
+ *   database, also when no record is open, inside the time the caller allows for the whole read. The question whether a
+ *   company is active has 3 seconds in all (`PAYEE_QUESTION_WAIT_MS` of Commerce, G-COM-002-7), and the update
+ *   counts in them.
  * - Neither the counter, the log line nor the record holds a reference, a payment, an account, a person
  *   or anything of the key: the labels are the port's method names and the four codes.
  * - The record is written in a transaction of its own and never changes what the read answers.
