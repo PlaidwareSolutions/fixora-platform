@@ -36,6 +36,7 @@ import {
   STAFF,
   TEST_FEE_BPS,
   composeFor,
+  runtimeFor,
   followUpOf,
   newWorld,
   person,
@@ -44,6 +45,7 @@ import {
   settleOpenCaptures,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { payWaitingOf } from '../queries/contractor-payouts.js';
 import { TAKEN_BACK_SETTLES_MS } from './hold-release.js';
 
 /**
@@ -732,6 +734,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       amount: Money,
       result: 'PAID' | 'LOST',
       actor = STAFF,
+      reference = `re_${randomUUID().slice(0, 12)}`,
     ) {
       const { version } = await paymentOf(of.id);
       const asked = followUpOf(
@@ -747,7 +750,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       );
       fake.scripts.refund.script(
         result === 'PAID'
-          ? answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, amount)
+          ? answer('SUCCEEDED', reference, amount)
           : scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'),
       );
       await app.providerCalls.advance(asked);
@@ -971,14 +974,99 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
     });
 
     /** An ended payment whose charge is recorded beside a newer one, which holds the card. */
-    async function besideAnother() {
-      const of = await ended();
+    async function besideAnother(job?: Job) {
+      const of = await ended('DECLINED', job);
       const next = await newPayment(of.job);
       const reference = await holdCard(of.job, next);
       await chargeReported(of);
       await recordCharge(of, of.job.price);
       return { of, next, reference };
     }
+    test('all of the second charge was given back and that refund is reported as failed: the pay waits again, before anybody settled it', async () => {
+      const { of } = await besideAnother();
+      expect(await payWaits(of)).toEqual([of.job.workOrderId]);
+      const reference = `re_${randomUUID().slice(0, 12)}`;
+      const rest = usd(of.job.price.amountMinor - 700n);
+      await refund(of, usd(700n), 'PAID');
+      const { operationId } = await refund(of, rest, 'PAID', STAFF, reference);
+      expect((await paymentOf(of.id)).state).toBe('REFUNDED');
+      expect(await payWaits(of)).toEqual([]);
+      await report({
+        subject: 'REFUND',
+        outcome: 'DECLINED',
+        providerReference: reference,
+        amount: rest,
+        occurredAt: AT,
+        operationId,
+      });
+      // the report alone moves nothing, and the money is not back
+      expect((await paymentOf(of.id)).state).toBe('REFUNDED');
+      expect(await payWaits(of)).toEqual([of.job.workOrderId]);
+    });
+
+    /** A later charge beside another payment, of another job of the same company. */
+    async function laterOfSameCompany({ payeeOrganizationId }: Job) {
+      const job = { ...seedJob(world), payeeOrganizationId };
+      const parties = world.parties.get(job.serviceRequestId);
+      if (parties === undefined) throw new Error('no parties');
+      world.parties.set(job.serviceRequestId, { ...parties, payeeOrganizationId });
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+      world.now = new Date(world.now.getTime() + 60_000);
+      return { job, newer: (await besideAnother(job)).of };
+    }
+
+    test('charges that were given back never take the place of an older one whose refund failed, however many there are', async () => {
+      const { of } = await besideAnother();
+      const reference = `re_${randomUUID().slice(0, 12)}`;
+      const rest = usd(of.job.price.amountMinor - 700n);
+      await refund(of, usd(700n), 'PAID');
+      const { operationId } = await refund(of, rest, 'PAID', STAFF, reference);
+      for (let i = 0; i < 2; i += 1) {
+        const { job, newer } = await laterOfSameCompany(of.job);
+        await refund(newer, usd(700n), 'PAID');
+        await refund(newer, usd(job.price.amountMinor - 700n), 'PAID');
+      }
+      const waiting = async (limit: number) => {
+        const runtime = runtimeFor(db(), world, fake.providers);
+        const rows = await inTx((tx) =>
+          payWaitingOf(runtime, tx, of.job.payeeOrganizationId, limit),
+        );
+        return rows.map((row) => row.work_order_id);
+      };
+      for (const limit of [1, 2, 3]) expect(await waiting(limit)).toEqual([]);
+      await report({
+        subject: 'REFUND',
+        outcome: 'DECLINED',
+        providerReference: reference,
+        amount: rest,
+        occurredAt: AT,
+        operationId,
+      });
+      expect((await paymentOf(of.id)).state).toBe('REFUNDED');
+      for (const limit of [1, 2, 3, 4]) expect(await waiting(limit)).toEqual([of.job.workOrderId]);
+      // the limit itself holds, and one that waits for certain comes first
+      const { job } = await laterOfSameCompany(of.job);
+      expect(await waiting(1)).toEqual([job.workOrderId]);
+      expect(await waiting(2)).toEqual([job.workOrderId, of.job.workOrderId]);
+    });
+
+    test('charges that were given back never take the place of one that waits: the list has a limit', async () => {
+      const { of } = await besideAnother();
+      const { payeeOrganizationId } = of.job;
+      const { job, newer } = await laterOfSameCompany(of.job);
+      const first = async () => {
+        const { keptHolds } = runtimeFor(db(), world, fake.providers);
+        const rows = await inTx((tx) =>
+          keptHolds.listWaitingPayOfPayee(tx, payeeOrganizationId, 1),
+        );
+        return rows.map((row) => row.workOrderId);
+      };
+      expect(await first()).toEqual([job.workOrderId]);
+      await refund(newer, usd(700n), 'PAID');
+      await refund(newer, usd(job.price.amountMinor - 700n), 'PAID');
+      expect(await first()).toEqual([of.job.workOrderId]);
+    });
+
     /** The homeowner disputes a charge: `ends` names the outcome as the provider reports it. */
     function disputeOf(of: Waiting, amount = of.job.price, receipt = true) {
       const reference = `dp_${randomUUID().slice(0, 12)}`;
@@ -1613,7 +1701,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           expect(await retry(OTHER_STAFF)).toBe('EARLIER_REFUND_NOT_CHECKED');
         });
 
-        test('of an ended job: the homeowner and the company see what the bank gave back, and staff what the item is about', async () => {
+        test('of an ended job: the homeowner sees what the bank gave back, the company only that it was charged, and staff what the item is about', async () => {
           const of = await ended();
           await chargeReported(of);
           const scope = world.scopes.get(of.job.workOrderId);
@@ -1632,12 +1720,12 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           const row = {
             work_order_id: of.job.workOrderId,
             outcome: 'CHARGED',
-            amount: wire(of.job.price),
+            decided_at: expect.any(String) as string,
           };
           const none = { undecided: false, amount: wire(usd(0n)) };
-          expect(await seen()).toMatchObject({
+          expect(await seen()).toEqual({
             homeowner: none,
-            company: [{ ...row, given_back: null }],
+            company: [row],
           });
           await refund(of, usd(300n), 'PAID');
           const tell = disputeOf(of, usd(of.job.price.amountMinor + 1n));
@@ -1647,20 +1735,17 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
             'PROVIDER_FACT_REFUSED',
           ]);
           await closeAll(of);
-          expect(await seen()).toMatchObject({
+          expect(await seen()).toEqual({
             homeowner: { undecided: true, amount: wire(usd(0n)) },
-            company: [{ ...row, given_back: wire(usd(300n)) }],
+            company: [row],
           });
           await check(of, [[tell.reference, 'LOST', usd(700n)]]);
-          expect(await seen()).toMatchObject({
+          expect(await seen()).toEqual({
             homeowner: { undecided: false, amount: wire(usd(700n)) },
-            company: [{ ...row, given_back: wire(usd(1_000n)) }],
+            company: [row],
           });
-          // the bank gave back more than was charged: the company never reads more than its amount
           await check(of, [[tell.reference, 'LOST', usd(of.job.price.amountMinor + 500n)]]);
-          expect((await seen()).company).toMatchObject([
-            { ...row, given_back: wire(of.job.price) },
-          ]);
+          expect((await seen()).company).toEqual([row]);
         });
 
         test('a check that does not say how each dispute ended settles nothing', async () => {
@@ -1675,6 +1760,22 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
             expect(await check(of, list)).toBe(finding);
             await nothingMoves(of, next);
           }
+        });
+
+        test('G-COM-005-34 (b): the list lacks the dispute: what is in no dispute can be refunded, and the newer payment still waits', async () => {
+          const { of, next } = await besideAnother();
+          const tell = disputeOf(of, usd(700n));
+          await tell('OPENED');
+          await closeAll(of);
+          expect(await check(of, [])).toBe('MISSING_DISPUTE');
+          const rest = usd(of.job.price.amountMinor - 700n);
+          expect((await refundRefusal(of, usd(rest.amountMinor + 1n), OTHER_STAFF)).rule).toBe(
+            'REFUND_EXCEEDS_REFUNDABLE',
+          );
+          await refund(of, rest, 'PAID', OTHER_STAFF);
+          // nobody knows that the homeowner has the other 700 back, so no other card is charged
+          expect((await differenceOf(of))?.dispute_undecided).toBe(true);
+          expect(await chargeRefused(next)).toBe('CHARGE_REPORTED');
         });
 
         test('a report that comes after the check: nobody knows again until the next check', async () => {

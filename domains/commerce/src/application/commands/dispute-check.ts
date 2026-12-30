@@ -9,13 +9,14 @@ import { COMMERCE_PAYMENT_NOT_FOUND } from '../../domain/errors/commerce-errors.
 import {
   checkStands,
   disputeCheckFinding,
+  mostOfList,
   receivedBefore,
   returnedByList,
 } from '../../domain/state-machines/dispute-result.js';
 import type { Payment } from '../../domain/aggregates/model.js';
 import type { DisputeCheckFinding } from '../../domain/value-objects/vocabulary.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
-import { readPaymentFacts } from '../queries/facts.js';
+import { paymentFactsNow } from '../queries/one-moment.js';
 import { isNoDisputeAnAnswer, isRefusedDisputeToCheck } from './given-back.js';
 import { tellOfHeldPayouts } from './held-payouts.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -96,7 +97,7 @@ export async function checkPaymentDisputesCommand(
       outcome: 'unchanged' as const,
       aggregateId: paymentId,
       data: Object.freeze({
-        payment: toPaymentDto(await readPaymentFacts(runtime, tx, paymentId)),
+        payment: toPaymentDto(await paymentFactsNow(runtime, tx, paymentId)),
       }),
       checkFollowUp: Object.freeze({ paymentId, askedByUserId: actor.userId }),
     });
@@ -191,18 +192,23 @@ export async function runDisputeCheck(
       !checkStands({ finding: found, startedAt: begun.startedAt, knownReports }, reports)
         ? 'NOT_READ'
         : found;
+    const returned = returnedByList(
+      payment,
+      listed,
+      finding,
+      begun.charges.size > 0 && (await isNoDisputeAnAnswer(runtime, tx, payment)),
+    );
     await runtime.providerEvents.recordDisputeCheck(tx, {
       paymentId,
       askedByUserId,
       finding,
       startedAt: begun.startedAt,
       knownReports,
-      returned: returnedByList(
-        payment,
-        listed,
-        finding,
-        begun.charges.size > 0 && (await isNoDisputeAnAnswer(runtime, tx, payment)),
-      ),
+      returned,
+      most:
+        returned === null && begun.charges.size > 0
+          ? mostOfList(payment, reports, listed, finding)
+          : null,
     });
     // a payout that this answer holds back is shown to a person until it can go
     await tellOfHeldPayouts(runtime, tx, payment, 'CheckPaymentDisputes', {

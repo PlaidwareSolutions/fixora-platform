@@ -37,3 +37,12 @@ Subscribe the endpoint to a new type only after **every** API process runs the c
 ## An event Fixora never recorded
 
 An event Fixora never recorded is new to it, however old, and is applied like any other. To find out what happened to a payment whose event is more than 15 days old, use the payment's reconciliation item and the status read, not a resend.
+
+## Going back to a version from before migration `commerce-payout-report-company`
+
+From that version on, a stored payout report can name the account it came from and no request. An older worker or API refuses such a report as unreadable and does not record it (G-COM-002-20, part 3). The migration itself can stay: the older version ignores the new column.
+
+1. Before you go back, let the worker finish the payment reports that are waiting.
+2. While the older version runs, look at Stripe for payouts of that time before anybody sends a payout again.
+3. After you are on the new version again, resend the refused payout events from the Dashboard, within 15 days.
+4. An item closed while the older version ran has no moment of closing. **The same is true of every item closed before the first deployment of this version.** Whoever closed it counts as having judged after any request to send a payout again. If that is the person who released the payout, nobody can send it again (`JUDGED_AT_UNKNOWN_TIME`, G-COM-005-23), and the page of the payout says so. Look for the payout in Stripe. If it is there, resend its event from the Dashboard within 15 days: Fixora then follows it. If it is not there, tell the commerce lead, and do not pay the company in another way.

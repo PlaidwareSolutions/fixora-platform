@@ -166,6 +166,8 @@ Positive controls go through the real reporter and the real session controller, 
 
 **Accessibility (axe) browser checks, Client & Experience Standard section 34 ("Accessibility checks", "Cross-browser checks appropriate to audience"):** waived for this requirement. Reason: the shell has no data screens; the markup checks (landmarks, labels, roles, state announcements) run in the component tests and the browser test asserts roles and names by accessible name. Not waived: they are required before FIX-OPSW-005 ships its first data screen and before the invited beta. Cross-browser: Chromium only (the audience is staff on a managed desktop browser; not decided by the founder). The waiver needs the lead's or the owner's acceptance; it is recorded here so it is not silent.
 
+**Closed 2026-12-29 for the axe checks** (FIX-OPSW-015): `apps/operations/e2e/specs/baseline.spec.ts` and `second-factor.spec.ts` run axe on every page in every state. A person's screen-reader pass is a separate, open box of FIX-OPSW-015, and Chromium only is still undecided by the founder.
+
 ### 4.4 Break by hand (after the commit `3d72466`)
 
 Each break was one edit, the named test file run, then `git checkout -- <file>`. Every break failed the test it names; the working tree was clean afterwards.

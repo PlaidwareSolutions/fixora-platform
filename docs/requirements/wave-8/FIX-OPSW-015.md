@@ -77,7 +77,7 @@ None (client only; drafts and caches follow amendment A-43 and are non-authorita
 
 - [ ] Every screen passes the agreed accessibility gates.
 - [ ] Section 22 items 1 to 10 are each evidenced.
-- [ ] The FIX-OPSW-001 axe waiver is closed.
+- [x] The FIX-OPSW-001 axe waiver is closed. (2026-12-29: `apps/operations/e2e/specs/baseline.spec.ts` runs axe with the WCAG 2.0, 2.1 and 2.2 A and AA rules on all 21 pages in every state, and on the last page `global-error.tsx`; `second-factor.spec.ts` runs its own. This is automated axe only: the screen-reader pass by a person belongs to the first box, which stays open. Chromium only, still undecided by the founder.)
 
 ## Tests
 

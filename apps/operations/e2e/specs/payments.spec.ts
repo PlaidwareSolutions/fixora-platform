@@ -1294,6 +1294,7 @@ for (const [code, title] of [
   ['REPEAT_WINDOW_OVER', 'It is too late to send this payout again'],
   ['REPEAT_NOT_APPLICABLE', 'This payout cannot be sent again'],
   ['PROVIDER_REPORTED', 'The provider reported something about this payout'],
+  ['JUDGED_AT_UNKNOWN_TIME', 'Nobody can send this payout again here'],
   ['SECOND_PERSON_NEEDED', 'Another staff member must do this'],
 ] as const) {
   test(`sending the same payout again is refused in words (${code}), and what was typed stays`, async ({
@@ -1308,6 +1309,32 @@ for (const [code, title] of [
     await expect(refusal(page)).toContainText(title);
     await expect(done(page)).toHaveCount(0);
     await expect(panel(page, SAME).getByLabel('Reason (required)')).toHaveValue(REASON);
+    noViolations(ps);
+  });
+}
+
+for (const [name, id, change] of [
+  ['a held payout', 'payout-release', { state: 'HOLD' }],
+  ['a failed payout', 'payout-retry', { state: 'FAILED' }],
+  ['the same payout again', SAME, {}],
+  ['a stuck payout anew', 'payout-start', { way_out: null, stuck_step: 'START_NEW' }],
+] as const) {
+  test(`D-9: whoever helped to set up the company sees the button too, and is refused in words: ${name}`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = busyStub();
+    Object.assign(ps.payout(1), { ...change, set_up_by_user_ids: [ME_ID] });
+    await enter(page, ps, payoutPath(1));
+    await expect(page.getByTestId('needs-another-person')).toContainText(
+      'Whoever helped to set up this company’s bank account with the payment provider cannot send money to it',
+    );
+    await axe(page);
+    await giveReason(page, id);
+    await confirm(page, id);
+    await expect(refusal(page)).toContainText('Another staff member must send this payout');
+    await expect(done(page)).toHaveCount(0);
+    await expect(panel(page, id).getByLabel('Reason (required)')).toHaveValue(REASON);
     noViolations(ps);
   });
 }

@@ -29,6 +29,7 @@ import {
   FORBIDDEN_ME,
   STAFF_ME,
   type Stubs,
+  breakTheLayout,
   expectConsoleErrors,
   signInWithEmailCode,
   stub,
@@ -437,6 +438,19 @@ test('an address that is no page, and a page that cannot be drawn', async ({ pag
   await page.goto('/ops');
   await expect(heading(page, 'Something went wrong')).toBeVisible();
   await expectAccessible(page, 'a page that cannot be drawn');
+});
+
+test('the layout itself cannot be drawn: the last page says so, without the app around it', async ({
+  page,
+}) => {
+  expectConsoleErrors(/./);
+  await stub(page, STAFF_ME);
+  await page.goto('/ops');
+  await breakTheLayout(page);
+  await signInWithEmailCode(page);
+  await expect(page.getByText('Fixora operations could not be shown. Try again.')).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expectAccessible(page, 'the layout cannot be drawn');
 });
 
 test('a confirmation takes the focus, and going back returns it (D-5)', async ({ page }) => {

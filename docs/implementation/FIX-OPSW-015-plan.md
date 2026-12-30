@@ -70,7 +70,7 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 | --- | --- |
 | Every screen passes the agreed accessibility gates | `baseline.spec.ts` (automated half); the recorded keyboard and screen-reader pass is Part 2 |
 | Section 22 items 1 to 10 are each evidenced | Section 3; items 1, 3, 5, 6 and 7 have a half in Part 2 |
-| The FIX-OPSW-001 axe waiver is closed | `baseline.spec.ts` runs axe on the shell, the gate states and every screen; closed for the automated run when this merges |
+| The FIX-OPSW-001 axe waiver is closed | `baseline.spec.ts` runs axe on the shell, the gate states, every screen and `global-error.tsx`; closed 2026-12-29 for the automated run (Chromium only) |
 
 ## 5. Open decisions and gaps
 

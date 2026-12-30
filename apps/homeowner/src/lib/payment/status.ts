@@ -480,6 +480,8 @@ function currentDelay(
   unsettled: boolean,
 ): number | undefined {
   const payment = data.payment;
+  // what is shown is of two moments: never leave it standing for a minute
+  if (data.moving === true) return PAYMENT_POLL.waitingMs;
   if (payment?.release === 'RELEASED') return undefined;
   if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;
   if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;
