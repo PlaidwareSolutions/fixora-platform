@@ -142,6 +142,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'not_taken_confirmations',
         // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
         'payout_outcome_reviews',
+        // G-COM-002-7: what the provider said about a company's account
+        'payee_status_readings',
+        'payee_status_items',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -415,7 +418,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
     // G-COM-005-16: what a check of the disputes showed as given back by the bank (0175), CONFIDENTIAL
-    expect(comments).toHaveLength(38);
+    // G-COM-002-7: the answers about a company's account, and the company of an item about one (0179), CONFIDENTIAL
+    expect(comments).toHaveLength(40);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -916,6 +920,19 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'nothing_taken',
         'confirmed_by_user_id',
         'confirmed_at',
+      ],
+      payee_status_readings: [
+        'id',
+        'payee_provider_reference_id',
+        'status',
+        'asked_at',
+        'created_at',
+      ],
+      payee_status_items: [
+        'reconciliation_item_id',
+        'payee_organization_id',
+        'provider',
+        'created_at',
       ],
       payout_outcome_reviews: [
         'provider_read_id',

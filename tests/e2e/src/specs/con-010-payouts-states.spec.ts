@@ -154,8 +154,8 @@ test('FIX-COM-005 box 4: the company sees what was decided about an unfinished j
   await page.goto('/payouts');
   const listed = page.getByTestId('unfinished-job');
   await expect(listed).toHaveCount(2);
-  await expect(listed.first()).toContainText('The homeowner was charged: 40.50 USD');
-  await expect(listed.first()).toContainText('Given back to the homeowner: 12.50 USD');
+  await expect(listed.first()).toContainText('The homeowner was charged: $40.50');
+  await expect(listed.first()).toContainText('Given back to the homeowner: $12.50');
   await expect(listed.last()).toContainText('Nothing was charged to the homeowner');
   await expect(page.getByTestId('payouts-empty')).toBeVisible();
   await expect(page.getByTestId('payouts-export')).toHaveCount(0);
@@ -201,7 +201,7 @@ test('AC: every payout state in words with the amount paid out; the screen deriv
     'Paid to your company',
     'The payout did not go through. Contact Fixora support',
   ]);
-  await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  await expect(page.getByTestId('payout-amount').first()).toHaveText('$82.00');
   // the whole work order reference opens in place, by keyboard as by touch
   const reference = page.getByTestId('work-order-reference').first();
   await expect(reference.getByText(id(1, '6'))).toBeHidden();
@@ -251,7 +251,7 @@ test('AC: a state newer than this app reads as words with its code, never blank 
     'Status not known: On review',
     'Paid to your company',
   ]);
-  await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  await expect(page.getByTestId('payout-amount').first()).toHaveText('$82.00');
   await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
   await checkAccessibility();
 });

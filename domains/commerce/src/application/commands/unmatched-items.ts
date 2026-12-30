@@ -103,7 +103,9 @@ export interface ResolveUnmatchedItemData {
  * It also closes the item of a company's onboarding request that has ended, or that the provider never
  * took, which then ends too (G-COM-002-11 (b)): that item
  * names no payment either, and while it is open the company cannot be onboarded again. Here the company
- * is known, so its own members are refused.
+ * is known, so its own members are refused. The same holds for the item about a company's account at the
+ * provider (G-COM-002-7): closing it changes no answer of the provider, and the next payment or payout it
+ * stops opens one again.
  */
 export async function resolveUnmatchedItemCommand(
   runtime: CommerceRuntime & { readonly onboardingIntents: PayeeOnboardingIntentRepository },
@@ -125,11 +127,10 @@ export async function resolveUnmatchedItemCommand(
         ? undefined
         : await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
     const unmatched = item.paymentId === null && item.payoutId === null && UNMATCHED.has(item.kind);
-    if (!unmatched && onboarding === undefined) throw refused('NOT_UNMATCHED');
-    if (
-      onboarding !== undefined &&
-      (await organizationsOf(runtime, actor.userId)).includes(onboarding.payeeOrganizationId)
-    ) {
+    const company =
+      onboarding?.payeeOrganizationId ?? (await runtime.payeeStatuses.payeeOfItem(tx, item.id));
+    if (!unmatched && company === undefined) throw refused('NOT_UNMATCHED');
+    if (company !== undefined && (await organizationsOf(runtime, actor.userId)).includes(company)) {
       throw notParticipant();
     }
     requireExpectedVersion(item.version, input.expectedVersion);

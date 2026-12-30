@@ -15,6 +15,7 @@ import {
   type StaleReason,
   UNFINISHED_JOB_WORDS,
   UNKNOWN_STATUS_WORDS,
+  moneyInWords,
   payoutsCsv,
   payoutsDisplay,
   payoutsFileName,
@@ -106,7 +107,7 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
                 </span>
               </td>
               <td role="cell" className="amount" data-testid="payout-amount">
-                {row.amount} {row.currency}
+                {moneyInWords(row.amount, row.currency)}
               </td>
               <td role="cell" data-label="Recorded">
                 <time dateTime={row.recordedAt}>{row.recordedText}</time>
@@ -182,7 +183,9 @@ export function UnfinishedJobs({ report }: { readonly report: PayoutReport }) {
             <span className="row-text">
               <span className="row-title">
                 {UNFINISHED_JOB_WORDS[job.outcome]}
-                {job.amount === undefined ? '' : `: ${job.amount} ${job.currency ?? ''}`}
+                {job.amount === undefined || job.currency === undefined
+                  ? ''
+                  : `: ${moneyInWords(job.amount, job.currency)}`}
               </span>
               {job.givenBack === undefined ? null : (
                 <span data-testid="given-back">Given back to the homeowner: {job.givenBack}</span>

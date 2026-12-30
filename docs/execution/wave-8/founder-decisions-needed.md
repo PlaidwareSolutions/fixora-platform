@@ -415,6 +415,16 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A once the host is behind Access, with B or C if the live proof shows a need. No rate value is proposed here: a value is the owner's or set from evidence.
 - **Placeholder until decided (fails closed).** A: no limit beyond Access and the provider's; R-1 stands until the host is behind Access.
 
+### G-SEC-005-10 Access stops the certificate check of a staff host (owner; raised by the Staging run of 2026-12-29)
+
+- **Status: OPEN.** Met on Staging on 2026-12-29 and passed by hand. It is expected again at every renewal, first from about 2027-02-27.
+- **Question.** May the Access application leave one path public, `/.well-known/acme-challenge/*`, on the staff hosts, so that Railway can renew their certificates by itself?
+- **Why.** With the proxy on, Access answers the certificate authority's check and Railway's certificate fails. ADR-0015 allows named staff only, so an open path is the owner's to approve.
+- **Blocks.** Nothing today.
+- **Options.** (A) A public path override for that path only, tested on one Staging host first. (B) A dated manual step at each renewal: proxy off, retry, proxy on, gate checked again. Comparison, steps and test: `docs/runbooks/staff-edge-access.md`, "The certificate of a staff host".
+- **Engineering recommendation.** A, if the test proves it; B if it does not.
+- **Placeholder until decided (fails closed).** B: no path is open.
+
 ### G-MGMT-001-1 No permission key means "may use Management" (engineering gap; raised by the FIX-MGMT-001 plan, 2026-11-28; OD-W8-03, OD-0012-3)
 
 - **Question.** The Management gate admits a person whose effective permissions hold an entry key (ADR-0012 R19: navigation from permissions, never role names). No Management key exists. Should one be seeded?
@@ -1028,14 +1038,16 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 ### G-OPS-006-4 An owning domain's own-company rule sees the executor only (lead; raised by the FIX-OPS-006 review, finding 3)
 
-- **Gap.** Supply refuses a credential decision by a person of the credential's own company, and Fulfillment an assign to the caller's own technician row. A manual action sends the executor as the actor, so the rule holds for the executor (tested). The proposer and the authorizer are not checked: a person the rule bars may propose and authorize, and a colleague who holds the owning key executes.
+- **Closed for the two dispatch actions (2026-12-29, G-FUL-002-2 and G-FUL-002-3).** Fulfillment is told who proposed and who authorized an assign or a takeover, and asks its rule about them too. What follows still holds for the credential decisions.
+- **Gap.** Supply refuses a credential decision by a person of the credential's own company. A manual action sends the executor as the actor, so the rule holds for the executor (tested). The proposer and the authorizer are not checked: a person the rule bars may propose and authorize, and a colleague who holds the owning key executes.
 - **Why it is bounded.** The executor holds the kind's owning key, confirms the full target and the recorded input, and is the accountable actor in the owning domain's audit; the action's own audit names the proposer and the authorizer.
 - **What would close it.** A read port per owning domain that answers whether a person may decide on the record, asked at authorization for the proposer and the authorizer.
 - **Placeholder (as built).** The executor only.
 
-### G-OPS-006-5 An assign is likelier than the earlier kinds to stay `EXECUTING` (lead; raised by the same review, finding 5)
+### G-OPS-006-5 An assign or a takeover is likelier than the other kinds to stay `EXECUTING` (lead; raised by the same review, finding 5; extended 2026-12-29)
 
 - **Gap.** Fulfillment's assign reads Supply and the policy source, and each can answer "unavailable" (retryable). The port reads that as an unknown answer and the action stays `EXECUTING` with nothing committed; no command reconciles it (G-OPS-003-3), and the screen does not offer the kind again on that case meanwhile.
+- **The takeover too (G-FUL-002-3).** It now reads who has a tie to the job. A fact that cannot be read is the same retryable answer, so the action stays `EXECUTING` with nothing committed. And reads that are slow but succeed can take longer than the port's time limit (10 seconds): the action then stays `EXECUTING` although the owning command may still commit. Whoever settles such an action looks at the request first.
 - **Placeholder (as built).** As every unknown answer: the action stays `EXECUTING` for a person. The direct assign on the dispatch workbench remains available.
 
 ## 27. Raised at planning: FIX-OPSW-013 (SLA-at-risk visibility)
