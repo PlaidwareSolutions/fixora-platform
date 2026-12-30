@@ -129,6 +129,7 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
         paymentId: payment.id,
         expectedVersion: payment.version,
         paymentMethodReference: 'pm_test_1',
+        scopeVersionId: job.scopeVersionId,
       }),
     );
     return {
