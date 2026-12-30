@@ -39,7 +39,7 @@ import {
 import { newHoldItem } from '../../lib/payments/new-hold';
 import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
-  isRefundJudgedBy,
+  isRefundJudged,
   isWithBank,
   refundInWords,
   refundItemText,
@@ -63,7 +63,7 @@ import {
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
-import type { PaymentContext } from './payment-forms';
+import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 import { ReadActions } from './read-actions';
 import { RefundActions } from './refund-actions';
@@ -359,7 +359,6 @@ export function PaymentBody({
       ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
-  const judged = isRefundJudgedBy(payment, userId);
   return (
     <Bench facts={<Money payment={payment} />}>
       <section className="card" aria-labelledby="items-title" data-section="items">
@@ -424,6 +423,13 @@ export function PaymentBody({
             offer={toRead}
           />
         ) : null}
+        {isRefundJudged(payment) && holds('refund') ? (
+          <NeedsAnotherPerson
+            who="Whoever confirmed that an earlier refund of this payment paid nothing"
+            act="send the next one"
+            more="The colleague who asked the provider about it can do it."
+          />
+        ) : null}
         {refunds.map(({ refund, offer }) => (
           <RefundActions
             key={`${refund.id}:${String(payment.version)}`}
@@ -432,7 +438,6 @@ export function PaymentBody({
             refund={refund}
             offer={offer}
             mayRefund={holds('refundAgain')}
-            judged={judged}
             mayReconcile={holds('ask')}
           />
         ))}
@@ -496,17 +501,9 @@ export function PaymentBody({
             held={held}
           />
         ) : null}
-        {judged && holds('refund') ? (
-          <p data-testid="refund-judged-by-you">
-            Another staff member must ask for the next refund of this payment. You confirmed that an
-            earlier one paid nothing, and whoever confirms that does not also send the money. The
-            colleague who asked the provider about it can do it. Give them the address of this page.
-          </p>
-        ) : null}
         {held === undefined &&
         asker !== undefined &&
         moneyAction === 'refund' &&
-        !judged &&
         holds('refund') ? (
           <RefundForm key={payment.version} context={context} payment={payment} asker={asker} />
         ) : null}
