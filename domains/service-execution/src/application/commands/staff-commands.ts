@@ -59,7 +59,6 @@ import {
   requestInvalid,
   requestParties,
   requireExpectedVersion,
-  requireIndependentOf,
   requireLiveAssignment,
   result,
   unchanged,
@@ -240,23 +239,24 @@ interface StaffContext {
   readonly now: Date;
 }
 
+/**
+ * What every command here asks first: the person is independent of the job (`requireIndependentOfJob`;
+ * G-W5-09-1), before anything is written. Whoever cannot be shown to be is refused like a stranger, and
+ * another staff member records it; an unreadable fact is the retryable port error.
+ */
 async function asStaff(
   runtime: ServiceRuntime,
   tx: Transaction,
-  input: StaffWorkOrderInput,
+  input: StaffWorkOrderInput & { readonly alsoDecidedBy?: readonly string[] },
   name: string,
   work: (context: StaffContext) => Promise<CommandResult<WorkOrderCommandData>>,
-  /** FIX-SVC-005 F-1: at least, the person is never the work order's own technician. */
-  independence: (actor: UserActor, workOrder: WorkOrder) => Promise<unknown> = (actor, workOrder) =>
-    requireIndependentOf(runtime, actor.userId, workOrder),
 ): Promise<CommandResult<WorkOrderCommandData>> {
   const actor = userActor(input.actor, name);
   const id = readId(input.workOrderId, 'work_order_id');
   return observed(runtime, name, id, async () => {
     const workOrder = await runtime.workOrders.loadWorkOrder(tx, id);
     if (workOrder === undefined) throw new AppError(SERVICE_WORK_ORDER_NOT_FOUND);
-    // read before any write
-    await independence(actor, workOrder);
+    await requireIndependentOfJob(runtime, actor, workOrder, input.alsoDecidedBy);
     if (!(await claimOperation(runtime, tx, { type: 'WorkOrder', id }, input.operationId, name))) {
       return unchanged(workOrder);
     }
@@ -283,8 +283,9 @@ export interface CustomerSignoffInput extends StaffWorkOrderInput {
  * D-11): `COMPLETED -> CUSTOMER_REVIEW` first (the FIX-SVC-003 hand-off m1; nothing else opens the
  * review in the alpha), then the sign-off of the technician completion, signed by the request's
  * creator (read through Fulfillment) at the instant the homeowner instructed, recorded by the
- * person, who may never be the signer. The person's reference for the instruction is required and
- * becomes the audit row's reason (review M5).
+ * person, who may never be the signer and has no tie to the job: a payout rule may wait for this
+ * fact. The person's reference for the instruction is required and becomes the audit row's reason
+ * (review M5).
  */
 export const recordCustomerSignoffCommand = (
   runtime: ServiceRuntime,
@@ -476,8 +477,8 @@ export const confirmRejectionPathCommand = (
   runtime: ServiceRuntime,
   tx: Transaction,
   input: ConfirmRejectionPathInput,
-): Promise<CommandResult<WorkOrderCommandData>> => {
-  const confirm = async (c: StaffContext): Promise<CommandResult<WorkOrderCommandData>> => {
+): Promise<CommandResult<WorkOrderCommandData>> =>
+  asStaff(runtime, tx, input, 'ConfirmRejectionPath', async (c) => {
     if (c.workOrder.state !== 'CUSTOMER_REJECTED') {
       throw new AppError(SERVICE_INVALID_STATE_TRANSITION, {
         details: {
@@ -527,8 +528,4 @@ export const confirmRejectionPathCommand = (
     return result('changed', after, {
       rejection_path: toRejectionPathChoiceDto(confirmed.choice),
     });
-  };
-  return asStaff(runtime, tx, input, 'ConfirmRejectionPath', confirm, (actor, workOrder) =>
-    requireIndependentOfJob(runtime, actor, workOrder, input.alsoDecidedBy),
-  );
-};
+  });

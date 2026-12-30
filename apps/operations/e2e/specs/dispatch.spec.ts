@@ -659,6 +659,63 @@ test('on a phone a refused assignment is on the screen, and goes when another re
   noViolations(ds);
 });
 
+test('the next page of technicians comes late: whoever went on to the reference field stays in it', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  ds.areaTechnicians = Array.from({ length: 21 }, (_, i) => works(i + 1));
+  await enter(page, ds, workbench(1));
+  const assign = panel(page, 'assign');
+  await assign.getByRole('button', { name: 'Show technicians for this job' }).click();
+  const rows = assign.locator('[data-technician]');
+  await expect(rows).toHaveCount(20);
+  const late = Promise.withResolvers<undefined>();
+  await page.route(/\/technicians\?/, async (route) => {
+    await late.promise;
+    await route.fallback();
+  });
+  await assign.getByRole('button', { name: 'Show more technicians' }).click();
+  const reference = assign.getByLabel('Technician reference');
+  await reference.focus();
+  await page.keyboard.type('10');
+  late.resolve(undefined);
+  await expect(rows).toHaveCount(21);
+  await page.keyboard.type('20');
+  await expect(reference).toHaveValue('1020');
+  await expect(reference).toBeFocused();
+  noViolations(ds);
+});
+
+test('a field taken up the moment an answer is shown keeps the focus', async ({ page }) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  ds.areaTechnicians = [works(1)];
+  await enter(page, ds, workbench(1));
+  // the quickest person there can be: in a field at once when the answer is on the page. The field is the
+  // test's own, because those of the form go away with the assignment
+  await page.evaluate(() => {
+    const field = document.createElement('input');
+    field.id = 'taken-up';
+    field.setAttribute('aria-label', 'Taken up');
+    document.body.append(field);
+    new MutationObserver((_, observer) => {
+      if (document.querySelector('[role="group"] > [data-testid="done"]') === null) return;
+      observer.disconnect();
+      field.focus();
+      field.dataset.taken = 'yes';
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  const assign = panel(page, 'assign');
+  await assign.getByLabel('Technician reference').fill(technicianId(1));
+  await confirm(page, 'assign');
+  await decided(page, 'was assigned');
+  await expect(page.locator('#taken-up')).toHaveAttribute('data-taken', 'yes');
+  await expect(page.getByTestId('request-state')).toHaveText('Assigned');
+  await expect(page.locator('#taken-up')).toBeFocused();
+  noViolations(ds);
+});
+
 test('the technician list for a request somebody else dealt with: it is read again and nobody is shown', async ({
   page,
 }) => {

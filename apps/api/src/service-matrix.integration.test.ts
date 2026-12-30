@@ -1787,6 +1787,40 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       }
     });
 
+    test("G-W5-09-1, over the real facades: a staff member of the technician's company or of the home does not record the homeowner's sign-off; another one gets the answer of the work order", async () => {
+      const s = await seed('IN_PROGRESS');
+      const [office, relative] = [await world.staffUser(), await world.staffUser()];
+      await sql(
+        'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2)',
+        [companyA.id, office.userId],
+      );
+      await sql(
+        'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+        [ownerHousehold, relative.userId, 'member'],
+      );
+      const signoff = (principal: Parameters<typeof closeOver>[1]) =>
+        post(
+          'recordCustomerSignoff',
+          `/manage/work-orders/${s.workOrderId}/customer-signoff`,
+          principal,
+          {
+            expected_version: s.version,
+            instruction_reference: 'By phone.',
+            instruction_received_at: new Date().toISOString(),
+          },
+        );
+      const before = await fingerprint(s);
+      for (const tied of [office, relative]) {
+        expect(answer(await signoff(tied.principal))).toBe(await forbiddenAnswer());
+      }
+      expect(await fingerprint(s)).toBe(before);
+      const independent = await signoff(person('staff').principal);
+      expect([independent.status, independent.code]).toEqual([
+        409,
+        'SERVICE_INVALID_STATE_TRANSITION',
+      ]);
+    });
+
     test('a live assignment with no work order (the Wave 4 backfill, FIX-SVC-002 D-4): the person creates it through the staff route, once', async () => {
       const s = await seed('ASSIGNMENT');
       const first = await post(
