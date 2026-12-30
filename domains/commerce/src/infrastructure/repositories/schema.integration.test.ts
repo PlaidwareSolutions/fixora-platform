@@ -444,7 +444,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-37: a refund's record that two people took back (0184), CONFIDENTIAL
     // OD-COM-002-06: who set up a company's account (0185), CONFIDENTIAL
     // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
-    expect(comments).toHaveLength(47);
+    expect(comments).toHaveLength(48);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
