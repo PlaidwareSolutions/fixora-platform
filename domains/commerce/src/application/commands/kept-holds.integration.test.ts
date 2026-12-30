@@ -642,6 +642,35 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ]);
     });
 
+    test('FIX-COM-005 box 4: a refund of that charge was paid before the company was: its pay waits for a rule, and staff have one item', async () => {
+      const of = await kept();
+      await propose(of, 4_000n);
+      const asked = followUpOf(await confirm(of));
+      const reference = `ch_${randomUUID().slice(0, 12)}`;
+      fake.scripts.capture.script(answer('SUCCEEDED', reference, usd(4_000n)));
+      expect(await app.providerCalls.advance(asked)).toMatchObject({ kind: 'APPLIED' });
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: reference,
+          amount: usd(4_000n),
+          occurredAt: AT,
+          processingFee: usd(3n),
+        }),
+      );
+      await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 86_400_000) });
+      const told = async () => {
+        await app.jobs.tellOfUndecidedPay();
+        return itemsOf(of.paymentId);
+      };
+      expect(await told()).toEqual([]);
+      await refund(of.paymentId, 500n);
+      expect(await told()).toEqual(['PAY_WAITS_REFUND_PAID']);
+      expect(await told()).toEqual(['PAY_WAITS_REFUND_PAID']);
+    });
+
     test('staff ended the visit after the start and sent somebody else: the hold of the first job is decided the same way', async () => {
       // the work order is not cancelled yet: the job was only taken back from the company
       const of = await held();

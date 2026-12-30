@@ -5,7 +5,11 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { createMemorySink, runWithContext } from '@fixora/platform-observability';
-import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import {
   type PaymentDisputeStage,
   readPaymentWebhook,
@@ -1996,6 +2000,44 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           expect(await app.providerCalls.advance(followUpOf(await second()))).toMatchObject({
             kind: 'APPLIED',
           });
+        });
+
+        test('another refund whose answer was lost turns out as paid: it waits for a second person on an item of its own', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          await refund(paymentId, 500n);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          const asked = followUpOf(await askRefund(paymentId, 600n));
+          fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+          await app.providerCalls.advance(asked);
+          fake.scripts.getPaymentStatus.script(
+            succeed({
+              found: true as const,
+              subject: 'REFUND' as const,
+              status: 'SUCCEEDED' as const,
+              providerReference: `re_${randomUUID().slice(0, 12)}`,
+              amount: usd(600n),
+              occurredAt: AT,
+            }),
+          );
+          const { version } = await app.queries.getPaymentAsStaff(paymentId);
+          const read = await inTx((tx) =>
+            app.commands.reconcilePayment(tx, {
+              actor: person(STAFF),
+              paymentId,
+              operationId: asked.operationId,
+              action: 'READ',
+              reason: 'was it paid',
+              expectedVersion: version,
+            }),
+          );
+          await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+          const { intents } = await app.queries.getPaymentAsStaff(paymentId);
+          const [told_] = await told(paymentId);
+          expect(told_?.status).toBe('OPEN');
+          const own = intents.find((i) => i.operation_id === asked.operationId);
+          expect(own?.reconciliation_item_id).toEqual(expect.any(String));
+          expect(own?.reconciliation_item_id).not.toBe(told_?.id);
         });
 
         test('the bank decided for the homeowner: told once the items of the dispute are closed', async () => {
