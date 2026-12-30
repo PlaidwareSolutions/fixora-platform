@@ -1307,6 +1307,18 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 15.** `payment.refund.take-back` names both people, the reason, the read and the time of the record that was taken back.
 - **Section 16.** `commerce.refund_take_backs` (migration `0184`): which read, who asked, who confirmed. The database lets a refund leave `COMPLETED` only with such a row, and refuses the same person twice. Rows are never changed.
 
+# Amendment 2026-12-29: a refund given back another way than to the card (G-COM-005-40; sections 7, 8, 15 and 16)
+
+**Status: in force for test money only; which way is allowed is an owner's rule that is still open, before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, RO-1 to RO-11. No state, arrow, event type or permission is new.
+
+- **Section 7: `ProposeRefundOutside`** (Mutation; `payment.refund`, the refund policy, two factors within 15 minutes): the provider did not pay a refund out, and staff gave the money back another way. One staff member writes down the day, the amount, a reference and a reason. Fixora sends nothing and asks no provider, and the record counts for nothing yet.
+- **Section 7: `ConfirmRefundOutside`** (the same rights): another staff member confirms exactly the newest record. From then on so much less is owed for that refund and can still be refunded, and the company's payout is held as for any refund. The refund stays `REQUESTED` and the payment keeps its state. No event is published. Once nothing is left to give back, the refund's open item is closed.
+- **Refused**, at both steps: a refund that is not owed (`REFUND_NOT_OWED`) or was never sent (`REFUND_NEVER_SENT`), more than is left of it (`MORE_THAN_OWED`), more than the charge together with every other refund, a record that is not the newest or was confirmed (`OUTSIDE_RECORD_REPLACED`), the same person twice (`SECOND_PERSON_NEEDED`), and everything `RefundPayment` refuses. Whoever may not ask for the refund again (OD-COM-002-05) may not write one down.
+- **A report that it was paid after all** records nothing by itself. It opens an item for a person, as for every refund that did not go through.
+- **Section 8.** The payer reads `given_back_outside` (amount and day) and what is still owed. Staff also read `outside_records` with the reference, both people, and whether a record waits, counts or was replaced.
+- **Section 15.** `payment.refund.outside.propose` and `payment.refund.outside.confirm` name the refund, the record, the person and the reason; the confirmation names both people. The reference is in neither.
+- **Section 16.** `commerce.refund_outside_records` and `commerce.refund_outside_confirmations` (migration `_commerce-refund-outside-records.sql`). The database refuses the same person twice, a second confirmation of a record, more than the refund, and a confirmation for a refund that is recorded as paid. Rows are never changed or deleted.
+
 # Amendment 2026-12-29: whoever sets up a company's account does not pay it, and whoever confirms a refund took nothing does not repeat it (OD-COM-002-06, OD-COM-002-05; sections 7, 8 and 16)
 
 **Status: in force for test money only; the final rule is the owner's, before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event type or permission is new.

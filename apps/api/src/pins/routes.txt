@@ -62,6 +62,7 @@ confirmMediaUpload
 confirmOnboardingStep
 confirmPaymentReadiness
 confirmRecentSignIn
+confirmRefundOutside
 confirmRejectionPath
 confirmScope
 confirmScopeV2
@@ -317,6 +318,7 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeKeptHoldCharge
 proposeOpsManualAction
+proposeRefundOutside
 proposeRoleChange
 readEquipmentLabel
 readEquipmentLabelAsTechnician

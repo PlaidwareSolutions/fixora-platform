@@ -1611,7 +1611,7 @@ Area: refunds and charges, the checks at the provider that people confirm. Wheth
 
 ### G-COM-005-40 A refund that the provider cannot return to the card (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
-Area: refunds, one that the provider does not pay out in the end. The amount stays owed and visible, and an item stays open. **Remedy:** two different people record that it was given back outside the card provider, with the date, the amount and a reference. Fixora moves no money by it, never records more than is owed, and opens an item if the provider reports the refund as paid after all. **Question for an owner:** which way is allowed (for example a bank transfer or a check), and who does it. **Deadline:** before live keys. Owner: the lead; the rule is the owner's.
+Area: refunds, one that the provider does not pay out in the end. The amount stays owed and visible, and an item stays open. **Remedy:** two different people record that it was given back outside the card provider, with the date, the amount and a reference. Fixora moves no money by it, never records more than is owed, and opens an item if the provider reports the refund as paid after all. **Built 2026-12-29 for test money only** (`docs/implementation/FIX-COM-005-plan.md`, RO-1 to RO-11). The page names no way of paying back. **Still open, a question for an owner:** which way is allowed (for example a bank transfer or a check), and who does it. **Deadline:** before live keys. Owner: the lead; the rule is the owner's.
 
 ### G-COM-005-41 Fixora's fee stays returned when a refund fails later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 

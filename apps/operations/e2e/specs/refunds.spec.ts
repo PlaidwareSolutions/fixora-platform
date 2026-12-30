@@ -387,6 +387,115 @@ test('another refund gave back a part: the page says how much is left, and all o
   expect(posts(ps)).toEqual([]);
 });
 
+/** The refund the provider did not pay out, with a record that a colleague wrote down, or without one. */
+function owedRefund(written?: { readonly cents: number; readonly by: string }): PaymentStub {
+  const ps = refunded('UNKNOWN');
+  const payment = ps.payments[0];
+  if (payment === undefined) throw new Error('the stub has one payment');
+  payment.refunds = payment.refunds.map((r) => ({
+    ...r,
+    not_paid: 'OWED',
+    ...(written === undefined
+      ? {}
+      : {
+          outside_records: [
+            {
+              id: operationId(93),
+              standing: 'WAITING',
+              amount: usd(written.cents),
+              given_back_on: '2026-12-22',
+              reference: 'BOOK-17',
+              proposed_by_user_id: written.by,
+              proposed_at: AT,
+              confirmed_by_user_id: null,
+              confirmed_at: null,
+            },
+          ],
+        }),
+  }));
+  return ps;
+}
+
+test('money given back another way is written down by one person, who cannot confirm it', async ({
+  page,
+}) => {
+  const ps = owedRefund();
+  await open(page, ps);
+  const form = panel(page, 'given-back');
+  const review = form.getByRole('button', { name: 'Review and confirm' });
+  await form.getByLabel('Amount the customer got (USD)').fill('60.00');
+  await expect(form).toContainText('Write $50.00 or less');
+  await form.getByLabel('Amount the customer got (USD)').fill('50.00');
+  await form.getByLabel('Day the customer got it').fill('2026-12-22');
+  await form.getByLabel('Reference of that payment').fill('BOOK-17');
+  await expect(review).toBeDisabled();
+  await form.getByLabel('Reason (required)').fill(REASON);
+  await review.click();
+  const statement = page.getByTestId(`refund-given-back-${REFUND}-statement`);
+  await expect(statement).toContainText('the customer got $50.00 on 2026-12-22');
+  await expect(statement).toContainText('This moves no money');
+  await axe(page);
+  expect(posts(ps)).toEqual([]);
+  await confirm(page, 'given-back');
+  await expect(page.getByTestId('done')).toContainText('another staff member must confirm it');
+  await expect(page.getByTestId(`refund-given-back-waiting-${REFUND}`)).toContainText('BOOK-17');
+  await expect(page.getByTestId(`refund-given-back-second-person-${REFUND}`)).toBeVisible();
+  await expect(panel(page, 'given-back-confirm')).toHaveCount(0);
+  // nothing counts yet
+  await expect(page.getByTestId('refunds')).toContainText('the customer still has to get it');
+  await axe(page);
+  expect(posts(ps)).toEqual([
+    [
+      `${REFUND_PATH}/outside-records`,
+      {
+        expected_version: 6,
+        amount: usd(5000),
+        given_back_on: '2026-12-22',
+        reference: 'BOOK-17',
+        reason: REASON,
+      },
+    ],
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+for (const { cents, left } of [
+  { cents: 5000, left: undefined },
+  { cents: 2000, left: '$30.00' },
+]) {
+  test(`a colleague confirms that $${String(cents / 100)} was given back another way`, async ({
+    page,
+  }) => {
+    const ps = owedRefund({ cents, by: OTHER_STAFF_ID });
+    await open(page, ps);
+    await expect(page.getByTestId(`refund-given-back-second-person-${REFUND}`)).toHaveCount(0);
+    const statement = await review(page, 'given-back-confirm');
+    await expect(statement).toContainText('reference BOOK-17');
+    await expect(statement).toContainText('It cannot be undone');
+    await axe(page);
+    await confirm(page, 'given-back-confirm');
+    await expect(page.getByTestId('done')).toContainText('back another way');
+    const list = page.getByTestId('refunds');
+    await expect(list).toContainText('Given back another way than to the card: ');
+    await expect(panel(page, 'given-back-confirm')).toHaveCount(0);
+    if (left === undefined) {
+      await expect(list).toContainText('the money was given back since');
+      await expect(panel(page, 'given-back')).toHaveCount(0);
+    } else {
+      await expect(list).toContainText(`the customer still has to get ${left}`);
+      await expect(panel(page, 'given-back')).toContainText(`At most ${left}`);
+    }
+    await axe(page);
+    expect(posts(ps)).toEqual([
+      [
+        `${REFUND_PATH}/outside-records/${operationId(93)}/confirm`,
+        { expected_version: 6, reason: REASON },
+      ],
+    ]);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
 test('a refund the provider shows as paid: checked, then confirmed by naming exactly that read', async ({
   page,
 }) => {

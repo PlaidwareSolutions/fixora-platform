@@ -759,6 +759,32 @@ describe('FIX-COM-005 the Commerce authorization matrix (41 routes x 16 actor ki
       // never a member of the payee company, as a confirmation: staffPayeeMember is denied
       allow: { who: ['staff'], status: 404, code: 'COMMERCE_REFUND_NOT_FOUND' },
     },
+    // G-COM-005-40: two staff members record that a refund was given back another way
+    ...(
+      [
+        [
+          'proposeRefundOutside',
+          '',
+          {
+            amount: { amount_minor: 100, currency: 'USD' },
+            given_back_on: '2026-01-02',
+            reference: 'matrix reference',
+          },
+        ],
+        ['confirmRefundOutside', `/${randomUUID()}/confirm`, {}],
+      ] as const
+    ).map(([operationId, step, fields]): Row => ({
+      operationId,
+      permission: 'payment.refund',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/refunds/${randomUUID()}/outside-records${step}`,
+      body: (s) => ({ ...versioned(s), ...fields, reason: 'matrix refund given back otherwise' }),
+      // never a member of the payee company, as a confirmation: staffPayeeMember is denied
+      allow: { who: ['staff'], status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
+    })),
     // FIX-COM-005 box 4: the staff decisions about a kept hold. The job of this payment did not end, so
     // no hold is kept; a member of the payee company is refused before that
     {

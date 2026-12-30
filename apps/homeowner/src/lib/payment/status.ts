@@ -295,6 +295,7 @@ export function undecidedObject(payment: PaymentView): string {
   const back = howMuchBack(capture.amount, [
     ...(bankReturn?.amount ? [bankReturn.amount] : []),
     ...refunds.filter((refund) => refund.completed).map((refund) => refund.amount),
+    ...refunds.flatMap((refund) => refund.otherWay.map(({ amount }) => amount)),
   ]);
   return {
     nothing: UNFINISHED_COPY.undecidedObject,

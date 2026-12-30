@@ -269,6 +269,59 @@ describe('the buttons on the page', () => {
     expect(markup).toContain('the customer still has to get $30.00: ask for a new refund');
   });
 
+  it('money given back another way: whoever wrote it down is told that a colleague confirms it', () => {
+    const FORM = `refund-given-back-${REFUND_ID}`;
+    const CONFIRM = `refund-given-back-confirm-${REFUND_ID}`;
+    const owed = (by?: string, permissions?: readonly string[], held = false) =>
+      page(
+        {
+          ...closed('UNKNOWN'),
+          refunds: [
+            refund({
+              not_paid: 'OWED',
+              ...(by === undefined
+                ? {}
+                : {
+                    outside_records: [
+                      {
+                        id: READ_ID,
+                        standing: 'WAITING',
+                        amount: usd(2000),
+                        given_back_on: '2026-12-22',
+                        reference: 'BOOK-17',
+                        proposed_by_user_id: by,
+                        proposed_at: '2026-12-22T09:30:00.000Z',
+                        confirmed_by_user_id: null,
+                        confirmed_at: null,
+                      },
+                    ],
+                  }),
+            }),
+          ],
+        },
+        permissions,
+        held,
+      );
+    expect(actions(owed())).toEqual([`refund-check-${REFUND_ID}`, FORM]);
+    expect(owed()).toContain('At most $50.00');
+    const mine = owed(PERSON_ID);
+    expect(actions(mine)).not.toContain(CONFIRM);
+    expect(mine).toContain('another staff member must confirm it');
+    const theirs = owed(READ_ID);
+    expect(actions(theirs)).toEqual([`refund-check-${REFUND_ID}`, CONFIRM, FORM]);
+    expect(theirs).toContain('BOOK-17');
+    expect(theirs).toContain('Confirm that the customer got $20.00 another way');
+    // only for whoever may refund, and never beside a refund that is still unanswered
+    expect(owed(READ_ID, ['payment.reconcile'])).not.toContain('refund-given-back');
+    expect(owed(READ_ID, BOTH, true)).not.toContain('refund-given-back');
+    // whoever confirmed that it paid nothing may confirm the record, and may not write one down
+    const judged = page({
+      ...closed('UNKNOWN', { not_taken_by_user_id: PERSON_ID }),
+      refunds: [refund({ not_paid: 'OWED' })],
+    });
+    expect(judged).not.toContain('refund-given-back');
+  });
+
   it('the item of another refund, which only waits, does not say that money is owed', () => {
     const about = (refundId: string | null) =>
       page({
@@ -296,7 +349,12 @@ describe('the buttons on the page', () => {
         state: 'CAPTURED',
         refunds,
       });
-    const again = [`refund-check-${REFUND_ID}`, `refund-send-again-${REFUND_ID}`, 'payment-refund'];
+    const again = [
+      `refund-check-${REFUND_ID}`,
+      `refund-send-again-${REFUND_ID}`,
+      `refund-given-back-${REFUND_ID}`,
+      'payment-refund',
+    ];
     expect(ended(PERSON_ID)).toContain(NOTE);
     expect(actions(ended(PERSON_ID))).toEqual([`refund-check-${REFUND_ID}`]);
     expect(ended(OTHER_REFUND)).not.toContain(NOTE);

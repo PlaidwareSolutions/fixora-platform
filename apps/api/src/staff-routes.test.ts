@@ -239,6 +239,9 @@ const POWER_ACTIONS = [
   'withdrawKeptHoldCharge',
   // G-COM-005-13: a refund that was never sent withdrawn, as refundPayment
   'withdrawUnsentRefund',
+  // G-COM-005-40: two staff members record a refund that was given back another way, as refundPayment
+  'proposeRefundOutside',
+  'confirmRefundOutside',
 ];
 
 /**

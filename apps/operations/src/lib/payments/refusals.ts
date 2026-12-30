@@ -341,12 +341,32 @@ const BY_DETAIL: Readonly<
       REFUND_COVERED: entry(
         'refetch',
         'Another refund stands in for this one',
-        `Another refund on this page gave the money back, or a newer one counts in its place. So this one is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
+        `The money was already given back, or a newer refund counts in its place. So this one is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
       ),
       REFUND_PARTLY_COVERED: entry(
         'refetch',
-        'Another refund already gave back a part of this money',
+        'A part of this money was already given back',
         `Sending all of it again would give the customer too much. Ask for a new refund of what is left: the page says how much. ${NOTHING}`,
+      ),
+      REFUND_NOT_OWED: entry(
+        'refetch',
+        'Nothing is owed for this refund now',
+        `The money was given back since, or a staff member closed this refund. Look at the refunds on this page. ${NOTHING}`,
+      ),
+      MORE_THAN_OWED: entry(
+        'refetch',
+        'That is more than the customer still has to get',
+        `The page says how much is left for this refund. Write down no more than that. ${NOTHING} What you typed is kept.`,
+      ),
+      REFUND_NEVER_SENT: entry(
+        'refetch',
+        'This refund was never sent to the provider',
+        `So the customer can still get the money on the card: withdraw this refund on this page, then ask for a new one. ${NOTHING}`,
+      ),
+      OUTSIDE_RECORD_REPLACED: entry(
+        'refetch',
+        'This record is not waiting any more',
+        `It was confirmed already, or a newer one was written in its place. ${READ_AGAIN} ${NOTHING}`,
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',

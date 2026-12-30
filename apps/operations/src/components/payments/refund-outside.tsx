@@ -1,0 +1,231 @@
+'use client';
+
+import type { StaffPaymentResponse } from '@fixora/api-client';
+
+import { amountText, formatAmount, isWithin, readTypedAmount } from '../../lib/payments/money';
+import {
+  confirmRefundOutside,
+  paymentScope,
+  proposeRefundOutside,
+  reasonToSend,
+} from '../../lib/payments/payment-api';
+import {
+  type OutsideOffer,
+  type OutsideRecord,
+  type Refund,
+  isDayGivenBack,
+} from '../../lib/payments/refund-offer';
+import { useDraft } from '../../lib/review/use-draft';
+import { useShell } from '../../lib/shell-context';
+import { useNow } from '../../lib/use-now';
+import { CheckedField } from '../checked-field';
+import { shortRef, when } from '../review/labels';
+import {
+  MOVES_NO_MONEY,
+  NEEDS_SIGN_IN,
+  NOT_FOR_PARTIES,
+  PaymentCommand,
+  type PaymentContext,
+  ReasonField,
+  useReason,
+} from './payment-forms';
+
+/**
+ * Money of a refund that the card provider did not pay out, given back another way (G-COM-005-40): one staff
+ * member writes it down, another one confirms exactly that record. Fixora moves no money by either step.
+ */
+
+interface OutsideProps {
+  readonly context: PaymentContext;
+  readonly payment: StaffPaymentResponse;
+  readonly refund: Refund;
+}
+
+/** The longest reference the server takes. */
+const REFERENCE_MAX_LENGTH = 100;
+
+function ProposeForm({
+  context,
+  payment,
+  refund,
+  offer: { owed, waiting },
+}: OutsideProps & { readonly offer: OutsideOffer }) {
+  const id = `refund-given-back-${refund.id}`;
+  const scope = `${paymentScope(payment.id)}:${id}`;
+  const [now] = useNow();
+  const reason = useReason(scope);
+  const [typed, setTyped] = useDraft(`${scope}:amount`);
+  const [day, setDay] = useDraft(`${scope}:day`);
+  const [reference, setReference] = useDraft(`${scope}:reference`);
+  const amount = readTypedAmount(typed, payment.currency);
+  const fits = amount !== undefined && isWithin(amount, owed);
+  const isDay = isDayGivenBack(day, refund, now);
+  const sentReference = reasonToSend(reference);
+  const isReference = sentReference !== '' && sentReference.length <= REFERENCE_MAX_LENGTH;
+  const shown = amount === undefined ? 'nothing' : formatAmount(amount);
+  const left = amountText(owed);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="propose_refund_given_back"
+      title={
+        waiting === undefined
+          ? `Write down that Fixora gave the money back another way: refund of ${amountText(refund.amount)}`
+          : `Write it down again: refund of ${amountText(refund.amount)}`
+      }
+      statement={`Use this only when the card provider cannot give this money back to the card, and Fixora has already given it back another way that the commerce lead approved (Placeholder). You are writing down that the customer got ${shown} on ${isDay ? day : 'no day yet'}. ${MOVES_NO_MONEY} It counts once another staff member has confirmed it: until then the customer still reads that Fixora owes ${left}.${waiting === undefined ? '' : ' The record that waits now is replaced by this one.'} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      valid={fits && isDay && isReference && reason.valid}
+      send={() =>
+        amount === undefined
+          ? Promise.resolve({
+              ok: false as const,
+              refusal: { id: 'invalid', effect: 'keep' as const, reference: '', settled: true },
+            })
+          : proposeRefundOutside(context.deps, payment.id, refund.id, payment.version, {
+              amount,
+              givenBackOn: day,
+              reference: sentReference,
+              reason: reason.toSend,
+            })
+      }
+      onOk={() => {
+        reason.set('');
+        setTyped('');
+        setDay('');
+        setReference('');
+        return 'Written down. It does not count yet: another staff member must confirm it on this page.';
+      }}
+    >
+      <CheckedField
+        id={`${id}-amount`}
+        label={`Amount the customer got (${payment.currency})`}
+        value={typed}
+        invalid={typed !== '' && !fits}
+        error={
+          amount === undefined
+            ? 'Write an amount above zero with digits and one point, for example 50.00. No comma and no currency sign.'
+            : `That is more than the customer still has to get. Write ${left} or less.`
+        }
+        hint={`At most ${left}: the customer still has to get that for this refund.`}
+        onChange={setTyped}
+      />
+      <CheckedField
+        id={`${id}-day`}
+        label="Day the customer got it"
+        type="date"
+        value={day}
+        invalid={day !== '' && !isDay}
+        error="Choose a day that is not in the future and not before the refund was asked for."
+        hint={`The refund was asked for ${when(refund.requested_at)}.`}
+        onChange={setDay}
+      />
+      <CheckedField
+        id={`${id}-reference`}
+        label="Reference of that payment"
+        value={reference}
+        invalid={reference !== '' && !isReference}
+        error={`Write 1 to ${String(REFERENCE_MAX_LENGTH)} characters.`}
+        hint="What a colleague can find that payment by, for example its number in Fixora’s own books. Never a card number or a bank account number."
+        onChange={setReference}
+      />
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+function ConfirmForm({
+  context,
+  payment,
+  refund,
+  record,
+}: OutsideProps & { readonly record: OutsideRecord }) {
+  const id = `refund-given-back-confirm-${refund.id}`;
+  const reason = useReason(`${paymentScope(payment.id)}:${id}:${record.id}`);
+  const shown = amountText(record.amount);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="confirm_refund_given_back"
+      title={`Confirm that the customer got ${shown} another way`}
+      statement={`Confirm this only when you have found this payment yourself: ${shown} on ${record.given_back_on}, reference ${record.reference}. The customer then reads that Fixora gave back ${shown} on that day, Fixora owes that much less, and that much less can still be refunded. It cannot be undone. ${MOVES_NO_MONEY} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      valid={reason.valid}
+      send={() =>
+        confirmRefundOutside(
+          context.deps,
+          payment.id,
+          refund.id,
+          record.id,
+          payment.version,
+          reason.toSend,
+        )
+      }
+      onOk={() => {
+        reason.set('');
+        return `Recorded: the customer got ${shown} back another way.`;
+      }}
+    >
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+function RecordFacts({
+  refund,
+  record,
+  mine,
+}: {
+  readonly refund: Refund;
+  readonly record: OutsideRecord;
+  readonly mine: boolean;
+}) {
+  return (
+    <>
+      <dl data-testid={`refund-given-back-waiting-${refund.id}`}>
+        <dt>Given back another way, not confirmed yet</dt>
+        <dd>
+          {amountText(record.amount)}, on {record.given_back_on}
+        </dd>
+        <dt>Reference</dt>
+        <dd>{record.reference}</dd>
+        <dt>Written down by</dt>
+        <dd>
+          {mine ? 'you' : `staff member ${shortRef(record.proposed_by_user_id)}`},{' '}
+          {when(record.proposed_at)}
+        </dd>
+      </dl>
+      {mine ? (
+        <p data-testid={`refund-given-back-second-person-${refund.id}`}>
+          You wrote this down, so another staff member must confirm it. Ask a colleague to open this
+          page.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function RefundOutsideActions({
+  offer,
+  judged,
+  ...props
+}: OutsideProps & {
+  readonly offer: OutsideOffer;
+  /** This person confirmed that a refund paid nothing, so another one writes it down (OD-COM-002-05). */
+  readonly judged: boolean;
+}) {
+  const { userId } = useShell();
+  const { waiting } = offer;
+  const mine = waiting !== undefined && waiting.proposed_by_user_id === userId;
+  return (
+    <>
+      {waiting === undefined ? null : (
+        <RecordFacts refund={props.refund} record={waiting} mine={mine} />
+      )}
+      {waiting === undefined || mine ? null : (
+        <ConfirmForm key={waiting.id} {...props} record={waiting} />
+      )}
+      {judged ? null : <ProposeForm {...props} offer={offer} />}
+    </>
+  );
+}

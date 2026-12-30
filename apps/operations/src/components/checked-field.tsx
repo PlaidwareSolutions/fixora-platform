@@ -26,7 +26,7 @@ export function CheckedField({
   readonly error: string;
   /** What to write, or what was understood; always shown and tied to the field. */
   readonly hint?: string;
-  readonly type?: 'text' | 'datetime-local';
+  readonly type?: 'text' | 'date' | 'datetime-local';
   /** A number pad on a touch screen. */
   readonly numeric?: boolean;
   readonly onChange: (value: string) => void;

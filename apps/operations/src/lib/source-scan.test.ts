@@ -264,6 +264,8 @@ describe('source scans', () => {
       'retryDeclinedRefund',
       'retryFailedPayout',
       'withdrawUnsentRefund',
+      'proposeRefundOutside',
+      'confirmRefundOutside',
       'getKeptHoldOptions',
       'freeKeptHold',
       'proposeKeptHoldCharge',
