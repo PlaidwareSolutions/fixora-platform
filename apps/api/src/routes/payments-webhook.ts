@@ -2,6 +2,7 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import {
   type PaymentWebhookFact,
   acknowledgedOnlyReason,
+  payeeChangedReference,
   readPaymentWebhook,
   settleCallFromWebhook,
 } from '@fixora/platform-payments';
@@ -40,6 +41,14 @@ export interface PaymentWebhookComposition {
    * (G-COM-006-3): its provider, type, id and reason only. The bootstrap logs it. Optional.
    */
   readonly acknowledged?: (event: AcknowledgedPaymentWebhook) => void;
+  /**
+   * G-COM-002-7: asks the provider about an account it reported as changed, after the receipt committed.
+   * A step that is lost costs time only: Commerce asks again before anything depends on the answer.
+   */
+  readonly payeeChanged: (change: {
+    readonly provider: string;
+    readonly payeeReference: string;
+  }) => Promise<void>;
 }
 
 /** What an acknowledged-only event is observed by: labels and ids, never its content. */
@@ -71,14 +80,15 @@ export function paymentWebhookRoutes(
     !isWebhookVerifier(composition.verifier) ||
     !isRecord(composition.recorder) ||
     typeof composition.recorder.record !== 'function' ||
+    typeof composition.payeeChanged !== 'function' ||
     !isRecord(composition.database) ||
     typeof composition.database.transaction !== 'function'
   ) {
     throw new TypeError(
-      'paymentWebhookRoutes: a composition needs { provider, verifier, recorder, database } with a WebhookVerifier, a recorder and a database',
+      'paymentWebhookRoutes: a composition needs { provider, verifier, recorder, database, payeeChanged } with a WebhookVerifier, a recorder and a database',
     );
   }
-  const { provider, verifier, recorder, database } = composition;
+  const { provider, verifier, recorder, database, payeeChanged } = composition;
   const acknowledged =
     typeof composition.acknowledged === 'function' ? composition.acknowledged : null;
   return [
@@ -110,6 +120,11 @@ export function paymentWebhookRoutes(
           afterCommit(() => {
             acknowledged?.(observed);
           });
+          return { status: 202, data: { event_id: webhook.eventId, duplicate: false } };
+        }
+        const payeeReference = payeeChangedReference(webhook.payload);
+        if (payeeReference !== null) {
+          afterCommit(() => payeeChanged({ provider, payeeReference }));
           return { status: 202, data: { event_id: webhook.eventId, duplicate: false } };
         }
         // second review B1: the join is a read on the receipt's own connection, never a second one

@@ -1213,6 +1213,18 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`. When such a payment stays `DISPUTED`, the `payment_state` of `REFUND_COMPLETED` tells how much of the charge was refunded, by the rule it always had.
 - **Section 16.** `commerce.dispute_check_returns` (migration `0175`): what the provider's list of a check showed as given back by the bank, in all. Rows are never changed. A check that did not see every dispute ended has none.
 
+# Amendment 2026-12-29: news about the hold before the first charge (G-COM-005-24; sections 5, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- **No charge of a hold that was said to be charged.** `CapturePayment` refuses with `CHARGE_REPORTED` once a report, an answer, a read or a dispute said so, and the claim of the call asks again: such a call is not sent, and its request is closed with a person.
+- **The way out is the one of point 4a, also while the job goes on:** one person asks (`READ`, on the request of the hold), another confirms (`CONFIRM`). A charge is recorded as in the amendment above; otherwise the report is set aside, and:
+  - **the hold still stands:** the payment stays as it is. When its charge was already asked for, that charge is still owed, so an open item goes on saying it (`PROVIDER_CALL_NOT_SENT`, or `PROVIDER_NOT_APPLIED` when it was sent), until the charge is tried again (`RetryDeclinedCapture`). Once the hold is older than the provider keeps one, closing that item ends the payment, as for every charge that was never sent.
+  - **the hold is gone:** the payment ends at once (`AUTHORIZED` or `CAPTURE_PENDING` to `AUTH_FAILED`), and the homeowner can enter a card again. Not when the job has ended: what is owed then is a staff decision, as before.
+- **No raise either.** `AdjustAuthorization` refuses with `CHARGE_REPORTED` once something said that the hold was charged, and the claim of the call asks again: the raise is not sent, and its request is closed with a person.
+- **A dispute of the hold waits for the payment** while the hold can be charged, as a report does: a charge sees it, or was sent before it came.
+- **Section 8.** The payer and staff see `charge_in_doubt`: the card is held and something said that this hold was charged.
+
 # Amendment 2026-12-29: a further refund waits for a check of the earlier one (G-COM-005-13, G-COM-002-23, G-COM-002-29; sections 6, 7, 8, 15 and 16)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event or permission changes.
@@ -1305,3 +1317,19 @@ FAILED -> PAID
 - **What does not change.** An ordinary payment that reads `DISPUTED` has no refund, and its payout rule is the same. Who bears a lost dispute is not decided (G-COM-005-6).
 - **The payout.** Once staff asked for a check of such a payment, its payout is refused with `DISPUTE_RECORDED` unless the latest check says that nothing was given back. Without a check, closing the item lets it go as before (G-COM-005-4). While no item about the dispute is open, one item (`SWEEP_ADVANCE_FAILED`) names the payout that waits; it cannot be closed (`PAYOUT_STUCK`) until a check lets the payout go.
 - **Section 8.** Staff see `dispute_return` for such a payment, and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer is told nothing of the dispute; while it leaves open what is owed, or gave money back, a refund that did not go through is shown without the words that Fixora still owes it.
+
+# Amendment 2026-12-29: the company's account must be active at the provider (G-COM-002-7; sections 7, 9, 11, 15 and 16)
+
+Recorded as "recommended option taken under the part-owner's standing instruction", with ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active". In force for test money. The text above is unchanged except where it says so.
+
+It replaces "the payee is active exactly when it is recorded" (amendment 2026-12-01) and "the payee is active from then on" (amendment 2026-12-02, onboarding). A recorded account says only that the company has one.
+
+- **The rule.** A company is active when the provider's last answer about its account is `ACTIVE` and is no older than 15 minutes. No recent answer is unknown, and unknown allows nothing.
+- **Section 7: `PreparePaymentEntry` and `AuthorizePayment`** are refused with `COMMERCE_PAYEE_NOT_READY` otherwise. The payment stays `CREATED`. No card is asked for and nothing is held.
+- **Section 7: payouts.** `PAYEE_NOT_ACTIVE` and, new, `PAYEE_STATUS_UNKNOWN` make a payout not eligible. Just before a payout is sent the provider is asked once more, and only that answer counts. `PAYEE_NOT_ACTIVE` ends the request without sending it. `PAYEE_STATUS_UNKNOWN` ends it only when no call of it was ever recorded, so it is certain that nothing was sent. The item `PROVIDER_CALL_NOT_SENT` stays, and staff can start the payout again (`StartPayoutAgain`), with every check. A request that was tried before stays open, except for a repeat, which can be asked for again. This differs from an unanswered claim or risk read, which always leaves an untried request open.
+- **Never blocked:** `CapturePayment`, `AdjustAuthorization`, a hold that replaces one for approved extra work under way, `RefundPayment`, the release of a hold, disputes, reads, and every answer of the provider.
+- **Job.** The provider is asked on the `payments` queue about the companies whose waiting payouts lack only this answer. A payout whose company has a recent answer is evaluated right there, in a transaction of its own after the question, exactly as `EvaluatePayouts` does it: at most it goes to `HOLD`, and it is never released. The two jobs walk the payouts page by page at different places, so with several pages the answer would otherwise have run out before `EvaluatePayouts` came to the payout. `EvaluatePayouts` itself still calls no provider.
+- **Time limit.** Where somebody waits for the reply, the question gets 3 seconds (an engineering setting). After that a recent stored answer decides; just before a payout is sent it counts as no answer. An answer that comes later is stored for the next decision.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the new kind `PAYEE_NOT_READY`: one open item per company. It names no payment and no payout; the staff list names the company. Staff close it with a reason; a member of the company may not.
+- **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
+- **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.

@@ -13,6 +13,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_PARTIES_UNAVAILABLE,
+  COMMERCE_PAYEE_NOT_READY,
   COMMERCE_PAYMENT_METHOD_NOT_READY,
   COMMERCE_POLICY_NOT_CONFIGURED,
 } from '../../domain/errors/commerce-application-errors.js';
@@ -32,7 +33,7 @@ import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
-import { isEndedPaymentCharged } from './ended-payments.js';
+import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
@@ -41,6 +42,7 @@ import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
+import { isPayeeActive } from './payee-status.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -256,6 +258,11 @@ export async function authorizePaymentCommand(
     }
     const asked = requestAuthorization(payment, { actor: personOf(actor), approvedPrice: price });
     await requireNoEarlierRequest(runtime, tx, 'authorize', payment);
+    // G-COM-002-7: before anything is saved, so the payment stays CREATED and the payer can try again.
+    // `askBeforeFirstHold` asked the provider and told a person; only a FIRST hold is stopped here
+    if ((await isPayeeActive(runtime, tx, payment)) !== true) {
+      throw new AppError(COMMERCE_PAYEE_NOT_READY);
+    }
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
@@ -418,6 +425,10 @@ export async function capturePaymentCommand(
     const fee = await feePolicyOf(runtime, payment, actor);
     // G-COM-005-24: an ended payment of this job was charged after all: this one would be the second
     if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
+    // G-COM-005-24: this hold was said to be charged. A report locks the payment too: it is seen here, or
+    // comes after this ask, and then the claim of the call sees it
+    await runtime.payments.lockPayment(tx, paymentId);
+    if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = requestCapture(payment, {

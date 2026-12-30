@@ -11,6 +11,7 @@ import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
+import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { refundsThatTookNothing } from '../commands/earlier-requests.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
@@ -53,6 +54,8 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
+    chargeInDoubt:
+      payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
     recordedChargeJob,
     disputesCounted,
     disputeReturn: disputesCounted

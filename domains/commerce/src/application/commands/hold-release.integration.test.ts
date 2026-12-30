@@ -1086,7 +1086,10 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         await inTx((tx) =>
           statusReadScopeOf(runtimeFor(db(), world, fake.providers), tx, operationId),
         ),
-      ).toEqual({ paymentReference: HOLD });
+      ).toEqual({
+        paymentReference: HOLD,
+        accountReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+      });
       fake.scripts.getPaymentStatus.script(
         succeed({
           found: true,

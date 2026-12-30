@@ -156,7 +156,7 @@ describe('after the signature (SC-5, SC-10)', () => {
   test('an unmapped type, another API version, no account or a body that is not JSON is refused', async () => {
     for (const body of [
       event('transfer.reversed', { id: 'tr_Fx0000000001', object: 'transfer' }),
-      event('account.updated', object('account')),
+      event('account.external_account.updated', object('account')),
       // Accounts v2 also has events without the object ("thin"): the endpoint takes none of them
       JSON.stringify({
         id: 'evt_Fx0000000001',
@@ -381,6 +381,23 @@ describe('the mapping (SC-6)', () => {
     });
   });
 
+  test('account.updated names the account and nothing it says about it (G-COM-002-7)', async () => {
+    const changed = object('account', { id: ACCOUNT, charges_enabled: true });
+    expect(await payloadOf(event('account.updated', changed))).toEqual({ payee_changed: ACCOUNT });
+    // Fixora's own sign-up requests change the account too: their key is no reason to refuse it
+    expect(
+      await payloadOf(event('account.updated', changed, {}, `fixora.v1.onboardPayee.${OP}`)),
+    ).toEqual({ payee_changed: ACCOUNT });
+    for (const other of [
+      object('account', { id: 'acct_Fx0000000002' }),
+      { ...changed, object: 'person' },
+    ]) {
+      expect(await codeOf(verified(event('account.updated', other)))).toBe(
+        'WEBHOOK_PAYLOAD_INVALID',
+      );
+    }
+  });
+
   test('payouts: created is the release (with its key), paid/failed/canceled the outcome', async () => {
     const payout = object('payout_pending');
     expect(
@@ -575,6 +592,7 @@ describe('the mapping (SC-6)', () => {
   test('every subscribed type is mapped by a test above', () => {
     expect([...STRIPE_MAPPED_EVENT_TYPES].sort()).toEqual(
       [
+        'account.updated',
         'charge.dispute.closed',
         'charge.dispute.created',
         'charge.dispute.funds_reinstated',

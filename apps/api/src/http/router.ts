@@ -362,7 +362,16 @@ export interface RouteInput {
    * first attempt's after-commit step never ran).
    */
   readonly afterReplay?: RouteAfterReplay;
+  /**
+   * G-COM-002-7, opt-in and only on an idempotent route: work the handler's transaction may not hold open,
+   * such as a question to a provider, run once per request after authorisation and before the
+   * transaction. It also runs for a key that will be replayed, so it must be safe to repeat, and it
+   * decides nothing: the handler does. A failure answers the request and no transaction is opened.
+   */
+  readonly beforeTransaction?: RouteBeforeTransaction;
 }
+
+export type RouteBeforeTransaction = (request: ApiRequest) => Promise<void>;
 
 export type RouteGate = (request: ApiRequest) => Promise<void>;
 
@@ -405,6 +414,8 @@ export interface RouteDefinition {
   readonly handle: RouteHandler;
   /** FIX-COM-002 review M1: present only on an idempotent route that opted in. */
   readonly afterReplay?: RouteAfterReplay;
+  /** G-COM-002-7: present only on an idempotent route that opted in. */
+  readonly beforeTransaction?: RouteBeforeTransaction;
 }
 
 const WEBHOOKS_PREFIX = '/webhooks';
@@ -623,6 +634,17 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       );
     }
   }
+  const beforeTransaction: unknown = input.beforeTransaction;
+  if (beforeTransaction !== undefined) {
+    if (typeof beforeTransaction !== 'function') {
+      throw new TypeError('defineRoute: beforeTransaction must be a function when given');
+    }
+    if (idempotencyKind !== 'required') {
+      throw new TypeError(
+        'defineRoute: beforeTransaction needs an idempotent route: only there is a transaction opened',
+      );
+    }
+  }
   const route: RouteDefinition = {
     method,
     path,
@@ -644,6 +666,9 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     ...(outsideCallTimeoutMs === undefined ? {} : { outsideCallTimeoutMs }),
     ...(admission === undefined ? {} : { admission }),
     ...(afterReplay === undefined ? {} : { afterReplay: afterReplay as RouteAfterReplay }),
+    ...(beforeTransaction === undefined
+      ? {}
+      : { beforeTransaction: beforeTransaction as RouteBeforeTransaction }),
   };
   return Object.freeze(route);
 }

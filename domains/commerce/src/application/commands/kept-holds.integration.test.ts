@@ -2622,17 +2622,14 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       );
     });
 
-    test('nobody asks this way while the job goes on, or without a report', async () => {
-      const running = await held();
-      await chargeReported(running);
-      expect(await reported(running)).toBeNull();
+    // while the job goes on a report is asked about as well: G-COM-005-24, at the end of this file
+    test('nobody asks this way without a report', async () => {
       const quiet = await kept();
       expect(await reported(quiet)).toBeNull();
-      const operationId = await holdRequestOf(quiet.paymentId);
-      for (const of of [running, quiet]) {
-        const id = of === quiet ? operationId : await holdRequestOf(of.paymentId);
-        expect((await refused(of.paymentId, () => look(of.paymentId, id))).reason).toBe('RESOLVED');
-      }
+      const id = await holdRequestOf(quiet.paymentId);
+      expect((await refused(quiet.paymentId, () => look(quiet.paymentId, id))).reason).toBe(
+        'RESOLVED',
+      );
     });
 
     test.each([
@@ -3160,5 +3157,288 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(await stateOf(paymentId)).toBe(state);
       },
     );
+  });
+
+  describe('news that the hold was charged, while the job goes on (G-COM-005-24)', () => {
+    const holdRequestOf = async (of: Kept) =>
+      String(
+        (await view(of.paymentId)).intents.find((i) => i.command === 'AuthorizePayment')
+          ?.operation_id,
+      );
+    const sawOnCard = async (of: Kept, shown: Money | 'HELD' | 'GONE', actor = STAFF) => {
+      const operationId = await holdRequestOf(of);
+      fake.scripts.getPaymentStatus.script(
+        shown === 'HELD'
+          ? succeed({ found: false as const, holdStands: true as const })
+          : shown === 'GONE'
+            ? holdReads(of, 'DECLINED')
+            : holdReads(of, 'SUCCEEDED', shown),
+      );
+      await look(of.paymentId, operationId, actor);
+      return { operationId, readId: await latestRead(operationId) };
+    };
+    const byTwo = async (of: Kept, shown: Money | 'HELD' | 'GONE') => {
+      const { operationId, readId } = await sawOnCard(of, shown);
+      const confirmed = (actor: string) =>
+        reconcile(of.paymentId, operationId, 'CONFIRM', actor, readId);
+      expect((await refused(of.paymentId, () => confirmed(STAFF))).reason).toBe(
+        'SECOND_PERSON_NEEDED',
+      );
+      await confirmed(OTHER_STAFF);
+    };
+    const inDoubt = async (of: Kept) =>
+      (await app.queries.getPayment({ kind: 'payer', userId: of.job.payerUserId }, of.paymentId))
+        .charge_in_doubt;
+
+    test.each([
+      ['a report', chargeReported],
+      ['a dispute', disputeReported],
+    ] as const)(
+      '%s before the charge is asked for: it is refused, and nothing is sent',
+      async (_name, tell) => {
+        const of = await held();
+        completed(of.job);
+        expect(await inDoubt(of)).toBe(false);
+        await tell(of);
+        expect((await refused(of.paymentId, () => captureAsk(of.paymentId))).precondition).toBe(
+          'CHARGE_REPORTED',
+        );
+        expect(await inDoubt(of)).toBe(true);
+        expect(callsOf('capture')).toBe(0);
+      },
+    );
+
+    test.each([
+      ['a report', chargeReported],
+      ['a dispute', disputeReported],
+    ] as const)(
+      '%s between the button and the send: the first charge is not sent, and a person has it',
+      async (_name, tell) => {
+        const of = await held();
+        completed(of.job);
+        const charge = followUpOf(await captureAsk(of.paymentId));
+        await tell(of);
+        await app.providerCalls.advance(charge);
+        expect(callsOf('capture')).toBe(0);
+        expect(await itemsOf(of.paymentId)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+        expect((await view(of.paymentId)).reported_charge).toMatchObject({
+          operation_id: await holdRequestOf(of),
+        });
+      },
+    );
+
+    test('the provider shows the hold as charged: two people record it, for the approved price, and nobody is charged again', async () => {
+      for (const asked of [false, true]) {
+        const of = await held();
+        completed(of.job);
+        const charge = asked ? followUpOf(await captureAsk(of.paymentId)) : undefined;
+        await chargeReported(of);
+        if (charge !== undefined) await app.providerCalls.advance(charge);
+        await byTwo(of, of.job.price);
+        const after = await view(of.paymentId);
+        expect(after.state).toBe('CAPTURED');
+        expect(after.unfinished_work_charge).toBeNull();
+        expect(after.reported_charge).toBeNull();
+        expect(await itemsOf(of.paymentId)).toEqual([]);
+        expect(callsOf('capture')).toBe(0);
+      }
+    });
+
+    test('the provider shows the hold still on the card: two people set the report aside, and the card is charged once', async () => {
+      for (const asked of [false, true]) {
+        const of = await held();
+        completed(of.job);
+        const charge = asked ? followUpOf(await captureAsk(of.paymentId)) : undefined;
+        await chargeReported(of);
+        if (charge !== undefined) await app.providerCalls.advance(charge);
+        const before = callsOf('capture');
+        await byTwo(of, 'HELD');
+        expect(await inDoubt(of)).toBe(false);
+        expect(await itemsOf(of.paymentId)).toEqual(asked ? ['PROVIDER_CALL_NOT_SENT'] : []);
+        const { version } = await view(of.paymentId);
+        const again = asked
+          ? await inTx((tx) =>
+              app.commands.retryDeclinedCapture(tx, {
+                actor: person(STAFF),
+                paymentId: of.paymentId,
+                expectedVersion: version,
+                reason: 'the report was false',
+              }),
+            )
+          : await captureAsk(of.paymentId);
+        fake.scripts.capture.script(answer('SUCCEEDED', of.hold, of.job.price));
+        expect(await app.providerCalls.advance(followUpOf(again))).toMatchObject({
+          kind: 'APPLIED',
+        });
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+        expect(callsOf('capture') - before).toBe(1);
+      }
+    });
+
+    test.each([false, true])(
+      'the provider shows the hold gone (the charge was asked for: %s): two people end the payment, nothing is charged, and a card can be entered again',
+      async (asked) => {
+        const of = await held();
+        completed(of.job);
+        const charge = asked ? followUpOf(await captureAsk(of.paymentId)) : undefined;
+        await chargeReported(of);
+        if (charge !== undefined) await app.providerCalls.advance(charge);
+        await byTwo(of, 'GONE');
+        expect(await stateOf(of.paymentId)).toBe('AUTH_FAILED');
+        expect(await itemsOf(of.paymentId)).toEqual([]);
+        expect(await inDoubt(of)).toBe(false);
+        expect(callsOf('capture')).toBe(0);
+        const next = await newPayment(of.job);
+        await holdCard(of.job, next);
+        expect(await stateOf(next)).toBe('AUTHORIZED');
+      },
+    );
+
+    /** Asked for, not sent because of the report, and then found false with the hold still on the card. */
+    const stillOwed = async () => {
+      const of = await held();
+      completed(of.job);
+      const charge = followUpOf(await captureAsk(of.paymentId));
+      await chargeReported(of);
+      await app.providerCalls.advance(charge);
+      await byTwo(of, 'HELD');
+      return of;
+    };
+    const closeLast = async (of: Kept) => {
+      const items = (await view(of.paymentId)).reconciliation_items;
+      const open = items.filter((item) => item.status === 'OPEN');
+      expect(open.map((item) => item.kind)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+      const [item] = open;
+      if (item === undefined) throw new Error('no open item');
+      return inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId: of.paymentId,
+          reconciliationItemId: item.id,
+          expectedVersion: item.version,
+          reason: 'looked at it',
+        }),
+      );
+    };
+
+    test('a charge that was not sent is still owed after the false report: an open item says so, and it cannot be closed while the hold stands', async () => {
+      const of = await stillOwed();
+      expect(await stateOf(of.paymentId)).toBe('CAPTURE_PENDING');
+      expect(await itemsOf(of.paymentId)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+      expect(await appRejection(closeLast(of))).toMatchObject({
+        details: { reason: 'REQUEST_STUCK' },
+      });
+    });
+
+    test('the same after the time the provider keeps a hold: closing that item ends the payment, and a card can be entered again', async () => {
+      const of = await stillOwed();
+      later(8 * 86_400_000);
+      await closeLast(of);
+      expect(await stateOf(of.paymentId)).toBe('AUTH_FAILED');
+      expect(callsOf('capture')).toBe(0);
+      const next = await newPayment(of.job);
+      await holdCard(of.job, next);
+      expect(await stateOf(next)).toBe('AUTHORIZED');
+    });
+
+    test('a dispute waits for the payment while its hold can be charged, so no charge passes it unseen', async () => {
+      for (const asked of [false, true]) {
+        const of = await held();
+        completed(of.job);
+        const charge = asked ? followUpOf(await captureAsk(of.paymentId)) : undefined;
+        let told: Promise<unknown> = Promise.resolve();
+        await inTx(async (tx) => {
+          await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [
+            of.paymentId,
+          ]);
+          const progress = { ended: false };
+          const end = () => {
+            progress.ended = true;
+          };
+          told = disputeReported(of);
+          told.then(end, end);
+          const waits = async () => {
+            await tx.query('SELECT pg_stat_clear_snapshot()');
+            const { rows: found } = await tx.query(
+              "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
+            );
+            return found.length > 0;
+          };
+          while (!progress.ended && !(await waits())) {
+            await new Promise((next) => setTimeout(next, 10));
+          }
+          expect(progress.ended).toBe(false);
+        });
+        await told;
+        expect(await itemsOf(of.paymentId)).toEqual([]);
+        if (charge === undefined) expect(await inDoubt(of)).toBe(true);
+        else await app.providerCalls.advance(charge);
+        expect(callsOf('capture')).toBe(0);
+      }
+    });
+
+    const raiseAsk = async (of: Kept) => {
+      const { version } = await view(of.paymentId);
+      return inTx((tx) =>
+        app.commands.adjustAuthorization(tx, {
+          actor: person(of.job.payerUserId),
+          paymentId: of.paymentId,
+          expectedVersion: version,
+        }),
+      );
+    };
+
+    test.each([
+      ['a report', chargeReported],
+      ['a dispute', disputeReported],
+    ] as const)(
+      '%s before the new total is asked for: the hold is not raised',
+      async (_name, tell) => {
+        const of = await held();
+        approveChange(world, of.job, usd(of.job.price.amountMinor + 5_000n));
+        await tell(of);
+        expect((await refused(of.paymentId, () => raiseAsk(of))).precondition).toBe(
+          'CHARGE_REPORTED',
+        );
+        expect(callsOf('adjustAuthorization')).toBe(0);
+      },
+    );
+
+    test.each([
+      ['a report', chargeReported],
+      ['a dispute', disputeReported],
+    ] as const)(
+      '%s between the question and the send: the raise is not sent, and a person has it',
+      async (_name, tell) => {
+        const of = await held();
+        approveChange(world, of.job, usd(of.job.price.amountMinor + 5_000n));
+        const raise = followUpOf(await raiseAsk(of));
+        await tell(of);
+        await app.providerCalls.advance(raise);
+        expect(callsOf('adjustAuthorization')).toBe(0);
+        expect(await itemsOf(of.paymentId)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+      },
+    );
+
+    test('while a request about the hold is still on its way nobody asks about it: its answer settles first', async () => {
+      const charged = await held();
+      completed(charged.job);
+      await captureAsk(charged.paymentId);
+      const raised = await held();
+      approveChange(world, raised.job, usd(raised.job.price.amountMinor + 5_000n));
+      await raiseAsk(raised);
+      for (const of of [charged, raised]) {
+        await chargeReported(of);
+        const operationId = await holdRequestOf(of);
+        await refused(of.paymentId, () => reconcile(of.paymentId, operationId, 'READ'));
+      }
+    });
+
+    test('without any news nobody can ask about the hold of a job that goes on', async () => {
+      const of = await held();
+      const operationId = await holdRequestOf(of);
+      expect((await view(of.paymentId)).reported_charge).toBeNull();
+      await refused(of.paymentId, () => reconcile(of.paymentId, operationId, 'READ'));
+    });
   });
 });
