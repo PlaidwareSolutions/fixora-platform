@@ -394,7 +394,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
           const confirm = [...document.querySelectorAll('button')].find(
             (one) =>
               one.closest('[data-action]')?.getAttribute('data-action') === id &&
-              (one.textContent ?? '').startsWith('Confirm: '),
+              one.textContent.startsWith('Confirm: '),
           );
           // the moment of the answer itself, not the next look at the page
           const answered = new Promise<void>((resolve) => {
