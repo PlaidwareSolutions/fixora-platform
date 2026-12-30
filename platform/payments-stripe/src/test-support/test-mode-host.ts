@@ -11,7 +11,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { money } from '@fixora/money';
 import { isProviderFailure } from '@fixora/platform-adapters';
-import type { MutatingOperation } from '@fixora/platform-payments';
+import type { MutatingOperation, PlatformFeeStanding } from '@fixora/platform-payments';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from '../adapter.js';
 import { OPERATION_METADATA_KEY, composite, idempotencyKey, isAccountId } from '../references.js';
@@ -861,6 +861,30 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           ),
         );
         return taken === 'SUCCEEDED' ? refundOf(intent) : `NOT_CHARGED_${taken}`;
+      },
+    },
+    {
+      method: 'listRefunds',
+      name: "Fixora's fee of the charge beside its refunds: what was taken, and the share a refund gave back",
+      expected: 'TAKEN_AS_SENT_SHARE_RETURNED',
+      run: async () => {
+        await fund(REFUNDED);
+        const intent = await charge(CAPTURED, undefined, FEE);
+        const back = await refundOf(intent);
+        if (back !== 'SUCCEEDED' && back !== 'PENDING') return `NOT_REFUNDED_${back}`;
+        const { gateway } = over('listRefunds');
+        let fee: PlatformFeeStanding | null | undefined;
+        const answer = await said(async () => {
+          const read = await gateway.listRefunds({ captureReference: at(intent) }, context);
+          if (read.complete) fee = read.platformFee;
+          return { status: read.complete ? 'READ' : 'NOT_COMPLETE' };
+        });
+        if (answer !== 'READ') return answer;
+        if (fee === null || fee === undefined) return 'FEE_NOT_READ';
+        if (fee.taken.amountMinor !== BigInt(FEE)) return 'ANOTHER_FEE_TAKEN';
+        return fee.returned.amountMinor > 0n && fee.returned.amountMinor < BigInt(FEE)
+          ? 'TAKEN_AS_SENT_SHARE_RETURNED'
+          : 'ANOTHER_SHARE_RETURNED';
       },
     },
   ];

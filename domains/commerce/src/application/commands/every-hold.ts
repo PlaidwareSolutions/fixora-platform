@@ -15,9 +15,10 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
-import { namedHolds } from './holds.js';
+import { namedHolds, reportsCountFrom } from './holds.js';
 import { holdInDoubt, holdReadForGone, isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * The way out for a first hold when no single hold can be asked about (FIX-COM-005 box 4; G-COM-005-15): two
@@ -31,7 +32,10 @@ import type { CommerceRuntime } from './runtime.js';
  * that one may have been for somebody else, whose holds are not in it (G-COM-005-29).
  */
 
-type Records = Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation' | 'intents'>;
+type Records = Pick<
+  CommerceRuntime,
+  'payments' | 'providerEvents' | 'reconciliation' | 'intents' | 'keptHolds'
+>;
 
 /** The reports about the hold of this request, whether or not they name it. */
 const reportsOf = (
@@ -79,6 +83,8 @@ export async function needsEveryHold(
   if (intent.resolution === null && call.status !== 'UNKNOWN') return false;
   const doubt = await holdInDoubt(runtime, tx, intent);
   if (doubt === 'NUMBER_USED') return false;
+  // something said that one of its holds was charged: each is asked about by itself first (`several-holds.ts`)
+  if ((await unsettledHoldsOf(runtime, tx, payment, intent)).length > 0) return false;
   const said =
     doubt === 'DISAGREE' ||
     (await listOwnAnswers(tx, intent.operationId)).some(
@@ -112,7 +118,7 @@ export interface EveryHoldShown {
  * - it shows at least one hold of this request. Something told of one, so a list without any is not the right one.
  */
 export async function judgeEveryHold(
-  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents' | 'keptHolds'>,
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
@@ -130,18 +136,21 @@ export async function judgeEveryHold(
   const ours = holds.filter(isOurs);
   const provider = payment.provider;
   const references = ours.map((hold) => hold.providerReference);
-  const saidCharged =
-    references.length > 0 &&
-    ((await runtime.providerEvents.hasReportedCharge(tx, {
+  // a first request: the payment has no other hold than these. What two people set aside about one of them does
+  // not count for that one (`several-holds.ts`)
+  const isReported = async (reference: string): Promise<boolean> =>
+    runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
       provider,
       operationIds: [intent.operationId],
-      holdReferences: references,
-      // a first request: the payment has no other hold
-      otherHolds: [],
-      since: null,
-    })) ||
-      (await runtime.providerEvents.isDisputedCharge(tx, { provider, references })));
+      holdReferences: [reference],
+      otherHolds: references.filter((other) => other !== reference),
+      since: await reportsCountFrom(runtime, tx, payment.id, [intent], reference),
+    });
+  let saidCharged =
+    references.length > 0 &&
+    (await runtime.providerEvents.isDisputedCharge(tx, { provider, references }));
+  for (const reference of references) saidCharged ||= await isReported(reference);
   const shown = new Set(references);
   return {
     allGone:

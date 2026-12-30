@@ -49,6 +49,8 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'refund_confirmations.amount_minor': 'positive',
   'found_refunds.amount_minor': 'positive',
   'refund_outside_records.amount_minor': 'positive',
+  'refund_fee_readings.taken_minor': 'non-negative',
+  'refund_fee_readings.returned_minor': 'non-negative',
   'disputes.amount_minor': 'positive',
   'dispute_check_returns.amount_minor': 'non-negative',
   'payouts.amount_minor': 'positive',
@@ -160,9 +162,13 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'found_refunds',
         'found_refund_records',
         'found_refund_looks',
+        // G-COM-005-42 (migration 0193)
+        'found_refund_take_backs',
         // G-COM-005-40
         'refund_outside_records',
         'refund_outside_decisions',
+        // G-COM-005-41
+        'refund_fee_readings',
         // OD-COM-002-06 (migration 0185)
         'payee_setup_people',
       ].sort(),
@@ -446,8 +452,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // OD-COM-002-06: who set up a company's account (0185), CONFIDENTIAL
     // FIX-COM-005 box 4: a refund that Fixora never asked for, its record, and a later look that did not show it as
     // paid (0190), CONFIDENTIAL
+    // G-COM-005-42: who took such a record back (0193), CONFIDENTIAL
     // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
-    expect(comments).toHaveLength(50);
+    // G-COM-005-41: the fee as the provider showed it beside a check (0192), CONFIDENTIAL
+    expect(comments).toHaveLength(52);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -531,6 +539,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'found_refund_records.read_by_user_id',
         'found_refund_records.confirmed_by_user_id',
         'found_refund_looks.read_by_user_id',
+        'found_refund_take_backs.read_by_user_id',
+        'found_refund_take_backs.recorded_by_user_id',
+        'found_refund_take_backs.confirmed_by_user_id',
         'refund_outside_records.reference',
         'refund_outside_records.proposed_by_user_id',
         'refund_outside_decisions.proposed_by_user_id',
@@ -1045,6 +1056,26 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'read_by_user_id',
         'refund_id',
         'shown',
+        'created_at',
+        'id',
+      ],
+      found_refund_take_backs: [
+        'refund_id',
+        'found_refund_look_id',
+        'payment_id',
+        'read_by_user_id',
+        'recorded_by_user_id',
+        'confirmed_by_user_id',
+        'shown',
+        'completed_at',
+        'taken_back_at',
+        'confirmed_at',
+      ],
+      refund_fee_readings: [
+        'refund_check_id',
+        'currency',
+        'taken_minor',
+        'returned_minor',
         'created_at',
       ],
       refund_outside_records: [

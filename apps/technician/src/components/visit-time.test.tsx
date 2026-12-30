@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppointmentView } from '../lib/appointments';
 import type { JobView } from '../lib/jobs';
 import type { Offer, ScheduleSettled } from '../lib/visit-time';
-import { UTC_ZONE, zoneOf } from '../lib/zoned-time';
+import { deviceZone, zoneOf } from '../lib/zoned-time';
 import { type Visit, VisitBody, announcementOf, takesFocus } from './visit-time';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
@@ -72,9 +72,9 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     expect(out.replace(/href="[^"]*"/g, '')).not.toContain('99999999');
   });
 
-  it('without a stated zone the times are UTC and say so', () => {
-    expect(html(form({ zone: UTC_ZONE }))).toContain(
-      'Times are in UTC: Fixora did not state this area&#x27;s time zone.',
+  it('without a stated zone the times are in the zone of the device and say so', () => {
+    expect(html(form({ zone: deviceZone() }))).toContain(
+      'Fixora did not state this area&#x27;s time zone. Times are in Central Time (America/Winnipeg), the time zone of this device.',
     );
   });
 
@@ -152,7 +152,7 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     });
     expect(notTaken).toContain('so it was not set');
     expect(notTaken).not.toContain('may or may not');
-    const orphan = html({ phase: 'unconfirmed', job: undefined, zone: UTC_ZONE, sent });
+    const orphan = html({ phase: 'unconfirmed', job: undefined, zone: deviceZone(), sent });
     expect(orphan).toContain('data-testid="visit-forget"');
     expect(orphan).toContain('does not undo anything');
   });
@@ -233,19 +233,25 @@ describe('the settled states: truthful copy and a way forward', () => {
 describe('announcements and focus', () => {
   it('announce sending, not confirmed, not taken, a returned refusal; a first-load intent takes no focus', () => {
     const sent = { startsAt: 'a', endsAt: 'b' };
-    expect(announcementOf({ phase: 'sending', zone: UTC_ZONE, sent })).toContain(
+    expect(announcementOf({ phase: 'sending', zone: deviceZone(), sent })).toContain(
       'not confirmed yet',
     );
     expect(
-      announcementOf({ phase: 'unconfirmed', job: job(), zone: UTC_ZONE, sent, notTaken: true }),
+      announcementOf({
+        phase: 'unconfirmed',
+        job: job(),
+        zone: deviceZone(),
+        sent,
+        notTaken: true,
+      }),
     ).toContain('It was not set');
     expect(announcementOf(form({ notice: { kind: 'overlap' } }))).toBe(
       'That window overlaps another appointment',
     );
     expect(
-      takesFocus({ phase: 'unconfirmed', job: job(), zone: UTC_ZONE, sent, initial: true }),
+      takesFocus({ phase: 'unconfirmed', job: job(), zone: deviceZone(), sent, initial: true }),
     ).toBe(false);
-    expect(takesFocus({ phase: 'unconfirmed', job: job(), zone: UTC_ZONE, sent })).toBe(true);
+    expect(takesFocus({ phase: 'unconfirmed', job: job(), zone: deviceZone(), sent })).toBe(true);
     expect(takesFocus(form())).toBe(false);
     expect(takesFocus(form({ notice: { kind: 'window_past' } }))).toBe(true);
   });

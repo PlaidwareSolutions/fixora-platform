@@ -268,7 +268,11 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
                        WHERE i.kept_hold_decision_id = d.id
                          AND i.resolution = 'RECONCILIATION') AS with_person
          FROM ${FROM} JOIN commerce.payments p ON p.id = d.payment_id
-        WHERE p.payee_organization_id = $1 AND d.status = 'DECIDED'
+        WHERE p.payee_organization_id = $1
+          -- or it was said to have taken nothing, and its charge was found and recorded later
+          AND (d.status = 'DECIDED' OR EXISTS (
+            SELECT 1 FROM commerce.platform_fees f
+             WHERE f.payment_id = p.id AND f.kept_hold_charge_id = d.id))
           -- the work goes on or was completed after all, and the charge was recorded for it: its pay waits
           AND NOT EXISTS (
             SELECT 1 FROM commerce.false_charge_reviews r

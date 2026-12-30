@@ -16,18 +16,12 @@ import { type Poller, createPoller } from '../lib/poller';
 import { ROUTES, briefPath, findingsPath, visitTimePath } from '../lib/routes';
 import { type Zone, whenIn, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
+import { clockHere } from '../lib/time';
 import { StateView } from './state-view';
-
-const CLOCK = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'UTC',
-  timeZoneName: 'short',
-});
 
 /**
  * A window in the zone the server stated for the job, each end carrying its zone abbreviation (so a
- * window across a DST change reads truthfully); UTC with the label when no zone was stated.
+ * window across a DST change reads truthfully); the zone of this device when none was stated.
  */
 export function ZonedWindowText({
   window,
@@ -168,9 +162,9 @@ export function JobsBody({
   return (
     <>
       <p className="notice" data-testid="jobs-note">
-        Each job's times are shown in the time zone of its area, as Fixora states it (UTC when it
-        states none). This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while
-        it is open.
+        Each job's times are shown in the time zone of its area, as Fixora states it. Where it
+        states none, they are in the time zone of this device. This page checks again every{' '}
+        {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
       </p>
       <p>{refreshButton}</p>
       {freshness}
@@ -288,10 +282,10 @@ export function MyJobsScreen() {
       }
       freshness={
         <>
-          <p data-testid="jobs-last-updated">Last updated {CLOCK.format(updatedAt)}</p>
+          <p data-testid="jobs-last-updated">Last updated {clockHere(updatedAt)}</p>
           {failedAt === null ? null : (
             <p className="notice" data-testid="jobs-refresh-failed">
-              Could not refresh at {CLOCK.format(failedAt)}. Showing the last answer.
+              Could not refresh at {clockHere(failedAt)}. Showing the last answer.
             </p>
           )}
         </>
