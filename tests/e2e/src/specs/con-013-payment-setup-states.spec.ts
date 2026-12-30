@@ -113,9 +113,9 @@ for (const [state, at, title, words] of [
     'DETAILS_NEEDED',
     AT,
     'Your details are needed.',
-    'Our payment provider last told us on Dec 1, 2026, 1:00 PM UTC.',
+    'Our payment provider last answered on Dec 1, 2026, 1:00 PM UTC.',
   ],
-  ['READY', AT, 'Finished.', 'Our payment provider last told us on Dec 1, 2026, 1:00 PM UTC.'],
+  ['READY', AT, 'Finished.', 'Our payment provider last answered on Dec 1, 2026, 1:00 PM UTC.'],
 ] as const) {
   test(`AC: ${state}${at === null ? '' : ' with the time of the answer'}: said in words over the payouts, without a button`, async ({
     page,

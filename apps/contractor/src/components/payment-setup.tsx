@@ -30,7 +30,7 @@ function Known({ setup }: { readonly setup: PaymentSetup }) {
       </p>
       {answered !== undefined ? (
         <p data-testid="payment-setup-answered">
-          Our payment provider last told us on <time dateTime={answered.at}>{answered.text}</time>.
+          Our payment provider last answered on <time dateTime={answered.at}>{answered.text}</time>.
         </p>
       ) : setup.state === 'DETAILS_NEEDED' ? (
         <p data-testid="payment-setup-answered">We have not heard from our payment provider yet.</p>
