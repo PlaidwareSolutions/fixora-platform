@@ -29,7 +29,7 @@ import { requireEarlierRefundsChecked } from './refund-checks.js';
 import {
   amountsStillOwed,
   isRefundCovered,
-  readOutsideRoom,
+  outsideRoom,
   refundsNotPaidOf,
 } from './refund-cover.js';
 import { coverOwedRefunds } from './refund-owed-again.js';
@@ -179,9 +179,9 @@ async function requireOwed(
 ): Promise<void> {
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
   // one that a staff member closed as not owed is not owed
-  const room = (await readOutsideRoom(runtime, tx, intents, { refunds, notPaid })).get(refund.id);
+  const room = outsideRoom(now).get(refund.id);
   const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, payment.id, refunds);
   giveBackOutside(payment, {
     actor: personOf(actor),
@@ -282,8 +282,8 @@ export async function confirmRefundOutsideCommand(
     // nothing is left to do for a refund that is given back as a whole
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-    const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-    const left = amountsStillOwed({ refunds, notPaid }).get(refundId);
+    const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
+    const left = amountsStillOwed(now).get(refundId);
     const closed = [...covered];
     if (left !== undefined && isZero(left)) {
       for (const item of await runtime.reconciliation.listItemsOfOperation(
@@ -300,7 +300,7 @@ export async function confirmRefundOutsideCommand(
           runtime,
           tx,
           paymentId,
-          (owed) => isRefundCovered(owed, { refunds, notPaid }),
+          (owed) => isRefundCovered(owed, now),
           actor.userId,
         )),
       );

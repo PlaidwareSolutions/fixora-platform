@@ -137,16 +137,16 @@ export async function refundsNotCounted(
 }> {
   const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const afterPaid = amountsStillOwed({ refunds, notPaid }, { paidOnly: true });
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
+  const afterPaid = amountsStillOwed(now, { paidOnly: true });
   const givenBack = new Set<string>();
   for (const refund of refunds) {
     const left = afterPaid.get(refund.id);
     if (tookNothing.has(refund.id) || left === undefined) continue;
     const isCovered =
       !equals(left, refund.amount) &&
-      isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking });
-    if (!isCovered && notPaid.get(refund.id) !== 'CLOSED') continue;
+      isRefundCovered(refund, now, asking === undefined ? {} : { asking });
+    if (!isCovered && now.notPaid.get(refund.id) !== 'CLOSED') continue;
     const standing = await readRefundStanding(runtime, tx, {
       paymentId,
       refunds,

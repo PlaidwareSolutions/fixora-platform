@@ -698,12 +698,12 @@ export async function refundPaymentCommand(
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-    const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+    const standing = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
     const covered = await closeOwedRefundItems(
       runtime,
       tx,
       paymentId,
-      (owed) => isRefundCovered(owed, { refunds, notPaid }, { asking: amount.amountMinor }),
+      (owed) => isRefundCovered(owed, standing, { asking: amount.amountMinor }),
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);

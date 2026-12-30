@@ -1663,7 +1663,7 @@ Area: refunds that somebody made at the provider, beside money given back anothe
 
 ### G-COM-005-47 Money given back another way, after a refund made by hand was recorded (lead item; raised by the review of #1246, 2026-12-30; part of G-COM-005-40 before). **Before live keys.**
 
-Area: refunds that somebody made at the provider, beside money given back another way. **Before:** when a refund that Fixora never asked for was recorded first and covered what was owed, money that was also given back another way could not be written down, so Fixora believed that less was given back than really was. **Built 2026-12-30 for test money only, in force once its pull request is merged** (`docs/implementation/FIX-COM-005-plan.md`, RO-17 to RO-20): both can be recorded in either order, by two people, and never above the charge. **What is left:** more than the charge is not recorded (G-COM-005-45). Owner: the lead.
+Area: refunds that somebody made at the provider, beside money given back another way. **Before:** when a refund that Fixora never asked for was recorded first and covered what was owed, money that was also given back another way could not be written down, so Fixora believed that less was given back than really was. **Built 2026-12-30 for test money only, in force once its pull request is merged** (`docs/implementation/FIX-COM-005-plan.md`, RO-17 to RO-21): both can be recorded in either order, by two people, and never above the charge. **What is left:** more than the charge is not recorded (G-COM-005-45). Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

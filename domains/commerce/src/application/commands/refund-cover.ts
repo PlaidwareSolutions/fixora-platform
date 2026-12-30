@@ -1,12 +1,46 @@
 import { type Money, isZero, money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
-import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
+import type {
+  ProviderCallIntent,
+  ReconciliationItem,
+  Refund,
+} from '../../domain/aggregates/model.js';
 import { refundedAmount, replacedRefunds } from '../../domain/state-machines/payment-operations.js';
 import type { NotPaid } from '../queries/dto.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
+
+/** A time in which every item that said that a refund is owed was closed; `until` one was opened again. */
+export interface ClosedSpan {
+  readonly from: Date;
+  readonly until: Date | null;
+}
+
+/** The refunds that were not paid, and when each of them had no open item any more. */
+export interface NotPaidNow {
+  readonly notPaid: ReadonlyMap<string, NotPaid>;
+  readonly closedSpans: ReadonlyMap<string, readonly ClosedSpan[]>;
+}
+
+/** An alert that two answers disagree tells of something else: it often stands under the same request. */
+export const saysOwed = ({ kind }: Pick<ReconciliationItem, 'kind'>): boolean =>
+  kind !== 'PROVIDER_ANSWER_CONFLICT';
+
+type ItemTimes = Pick<ReconciliationItem, 'detectedAt' | 'resolvedAt'>;
+
+export function closedSpansOf(items: readonly ItemTimes[]): readonly ClosedSpan[] {
+  const isOpenAt = (at: Date) => (item: ItemTimes) =>
+    item.detectedAt <= at && (item.resolvedAt === null || item.resolvedAt > at);
+  const closings = items
+    .flatMap(({ resolvedAt }) => (resolvedAt === null ? [] : [resolvedAt]))
+    .sort((a, b) => a.getTime() - b.getTime())
+    .filter((at, index, all) => at.getTime() !== all[index - 1]?.getTime())
+    .filter((at) => !items.some(isOpenAt(at)));
+  const openings = items.map((item) => item.detectedAt).sort((a, b) => a.getTime() - b.getTime());
+  return closings.map((from) => ({ from, until: openings.find((at) => at > from) ?? null }));
+}
 
 /**
  * The refunds whose requests ended while the provider paid nothing, a declined one included. Not one about which
@@ -19,10 +53,11 @@ export async function refundsNotPaidOf(
   intents: readonly ProviderCallIntent[],
   /** Only for what another refund covers: such an alert may tell of a matter that is not about this one. */
   { despiteConflict = false } = {},
-): Promise<ReadonlyMap<string, NotPaid>> {
+): Promise<NotPaidNow> {
   const [paymentId] = intents.map((i) => i.paymentId);
-  const found = new Map<string, NotPaid>();
-  if (paymentId === undefined) return found;
+  const notPaid = new Map<string, NotPaid>();
+  const closedSpans = new Map<string, readonly ClosedSpan[]>();
+  if (paymentId === undefined) return { notPaid, closedSpans };
   const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId, { andDeclined: true });
   for (const { refundId, operationId } of intents) {
     if (refundId === null || !tookNothing.has(refundId)) continue;
@@ -30,15 +65,15 @@ export async function refundsNotPaidOf(
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
     const open = items.filter((item) => item.status === 'OPEN');
     if (!despiteConflict && open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;
-    found.set(refundId, open.length > 0 ? 'OWED' : 'CLOSED');
+    notPaid.set(refundId, open.length > 0 ? 'OWED' : 'CLOSED');
+    closedSpans.set(refundId, closedSpansOf(items.filter(saysOwed)));
   }
-  return found;
+  return { notPaid, closedSpans };
 }
 
 /** The refunds of one payment, and those of them that were not paid. */
-export interface RefundsNow {
+export interface RefundsNow extends NotPaidNow {
   readonly refunds: readonly Refund[];
-  readonly notPaid: ReadonlyMap<string, NotPaid>;
 }
 
 /** One refund with every try of it: sending a declined one again makes a new row that replaces it. */
@@ -105,19 +140,32 @@ interface Cover {
   readonly of: Line;
   /** Which one covers it; `null` for one whose own record was taken back: nothing covered that. */
   readonly by: Line | null;
+  /** Since when it covers this one. */
+  readonly since: Date;
+  readonly amount: bigint;
+}
+
+/** What was left of one when a person closed it as not owed (RO-21). */
+interface GivenUp extends ClosedSpan {
+  readonly of: Line;
   readonly amount: bigint;
 }
 
 /** For each line what is left to give back, and what refunds that Fixora never asked for cover of it now. */
 interface Allocation {
   readonly left: ReadonlyMap<Line, bigint>;
-  readonly byHand: ReadonlyMap<Line, bigint>;
+  readonly byHand: readonly Cover[];
   /** What was left of it at that moment, after everything that had happened until then. */
   readonly leftAt: (line: Line, at: Date) => bigint;
 }
 
 /** What is left to give back for each line, when those in `setAside` took no other one's place. */
-function allocate(lines: readonly Line[], asking: bigint, setAside: ReadonlySet<Line>): Allocation {
+function allocate(
+  lines: readonly Line[],
+  asking: bigint,
+  setAside: ReadonlySet<Line>,
+  givenUp: readonly GivenUp[],
+): Allocation {
   const left = new Map(lines.map((l) => [l, l.amount]));
   // everything below happens in the order of time; `moment` is when
   let moment = new Date(0);
@@ -143,7 +191,36 @@ function allocate(lines: readonly Line[], asking: bigint, setAside: ReadonlySet<
   // back to it, but what is left of a found one can go against it from there
   let held: readonly Cover[] = lines
     .filter(({ askedAt, owedSince }) => owedSince > askedAt)
-    .map((of) => ({ until: of.owedSince, of, by: null, amount: 0n }));
+    .map((of) => ({ until: of.owedSince, of, by: null, since: of.askedAt, amount: 0n }));
+  // Since when a refund is owed again of which a person had closed the rest: only what it lost is owed from there
+  const owedAgainAt = new Map<GivenUp, Date>();
+  /** Whether it covers only what a person had closed as not owed: that is never owed again. */
+  const isForGivenUp = ({ of, since }: Cover): boolean =>
+    givenUp.some((g) => {
+      const again = owedAgainAt.get(g);
+      return g.of === of && g.from < since && again !== undefined && since < again;
+    });
+  /** What is owed again of one once `cover` failed. */
+  const lose = (cover: Cover, until: Date): void => {
+    const { of, by, since, amount } = cover;
+    if (by !== null) {
+      if (isForGivenUp(cover)) return;
+      // closed while this one covered a part of it: a person said that the rest is not owed, and only that
+      const closed = givenUp.find(
+        (g) =>
+          g.of === of &&
+          !owedAgainAt.has(g) &&
+          g.from >= since &&
+          g.from <= until &&
+          (g.until === null || until <= g.until),
+      );
+      if (closed !== undefined) {
+        owedAgainAt.set(closed, until);
+        take(of, closed.amount);
+      }
+    }
+    setLeft(of, (left.get(of) ?? 0n) + amount);
+  };
   // what each found one gave beyond what was owed when it was recorded. It covers what is owed again after that: so it
   // makes no difference which of two is settled first, the one that failed or the one that was made in its place
   const free = new Map<Line, bigint>();
@@ -161,7 +238,7 @@ function allocate(lines: readonly Line[], asking: bigint, setAside: ReadonlySet<
       const { of } = one;
       held = held.filter((other) => other !== one);
       moment = until;
-      setLeft(of, (left.get(of) ?? 0n) + one.amount);
+      lose(one, until);
       for (const [found, has] of free) {
         const failedAt = found.last.failedAt;
         // nobody asked Fixora for one that was found, so nobody can say that it was made beside this one, unless
@@ -170,7 +247,7 @@ function allocate(lines: readonly Line[], asking: bigint, setAside: ReadonlySet<
         if (!wasOwed(of, of.askedAt, until)) continue;
         const amount = take(of, has);
         free.set(found, has - amount);
-        held = [...held, { until: failedAt, of, by: found, amount }];
+        held = [...held, { until: failedAt, of, by: found, since: until, amount }];
       }
     }
   };
@@ -198,7 +275,7 @@ function allocate(lines: readonly Line[], asking: bigint, setAside: ReadonlySet<
           const goes = take(other, freed);
           if (goes === 0n) continue;
           freed -= goes;
-          held = [...held, { until: cover.until, of: other, by, amount: goes }];
+          held = [...held, { until: cover.until, of: other, by, since: at, amount: goes }];
         }
         free.set(by, (free.get(by) ?? 0n) + freed);
       }
@@ -259,7 +336,8 @@ function allocate(lines: readonly Line[], asking: bigint, setAside: ReadonlySet<
       const amount = take(earlier, gives);
       gives -= amount;
       if (later.standing === 'TAKEN_OUT' || later.last.isFound === true) {
-        held = [...held, { until: later.last.failedAt, of: earlier, by: later, amount }];
+        const since = later.askedAt;
+        held = [...held, { until: later.last.failedAt, of: earlier, by: later, since, amount }];
       }
     }
     if (later.last.isFound === true) free.set(later, gives);
@@ -267,12 +345,53 @@ function allocate(lines: readonly Line[], asking: bigint, setAside: ReadonlySet<
   settle();
   let rest = asking;
   for (const line of lines) if (line.standing === 'UNPAID') rest -= take(line, rest);
-  const byHand = new Map<Line, bigint>();
   // whatever is still in `held` now was made by hand and stands
-  for (const { of, amount } of held) byHand.set(of, (byHand.get(of) ?? 0n) + amount);
+  const byHand = held.filter((cover) => cover.amount > 0n && !isForGivenUp(cover));
   const leftAt = (line: Line, at: Date): bigint =>
     history.findLast((one) => one.line === line && one.at <= at)?.left ?? line.amount;
   return { left, byHand, leftAt };
+}
+
+/** `allocate`, when those that are closed by `isClosed` without being given back until `at` stand in for nothing. */
+function allocateWith(
+  lines: readonly Line[],
+  asking: bigint,
+  givenUp: readonly GivenUp[],
+  isClosed: (line: Line) => boolean,
+  at?: Date,
+): Allocation {
+  const setAside = new Set<Line>();
+  for (;;) {
+    const allocation = allocate(lines, asking, setAside, givenUp);
+    const leftOf = (l: Line): bigint =>
+      at === undefined ? (allocation.left.get(l) ?? 0n) : allocation.leftAt(l, at);
+    const next = lines.findLast((l) => isClosed(l) && !setAside.has(l) && leftOf(l) > 0n);
+    if (next === undefined) return allocation;
+    setAside.add(next);
+  }
+}
+
+/** What was left of each refund when a person closed it, as everything stood then. */
+function givenUpOf(now: RefundsNow): readonly GivenUp[] {
+  const lines = linesOf(now, false);
+  // it matters only once a refund made by hand was taken back
+  if (!lines.some((l) => l.standing === 'TAKEN_OUT')) return [];
+  const spansOf = (l: Line): readonly ClosedSpan[] =>
+    l.standing === 'UNPAID' ? (now.closedSpans.get(l.last.id) ?? []) : [];
+  const isClosedAt =
+    (at: Date) =>
+    (l: Line): boolean =>
+      l.standing === 'WITHDRAWN'
+        ? l.last.failedAt !== null && l.last.failedAt <= at
+        : spansOf(l).some(({ from, until }) => from <= at && (until === null || until > at));
+  return lines
+    .flatMap((of) => spansOf(of).map((span) => ({ of, ...span })))
+    .sort((a, b) => a.from.getTime() - b.from.getTime())
+    .reduce<readonly GivenUp[]>((before, span) => {
+      const then = allocateWith(lines, 0n, before, isClosedAt(span.from), span.from);
+      const amount = then.leftAt(span.of, span.from);
+      return amount === 0n ? before : [...before, { ...span, amount }];
+    }, []);
 }
 
 /** `allocate`, once every one that a person closed or withdrew without it being given back stands in for nothing. */
@@ -281,18 +400,15 @@ function allocateNow(
   { asking = 0n, paidOnly = false }: { readonly asking?: bigint; readonly paidOnly?: boolean },
 ): Allocation & { readonly lines: readonly Line[] } {
   const lines = linesOf(now, paidOnly);
-  const setAside = new Set<Line>();
-  for (;;) {
-    const allocation = allocate(lines, asking, setAside);
-    const isClosed = (l: Line): boolean =>
-      l.standing === 'WITHDRAWN' ||
-      (l.standing === 'UNPAID' && (paidOnly || now.notPaid.get(l.last.id) === 'CLOSED'));
-    const next = lines.findLast(
-      (l) => isClosed(l) && !setAside.has(l) && (allocation.left.get(l) ?? 0n) > 0n,
-    );
-    if (next === undefined) return { ...allocation, lines };
-    setAside.add(next);
-  }
+  const isClosed = (l: Line): boolean =>
+    l.standing === 'WITHDRAWN' ||
+    (l.standing === 'UNPAID' && (paidOnly || now.notPaid.get(l.last.id) === 'CLOSED'));
+  const here = new Map(lines.map((l) => [l.last.id, l]));
+  const givenUp = givenUpOf(now).flatMap((g) => {
+    const of = here.get(g.of.last.id);
+    return of === undefined ? [] : [{ ...g, of }];
+  });
+  return { ...allocateWith(lines, asking, givenUp, isClosed), lines };
 }
 
 /**
@@ -316,6 +432,8 @@ function allocateNow(
  * owed again. What was asked for while it counted was asked for beside that, not in its place. But another one that
  * Fixora never asked for may have been made by hand in the place of the one that failed, so what is left of it goes
  * against that too, whichever of the two staff settled first. Otherwise the money could go back twice.
+ *
+ * When a person had closed the rest of what it covered as not owed, that rest stays given up (RO-21).
  *
  * A refund that was withdrawn keeps what went against it before, so that never moves to another one. With
  * `paidOnly`, only what was paid counts: not one that is still on its way, nor one that is owed instead.
@@ -347,20 +465,16 @@ export interface OutsideRoom {
  * Fixora asked for covers. One that a person closed while something was left of it is not owed, also when a refund made
  * by hand was recorded since.
  */
-export function outsideRoom(
-  now: RefundsNow,
-  /** When the last item that says that it is owed was closed, for each of them that has none open. */
-  closedAt: ReadonlyMap<string, Date>,
-): ReadonlyMap<string, OutsideRoom> {
+export function outsideRoom(now: RefundsNow): ReadonlyMap<string, OutsideRoom> {
   const { lines, left, byHand, leftAt } = allocateNow(now, {});
   return new Map(
     lines.flatMap((l): [string, OutsideRoom][] => {
       const standing = l.standing === 'UNPAID' ? now.notPaid.get(l.last.id) : undefined;
       const owed = left.get(l) ?? 0n;
-      const covered = byHand.get(l) ?? 0n;
+      const covered = byHand.reduce((all, one) => (one.of === l ? all + one.amount : all), 0n);
       if (standing === undefined || owed + covered === 0n) return [];
       // its items are closed once it is covered as a whole; before that a person said that it is not owed
-      const closed = closedAt.get(l.last.id);
+      const closed = now.closedSpans.get(l.last.id)?.at(-1)?.from;
       const isGivenUp = owed > 0n || (closed !== undefined && leftAt(l, closed) > 0n);
       if (standing === 'CLOSED' && isGivenUp) return [];
       const { currency } = l.last.amount;
@@ -369,26 +483,15 @@ export function outsideRoom(
   );
 }
 
-/** `outsideRoom` of a payment, with the time at which each of its refunds was closed. */
-export async function readOutsideRoom(
-  runtime: CommerceRuntime,
-  tx: Transaction,
-  intents: readonly ProviderCallIntent[],
-  now: RefundsNow,
-): Promise<ReadonlyMap<string, OutsideRoom>> {
-  const rooms = outsideRoom(now, new Map());
-  const closedAt = new Map<string, Date>();
-  for (const { refundId, operationId } of intents) {
-    if (refundId === null || !rooms.has(refundId) || now.notPaid.get(refundId) !== 'CLOSED')
-      continue;
-    for (const item of await runtime.reconciliation.listItemsOfOperation(tx, operationId)) {
-      // an alert that two answers disagree tells of something else, as in `takeOutRefund`
-      if (item.kind === 'PROVIDER_ANSWER_CONFLICT' || item.resolvedAt === null) continue;
-      const last = closedAt.get(refundId);
-      if (last === undefined || item.resolvedAt > last) closedAt.set(refundId, item.resolvedAt);
-    }
+/** The refunds that were not paid and that this one, made by hand, covers in whole or in part, and since when. */
+export function coveredByHand(now: RefundsNow, refundId: string): ReadonlyMap<string, Date> {
+  const since = new Map<string, Date>();
+  for (const cover of allocateNow(now, {}).byHand) {
+    if (cover.by?.last.id !== refundId || cover.of.standing !== 'UNPAID') continue;
+    const first = since.get(cover.of.last.id);
+    if (first === undefined || cover.since < first) since.set(cover.of.last.id, cover.since);
   }
-  return closedAt.size === 0 ? rooms : outsideRoom(now, closedAt);
+  return since;
 }
 
 /** Whether nothing is owed any more for this refund that was not paid (`amountsStillOwed`). */

@@ -3,7 +3,14 @@ import { describe, expect, test } from 'vitest';
 
 import type { Refund } from '../../domain/aggregates/model.js';
 import type { NotPaid } from '../queries/dto.js';
-import { amountsStillOwed, isRefundCovered, outsideRoom } from './refund-cover.js';
+import {
+  type RefundsNow,
+  amountsStillOwed,
+  closedSpansOf,
+  coveredByHand,
+  isRefundCovered,
+  outsideRoom,
+} from './refund-cover.js';
 
 const at = (minute: number): Date => new Date(Date.UTC(2026, 11, 1, 10, minute));
 
@@ -33,15 +40,38 @@ const refund = (
 };
 const failed = (minute: number) => ({ status: 'FAILED' as const, failedAt: at(minute) });
 
+type Closed = Readonly<Record<string, readonly (readonly [from: number, until?: number])[]>>;
+
+/** `closed`: the minutes between which each refund had no open item. */
+const nowOf = (
+  refunds: readonly Refund[],
+  notPaid: Readonly<Record<string, NotPaid>>,
+  closed: Closed = {},
+): RefundsNow => ({
+  refunds,
+  notPaid: new Map(Object.entries(notPaid)),
+  closedSpans: new Map(
+    Object.entries(closed).map(([id, spans]) => [
+      id,
+      spans.map(([from, until]) => ({
+        from: at(from),
+        until: until === undefined ? null : at(until),
+      })),
+    ]),
+  ),
+});
+
 const owed = (
   refunds: readonly Refund[],
   notPaid: Readonly<Record<string, NotPaid>>,
   options?: { readonly asking?: bigint; readonly paidOnly?: boolean },
+  closed?: Closed,
 ) =>
   Object.fromEntries(
-    [...amountsStillOwed({ refunds, notPaid: new Map(Object.entries(notPaid)) }, options)].map(
-      ([id, left]) => [id, Number(left.amountMinor)],
-    ),
+    [...amountsStillOwed(nowOf(refunds, notPaid, closed), options)].map(([id, left]) => [
+      id,
+      Number(left.amountMinor),
+    ]),
   );
 
 describe('RS-14: what is still owed for refunds that were not paid', () => {
@@ -328,7 +358,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
   });
 
   test('covered is said only of one that was not paid', () => {
-    const now = { refunds: [A, B], notPaid: new Map([['a', 'OWED' as const]]) };
+    const now = nowOf([A, B], { a: 'OWED' });
     expect(isRefundCovered(B, now)).toBe(false);
     expect(isRefundCovered(A, now)).toBe(false);
     expect(isRefundCovered(A, now, { asking: 4_500n })).toBe(true);
@@ -422,8 +452,11 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         Object.fromEntries(
           [
             ...outsideRoom(
-              { refunds, notPaid: new Map(Object.entries(notPaid)) },
-              new Map(Object.entries(closed).map(([id, minute]) => [id, at(minute)])),
+              nowOf(
+                refunds,
+                notPaid,
+                Object.fromEntries(Object.entries(closed).map(([id, minute]) => [id, [[minute]]])),
+              ),
             ),
           ].map(([id, { owed: left, byHand }]) => [
             id,
@@ -560,6 +593,101 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         expect(room([a(0), hand('h', 3, 4_500, 6), hand('i', 8, 4_500)], closed, { a: 4 })).toEqual(
           { a: [0, 4_500] },
         );
+      });
+    });
+
+    describe('RO-21: a refund made by hand that covered a part of it is taken back after a person closed the rest', () => {
+      const a = refund('a', 1, 5_000);
+      const hand = (recorded: number, minor: number, until?: number, id = 'h') =>
+        refund(id, recorded, minor, {
+          isFound: true,
+          ...(until === undefined ? { paid: recorded } : { ...failed(until), isTakenOut: true }),
+        });
+      const left = (
+        refunds: readonly Refund[],
+        closed: Closed,
+        notPaid: Readonly<Record<string, NotPaid>> = { a: 'OWED' },
+      ) => owed(refunds, notPaid, {}, closed);
+
+      test('only what it covered is owed again, never what the person closed', () => {
+        expect(left([a, hand(3, 3_000, 7)], { a: [[5, 7]] })).toEqual({ a: 3_000 });
+        // before the item is opened it reads the same
+        expect(left([a, hand(3, 3_000, 7)], { a: [[5]] }, { a: 'CLOSED' })).toEqual({ a: 3_000 });
+        // closed before it was recorded: that stays closed, as a whole
+        expect(
+          coveredByHand(nowOf([a, hand(5, 3_000)], { a: 'CLOSED' }, { a: [[3]] }), 'h'),
+        ).toEqual(new Map([['a', at(5)]]));
+        // nobody closed anything
+        expect(left([a, hand(3, 3_000, 7)], {})).toEqual({ a: 5_000 });
+      });
+
+      test('a second one that covered the closed rest: neither order brings that back', () => {
+        const [first, second] = [hand(3, 3_000, 9), hand(7, 2_000, undefined, 'i')];
+        expect(left([a, first, second], { a: [[5, 9]] })).toEqual({ a: 3_000 });
+        expect(
+          left([a, first, { ...second, ...hand(7, 2_000, 11, 'i') }], { a: [[5, 9]] }),
+        ).toEqual({
+          a: 3_000,
+        });
+        expect(left([a, hand(3, 3_000, 11), hand(7, 2_000, 9, 'i')], { a: [[5, 11]] })).toEqual({
+          a: 3_000,
+        });
+        // nor can it be written down
+        const room = outsideRoom(nowOf([a, first, second], { a: 'OWED' }, { a: [[5, 9]] }));
+        expect(room.get('a')).toEqual({ owed: money(3_000n, 'USD'), byHand: money(0n, 'USD') });
+      });
+
+      test('two that covered parts of it fail one after the other: both parts, and the closed rest once', () => {
+        const both = [hand(3, 3_000, 7), hand(4, 1_000, 9, 'i')];
+        expect(left([a, ...both], { a: [[5, 7]] })).toEqual({ a: 4_000 });
+        // closed once more in between: then the first part is given up as well
+        expect(
+          left([a, ...both], {
+            a: [
+              [5, 7],
+              [8, 9],
+            ],
+          }),
+        ).toEqual({ a: 1_000 });
+      });
+
+      test('what is asked for since goes against what is owed again, and the rest against the next one', () => {
+        const next = refund('b', 2, 2_500);
+        const since = refund('c', 8, 4_000, { paid: 9 });
+        const states = { a: 'OWED', b: 'OWED' } as const;
+        expect(left([a, next, hand(3, 3_000, 7), since], { a: [[5, 7]] }, states)).toEqual({
+          a: 0,
+          b: 1_500,
+        });
+      });
+
+      test('one that had taken the place of the rest when it was closed gave nothing up, whatever became of it', () => {
+        // `b` was asked for the 20.00 and declined; a person closed `a` then, and `b` only later
+        const b = refund('b', 4, 2_000);
+        const spans = { a: [[6, 9]], b: [[7]] } as const;
+        const states = { a: 'OWED', b: 'CLOSED' } as const;
+        expect(left([a, hand(3, 3_000, 9), b], spans, states)).toEqual({ a: 5_000, b: 2_000 });
+        // `b` was closed first: then the person closed what was left of `a`
+        expect(left([a, hand(3, 3_000, 9), b], { ...spans, b: [[5]] }, states)).toEqual({
+          a: 3_000,
+          b: 2_000,
+        });
+      });
+
+      test('it was closed while no item was open: from the last closing until the next item', () => {
+        const item = (detected: number, resolved?: number) => ({
+          detectedAt: at(detected),
+          resolvedAt: resolved === undefined ? null : at(resolved),
+        });
+        expect(closedSpansOf([])).toEqual([]);
+        expect(closedSpansOf([item(1)])).toEqual([]);
+        expect(closedSpansOf([item(1, 5)])).toEqual([{ from: at(5), until: null }]);
+        expect(closedSpansOf([item(1, 5), item(2, 6)])).toEqual([{ from: at(6), until: null }]);
+        expect(closedSpansOf([item(1, 5), item(8)])).toEqual([{ from: at(5), until: at(8) }]);
+        expect(closedSpansOf([item(1, 5), item(8, 9)])).toEqual([
+          { from: at(5), until: at(8) },
+          { from: at(9), until: null },
+        ]);
       });
     });
 

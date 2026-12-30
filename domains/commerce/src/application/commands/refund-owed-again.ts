@@ -4,8 +4,25 @@ import type { ProviderCallIntent } from '../../domain/aggregates/model.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { closeItem, openUnlinkedItem } from './advance.js';
 import { tookNothing } from './capture-attempts.js';
-import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
+import {
+  type RefundsNow,
+  coveredByHand,
+  isRefundCovered,
+  refundsNotPaidOf,
+  saysOwed,
+} from './refund-cover.js';
 import type { CommerceRuntime } from './runtime.js';
+
+async function refundsNow(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  options: { readonly despiteConflict?: boolean } = {},
+): Promise<RefundsNow> {
+  const refunds = await runtime.payments.listRefunds(tx, paymentId);
+  const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
+  return { refunds, ...(await refundsNotPaidOf(runtime, tx, intents, options)) };
+}
 
 /** The refunds that need nothing more, by their request: another one gave them back or took their place. */
 async function coveredRequests(
@@ -14,14 +31,11 @@ async function coveredRequests(
   paymentId: string,
   options: { readonly despiteConflict?: boolean } = {},
 ): Promise<ReadonlySet<string>> {
-  const refunds = await runtime.payments.listRefunds(tx, paymentId);
+  const now = await refundsNow(runtime, tx, paymentId, options);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents, options);
   return new Set(
     intents
-      .filter(
-        (i) => i.refundId !== null && isRefundCovered({ id: i.refundId }, { refunds, notPaid }),
-      )
+      .filter((i) => i.refundId !== null && isRefundCovered({ id: i.refundId }, now))
       .map((i) => i.operationId),
   );
 }
@@ -80,31 +94,37 @@ export async function closeRefundItem<T>(
 
 /**
  * Runs `takeBack`, which takes a refund out that Fixora never asked for (G-COM-005-42). What it covered is owed again:
- * each such refund gets an item that says so, unless it still has one, or a person had closed it as not owed before
- * that refund was recorded (`recordedAt`). An alert that two answers disagree is no such item: it often stands under
- * the same request, because the list was asked for there. The caller holds the payment's lock.
+ * each such refund gets an item that says so, also when only a part of it was covered, unless it still has one, or a
+ * person had closed it as not owed before that refund covered it. An alert that two answers disagree is no such item:
+ * it often stands under the same request, because the list was asked for there. The caller holds the payment's lock.
  */
 export async function takeOutRefund<T>(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { paymentId, recordedAt }: { readonly paymentId: string; readonly recordedAt: Date },
+  {
+    paymentId,
+    refundId,
+    recordedAt,
+  }: { readonly paymentId: string; readonly refundId: string; readonly recordedAt: Date },
   actor: CommerceEventActor,
   takeBack: () => Promise<T>,
 ): Promise<{ readonly done: T; readonly openedItemIds: readonly string[] }> {
   const options = { despiteConflict: true };
   const before = await coveredRequests(runtime, tx, paymentId, options);
+  const lost = coveredByHand(await refundsNow(runtime, tx, paymentId, options), refundId);
   const done = await takeBack();
   const after = await coveredRequests(runtime, tx, paymentId, options);
   const openedItemIds: string[] = [];
   for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
     const { operationId } = intent;
-    if (!before.has(operationId) || after.has(operationId)) continue;
+    const since = intent.refundId === null ? undefined : lost.get(intent.refundId);
+    if (after.has(operationId) || (since === undefined && !before.has(operationId))) continue;
     const items = (await runtime.reconciliation.listItemsOfOperation(tx, operationId)).filter(
-      (item) => item.kind !== 'PROVIDER_ANSWER_CONFLICT',
+      saysOwed,
     );
     const wasClosedBefore =
       items.length > 0 &&
-      items.every(({ resolvedAt }) => resolvedAt !== null && resolvedAt < recordedAt);
+      items.every(({ resolvedAt }) => resolvedAt !== null && resolvedAt < (since ?? recordedAt));
     if (wasClosedBefore || items.some((item) => item.status === 'OPEN')) continue;
     openedItemIds.push(await openOwedItem(runtime, tx, intent, actor));
   }
