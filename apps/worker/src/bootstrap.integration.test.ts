@@ -585,6 +585,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-customer-reference-intent',
         // FIX-COM-002 Part 11 (migration 0146)
         'commerce-payee-onboarding-intent',
+        // OD-COM-002-06: who had a hand in setting up a company's account
+        'commerce-payee-setup-person',
         // G-COM-002-31 (migration 0162)
         'commerce-check-failure',
         'commerce-kept-hold-charge',
