@@ -75,6 +75,7 @@ import {
   type AskHomeownerInput,
   answerHomeownerQuestion,
   askHomeowner,
+  openQuestion,
 } from '../application/commands/homeowner-question-commands.js';
 import {
   type EndVisitUnderWayInput,
@@ -342,6 +343,10 @@ export {
  * What a route needs about a request BEFORE its transaction opens (ADR-0011 S5: the resource a
  * permission is checked against, and the geography scope S4 passes in). Never returned to a client.
  */
+export interface HomeownerQuestionFacts {
+  readonly waitsFor: { readonly requesterUserId: string; readonly propertyId: string } | null;
+}
+
 export interface RequestFacts {
   readonly id: string;
   readonly propertyId: string;
@@ -633,6 +638,13 @@ export interface FulfillmentApplication {
   readonly lookups: {
     /** `undefined` for an unknown id, a malformed id, or a composition with no database. */
     readonly requestFacts: (id: string) => Promise<RequestFacts | undefined>;
+    /**
+     * G-ID-009-4: whose answer the question of a request waits for, by the rule of the homeowner's own
+     * page; `waitsFor` is `null` when no question is open. `undefined` for an unknown request. Whether
+     * the person still has the home is Customer & Identity's fact: the caller asks there. A malformed id
+     * and a composition with no database reject.
+     */
+    readonly homeownerQuestion: (id: string) => Promise<HomeownerQuestionFacts | undefined>;
     /** The request and property an appointment belongs to, for the homeowner routes' resource check. */
     readonly appointmentFacts: (id: string) => Promise<AppointmentFacts | undefined>;
     /**
@@ -948,6 +960,20 @@ export function composeFulfillmentApplication(
               tradeCode: found.tradeCode,
               geographyScope: found.geographyScope,
             });
+      });
+    },
+    homeownerQuestion: async (id: string) => {
+      if (deps.database === undefined) throw new TypeError('homeownerQuestion: no database');
+      if (!isUuid(id)) throw new TypeError('homeownerQuestion: id must be a uuid');
+      return deps.database.transaction(async (tx) => {
+        const found = await runtime.requests.loadServiceRequest(tx, id);
+        if (found === undefined) return undefined;
+        const waits = (await openQuestion(runtime, tx, found)) !== undefined;
+        return Object.freeze({
+          waitsFor: waits
+            ? { requesterUserId: found.requesterUserId, propertyId: found.propertyId }
+            : null,
+        });
       });
     },
     appointmentFacts: async (id: string) => {

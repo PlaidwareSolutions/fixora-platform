@@ -58,12 +58,15 @@ interface NoticeSpec {
   readonly type: NoticeType;
   /** The payload field holding the related record of the catalogue entry. */
   readonly related: string;
-  /** The record's own person, `null` for an unknown record; a rejection is retried. */
+  /** The record's own person, `null` for an unknown record, `NOBODY` when nobody needs the notice; a rejection is retried. */
   readonly recipient: (
     runtime: EngagementRuntime,
     payload: Readonly<Record<string, unknown>>,
-  ) => Promise<string | null>;
+  ) => Promise<string | null | typeof NOBODY>;
 }
+
+/** A known record about which nobody has to be told any more: no notice, and no work for a person. */
+const NOBODY = Symbol('nobody');
 
 const lower = (value: unknown): unknown =>
   typeof value === 'string' ? value.toLowerCase() : value;
@@ -130,11 +133,16 @@ const SPECS: readonly NoticeSpec[] = Object.freeze([
     recipient: requesterOf('service_request_id'),
   },
   {
-    // G-ID-009-4, part 2: the question itself is only on the page of the request; the person who made
-    // the request is the one who can answer it
+    // G-ID-009-4, part 2: the question itself is only on the page of the request. Only the person who
+    // made the request can answer it, and only while it is open and they still have the home (P-6)
     type: 'HOMEOWNER_QUESTION_ASKED',
     related: 'service_request_id',
-    recipient: requesterOf('service_request_id'),
+    recipient: async (runtime, p) => {
+      const answerer = await recipients(runtime).homeownerQuestionAnswerer(
+        uuidOf('request', p, 'service_request_id'),
+      );
+      return answerer === null ? null : (answerer.userId ?? NOBODY);
+    },
   },
 ] satisfies NoticeSpec[]);
 
@@ -227,7 +235,12 @@ async function onNoticeEvent(
   if (entry === undefined) throw new TypeError(`${name}: ${spec.type} is not in the catalogue`);
   const actor = { type: 'system' as const, id: actorIdOf(runtime, name) };
   // D-7: the record's own person; a rejection propagates (the delivery retries)
-  const recipient = lower(await spec.recipient(runtime, payload));
+  const found = await spec.recipient(runtime, payload);
+  if (found === NOBODY) {
+    logged(runtime, name, 'skipped', { reason: 'NOTHING_TO_ANSWER' });
+    return 'skipped';
+  }
+  const recipient = lower(found);
   if (recipient === null)
     return recordNeedsPerson(runtime, tx, name, event, eventId, 'RECORD_UNKNOWN');
   if (!isUuid(recipient)) throw new TypeError(`${name}: the recipient port answered no uuid`);

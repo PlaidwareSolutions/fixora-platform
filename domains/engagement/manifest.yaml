@@ -136,6 +136,11 @@ ports:
     provider: marketplace-fulfillment
     operation: GetServiceRequest
     kind: query
+  # G-ID-009-4 part 2: the notice of a question goes only to a requester who still has the home
+  - port: RequesterHomes
+    provider: customer-identity
+    operation: GetPropertyAccess
+    kind: query
   - port: WorkOrderRequest
     provider: service-execution
     operation: GetWorkOrder

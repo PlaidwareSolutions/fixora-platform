@@ -1032,6 +1032,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       diagnosticCaseOwner: async (id: string) => (await caseOwners.caseOwner(id)) ?? null,
       serviceRequestRequester: async (id: string) =>
         (await decisionFulfillmentLookups.requestFacts(id))?.requesterUserId ?? null,
+      homeownerQuestionAnswerer: async (id: string) => {
+        const question = await decisionFulfillmentLookups.homeownerQuestion(id);
+        if (question === undefined) return null;
+        if (question.waitsFor === null) return { userId: null };
+        const { requesterUserId, propertyId } = question.waitsFor;
+        const { propertyIds } = await identityFacade.getPropertyAccess(requesterUserId);
+        return { userId: propertyIds.includes(propertyId) ? requesterUserId : null };
+      },
       workOrderServiceRequest: async (id: string) =>
         (await decisionServiceLookups.workOrderFacts(id))?.serviceRequestId ?? null,
     }),
