@@ -1464,7 +1464,7 @@
       "title": "The question to a waiting customer has no approved words",
       "who": "Owner",
       "stage": "paid pilot",
-      "why": "G-ID-009-4. Staff can ask a customer in the app if Fixora should keep looking. The words are placeholders, so the server refuses the question where no placeholder is accepted, as in Production (QUESTION_WORDING_NOT_SET). Until the owner approves them, staff reach the customer another way.",
+      "why": "G-ID-009-4. Staff can ask a customer in the app if Fixora should keep looking. The words are placeholders, so the server refuses the question where no placeholder is accepted, as in Production (QUESTION_WORDING_NOT_SET). Until the owner approves them, staff reach the customer another way. The page also says “Your request stays open”; read that sentence again when the rule for customers who cannot be reached is approved, because staff can then close while the question waits.",
       "code": [
         {
           "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",

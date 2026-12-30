@@ -353,6 +353,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const [visit, setVisit] = useState<VisitRead | undefined>(undefined);
   /** Whether `visit` is what the server says now, not only the last that was read. */
   const [visitCurrent, setVisitCurrent] = useState(false);
+  const onQuestionGone = useCallback(() => {
+    setLeft((n) => n + 1);
+  }, []);
   const onVisit = useCallback((read: VisitRead | undefined, current: boolean): void => {
     setVisit(read);
     setVisitCurrent(current);
@@ -467,6 +470,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           setCancelAsked((n) => n + 1);
           onForm('request', true);
         }}
+        onGone={onQuestionGone}
         onReadAgain={retry}
       />
       {isActive(state.data.outcome) ? (

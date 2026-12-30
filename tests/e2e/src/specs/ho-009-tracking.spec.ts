@@ -1812,6 +1812,32 @@ test('G-ID-009-4: a question that arrives is read out and leaves the focus; a ye
   expect(stub.posted.map((p) => [p.path, p.body])).toEqual([
     ['answer-question', { question_id: QUESTION, answer: 'KEEP_LOOKING' }],
   ]);
+
+  // the request moves on: the thank-you goes, nobody is told that no answer is needed, the focus stays on the page
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    const status = document.querySelector('[data-testid="keep-looking-status"]');
+    if (status === null) throw new Error('no status');
+    new MutationObserver(() => heard.push(status.textContent)).observe(status, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    Object.assign(globalThis, { heard });
+  });
+  stub.requestState = 'ASSIGNED';
+  await readAgain(page);
+  await expect(page.getByTestId('request-title')).toHaveText('A technician is assigned');
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('#request-heading')).toBeFocused();
+  expect(
+    await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard.join(' ')),
+  ).not.toContain('You do not need to answer');
+  // the technician is gone again: the old thank-you does not come back
+  stub.requestState = 'MANUAL_DISPATCH';
+  await readAgain(page);
+  await expect(page.getByTestId('request-title')).toHaveText('A person is looking at your request');
+  await expect(question).toHaveCount(0);
 });
 
 test('G-ID-009-4: a no opens the one form that cancels; keeping the request leaves the question', async ({
@@ -1824,6 +1850,10 @@ test('G-ID-009-4: a no opens the one form that cancels; keeping the request leav
   await page.getByTestId('keep-looking-no').click();
   await expect(page.getByTestId('cancel-form')).toHaveCount(1);
   await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  // pressed again with the form open: it leads there again
+  await page.getByTestId('keep-looking-no').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
   await page.getByRole('button', { name: 'Keep the request' }).click();
   await expect(page.getByTestId('cancel-form')).toHaveCount(0);
   await expect(page.getByTestId('keep-looking')).toHaveAttribute('data-step', 'ask');
@@ -1835,6 +1865,27 @@ test('G-ID-009-4: a no opens the one form that cancels; keeping the request leav
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
   await expect(page.getByTestId('keep-looking')).toHaveCount(0);
   expect(stub.posted.map((p) => p.path)).toEqual(['cancel-request']);
+});
+
+test('G-ID-009-4: a no pressed again while a refused cancellation is shown leads to that refusal', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, {
+    ...WAITS,
+    question: QUESTION,
+    posts: [{ status: 503, body: error('DATABASE_UNAVAILABLE') }],
+  });
+  await open(page);
+  await page.getByTestId('keep-looking-no').click();
+  await page.getByLabel('I no longer need this').check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('cancel-request-refused')).toHaveAttribute('data-kind', 'unclear');
+  await page.getByTestId('keep-looking-no').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  await expect(page.getByTestId('cancel-request-refused')).toBeVisible();
 });
 
 for (const [name, refused] of [

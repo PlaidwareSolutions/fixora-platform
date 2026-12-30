@@ -425,7 +425,7 @@ function AskCustomerDecision({
       readBack
       reportAs="ask_customer"
       title={ASK_CUSTOMER_TITLE}
-      statement="This shows one question on the customer’s page of this request: do they still want us to keep looking? They can answer “yes”, or cancel the request. It is kept with your account and the time now, and cannot be taken back. No email or text message is sent, so they see it when they open the app. The request stays open, also when they do not answer."
+      statement="This shows one question on the customer’s page of this request: do they still want us to keep looking? They can answer “yes”, or cancel the request. If they no longer manage this home, they do not see it. It is kept with your account and the time now, and cannot be taken back. No email or text message is sent, so they see it when they open the app. The request stays open, also when they do not answer."
       valid={!open && wish !== 'unread'}
       send={() => askCustomer(deps, scope, requestId)}
       done={() =>
@@ -444,7 +444,8 @@ function AskCustomerDecision({
         </p>
       ) : (
         <p className="help">
-          This is not a try to reach them. If they do not answer, nothing happens by itself.
+          It does not count as a try to reach them. If they do not answer, nothing happens by
+          itself.
         </p>
       )}
     </Decision>
@@ -581,12 +582,16 @@ function CloseAskedDecision({
   context,
   version,
   wish,
+  question,
 }: {
   readonly context: DispatchContext;
   readonly version: number;
   readonly wish: CustomerWish;
+  readonly question: CustomerQuestion | undefined;
 }) {
   const { deps, scope, requestId } = context;
+  // their page says that the request stays open while the question waits
+  const waits = wish === 'asked_to_close' && question?.open === true;
   return (
     <Decision
       context={context}
@@ -594,14 +599,16 @@ function CloseAskedDecision({
       reportAs="close_asked"
       title={CLOSE_ASKED_TITLE}
       statement={`This closes the request at version ${String(version)}, with the reason that the customer asked. No visit is booked and no technician is on it now. Nothing is charged. This step does not touch a hold on the customer’s card: when no work had started, Fixora frees the hold afterwards by itself, and if it cannot, a person at Fixora is told. The customer’s page of the request will say that Fixora closed it, and why. An old work order, if there is one, stays open until it is closed too. It needs a sign-in within the last 15 minutes. It cannot be undone: if the customer changes their mind, they send a new request.`}
-      valid={wish === 'asked_to_close'}
+      valid={wish === 'asked_to_close' && !waits}
       send={() => closeBecauseAsked(deps, scope, requestId, version)}
       done={() =>
         'The request is closed, because the customer asked. The customer’s page of the request says so. A hold on their card is freed by itself when no work had started, and if that does not work, a person at Fixora is told. If a work order of it is still open below, it is closed in the manual actions of its case, by someone who has no part in the job.'
       }
     >
       <p data-testid="customer-wish" data-wish={wish}>
-        {WISH[wish]}
+        {waits
+          ? 'The last thing the customer said was that Fixora should close the request. But a question in the app is waiting for their answer, so the request cannot be closed now. If they tell you again to close it, record that first.'
+          : WISH[wish]}
       </p>
       <p className="hint" data-testid="not-reached-closed">
         A request cannot be closed yet because the customer could not be reached. The owner has not
@@ -715,7 +722,12 @@ export function DispatchDecision({
       return <RecordContactDecision context={context} contacts={contacts} />;
     case 'close_asked':
       return (
-        <CloseAskedDecision context={context} version={version} wish={customerWish(wishSent)} />
+        <CloseAskedDecision
+          context={context}
+          version={version}
+          wish={customerWish(wishSent)}
+          question={question}
+        />
       );
     case 'take_over':
       return (

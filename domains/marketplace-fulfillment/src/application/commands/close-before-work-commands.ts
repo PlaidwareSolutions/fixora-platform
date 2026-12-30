@@ -18,6 +18,7 @@ import {
   contactCode,
   contactStanding,
   contactsOf,
+  questionsOf,
 } from '../../domain/value-objects/homeowner-contact.js';
 import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import type { AssignmentWork } from '../../domain/value-objects/visit-work.js';
@@ -48,7 +49,8 @@ import { loadRequest } from './takeover-commands.js';
  * `RecordHomeownerContact` keeps each try to reach the homeowner. `CloseServiceRequestBeforeWork` closes
  * the request (`CANCELLED`) for one of two reasons: `HOMEOWNER_NOT_REACHED`, after as many tries and as
  * much waiting as the active version of `fulfillment.unreached-homeowner` asks for, or
- * `HOMEOWNER_ASKED`, when the last recorded talk with the homeowner was their wish to close it.
+ * `HOMEOWNER_ASKED`, when the last recorded talk with the homeowner was their wish to close it, and no
+ * question in the app waits for their answer: its page says that the request stays open (G-ID-009-4).
  *
  * Both work only while the request waits for a person (`MANUAL_DISPATCH`). A job with a technician comes
  * there first by the takeover or by the ending of the visit, so there is one way to end a visit and no
@@ -297,11 +299,12 @@ export async function closeServiceRequestBeforeWork(
     // the table refuses every state but MANUAL_DISPATCH, before anything else is read
     const move = closeRequestBeforeWork(request);
     await requireIndependent(runtime, tx, actor, request);
-    const { wish, unanswered } = contactStanding(
-      await runtime.attempts.listAttempts(tx, requestId),
-    );
-    if (reasonCode === 'HOMEOWNER_ASKED' && wish !== 'ASKED_TO_CLOSE') {
-      throw precondition('HOMEOWNER_DID_NOT_ASK');
+    const attempts = await runtime.attempts.listAttempts(tx, requestId);
+    const { wish, unanswered } = contactStanding(attempts);
+    if (reasonCode === 'HOMEOWNER_ASKED') {
+      if (wish !== 'ASKED_TO_CLOSE') throw precondition('HOMEOWNER_DID_NOT_ASK');
+      // staff who hear the wish again record that talk, which ends the question
+      if (questionsOf(attempts).some((one) => one.open)) throw precondition('QUESTION_OPEN');
     }
     await requireNoWork(runtime, input.readWork);
     const now = runtime.clock();

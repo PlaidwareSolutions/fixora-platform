@@ -695,6 +695,9 @@ export class DispatchStub {
             precondition: 'HOMEOWNER_DID_NOT_ASK',
           });
         }
+        if (r.question?.open === true) {
+          return err(409, 'FULFILLMENT_PRECONDITION_NOT_MET', { precondition: 'QUESTION_OPEN' });
+        }
         if (r.work !== 'NOT_STARTED') {
           return err(409, 'FULFILLMENT_PRECONDITION_NOT_MET', {
             precondition: r.work === 'STARTED' ? 'WORK_STARTED' : 'WORK_COMPLETED',

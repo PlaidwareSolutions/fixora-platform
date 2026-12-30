@@ -395,6 +395,30 @@ describe('G-ID-009-4: the question to the homeowner in the app', { timeout: 120_
     );
   });
 
+  test('while a question waits, a close because the homeowner asked is refused; their wish recorded again ends the question', async () => {
+    const { requestId, requester } = await waiting();
+    await contact(requestId, 'ASKED_TO_CLOSE');
+    await ask(requestId);
+    await refused(requestId, requester, () => close(requestId, 'HOMEOWNER_ASKED'), 'QUESTION_OPEN');
+    // a try without an answer ends nothing
+    await contact(requestId);
+    await refused(requestId, requester, () => close(requestId, 'HOMEOWNER_ASKED'), 'QUESTION_OPEN');
+    await contact(requestId, 'ASKED_TO_CLOSE');
+    expect(await read(requestId, requester)).not.toHaveProperty('question');
+    expect((await close(requestId, 'HOMEOWNER_ASKED')).data.request.state).toBe('CANCELLED');
+  });
+
+  test('without a recorded wish the missing wish is named first, also while a question waits', async () => {
+    const { requestId, requester } = await waiting();
+    await ask(requestId);
+    await refused(
+      requestId,
+      requester,
+      () => close(requestId, 'HOMEOWNER_ASKED'),
+      'HOMEOWNER_DID_NOT_ASK',
+    );
+  });
+
   test('a yes starts the count of the tries again; an open question is no try, however long it waits', async () => {
     const { requestId, requester } = await waiting();
     await contact(requestId);
@@ -415,13 +439,18 @@ describe('G-ID-009-4: the question to the homeowner in the app', { timeout: 120_
 
   test('the first of two at the same moment stands: against a close, a cancellation and an assignment', async () => {
     const against = {
-      close: (requestId: string) => close(requestId, 'HOMEOWNER_ASKED'),
+      // the close that an open question does not refuse by itself
+      close: (requestId: string) => close(requestId, 'HOMEOWNER_NOT_REACHED'),
       cancel: (requestId: string, requester: string) => cancel(requestId, requester),
       assign: (requestId: string) => assign(requestId),
     };
     for (const [name, other] of Object.entries(against)) {
       const { requestId, requester } = await waiting();
-      await contact(requestId, 'ASKED_TO_CLOSE');
+      if (name === 'close') {
+        await contact(requestId);
+        world.setNow(new Date(NOW.getTime() + 48 * HOUR));
+        await contact(requestId);
+      } else await contact(requestId, 'ASKED_TO_CLOSE');
       await ask(requestId);
       const id = await questionId(requestId, requester);
       const [answered, moved] = await Promise.allSettled([

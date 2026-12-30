@@ -59,6 +59,7 @@ export function CancelRequestView({
   underWay,
   since = 'landed',
   yields = false,
+  asked = 0,
   reference,
   onOpen,
   onSend,
@@ -76,13 +77,19 @@ export function CancelRequestView({
   readonly since?: ReadSince;
   /** The person opened a form of the visit instead: it has the focus. */
   readonly yields?: boolean;
+  /** Counts the times the person asked for this form elsewhere on the page: each takes the focus here. */
+  readonly asked?: number;
   readonly reference: string | undefined;
   readonly onOpen: (open: boolean) => void;
   readonly onSend: (reasonCode: string) => void;
   /** From a refusal back to the request. */
   readonly onBack: () => void;
 }) {
-  const heading = useStepFocus(refusal ?? (open ? 'form' : 'closed'), false, yields);
+  const heading = useStepFocus(
+    `${String(asked)}:${refusal ?? (open ? 'form' : 'closed')}`,
+    false,
+    yields,
+  );
   if (reasons.length === 0 && refusal === undefined) return null;
   return (
     <section data-testid="cancel-request" aria-labelledby="cancel-request-heading">
@@ -233,6 +240,7 @@ export function CancelRequest({
       underWay={underWay}
       since={since}
       yields={yields && !back}
+      asked={asked}
       reference={failure?.correlationId}
       onOpen={setOpen}
       onSend={(code) => {

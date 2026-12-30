@@ -379,7 +379,7 @@ describe('the customer asked, or could not be reached (G-FUL-002-1, Q7a)', () =>
     for (const data of askable) {
       const panel = panelOf(body(data), 'ask-customer');
       expect(enabledConfirms(panel)).toBe(1);
-      expect(panel).toContain('This is not a try to reach them');
+      expect(panel).toContain('It does not count as a try to reach them');
       expect(panel).not.toMatch(/<input|<textarea|<select/);
     }
     const waits = panelOf(body(wanting('NOT_SAID', asked(null, true))), 'ask-customer');
@@ -390,6 +390,16 @@ describe('the customer asked, or could not be reached (G-FUL-002-1, Q7a)', () =>
       expect(enabledConfirms(unread)).toBe(0);
       expect(unread).toContain('data-testid="question-unread"');
     }
+  });
+
+  it('G-ID-009-4: while a question waits the close is off and says why; any end of the question switches it on', () => {
+    const off = panelOf(body(wanting('ASKED_TO_CLOSE', asked(null, true))), 'close-asked');
+    expect(enabledConfirms(off)).toBe(0);
+    expect(off).toContain('a question in the app is waiting for their answer');
+    expect(off).toContain('record that first');
+    const on = panelOf(body(wanting('ASKED_TO_CLOSE', asked(null, false))), 'close-asked');
+    expect(enabledConfirms(on)).toBe(1);
+    expect(on).not.toContain('is waiting for their answer');
   });
 
   it('G-ID-009-4: what became of the question stands beside the tries and is none of them', () => {

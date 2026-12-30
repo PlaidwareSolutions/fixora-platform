@@ -157,8 +157,8 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
     body: 'The last thing the customer said was not that they want to close, so nothing was closed. The request was read again. Look at what they said last. If they did ask, record that first, then close.',
   },
   question_open: {
-    title: 'The customer was asked already',
-    body: 'A question is waiting for their answer, so no second one was sent. The request was read again.',
+    title: 'A question is waiting for their answer',
+    body: 'The customer was asked in the app and has not answered yet. No second question was sent, and nothing was closed. The request was read again. If they tell you to close it, record that first, then close.',
   },
   question_not_approved: {
     title: 'This question cannot be used yet',

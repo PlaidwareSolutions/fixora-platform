@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 import { type ReadSince, useReadSince } from '../../lib/property-dashboard/read-since';
 import { type Answered, useKeepLooking } from '../../lib/tracking/use-keep-looking';
@@ -73,6 +73,21 @@ const AGAIN: Readonly<Partial<Record<KeepLookingStep, string>>> = Object.freeze(
     'We could not confirm your answer. Press the button again: it is never counted twice.',
 });
 
+const HEADING = 'keep-looking-heading';
+
+/** Inside the card: when the card goes and had the focus, the page is told, so that the focus is not lost. */
+function FocusOnLeaving({ onGone }: { readonly onGone: () => void }) {
+  useLayoutEffect(
+    () => () => {
+      // this runs while the card is still on the page
+      const card = document.getElementById(HEADING)?.closest('section');
+      if (card?.contains(document.activeElement) === true) onGone();
+    },
+    [onGone],
+  );
+  return null;
+}
+
 export function KeepLookingView({
   step,
   moves = 0,
@@ -80,6 +95,7 @@ export function KeepLookingView({
   mayCancel,
   onYes,
   onNo,
+  onGone,
   onReadAgain,
 }: {
   readonly step: KeepLookingStep | undefined;
@@ -89,6 +105,8 @@ export function KeepLookingView({
   readonly mayCancel: boolean;
   readonly onYes: () => void;
   readonly onNo: () => void;
+  /** The card is gone and had the focus: the page takes it. */
+  readonly onGone: () => void;
   readonly onReadAgain: () => void;
 }) {
   const asks = step === 'ask' || step === 'ask_not_sent' || step === 'ask_unclear';
@@ -113,9 +131,10 @@ export function KeepLookingView({
           className="card"
           data-testid="keep-looking"
           data-step={step}
-          aria-labelledby="keep-looking-heading"
+          aria-labelledby={HEADING}
         >
-          <h2 id="keep-looking-heading" ref={heading} tabIndex={-1}>
+          <FocusOnLeaving onGone={onGone} />
+          <h2 id={HEADING} ref={heading} tabIndex={-1}>
             {said?.title ?? QUESTION}
           </h2>
           {said === undefined ? (
@@ -176,6 +195,7 @@ export function KeepLooking({
   mayCancel,
   reads,
   onNo,
+  onGone,
   onReadAgain,
 }: {
   readonly requestId: string;
@@ -185,18 +205,32 @@ export function KeepLooking({
   readonly reads: { readonly failed: boolean; readonly running: boolean };
   /** Opens the one form that cancels the request. */
   readonly onNo: () => void;
+  readonly onGone: () => void;
   readonly onReadAgain: () => void;
 }) {
   const { sending, told, keepLooking } = useKeepLooking(requestId);
   const since = useReadSince(told, reads);
   const [moves, setMoves] = useState(0);
+  /** The answer thanked for, and the one whose thank-you is over because the request moved on. */
+  const [thanked, setThanked] = useState<object | undefined>(undefined);
+  const [done, setDone] = useState<object | undefined>(undefined);
+  const wasThanked = told !== undefined && thanked === told;
+  const step = keepLookingStep({
+    questionId,
+    told: done === told ? undefined : told,
+    since,
+    // "you do not need to answer" is for an answer that came too late, not for one that counted
+    waits: waits || wasThanked,
+  });
+  if (step === 'thanks' && !wasThanked) setThanked(told);
+  if (wasThanked && !waits && done !== told) setDone(told);
   const readAgain = () => {
     setMoves((n) => n + 1);
     onReadAgain();
   };
   return (
     <KeepLookingView
-      step={keepLookingStep({ questionId, told, since, waits })}
+      step={step}
       moves={moves}
       sending={sending}
       mayCancel={mayCancel}
@@ -206,6 +240,7 @@ export function KeepLooking({
         void keepLooking(questionId, readAgain);
       }}
       onNo={onNo}
+      onGone={onGone}
       onReadAgain={readAgain}
     />
   );

@@ -17,6 +17,7 @@ const html = (now: KeepLookingStep | undefined, mayCancel = true) =>
       mayCancel={mayCancel}
       onYes={noop}
       onNo={noop}
+      onGone={noop}
       onReadAgain={noop}
     />,
   );
