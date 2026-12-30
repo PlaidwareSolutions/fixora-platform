@@ -705,6 +705,27 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     await sendAgain(of);
   });
 
+  test.each(['withdrawn', 'replaced'] as const)(
+    'the clock runs behind and the earlier record is %s: the new one is the newest, and it waits',
+    async (before) => {
+      const of = await declined();
+      await propose(of, 2_000);
+      const [first] = await recordsOf(of);
+      if (before === 'withdrawn') await withdraw(of);
+      world.now = new Date(world.now.getTime() - 10 * 60_000);
+      await propose(of, 1_000);
+      const records = await recordsOf(of);
+      expect(records.map((r) => [r.id === first?.id, r.standing])).toEqual([
+        [true, before === 'withdrawn' ? 'WITHDRAWN' : 'REPLACED'],
+        [false, 'WAITING'],
+      ]);
+      expect(await refusal(of.paymentId, THIRD_STAFF, 5_000)).toEqual(WAITS);
+      expect(await refused(sendAgain(of))).toEqual(WAITS);
+      await confirmOutside(of);
+      expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(4_000) });
+    },
+  );
+
   test('the provider paid after all while a record waits: it stays shown, holds every refund, and only withdrawing settles it', async () => {
     const of = await declined();
     await propose(of);
