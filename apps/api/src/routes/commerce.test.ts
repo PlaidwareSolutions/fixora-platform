@@ -52,6 +52,10 @@ const OPERATIONS = [
   'retryDeclinedRefund',
   // G-COM-005-13: a staff member withdraws a refund that was never sent
   'withdrawUnsentRefund',
+  // G-COM-005-40: two staff members record a refund that was given back another way
+  'proposeRefundOutside',
+  'confirmRefundOutside',
+  'withdrawRefundOutside',
   // FIX-COM-005 box 4: the staff decisions about a kept hold
   'getKeptHoldOptions',
   'freeKeptHold',
@@ -174,6 +178,19 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
   });
 
+  test('no pattern of the contract refuses what the provider sends as the payment method reference', () => {
+    // YAML reads a backslash in single quotes as it stands, so a doubled one is part of the pattern
+    expect(JSON.stringify(document)).not.toMatch(/"pattern":"[^"]*\\{4}/);
+    for (const id of ['authorizePayment', 'authorizePaymentV2', 'adjustAuthorizationV2']) {
+      const properties = requestSchema(operation(id))?.properties as Record<string, Schema>;
+      const reference = properties.payment_method_reference;
+      // the command checks it (`isProviderReference`); the contract says the rule in words
+      expect(reference, id).toMatchObject({ type: 'string' });
+      expect(reference, id).not.toHaveProperty('pattern');
+      expect(reference?.description, id).toContain('1 to 255 visible ASCII characters');
+    }
+  });
+
   test('G-COM-005-1: version 2 requires a reason; version 1 is deprecated and cannot carry one', () => {
     expect(requestSchema(operation('capturePaymentV2'))).toMatchObject({
       required: ['expected_version', 'reason'],
@@ -194,6 +211,17 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // G-COM-005-40: money given back another way needs one of each person
+    expect(requestSchema(operation('proposeRefundOutside'))).toMatchObject({
+      required: ['expected_version', 'amount', 'given_back_on', 'reference', 'reason'],
+      additionalProperties: false,
+    });
+    for (const id of ['confirmRefundOutside', 'withdrawRefundOutside']) {
+      expect(requestSchema(operation(id)), id).toMatchObject({
+        required: ['expected_version', 'reason'],
+        additionalProperties: false,
+      });
+    }
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
@@ -229,6 +257,9 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'freeKeptHold',
     'confirmKeptHoldCharge',
     'withdrawKeptHoldCharge',
+    // the second person confirms the amount on record
+    'confirmRefundOutside',
+    'withdrawRefundOutside',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
     (id) => {

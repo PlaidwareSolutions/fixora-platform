@@ -418,6 +418,17 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     expect(blocked).toContain('data-testid="cannot-send-again"');
     expect(blocked).not.toContain('data-testid="handed-over"');
     expect(blocked.replace(/\s+/g, ' ')).toContain('have the provider send its report again');
+    // later on the provider can be asked: one way on, not two notes
+    const [request] = stuck(SOMEBODY).release_requests;
+    if (request === undefined) throw new Error('no request');
+    const readable = payoutPage(
+      stuck(SOMEBODY, {
+        way_out: null,
+        way_out_refused: 'JUDGED_AT_UNKNOWN_TIME',
+        release_requests: [{ ...request, outcome_step: 'ASK_PROVIDER' }],
+      }),
+    );
+    expect(readable).not.toContain('data-testid="cannot-send-again"');
     const older = stuck(SOMEBODY, { way_out: null });
     Reflect.deleteProperty(older, 'way_out_refused');
     expect(payoutPage(older)).toContain('data-testid="handed-over"');
@@ -504,7 +515,45 @@ describe('a stuck payout that can be started again or read (section 4d)', () => 
       const markup = payoutPage(stuck('CONFIRM_FOUND', readAt(found)));
       expect(actions(markup)).toEqual(['payout-confirm', 'payout-ask']);
       expect(markup).toContain(`the provider showed this payout as ${found}`);
+      expect(markup).not.toContain('data-testid="unnamed-payouts"');
     }
+  });
+
+  it('a list that settled nothing says why, and whether asking again helps (G-COM-005-19)', () => {
+    const { provider_read } = readAt('NOTHING');
+    const shown = (more: { too_early_until?: string; unnamed_payouts?: number }) =>
+      text(
+        payoutPage(
+          stuck(null, {
+            provider_read: { ...provider_read, ...more },
+            outcome_step: 'ASK_PROVIDER',
+          }),
+        ),
+      );
+    const early = shown({ too_early_until: '2026-12-22T10:04:00.000Z', unnamed_payouts: 1 });
+    expect(early).toContain('too soon after the last try to send this payout');
+    expect(early).toContain('You can ask again from');
+    expect(early).not.toContain('names no request');
+    expect(shown({ unnamed_payouts: 1 })).toContain('also has 1 payout that names no request');
+    expect(shown({ unnamed_payouts: 1 })).toContain('asking again does not help');
+    expect(shown({ unnamed_payouts: 2 })).toContain('also has 2 payouts that name no request');
+    expect(shown({})).toContain('did not settle it. You can ask again later.');
+  });
+
+  it('payouts that name no request are told before the confirmation (G-COM-005-19)', () => {
+    const shown = (count: number) => {
+      const { provider_read } = readAt('FAILED');
+      return payoutPage(
+        stuck(null, {
+          provider_read: { ...provider_read, unnamed_payouts: count },
+          outcome_step: 'CONFIRM_FOUND',
+        }),
+      );
+    };
+    expect(actions(shown(1))).toContain('payout-confirm');
+    expect(text(shown(1))).toContain('also has 1 payout that names no request of Fixora');
+    expect(text(shown(2))).toContain('also has 2 payouts that name no request of Fixora');
+    expect(text(shown(2))).toContain('before you confirm');
   });
 
   it('each button needs its own key', () => {
@@ -857,6 +906,16 @@ describe('a lost customer record or company account (section 4c)', () => {
     expect(reader).toContain('data-testid="not-your-action"');
   });
 
+  it('once the customer has a record, only closing is offered, with words of its own', () => {
+    const markup = paymentPage({
+      ...created,
+      reconciliation_items: [{ ...unclear, record_held: true }],
+    });
+    expect(actions(markup)).toEqual([`close-${ITEM_ID}`]);
+    expect(markup).toContain('Nothing waits for the older request');
+    expect(markup).not.toContain('Send it again first');
+  });
+
   it('another unclear item of a payment keeps its own way', () => {
     const asked = payment({
       state: 'CAPTURE_PENDING',
@@ -895,10 +954,10 @@ describe('a lost customer record or company account (section 4c)', () => {
     unreadable_events_total: 0,
     provider_record: null,
   });
-  const company = (kind: string, mayOnboard: boolean, mayClose: boolean) =>
+  const company = (kind: string, mayOnboard: boolean, mayClose: boolean, held = false) =>
     show((context) => (
       <CompanyItem
-        item={listed(kind)}
+        item={{ ...listed(kind), record_held: held }}
         companyId={COMPANY_ID}
         only
         context={context}
@@ -917,6 +976,14 @@ describe('a lost customer record or company account (section 4c)', () => {
     expect(actions(onboard)).toEqual([`look-${ITEM_ID}`]);
     expect(onboard).toContain('data-testid="not-your-action"');
     expect(actions(company('PROVIDER_OUTCOME_UNKNOWN', false, true))).toEqual([`close-${ITEM_ID}`]);
+  });
+
+  it('once the company has its account, only closing is offered, with words of its own', () => {
+    const markup = company('PROVIDER_OUTCOME_UNKNOWN', true, true, true);
+    expect(actions(markup)).toEqual([`close-${ITEM_ID}`]);
+    expect(markup).toContain('Nothing waits for the older request');
+    expect(markup).not.toContain('23 hours');
+    expect(markup).not.toContain('data-testid="not-your-action"');
   });
 
   it('two answers about a company are never looked for again, and go to the commerce lead', () => {

@@ -96,10 +96,13 @@ const isHoldRaise = (value: unknown): value is HoldRaise =>
 
 /** Why a new hold takes the place of the one on the card (`hold_replacement`; G-HO-013-H5-1). */
 export const NEW_HOLD_REASONS = Object.freeze(['NEW_TOTAL', 'HOLD_RAN_OUT'] as const);
+export const REFUSED_CARDS = Object.freeze(['EARLIER_CARD', 'ENTERED_CARD', 'BOTH_CARDS'] as const);
 export interface NewHoldView {
   readonly reason: (typeof NEW_HOLD_REASONS)[number];
   /** The earlier hold still stands, so the bank may show two for a short time: said before the person asks. */
   readonly bothMayShow: boolean;
+  /** Which cards were declined for this total; absent when the last request was not declined. */
+  readonly cardNotAccepted?: (typeof REFUSED_CARDS)[number];
 }
 const isNewHoldReason = (value: unknown): value is NewHoldView['reason'] =>
   typeof value === 'string' && (NEW_HOLD_REASONS as readonly string[]).includes(value);
@@ -165,7 +168,13 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
   if (!isNewHoldReason(reason) || !isHoldRaise(standing) || typeof bothMayShow !== 'boolean') {
     return { kind: 'unreadable' };
   }
-  const newHold = Object.freeze({ reason, bothMayShow });
+  // absent: the last request was not declined, or an API older than this page
+  const notAccepted = REFUSED_CARDS.find((card) => card === own(rawNew, 'method_not_accepted'));
+  const newHold = Object.freeze({
+    reason,
+    bothMayShow,
+    ...(notAccepted === undefined ? {} : { cardNotAccepted: notAccepted }),
+  });
   return Object.freeze({
     kind: 'payment',
     id,
@@ -191,10 +200,14 @@ export interface RefundView {
   readonly completedAt: string | null;
   /** It did not go through, and no later refund covers it. `OWED`: Fixora still has to give it back. */
   readonly notPaid: 'OWED' | 'CLOSED' | null;
+  /** Another refund gives this money back, or what is left of it. */
+  readonly covered: boolean;
   /** What the card provider said about it disagrees with Fixora's record: a person checks it (G-COM-005-37). */
   readonly inQuestion: boolean;
   /** Only while it is owed, once another refund gave back a part of it: what is left. */
   readonly stillOwed: Money | null;
+  /** What Fixora gave back for it another way than to the card, which two people recorded (G-COM-005-40). */
+  readonly otherWay: readonly { readonly amount: Money; readonly day: string }[];
 }
 
 export interface PaymentView {
@@ -278,6 +291,19 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     if (amount === undefined || stillOwed === undefined || !isInstant(requestedAt)) return bad;
     if (status !== 'REQUESTED' && status !== 'COMPLETED') return bad;
     if (completedAt !== null && !isInstant(completedAt)) return bad;
+    // absent: nothing was given back another way, or an API older than this page
+    const rawOtherWay = own(item, 'given_back_outside') ?? [];
+    if (!Array.isArray(rawOtherWay)) return bad;
+    const otherWay: RefundView['otherWay'][number][] = [];
+    for (const one of rawOtherWay as unknown[]) {
+      if (!isRecord(one)) return bad;
+      const given = readAmount(own(one, 'amount'), currency);
+      const day = own(one, 'given_back_on');
+      if (given === undefined || typeof day !== 'string' || !isInstant(`${day}T00:00:00.000Z`)) {
+        return bad;
+      }
+      otherWay.push(Object.freeze({ amount: given, day }));
+    }
     refunds.push(
       Object.freeze({
         amount,
@@ -286,8 +312,10 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
         completedAt: completedAt,
         // absent: paid, on its way, or an API older than this page
         notPaid: notPaid === 'OWED' || notPaid === 'CLOSED' ? notPaid : null,
+        covered: own(item, 'covered') === true,
         inQuestion: own(item, 'in_question') === true,
         stillOwed,
+        otherWay: Object.freeze(otherWay),
       }),
     );
   }

@@ -22,12 +22,8 @@ import {
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
-import {
-  holdInDoubt,
-  isHoldReportedCharged,
-  isHoldUnnamed,
-  namedHolds,
-} from './provider-record.js';
+import { holdInDoubt, isHoldReportedCharged, isHoldUnnamed } from './provider-record.js';
+import { namedHolds } from './holds.js';
 import { paidRefundOf } from './refund-paid.js';
 import { readRefundRecord, recordedForOthers, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -375,9 +371,10 @@ export async function isSaidToHaveArrived(
     runtime,
     tx,
     payment,
-    await runtime.payments.listAuthorizations(tx, payment.id),
     attempts,
     await itemsAbout(runtime, tx, attempts, all),
-    await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
+    false,
+    // what is said about another hold of the payment does not say that this charge arrived
+    intent,
   );
 }

@@ -21,6 +21,11 @@ export type DispatchRefusalId =
   | 'state_changed'
   | 'visit_under_way'
   | 'precondition_not_met'
+  | 'customer_did_not_ask'
+  | 'question_open'
+  | 'question_not_approved'
+  | 'work_started'
+  | 'work_completed'
   | 'open_offer'
   | 'not_eligible'
   | 'eligibility_stale'
@@ -86,6 +91,19 @@ const BY_CODE: Readonly<Record<string, Mapped>> = Object.freeze({
   OPERATIONS_WRITE_CONFLICT: { id: 'case_not_opened', effect: 'keep' },
 });
 
+/** The refused preconditions with words of their own; every other one is `precondition_not_met`. */
+const BY_PRECONDITION: Readonly<Record<string, Mapped>> = Object.freeze({
+  // the takeover's refusal while a visit is under way changes nothing: say so, do not re-read
+  VISIT_UNDER_WAY: { id: 'visit_under_way', effect: 'keep' },
+  // the close because the customer asked (G-FUL-002-1, Q7a)
+  HOMEOWNER_DID_NOT_ASK: { id: 'customer_did_not_ask', effect: 'refetch' },
+  // the question in the app (G-ID-009-4)
+  QUESTION_OPEN: { id: 'question_open', effect: 'refetch' },
+  QUESTION_WORDING_NOT_SET: { id: 'question_not_approved', effect: 'keep' },
+  WORK_STARTED: { id: 'work_started', effect: 'refetch' },
+  WORK_COMPLETED: { id: 'work_completed', effect: 'refetch' },
+});
+
 const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 /** The closed reason codes of an eligibility refusal; anything that is not a code is dropped. */
@@ -101,12 +119,13 @@ export function dispatchRefusalOf(failure: ApiFailure): DispatchRefusal {
   if (failure.kind === 'api') {
     const mapped = BY_CODE[failure.code];
     if (mapped !== undefined) {
-      // the takeover's refusal while a visit is under way changes nothing: say so, do not re-read
+      const { precondition } = failure.details;
       if (
         mapped.id === 'precondition_not_met' &&
-        failure.details.precondition === 'VISIT_UNDER_WAY'
+        typeof precondition === 'string' &&
+        Object.hasOwn(BY_PRECONDITION, precondition)
       ) {
-        return { id: 'visit_under_way', effect: 'keep', reference };
+        return { ...(BY_PRECONDITION[precondition] ?? mapped), reference };
       }
       const reasonCodes = mapped.id === 'not_eligible' ? reasonCodesOf(failure.details) : undefined;
       return { ...mapped, reference, ...(reasonCodes === undefined ? {} : { reasonCodes }) };
@@ -119,7 +138,7 @@ export function dispatchRefusalOf(failure: ApiFailure): DispatchRefusal {
 const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.freeze({
   recent_sign_in: {
     title: 'Sign in again to confirm it is you',
-    body: 'Taking over a request needs a sign-in from the last 15 minutes. Sign in again, then confirm once more. What you typed is kept and nothing was sent twice.',
+    body: 'This step needs a sign-in from the last 15 minutes. Sign in again, then confirm once more. What you typed is kept and nothing was sent twice.',
   },
   state_changed: {
     title: 'The request is no longer in the state this action needs',
@@ -132,6 +151,26 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   precondition_not_met: {
     title: 'The request is not ready for this action',
     body: 'Fixora refused because the request is not in the state this action needs. The request was read again.',
+  },
+  customer_did_not_ask: {
+    title: 'No wish to close is on record',
+    body: 'The last thing the customer said was not that they want to close, so nothing was closed. The request was read again. Look at what they said last. If they did ask, record that first, then close.',
+  },
+  question_open: {
+    title: 'A question is waiting for their answer',
+    body: 'The customer was asked in the app and has not answered yet. No second question was sent, and nothing was closed. The request was read again. If they tell you to close it, record that first, then close.',
+  },
+  question_not_approved: {
+    title: 'This question cannot be used yet',
+    body: 'The owner has not approved its words, so the customer was not asked. Try to reach them another way, and record that try.',
+  },
+  work_started: {
+    title: 'The work has already started',
+    body: 'A job whose work has started cannot be closed here, and nothing was closed. The request was read again. Look at its work orders and tell your lead: another technician may have to finish the job.',
+  },
+  work_completed: {
+    title: 'The work is already finished',
+    body: 'A finished job cannot be closed here, and nothing was closed. The request was read again. Assign nobody, and tell your lead that the work is done.',
   },
   open_offer: {
     title: 'An offer is still open',
@@ -151,7 +190,7 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   actor_not_permitted: {
     title: 'You cannot take this action on this request',
-    body: 'Fixora refused you for this request, for example because it is about your own home, or because you cannot assign yourself or somebody of your own company. Ask another staff member. Nothing was changed.',
+    body: 'Fixora refused you for this request, for example because it is about your own home, because you cannot assign yourself or somebody of your own company, or because you have a tie to the job. Ask another staff member. Nothing was changed.',
   },
   request_not_found: {
     title: 'That request was not found',

@@ -183,10 +183,10 @@ Run on Staging homeowner address. Create at least two homeowners: **H1** (new, s
 | H-84 | Technician assigned | After the technician accepts. | "A technician is assigned". No technician name, photo or phone (by design). | |
 | H-85 | Appointment scheduled | After the technician sets the visit time. | "Your appointment is scheduled" with window in the property's time zone. | |
 | H-86 | Change the time | "Change the time", pick a window, "Ask for this time". | "Fixora confirmed the new time." Technician sees the change. Refusals say nothing was changed. | |
-| H-87 | Cancel the appointment | "Cancel this appointment", choose a reason, "Confirm cancellation". | The form says that you are not charged until the technician is on the way, and that only the visit is cancelled. Then "Fixora confirmed the cancellation." Once the technician is on the way: no button, and "This visit can no longer be cancelled here." | |
+| H-87 | Cancel the appointment | "Cancel", "Only this visit", choose a reason, "Confirm cancellation". (Where only the visit can be cancelled, the button is "Cancel this appointment".) | The form says that you are not charged until the technician is on the way, and that only the visit is cancelled. Then "Fixora confirmed the cancellation." Once the technician is on the way: no button, "This visit can no longer be cancelled here.", and "Need to cancel?" says that only a person at Fixora can stop the visit, with "Contact support". | |
 | H-88 | No technician available | Book when no technician matches. | "No technician is available" or "waiting for a person at Fixora". | |
 | H-89 | On the way / arrived | Technician taps their buttons. | Homeowner sees "Your technician is on the way" (not live tracking) then "has arrived". | |
-| H-90 | Request cancel | Look for a cancel-request button. | Not offered (decision OD-W4-10). Record as N/A. | |
+| H-90 | Cancel the whole request | "Cancel", "The whole request", choose a reason, "Cancel the whole request". (Without a visit, the button is "Cancel this request".) | Before you confirm, the page says what ends and that you are not charged until the technician is on the way. Then "This request was cancelled". "Do not cancel" and "Keep the request" change nothing. | |
 
 ### 3.7 Scope of work and scope change (needs a technician to confirm scope first)
 

@@ -194,9 +194,24 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     read_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
   }),
+  'commerce.found_refunds': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
+  'commerce.found_refund_looks': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
+  'commerce.found_refund_records': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
   'commerce.refund_take_backs': linked(PAYMENT, COMMERCE, {
     read_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
+  }),
+  'commerce.refund_fee_readings': linked('a check of a refund of a payment', COMMERCE),
+  'commerce.refund_outside_decisions': linked('a refund of a payment', COMMERCE, {
+    proposed_by_user_id: STAFF,
+    decided_by_user_id: STAFF,
+  }),
+  'commerce.refund_outside_records': linked(PAYMENT, COMMERCE, {
+    reference: 'what staff find a payment by, never who it went to',
+    proposed_by_user_id: STAFF,
   }),
   'commerce.refunds': linked(PAYMENT, COMMERCE),
   'commerce.unreadable_provider_events': none(
@@ -286,7 +301,20 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'fulfillment.appointment_reschedules': leaves([id({ open: FULFILLMENT })]),
   'fulfillment.appointments': linked(REQUEST, FULFILLMENT),
   'fulfillment.assignments': linked(REQUEST, FULFILLMENT),
-  'fulfillment.dispatch_attempts': linked(REQUEST, FULFILLMENT, { actor_user_id: STAFF }),
+  // G-ID-009-4: a homeowner's answer to the question in the app names them; every other row names staff
+  'fulfillment.dispatch_attempts': leaves([id({ open: FULFILLMENT })], {
+    set: { mode: 'MANUAL', outcome_code: 'APP_QUESTION_KEEP_LOOKING', attempt_number: 2 },
+    // the question it answers, asked by staff
+    also: [
+      {
+        id: '{id:question}',
+        actor_user_id: '{id:staff_member}',
+        mode: 'MANUAL',
+        outcome_code: 'APP_QUESTION_ASKED',
+        attempt_number: 1,
+      },
+    ],
+  }),
   'fulfillment.eta_records': linked(REQUEST, FULFILLMENT),
   'fulfillment.fulfillment_decisions': linked(REQUEST, FULFILLMENT),
   'fulfillment.job_offers': linked(REQUEST, FULFILLMENT),

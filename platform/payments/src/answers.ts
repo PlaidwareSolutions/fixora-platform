@@ -1,4 +1,4 @@
-import { type Money, isMoney } from '@fixora/money';
+import { type Money, compare, isMoney } from '@fixora/money';
 import { PROVIDER_INVALID_RESPONSE, providerFailure } from '@fixora/platform-adapters';
 import type { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
@@ -20,6 +20,9 @@ import {
   type PaymentFactSubject,
   type HoldListAnswer,
   type HoldListItem,
+  type PlatformFeeStanding,
+  type PayoutListAnswer,
+  type PayoutListItem,
   type RefundListAnswer,
   type RefundListItem,
   type ReleaseAuthorizationAnswer,
@@ -290,6 +293,17 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
   return Object.freeze({ complete: true, disputes: Object.freeze(disputes) });
 }
 
+/** The fee beside a list of refunds: never more returned than taken, in one currency. */
+function feeStanding(value: unknown): PlatformFeeStanding | null {
+  if (value === undefined || value === null) return null;
+  const { taken, returned } = record(value);
+  if (!isMoney(taken) || !isMoney(returned) || taken.currency !== returned.currency) {
+    return invalid();
+  }
+  if (returned.amountMinor < 0n || compare(returned, taken) > 0) return invalid();
+  return Object.freeze({ taken, returned });
+}
+
 /** A refund list; one that names a refund twice, or one without an amount, is unusable. */
 export function readRefundListAnswer(value: unknown): RefundListAnswer {
   const answer = record(value);
@@ -307,7 +321,38 @@ export function readRefundListAnswer(value: unknown): RefundListAnswer {
     });
   });
   if (new Set(refunds.map((r) => r.providerReference)).size !== refunds.length) return invalid();
-  return Object.freeze({ complete: true, refunds: Object.freeze(refunds) });
+  const platformFee = feeStanding(answer.platformFee);
+  return Object.freeze({
+    complete: true,
+    refunds: Object.freeze(refunds),
+    ...(platformFee === null ? {} : { platformFee }),
+  });
+}
+
+/** A payout list; one that names a payout twice is unusable. */
+export function readPayoutListAnswer(value: unknown): PayoutListAnswer {
+  const answer = record(value);
+  if (answer.complete === false) return Object.freeze({ complete: false });
+  if (answer.complete !== true || !Array.isArray(answer.payouts)) return invalid();
+  const payouts = answer.payouts.map((item: unknown): PayoutListItem => {
+    const { providerReference, status, amount, occurredAt, operationId } = record(item);
+    if (
+      !(MONEY_STATUSES as readonly unknown[]).includes(status) ||
+      !(amount === null || isMoney(amount)) ||
+      !(operationId === null || (typeof operationId === 'string' && operationId !== ''))
+    ) {
+      return invalid();
+    }
+    return Object.freeze({
+      providerReference: reference(providerReference),
+      status: status as MoneyCallStatus,
+      amount,
+      occurredAt: instant(occurredAt),
+      operationId,
+    });
+  });
+  if (new Set(payouts.map((p) => p.providerReference)).size !== payouts.length) return invalid();
+  return Object.freeze({ complete: true, payouts: Object.freeze(payouts) });
 }
 
 /** A list of holds; one that names a hold twice, or does not say what one is, is unusable. */

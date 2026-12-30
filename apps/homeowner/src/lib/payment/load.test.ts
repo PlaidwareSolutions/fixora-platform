@@ -125,7 +125,11 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
 
   describe('H-5: the hold is made exactly between the status and the payment', () => {
     /** One answer for each status read, and one for each payment read; the last one stands. */
-    const reads = (statuses: readonly unknown[], versions: readonly number[]) => {
+    const reads = (
+      statuses: readonly unknown[],
+      versions: readonly number[],
+      requests: readonly ('WAITING' | 'RESOLVED')[] = ['RESOLVED'],
+    ) => {
       const { api, calls } = fake({
         getServiceRequest: request('ASSIGNED'),
         listWorkOrdersForServiceRequest: list,
@@ -146,7 +150,10 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
           if (operation === 'getPayment') {
             const version = next(versions, operation);
             const holds = version === 2 ? [12500] : [12500, 18550];
-            const data = { ...paymentBody({ state: 'AUTHORIZED', holds }), version };
+            const read = asked.getPayment - 1;
+            const request = requests[Math.min(read, requests.length - 1)] ?? 'RESOLVED';
+            const body = paymentBody({ state: 'AUTHORIZED', holds, requests: [request] });
+            const data = { ...body, version };
             return Promise.resolve({ ok: true, status: 200, data, correlationId: C });
           }
           const status = next(statuses, operation);
@@ -194,6 +201,27 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     it('nothing moved: nothing is read again', async () => {
       const { api, calls } = reads([at(2, 'NOT_RAISED')], [2]);
       expect(await load(api)).toMatchObject({ raise: 'NOT_RAISED', holds: 1, delay: 60_000 });
+      expect(calls).toHaveLength(5);
+    });
+
+    it('a request ended and the payment did not move: both are read again, and show one moment', async () => {
+      const ended = reads([at(2, 'WAITING'), at(2, 'NOT_RAISED')], [2]);
+      expect(await load(ended.api)).toMatchObject({ raise: 'NOT_RAISED', moving: undefined });
+      expect(ended.calls).toHaveLength(8);
+      const asked = reads([at(2, 'NOT_RAISED'), at(2, 'WAITING')], [2], ['WAITING']);
+      expect(await load(asked.api)).toMatchObject({ raise: 'WAITING', delay: 5_000 });
+      expect(asked.calls).toHaveLength(8);
+    });
+
+    it('another request of the payment waits: read again once, and shown as it is', async () => {
+      const { api, calls } = reads([at(2, 'NEEDED')], [2], ['WAITING']);
+      expect(await load(api)).toMatchObject({ raise: 'NEEDED', moving: undefined, delay: 5_000 });
+      expect(calls).toHaveLength(8);
+    });
+
+    it('a person checks it: a waiting request beside that is nothing new, and nothing is read again', async () => {
+      const { api, calls } = reads([at(2, 'CHECKING')], [2], ['WAITING']);
+      expect(await load(api)).toMatchObject({ raise: 'CHECKING' });
       expect(calls).toHaveLength(5);
     });
 

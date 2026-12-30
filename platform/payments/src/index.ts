@@ -63,6 +63,9 @@ export type {
   RefundInput,
   HoldListAnswer,
   HoldListItem,
+  PlatformFeeStanding,
+  PayoutListAnswer,
+  PayoutListItem,
   RefundListAnswer,
   RefundListItem,
   StatusAnswer,
@@ -129,6 +132,7 @@ export {
   observeProviderFact,
   readCaptureProcessingFee,
   readChargeDisputes,
+  readAccountPayouts,
   readChargeRefunds,
   readPayeeStatus,
   rejoinPaymentFact,
@@ -197,6 +201,7 @@ export {
   newestPayoutReadOf,
   payoutReadOfId,
   readSilentPayout,
+  readPayoutByList,
   readStuckPayout,
 } from './silent-payouts.js';
 export type {

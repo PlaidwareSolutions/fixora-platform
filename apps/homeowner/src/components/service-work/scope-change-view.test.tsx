@@ -86,6 +86,7 @@ const render = (v: ChangeView, busy = false, changePrices: ChangePrices = NO_PRI
       view={v}
       changePrices={v.pending === null ? null : changePrices}
       stale={false}
+      answered={false}
       onRetry={noop}
       scopeHref="/service/x/scope"
       busy={busy}
@@ -246,6 +247,48 @@ function controls(over: Partial<DecisionControlsProps> = {}) {
   return { tree: <DecisionControls {...props} />, calls };
 }
 
+describe('an answer the server recorded, while the page still shows the change', () => {
+  const page = (stale: boolean): string =>
+    renderToStaticMarkup(
+      <ChangeDetails
+        view={view({ canApprove: true, canReject: true })}
+        changePrices={prices(12500, 15000)}
+        stale={stale}
+        answered
+        onRetry={noop}
+        scopeHref="/service/x/scope"
+        busy={false}
+        confirming={undefined}
+        onChoose={noop}
+        onConfirm={noop}
+        onBack={noop}
+      />,
+    );
+
+  it('is not asked for a second time, and nothing says that the change waits', () => {
+    const html = page(false);
+    expect(html).toContain('data-testid="change-pending"');
+    expect(html).not.toContain('data-testid="change-decision"');
+    expect(html).not.toContain('data-testid="change-no-answer"');
+    expect(html).not.toContain('is waiting for an answer');
+  });
+
+  it('when the newest state cannot be read, that is said, with a way to try again', () => {
+    const html = page(true);
+    expect(html).toContain('data-testid="service-work-stale"');
+    expect(html).toContain('This may be out of date.');
+    expect(html).not.toContain('is waiting for an answer');
+    expect(html).not.toContain('data-testid="change-decision"');
+  });
+
+  it('keeps the region that announces, empty, so the new state is announced when it comes', () => {
+    for (const stale of [false, true])
+      expect(page(stale)).toContain(
+        '<div aria-live="polite" data-testid="service-work-region"></div>',
+      );
+  });
+});
+
 describe('review minor-1: each button is tied to its own answer', () => {
   it('Approve chooses approve and Decline chooses reject; neither sends (note-7: a first tap opens the confirm state)', () => {
     const a = controls();
@@ -326,6 +369,7 @@ describe('FIX-HO-022 (gap G-P2a-2): the prices of the change', () => {
         view={view({ canApprove: true, canReject: true })}
         changePrices={prices(12500, 15000)}
         stale={false}
+        answered={false}
         onRetry={noop}
         scopeHref="/service/x/scope"
         busy={false}

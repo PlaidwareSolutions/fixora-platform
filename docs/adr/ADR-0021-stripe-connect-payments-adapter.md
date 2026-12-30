@@ -178,6 +178,10 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 
 **Note, 2026-12-29 (G-COM-005-13 point 5, test money): `listRefunds`.** One read is added for a person's use only: every refund of one charge, from Stripe's refund list on the connected account, read under the same rules as `listDisputes`. It is compared with Fixora's own records. A refund that failed or was cancelled is `DECLINED`; every status that is not certainly over counts as money that may move.
 
+**Note, 2026-12-29 (G-COM-005-19, test money): `listPayouts`.** One read is added for a person's use only: every payout of one connected account that Stripe created since the request (five minutes earlier, for clocks that differ), read under the same rules as `listDisputes`. The answer carries each payout's reference, status, amount, time and Fixora's operation id from the payout's metadata, and nothing else. A payout in another currency or with a negative amount (Stripe takes money back from the bank) is listed without an amount, so it can never count as the asked one. **Measured 2026-12-30, 6 payouts, Stripe's test mode:** each payout made the adapter's way was in the list at the first look, 115 to 150 ms after the create answered. Every report seen about them carried Fixora's metadata in the payout; reports are matched by that, never by the request key that some events carry (the created reports had none, and the key of the others was not compared with the one sent). **Limits:** six samples are no guarantee; a create whose answer was lost was not measured, so a list settles nothing within five minutes of the last attempt; no payout failed, so a failed one in the list and its report are still to be checked. A created event was read when its payout already said `paid`, so the status in an event never gives the order of events.
+
+**Note, 2026-12-30 (G-COM-005-41, test money): the fee beside that list.** When the list was read to its end and names one charge, `listRefunds` also reads Fixora's own application fee of that charge (`application_fees`, by the charge, on the platform's account): `amount` and `amount_refunded`. A failure, no fee, more than one, or numbers that do not fit leave the fee out; the list of refunds counts all the same. Nothing is written, sent or worked out.
+
 ### SC-8 Failure mapping to the port's outcome kinds
 
 | What Stripe answers | Port result | Why |
@@ -206,7 +210,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 
 - **The configuration section is `payments`.** Its fields:
   - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
-  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`);
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`, and the list of payouts, for `listPayouts`; since 2026-12-30 the platform's application fees, for the fee beside that list, and without that permission only the fee is missing; expected from the documentation and not tried yet, because the test-mode run used a full key);
   - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
   - the publishable key for FIX-HO-013's entry, which is not a secret.
 

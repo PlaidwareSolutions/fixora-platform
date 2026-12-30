@@ -152,6 +152,24 @@ describe('the buttons on the page', () => {
     expect(page(closed('DECLINED', PAID))).not.toContain('needs-another-person');
   });
 
+  it('G-COM-002-26: paid beside a dispute: a colleague records it, and reads that the payment stays disputed', () => {
+    const beside = (reader: string) =>
+      page({
+        ...closed('CONFIRMED', {
+          ...PAID,
+          refund_shown: { amount: usd(5000), needs_second_person: true, read_by_user_id: reader },
+        }),
+        state: 'DISPUTED',
+      });
+    // D-9: the page is the same for everybody and says who cannot record it
+    const markup = beside(PERSON_ID);
+    expect(actions(markup)).toContain(`refund-confirm-${REFUND_ID}`);
+    expect(markup).toContain('Whoever asked the provider cannot confirm it');
+    expect(markup).toBe(beside(READ_ID));
+    expect(markup).toContain('the payment stays disputed');
+    expect(page(closed('DECLINED', PAID))).not.toContain('stays disputed');
+  });
+
   it('once asked again, the older read is named as older and is not confirmed', () => {
     const check = `refund-check-${REFUND_ID}`;
     const line = (markup: string): string =>
@@ -269,6 +287,96 @@ describe('the buttons on the page', () => {
     expect(markup).toContain('the customer still has to get $30.00: ask for a new refund');
   });
 
+  it('money given back another way: whoever wrote it down is told that a colleague confirms it', () => {
+    const FORM = `refund-given-back-${REFUND_ID}`;
+    const CONFIRM = `refund-given-back-confirm-${REFUND_ID}`;
+    const WITHDRAW = `refund-given-back-withdraw-${REFUND_ID}`;
+    const owed = (by?: string, permissions?: readonly string[], held = false) =>
+      page(
+        {
+          ...closed('UNKNOWN'),
+          refunds: [
+            refund({
+              not_paid: 'OWED',
+              ...(by === undefined
+                ? {}
+                : {
+                    outside_records: [
+                      {
+                        id: READ_ID,
+                        standing: 'WAITING',
+                        amount: usd(2000),
+                        given_back_on: '2026-12-22',
+                        reference: 'BOOK-17',
+                        proposed_by_user_id: by,
+                        proposed_at: '2026-12-22T09:30:00.000Z',
+                        confirmed_by_user_id: null,
+                        confirmed_at: null,
+                        withdrawn_by_user_id: null,
+                        withdrawn_at: null,
+                      },
+                    ],
+                  }),
+            }),
+          ],
+        },
+        permissions,
+        held,
+      );
+    expect(actions(owed())).toEqual([`refund-check-${REFUND_ID}`, FORM]);
+    expect(owed()).toContain('At most $50.00');
+    const mine = owed(PERSON_ID);
+    const theirs = owed(READ_ID);
+    // everybody sees the same: the page compares nobody with whoever wrote it down (D-9)
+    for (const one of [mine, theirs]) {
+      expect(actions(one)).toEqual([`refund-check-${REFUND_ID}`, CONFIRM, WITHDRAW, FORM]);
+      expect(one).toContain('Whoever wrote this record down cannot confirm it');
+    }
+    expect(theirs).toContain('BOOK-17');
+    expect(theirs).toContain('Confirm that the customer got $20.00 another way');
+    // only for whoever may refund, and never beside a refund that is still unanswered
+    expect(owed(READ_ID, ['payment.reconcile'])).not.toContain('refund-given-back');
+    expect(actions(owed(undefined, BOTH, true))).not.toContain(FORM);
+    const held = actions(owed(READ_ID, BOTH, true));
+    expect(held).toContain(WITHDRAW);
+    for (const id of [CONFIRM, FORM]) expect(held).not.toContain(id);
+  });
+
+  it('while a record waits, both refund forms name it instead, also once its refund is not owed', () => {
+    const record = {
+      id: READ_ID,
+      standing: 'WAITING' as const,
+      amount: usd(2000),
+      given_back_on: '2026-12-22',
+      reference: 'BOOK-17',
+      proposed_by_user_id: OTHER_REFUND,
+      proposed_at: '2026-12-22T09:30:00.000Z',
+      confirmed_by_user_id: null,
+      confirmed_at: null,
+      withdrawn_by_user_id: null,
+      withdrawn_at: null,
+    };
+    const of = (one: Partial<ReturnType<typeof refund>>) =>
+      page({
+        ...closed('DECLINED'),
+        state: 'CAPTURED',
+        refunds: [refund({ outside_records: [record], ...one })],
+      });
+    const owed = of({ not_paid: 'OWED' });
+    expect(actions(owed)).not.toContain('payment-refund');
+    expect(actions(owed)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    for (const id of ['payment-refund-waits', `refund-send-again-${REFUND_ID}-waits`]) {
+      expect(owed).toContain(`data-testid="${id}"`);
+    }
+    expect(owed.match(/already got \$20\.00 another way on 2026-12-22/g)).toHaveLength(2);
+    expect(owed).not.toContain('Not counted');
+    // paid after all: it does not vanish, and only withdrawing it is left
+    const paid = of({ status: 'COMPLETED', completed_at: '2026-12-23T09:30:00.000Z' });
+    expect(paid).toContain('Not counted: check whether the customer got this money twice');
+    expect(paid).toContain('data-testid="payment-refund-waits"');
+    expect(actions(paid)).toEqual([`refund-given-back-withdraw-${REFUND_ID}`]);
+  });
+
   it('the item of another refund, which only waits, does not say that money is owed', () => {
     const about = (refundId: string | null) =>
       page({
@@ -297,7 +405,12 @@ describe('the buttons on the page', () => {
         state: 'CAPTURED',
         refunds,
       });
-    const again = [`refund-check-${REFUND_ID}`, `refund-send-again-${REFUND_ID}`, 'payment-refund'];
+    const again = [
+      `refund-check-${REFUND_ID}`,
+      `refund-send-again-${REFUND_ID}`,
+      `refund-given-back-${REFUND_ID}`,
+      'payment-refund',
+    ];
     expect(ended(PERSON_ID)).toContain(NOTE);
     expect(actions(ended(PERSON_ID)).sort()).toEqual(again.sort());
     expect(ended(PERSON_ID)).toBe(ended(OTHER_REFUND));

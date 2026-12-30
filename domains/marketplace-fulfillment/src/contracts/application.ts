@@ -71,6 +71,12 @@ import {
   recordHomeownerContact,
 } from '../application/commands/close-before-work-commands.js';
 import {
+  type AnswerHomeownerQuestionInput,
+  type AskHomeownerInput,
+  answerHomeownerQuestion,
+  askHomeowner,
+} from '../application/commands/homeowner-question-commands.js';
+import {
   type EndVisitUnderWayInput,
   endVisitUnderWay,
 } from '../application/commands/end-visit-commands.js';
@@ -482,6 +488,15 @@ export interface FulfillmentApplication {
       tx: Transaction,
       input: CloseBeforeWorkInput,
     ) => ReturnType<typeof closeServiceRequestBeforeWork>;
+    /** G-ID-009-4: staff ask in the app if Fixora should go on looking; the requester says yes. */
+    readonly askHomeowner: (
+      tx: Transaction,
+      input: AskHomeownerInput,
+    ) => ReturnType<typeof askHomeowner>;
+    readonly answerHomeownerQuestion: (
+      tx: Transaction,
+      input: AnswerHomeownerQuestionInput,
+    ) => ReturnType<typeof answerHomeownerQuestion>;
     // Part B
     readonly acceptJobOffer: (
       tx: Transaction,
@@ -750,6 +765,8 @@ export function composeFulfillmentApplication(
     endVisitUnderWay: (tx, input) => endVisitUnderWay(runtime, tx, input),
     recordHomeownerContact: (tx, input) => recordHomeownerContact(runtime, tx, input),
     closeServiceRequestBeforeWork: (tx, input) => closeServiceRequestBeforeWork(runtime, tx, input),
+    askHomeowner: (tx, input) => askHomeowner(runtime, tx, input),
+    answerHomeownerQuestion: (tx, input) => answerHomeownerQuestion(runtime, tx, input),
     acceptJobOffer: (tx, input) => acceptJobOffer(runtime, tx, input),
     declineJobOffer: (tx, input) => declineJobOffer(runtime, tx, input),
     expireJobOffer: (tx, input) => expireJobOffer(runtime, tx, input),
