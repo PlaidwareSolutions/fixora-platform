@@ -144,7 +144,6 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
 
     // an administrator who wants to add a colleague: the steps, and what no match means
     const steps = page.getByTestId('add-colleague');
-    await steps.getByText('How to add a colleague').click();
     await expect(steps.getByRole('listitem')).toHaveCount(4);
     await axe(page);
     await page.getByLabel('Email address').fill('nobody@example.test');
