@@ -594,6 +594,8 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 
 Box 4 stays open and the requirement stays IN PROGRESS. Until now, that six cases were never reached was only written down. This makes it a rule, whatever the owner decides about the box.
 
+**Later the same day** the owner amended the wording of box 4 (`docs/01-business/founder-decisions/owner-decision-2026-12-29-port-suite-in-test-mode.md`), for test money only. The box is ticked and the requirement is DONE; the rule of this section stays as it is.
+
 | Part | What it does |
 | --- | --- |
 | `platform/payments-stripe/src/unproven-cases.json` | The one list: six cases, each with its register entry |
