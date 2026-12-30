@@ -2,6 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { readPaymentCall, readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment } from '../../domain/aggregates/model.js';
+import { listMoneyItems } from './customer-items.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -37,7 +38,7 @@ export async function untakenHoldsNeedReview(
       const standing = await readPaymentCallStanding(tx, intent.operationId);
       if (taken && (standing?.attempts ?? 0) < 2) continue;
       untaken += 1;
-      const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, earlier.id);
+      const items = await listMoneyItems(runtime, tx, earlier.id);
       if (items.some((item) => item.status === 'OPEN')) unreviewed = true;
     }
   }

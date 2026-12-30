@@ -43,6 +43,7 @@ const DISPATCH_OPERATIONS = [
   'assignTechnician',
   'escalateManualDispatch',
   'takeOverServiceRequest',
+  'askHomeowner',
   'recordHomeownerContact',
   'closeServiceRequestBeforeWork',
   'listWorkOrdersForServiceRequestAsStaff',

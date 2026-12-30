@@ -22,6 +22,8 @@ export type DispatchRefusalId =
   | 'visit_under_way'
   | 'precondition_not_met'
   | 'customer_did_not_ask'
+  | 'question_open'
+  | 'question_not_approved'
   | 'work_started'
   | 'work_completed'
   | 'open_offer'
@@ -95,6 +97,9 @@ const BY_PRECONDITION: Readonly<Record<string, Mapped>> = Object.freeze({
   VISIT_UNDER_WAY: { id: 'visit_under_way', effect: 'keep' },
   // the close because the customer asked (G-FUL-002-1, Q7a)
   HOMEOWNER_DID_NOT_ASK: { id: 'customer_did_not_ask', effect: 'refetch' },
+  // the question in the app (G-ID-009-4)
+  QUESTION_OPEN: { id: 'question_open', effect: 'refetch' },
+  QUESTION_WORDING_NOT_SET: { id: 'question_not_approved', effect: 'keep' },
   WORK_STARTED: { id: 'work_started', effect: 'refetch' },
   WORK_COMPLETED: { id: 'work_completed', effect: 'refetch' },
 });
@@ -149,7 +154,15 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   customer_did_not_ask: {
     title: 'No wish to close is on record',
-    body: 'The last time the customer was reached, they did not ask to close, so nothing was closed. The request was read again. Look at the tries to reach them. If they did ask, record that first, then close.',
+    body: 'The last thing the customer said was not that they want to close, so nothing was closed. The request was read again. Look at what they said last. If they did ask, record that first, then close.',
+  },
+  question_open: {
+    title: 'A question is waiting for their answer',
+    body: 'The customer was asked in the app and has not answered yet. No second question was sent, and nothing was closed. The request was read again. If they tell you to close it, record that first, then close.',
+  },
+  question_not_approved: {
+    title: 'This question cannot be used yet',
+    body: 'The owner has not approved its words, so the customer was not asked. Try to reach them another way, and record that try.',
   },
   work_started: {
     title: 'The work has already started',

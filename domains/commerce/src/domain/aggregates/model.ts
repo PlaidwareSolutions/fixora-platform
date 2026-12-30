@@ -900,6 +900,8 @@ export type ReconciliationItemSubject = 'CUSTOMER_RECORD' | 'PAYOUT' | 'PAYMENT'
 export interface ReconciliationItemAbout {
   readonly about: ReconciliationItemSubject;
   readonly refundId: string | null;
+  /** The item is about a request for a customer record, and one of this payer at this company is recorded. */
+  readonly recordHeld: boolean;
 }
 
 export interface NewReconciliationItem {
@@ -957,6 +959,8 @@ export interface ReconciliationRepository {
     readonly {
       readonly item: ReconciliationItem;
       readonly payeeOrganizationId: string | null;
+      /** The item is about a company's onboarding request, and the company's account is recorded. */
+      readonly recordHeld: boolean;
       readonly providerRecord: ReportedProviderRecord | null;
     }[]
   >;
