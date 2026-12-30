@@ -281,6 +281,11 @@ export type StatusAnswer =
        */
       readonly heldAmount?: Money;
       /**
+       * G-HO-013-H5-2: with `holdStands`, the Fixora request of the last raise that the hold itself names.
+       * Absent when it names none Fixora can read.
+       */
+      readonly raisedBy?: string;
+      /**
        * G-COM-002-16: on a read by operation id, `true` when the provider's own records since the claim were
        * read to their end and none carries that id. A search that may lag behind never says so. It says
        * nothing about a request that is still on its way.
@@ -342,12 +347,27 @@ export interface RefundListItem {
 }
 
 /**
+ * The platform fee of one charge as the provider keeps it now (G-COM-005-41): what was taken, and what went back
+ * to the payee with refunds. A refund that fails later does not have to bring its share back, so the provider says
+ * it and Fixora never works it out.
+ */
+export interface PlatformFeeStanding {
+  readonly taken: Money;
+  readonly returned: Money;
+}
+
+/**
  * Every refund of one charge (G-COM-005-13), also one that names no request of Fixora. `complete` as in
  * `DisputeListAnswer`: otherwise the list proves nothing.
  */
 export type RefundListAnswer =
   | { readonly complete: false }
-  | { readonly complete: true; readonly refunds: readonly RefundListItem[] };
+  | {
+      readonly complete: true;
+      readonly refunds: readonly RefundListItem[];
+      /** Absent or `null`: the provider did not say it with this list. That says nothing about the refunds. */
+      readonly platformFee?: PlatformFeeStanding | null;
+    };
 
 /** One payout as the provider keeps it on the payee's account, whoever asked for it. */
 export interface PayoutListItem {

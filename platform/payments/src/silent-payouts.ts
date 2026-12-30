@@ -462,6 +462,11 @@ export interface SilentPayoutRead {
    * them by hand (G-COM-005-19); `null` when that list was not read, or not to its end.
    */
   readonly unnamedPayouts: number | null;
+  /**
+   * The whole list was read too soon after the last attempt, so it settled nothing; from this moment on it can
+   * (`PAYOUT_LIST_SETTLES_AFTER_SECONDS`). `null` for every other read, and once the request was sent again.
+   */
+  readonly tooEarlyUntil: Date | null;
 }
 
 /** The latest finding that every payout of a stuck request had failed (G-COM-005-9). */
@@ -590,12 +595,23 @@ async function keptPayoutRead(
   if (asked === null || (basis === null && !isAcceptedPayout(row))) {
     throw new Error(`${where}: the call of a kept read is not an accepted payout`);
   }
+  let tooEarlyUntil: Date | null = null;
+  if (read.finding === 'NOTHING' && read.attempts_listed !== null) {
+    const call = await readPaymentCallStanding(tx, operationId);
+    if (call?.attempts === read.attempts_listed) {
+      const from = new Date(
+        call.answerPossibleUntil.getTime() + PAYOUT_LIST_SETTLES_AFTER_SECONDS * 1000,
+      );
+      if (read.started_at < from) tooEarlyUntil = from;
+    }
+  }
   return Object.freeze({
     id: read.read_id,
     finding: read.finding,
     readAt: read.started_at,
     basis,
     unnamedPayouts: read.unnamed_payouts,
+    tooEarlyUntil,
     fact:
       read.finding === 'NOTHING'
         ? null

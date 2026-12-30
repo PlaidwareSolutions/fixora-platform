@@ -8,6 +8,7 @@ import {
   intent,
   item,
   payment,
+  refund,
   usd,
 } from '../../lib/payments/fixtures';
 import type { PaymentIntent } from '../../lib/payments/offer';
@@ -250,6 +251,55 @@ describe('reading a charge and a hold at the provider', () => {
       expect(twice).toContain('Tell the commerce lead now');
     });
 
+    describe('one request made several holds (ADR-0023 RH-16)', () => {
+      const request = { ...newer, resolution: 'RECONCILIATION', provider_read: read } as const;
+      const of = (
+        shown: 'GONE' | 'CHARGED' | 'HELD',
+        left: number,
+        overrides: Partial<StaffPaymentResponse> = {},
+      ) =>
+        payment({
+          intents: [first, request],
+          reported_charge: {
+            operation_id: 'newer',
+            read_by_user_id: 'somebody-else',
+            shown,
+            charged_amount: shown === 'CHARGED' ? usd(15000) : null,
+            holds_to_settle: left,
+          },
+          ...overrides,
+        });
+      const words = (data: StaffPaymentResponse) => reportedWords(data, request, '$300.00');
+
+      it('one is gone: the other one comes next, and after the last one the homeowner asks again', () => {
+        expect(words(of('GONE', 2)).effect).toContain('An item about it stays open');
+        expect(words(of('GONE', 2)).effect).not.toContain('The payment ends');
+        expect(words(of('GONE', 1)).effect).toContain('ask for the new hold again');
+        const html = page(of('GONE', 2));
+        expect(actions(html)).toContain('reported-confirm-newer');
+        expect(html).toContain('Check the next hold with the provider');
+      });
+
+      it('one is still on the card: the page says that the next check asks about another one', () => {
+        const next = 'The next check asks about another hold of this request';
+        expect(page(of('HELD', 2))).toContain(next);
+        expect(page(of('HELD', 1))).not.toContain(next);
+      });
+
+      it('a first request: the payment ends after the last one', () => {
+        const waits = { state: 'AUTHORIZATION_PENDING' } as const;
+        expect(words(of('GONE', 1, waits)).effect).toContain('the payment ends without a charge');
+      });
+
+      it('less was charged than approved: both amounts are on the page before anybody confirms', () => {
+        const { found, effect } = words(of('CHARGED', 2));
+        expect(found).toContain('$150.00');
+        expect(found).toContain('less than the approved $300.00');
+        expect(effect).toContain('it is checked next');
+        expect(page(of('CHARGED', 2))).toContain('less than the approved');
+      });
+    });
+
     it('a new hold of another amount that is gone does not end the payment', () => {
       const html = page(
         payment({
@@ -275,5 +325,68 @@ describe('reading a charge and a hold at the provider', () => {
       expect(holdGoneWords(newer).effect).not.toContain('ends this payment');
       expect(holdGoneWords(first).effect).toContain('ends this payment');
     });
+  });
+});
+
+describe('a request that the provider answered with "pending" (G-COM-002-16)', () => {
+  const pending = (
+    command: 'AdjustAuthorization' | 'RefundPayment',
+    found: NonNullable<PaymentIntent['provider_read']>['found'] | null,
+  ): StaffPaymentResponse => {
+    const back = refund({});
+    return payment({
+      state: command === 'RefundPayment' ? 'CAPTURED' : 'AUTHORIZED',
+      refunds: command === 'RefundPayment' ? [back] : [],
+      intents: [
+        intent({
+          command,
+          refund_id: command === 'RefundPayment' ? back.id : null,
+          provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+          provider_read:
+            found === null ? null : { id: READ_ID, found, read_at: '2026-12-21T09:30:00.000Z' },
+        }),
+      ],
+    });
+  };
+  const line = (markup: string) => textOf(markup, `pending-${OPERATION_ID}`);
+
+  it.each(['AdjustAuthorization', 'RefundPayment'] as const)(
+    '%s: the page says since when it is pending and when it was last asked, and offers the question',
+    (command) => {
+      const unread = page(pending(command, null));
+      expect(line(unread)).toMatch(
+        /Pending at the provider since .*2026.*No staff member has asked/,
+      );
+      expect(actions(unread)).toEqual([`ask-${OPERATION_ID}`]);
+      const read = page(pending(command, 'NOTHING'));
+      expect(line(read)).toMatch(/The provider was last asked .*2026/);
+      expect(actions(read)).toEqual([`ask-${OPERATION_ID}`]);
+      expect(textOf(read, 'provider-read')).toContain('Ask again later');
+      // settled: it is not pending any more
+      const done = pending(command, 'SUCCEEDED');
+      const settled = {
+        ...done,
+        intents: done.intents.map((i) => ({ ...i, resolution: 'APPLIED' as const })),
+      };
+      expect(line(page(settled))).toBe('not on the page');
+    },
+  );
+
+  it('a raise that the hold shows is confirmed, and not once it was asked again', () => {
+    const shown = page(pending('AdjustAuthorization', 'SUCCEEDED'));
+    expect(actions(shown)).toEqual([`ask-${OPERATION_ID}`, `raise-confirm-${OPERATION_ID}`]);
+    expect(textOf(shown, `raise-found-${OPERATION_ID}`)).toContain('now keeps exactly $300.00');
+    // asked again, the older answer is not confirmed any more
+    expect(actions(page(pending('AdjustAuthorization', 'SUCCEEDED'), undefined, READ_ID))).toEqual([
+      `ask-${OPERATION_ID}`,
+    ]);
+  });
+
+  it('a refund that is shown as failed is confirmed, and the page says that no money arrived', () => {
+    const data = pending('RefundPayment', 'DECLINED');
+    const id = data.refunds[0]?.id ?? '';
+    const shown = page(data);
+    expect(actions(shown)).toEqual([`ask-${OPERATION_ID}`, `refund-not-paid-${id}`]);
+    expect(textOf(shown, `refund-found-${id}`)).toContain('The customer did not get the money');
   });
 });

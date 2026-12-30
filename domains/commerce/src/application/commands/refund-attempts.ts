@@ -21,6 +21,7 @@ import {
   leftAsideForDisputes,
   returnedOf,
 } from './given-back.js';
+import { paidOnceMore } from './refund-failed.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -214,9 +215,13 @@ export async function refundsFitTheCharge(
   // nor does what people gave back outside the provider (G-COM-005-40), whatever became of its refund
   const outside = outsideTotal(payment.currency, refunds);
   if (!isZero(outside)) counted.push({ amount: outside, confirmedAmount: null });
+  const oncePaid = await paidOnceMore(runtime, tx, payment, refunds);
   for (const refund of refunds) {
     if (tookNothing.has(refund.id) || givenBack.has(refund.id)) continue;
-    if (refund.status === 'FAILED') {
+    if (refund.isTakenOut) {
+      // it has no request: only what the provider said of it since its record was taken back counts it again
+      if (!oncePaid.has(refund.id)) continue;
+    } else if (refund.status === 'FAILED') {
       const failed = await intentOfRefund(runtime, tx, paymentId, refund.id);
       if (!(await wasRefundSaidPaid(runtime, tx, failed.operationId))) continue;
     }

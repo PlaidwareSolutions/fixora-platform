@@ -6,6 +6,7 @@ import { type PaymentIntent, moneyOffer } from './offer';
 import {
   type Refund,
   alreadyListed,
+  feeAtProviderInWords,
   isDayGivenBack,
   outsideOffer,
   refundInWords,
@@ -71,6 +72,32 @@ describe('a refund that is recorded as paid', () => {
       check: false,
       again: false,
       withdraw: false,
+    });
+  });
+});
+
+describe('a refund that the provider answered with "pending" (G-COM-002-16)', () => {
+  const open = (found: Found) =>
+    offerOf(refund({}), {
+      resolution: null,
+      provider_answer: answer('PENDING'),
+      provider_read: read(found),
+      refund_shown:
+        found === 'SUCCEEDED'
+          ? { amount: usd(5000), needs_second_person: false, read_by_user_id: null }
+          : null,
+    });
+
+  it('is confirmed as paid or as failed once a read shows that, and only waits before', () => {
+    expect(open(null)).toEqual({ request: undefined });
+    expect(open('NOTHING')).toEqual({ request: undefined });
+    const none = { again: false, withdraw: false, check: false, list: false };
+    expect(open('SUCCEEDED')).toMatchObject({ ...none, confirm: { read: { id: READ_ID } } });
+    expect(open('SUCCEEDED')).not.toHaveProperty('notPaid');
+    expect(open('DECLINED')).toMatchObject({
+      ...none,
+      confirm: undefined,
+      notPaid: { id: READ_ID },
     });
   });
 });
@@ -182,6 +209,12 @@ it('says paid, given up or waiting; a given-up refund is never shown as waited f
   expect(refundInWords(refund({ failed_at: AT }), at)).toBe(
     'given up on 2026-12-20, because it was sent again or withdrawn',
   );
+  expect(refundInWords(refund({ failed_at: AT, taken_back: true }), at)).toBe(
+    'not refunded: Fixora never asked for it, it failed at the provider, and its record was taken back on 2026-12-20',
+  );
+  expect(
+    refundInWords(refund({ failed_at: AT, taken_back: true, in_question: true }), at),
+  ).toContain('paid once more');
   expect(refundInWords(refund(), at)).toBe('asked for, not known to be refunded');
   expect(refundInWords(refund({ not_paid: 'OWED' }), at)).toBe(
     'did not go through, and the customer still has to get it',
@@ -213,6 +246,7 @@ it('names the refunds the payment already lists; the one sent again and one give
   expect(alreadyListed(of(one), one)).toBe('');
   expect(alreadyListed(of(one, other), one)).toBe(warning('$20.00'));
   expect(alreadyListed(of(one, { ...other, failed_at: AT }), one)).toBe('');
+  expect(alreadyListed(of({ ...one, failed_at: AT, taken_back: true }))).toBe('');
   // one that did not go through is no refund that the customer got
   expect(alreadyListed(of({ ...one, not_paid: 'OWED' }))).toBe('');
   expect(alreadyListed(of(one, { ...other, not_paid: 'OWED' }), one)).toBe('');
@@ -377,4 +411,36 @@ describe('money given back another way (G-COM-005-40)', () => {
       `refunded then${said}`,
     );
   });
+});
+
+it("says Fixora's fee in the provider's numbers (G-COM-005-41)", () => {
+  const fee = (returned: number, kept: number) => ({
+    provider_platform_fee: {
+      taken_amount: usd(3000),
+      returned_amount: usd(returned),
+      kept_amount: usd(kept),
+      read_at: AT,
+    },
+  });
+  const at = () => 'today';
+  expect(feeAtProviderInWords(payment(), at)).toBeUndefined();
+  expect(feeAtProviderInWords(payment(fee(0, 3000)), at)).toBe(
+    '$30.00 taken, and nothing of it went back to the company. As the provider showed it today.',
+  );
+  const back =
+    '$30.00 taken. $5.00 of it went back to the company with refunds, so Fixora keeps $25.00. As the provider showed it today.';
+  expect(feeAtProviderInWords(payment(fee(500, 2500)), at)).toBe(back);
+  // a refund paid before that read is in those numbers; one paid later is not
+  const paidAt = (completed_at: string) =>
+    feeAtProviderInWords(payment({ ...fee(500, 2500), refunds: [refund({ completed_at })] }), at);
+  expect(paidAt(AT)).toBe(back);
+  expect(paidAt('2026-12-20T11:00:00.001Z')).toBe(`${back} A refund was paid since; check again.`);
+  expect(
+    feeAtProviderInWords(
+      payment({ ...fee(500, 2500), refunds: [refund({ not_paid: 'OWED' })] }),
+      at,
+    ),
+  ).toBe(
+    `${back} When a refund does not go through after all, the part of the fee it sent back can stay with the company.`,
+  );
 });

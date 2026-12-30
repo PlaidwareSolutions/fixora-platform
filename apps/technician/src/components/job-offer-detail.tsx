@@ -34,7 +34,8 @@ import {
 } from '../lib/pending-intents';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
-import { OfferCard, when } from './job-offers';
+import { whenHere } from '../lib/time';
+import { OfferCard } from './job-offers';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
@@ -95,7 +96,7 @@ function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
       <dl>
         <dt>Assigned at</dt>
         <dd>
-          <time dateTime={assignment.assignedAt}>{when(assignment.assignedAt)}</time>
+          <time dateTime={assignment.assignedAt}>{whenHere(assignment.assignedAt)}</time>
         </dd>
         <dt>Trade</dt>
         <dd data-testid="assignment-trade">{assignment.tradeCode}</dd>
@@ -108,7 +109,7 @@ function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
               <ul className="plain">
                 {assignment.windows.map((w) => (
                   <li key={`${w.startsAt}|${w.endsAt}`} data-testid="assignment-window">
-                    {when(w.startsAt)} to {when(w.endsAt)}
+                    {whenHere(w.startsAt)} to {whenHere(w.endsAt)}
                   </li>
                 ))}
               </ul>
