@@ -887,6 +887,36 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           : 'ANOTHER_SHARE_RETURNED';
       },
     },
+    {
+      method: 'listPayouts',
+      name: 'a cancelled payout is still in the list, as one that did not pay',
+      expected: 'LISTED_AS_DECLINED',
+      run: async () => {
+        const notBefore = new Date();
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const payout = await payOut(PAID_OUT);
+          // refused when Stripe has paid it already: then with another one
+          const cancelled = await stripe.payouts.cancel(payout, {}, on).then(
+            ({ status }) => status === 'canceled',
+            () => false,
+          );
+          if (!cancelled) continue;
+          let shown = 'NOT_LISTED';
+          const answer = await said(async () => {
+            const read = await over('listPayouts').payouts.listPayouts(
+              { payeeReference: account, notBefore },
+              context,
+            );
+            if (!read.complete) return { status: 'NOT_COMPLETE' };
+            const one = read.payouts.find((each) => each.providerReference === at(payout));
+            if (one !== undefined) shown = `LISTED_AS_${one.status}`;
+            return { status: 'READ' };
+          });
+          return answer === 'READ' ? shown : answer;
+        }
+        throw new NotReached('Stripe paid every test payout before it could be cancelled');
+      },
+    },
   ];
 
   return {

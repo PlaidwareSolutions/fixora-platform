@@ -263,9 +263,10 @@ export async function main(
       const got = await one.run();
       said = got === one.expected ? 'as expected' : `failed: ${got}, expected ${one.expected}`;
     } catch (error) {
-      said = `failed: ${reasonOf(error)}`;
+      // told, and no failure of the run: Stripe did not let the case come about
+      said = error instanceof NotReached ? 'not reached' : `failed: ${reasonOf(error)}`;
     }
-    if (said !== 'as expected') failed += 1;
+    if (said.startsWith('failed')) failed += 1;
     beyond.push({ case: `${one.method}: ${one.name}`, outcome: said, stripe: host.answers() });
   }
   const passed = cases.filter(({ outcome }) => outcome === 'passed');

@@ -173,6 +173,7 @@ describe('the port suite in test mode', { timeout: 14_000 }, () => {
       ['as expected', '200 refund succeeded'],
       ['as expected', '200 refund succeeded'],
       ['as expected', '200 list'],
+      ['as expected', '200 list'],
     ]);
     // one that goes another way fails the run, also when every case of the suite passes
     const standIn = stripeStandIn();
@@ -192,6 +193,12 @@ describe('the port suite in test mode', { timeout: 14_000 }, () => {
       'failed: PROVIDER_REJECTED, expected PROVIDER_OUTCOME_UNKNOWN',
     ]);
     expect(other.code).toBe(1);
+  });
+
+  test('beyond the suite: a payout that is paid before it can be cancelled is told, and fails no run', async () => {
+    const { record } = await run(stripeStandIn({ paysAtOnce: true }), ['--only=listPayouts']);
+    expect(record.beyond.map((one) => one.outcome)).toEqual(['not reached']);
+    expect(record.failed).toBe(0);
   });
 
   test('a payout still on its way is not reached, and a later run may reach it', async () => {
