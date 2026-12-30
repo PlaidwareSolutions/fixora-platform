@@ -32,7 +32,10 @@ import { amountOf, assertTransaction, insertOne, write } from './sql.js';
  * text and built with `@fixora/money` (ADR-0018 M-8). Nothing here is logged.
  */
 
-/** The port operation each command calls (held by the table's shape CHECK too). */
+/**
+ * The port operation each command calls (held by the table's shape CHECK too). `AdjustAuthorization` calls
+ * `replaceAuthorization` when it asks for a new hold (`NewProviderCallIntent.replacesHold`).
+ */
 export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentProviderOperation>> =
   Object.freeze({
     AuthorizePayment: 'authorize',
@@ -40,20 +43,32 @@ export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentPro
     CapturePayment: 'capture',
     RefundPayment: 'refund',
     ReleaseAuthorization: 'releaseAuthorization',
+    ReleaseReplacedHold: 'releaseAuthorization',
   });
+
+/** Two people took back the refund's record, and it is not recorded as paid again (G-COM-005-37). */
+const takenBack = (table: string): string => `FROM commerce.refund_take_backs t
+      JOIN commerce.refunds r ON r.id = t.refund_id AND r.status <> 'COMPLETED'
+     WHERE t.operation_id = ${table}.operation_id`;
 
 /** `table`: what the query calls `commerce.provider_call_intents`, when that is a short name. */
 const columns = (
   table = 'provider_call_intents',
 ): string => `operation_id, payment_id, currency, command, provider_operation,
   amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
-  split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id,
+  split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, entered_anew,
   kept_hold_decision_id, withdrawn_at,
-  (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
-    WHERE n.operation_id = ${table}.operation_id) AS not_taken_at,
-  (SELECT n.confirmed_by_user_id FROM commerce.not_taken_confirmations n
-    WHERE n.operation_id = ${table}.operation_id) AS not_taken_by_user_id,
-  asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
+  GREATEST(
+    (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
+      WHERE n.operation_id = ${table}.operation_id),
+    (SELECT max(t.confirmed_at) ${takenBack(table)})) AS not_taken_at,
+  (SELECT done.by_user_id FROM (
+      SELECT n.confirmed_at, n.confirmed_by_user_id AS by_user_id
+        FROM commerce.not_taken_confirmations n WHERE n.operation_id = ${table}.operation_id
+      UNION ALL SELECT t.confirmed_at, t.confirmed_by_user_id ${takenBack(table)}) done
+    ORDER BY done.confirmed_at DESC LIMIT 1) AS not_taken_by_user_id,
+  asked_at, CASE WHEN EXISTS (SELECT 1 ${takenBack(table)}) THEN 'RECONCILIATION'
+    ELSE resolution END AS resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
 const COLUMNS = columns();
 
 interface IntentRow extends QueryRow {
@@ -70,6 +85,7 @@ interface IntentRow extends QueryRow {
   readonly split_policy_version: number | null;
   readonly split_rate_bps: number | null;
   readonly asked_by_user_id: string | null;
+  readonly entered_anew: boolean;
   readonly kept_hold_decision_id: string | null;
   readonly withdrawn_at: Date | null;
   readonly not_taken_at: Date | null;
@@ -103,6 +119,7 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
             rate: basisPoints(row.split_rate_bps),
           }),
     askedByUserId: row.asked_by_user_id,
+    enteredAnew: row.entered_anew,
     keptHoldDecisionId: row.kept_hold_decision_id,
     withdrawnAt: row.withdrawn_at,
     notTakenAt: row.not_taken_at,
@@ -164,12 +181,19 @@ function assertNewIntent(input: NewProviderCallIntent, operation: string): void 
     'a lowercase uuid, on a release or a charge only',
   );
   assertThat(
-    input.command === 'ReleaseAuthorization' && decision === null
+    (input.command === 'ReleaseAuthorization' && decision === null) ||
+      input.command === 'ReleaseReplacedHold'
       ? input.askedByUserId === null
       : isUuid(input.askedByUserId),
     operation,
     'askedByUserId',
     'a lowercase uuid, and null for a release that nobody decided',
+  );
+  assertThat(
+    input.replacesHold === undefined || input.command === 'AdjustAuthorization',
+    operation,
+    'replacesHold',
+    'given for AdjustAuthorization only',
   );
   assertThat(isDate(input.askedAt), operation, 'askedAt', 'a valid Date');
 }
@@ -198,15 +222,17 @@ export function createIntentRepository(): IntentRepository {
            (operation_id, payment_id, currency, command, provider_operation, amount_minor,
             scope_version_id, payment_authorization_id, refund_id,
             split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, asked_at,
-            kept_hold_decision_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            kept_hold_decision_id, entered_anew)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          RETURNING ${COLUMNS}`,
         [
           input.operationId,
           input.paymentId,
           input.amount.currency,
           input.command,
-          INTENT_PROVIDER_OPERATION[input.command],
+          input.replacesHold === undefined
+            ? INTENT_PROVIDER_OPERATION[input.command]
+            : 'replaceAuthorization',
           input.amount.amountMinor,
           input.scopeVersionId ?? null,
           input.paymentAuthorizationId ?? null,
@@ -217,6 +243,7 @@ export function createIntentRepository(): IntentRepository {
           input.askedByUserId,
           input.askedAt,
           input.keptHoldDecisionId ?? null,
+          input.replacesHold?.otherCard ?? false,
         ],
       );
       return toIntent(row);
@@ -335,7 +362,8 @@ export function createIntentRepository(): IntentRepository {
       const { rows } = await tx.query<{ readonly operation_id: string }>(
         `SELECT i.operation_id FROM commerce.provider_call_intents i
            JOIN commerce.payments p ON p.id = i.payment_id
-          WHERE i.resolution IS NULL AND i.command = 'ReleaseAuthorization' AND p.provider = $3
+          WHERE i.resolution IS NULL AND p.provider = $3
+            AND i.command IN ('ReleaseAuthorization', 'ReleaseReplacedHold')
             AND ($1::uuid IS NULL OR (i.asked_at, i.operation_id) >
                  (SELECT a.asked_at, a.operation_id FROM commerce.provider_call_intents a
                    WHERE a.operation_id = $1::uuid))

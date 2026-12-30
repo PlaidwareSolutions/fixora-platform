@@ -6,8 +6,8 @@ import { SecretValue } from '@fixora/platform-config';
 import { type MoneyCallAnswer, acknowledgedOnlyReason } from '@fixora/platform-payments';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from './adapter.js';
-import { STRIPE_API_VERSION, createStripeClient } from './transport.js';
-import { createStripeWebhookVerifier } from './verifier.js';
+import { STRIPE_API_VERSION, STRIPE_WEBHOOK_API_VERSION, createStripeClient } from './transport.js';
+import { STRIPE_MAPPED_EVENT_TYPES, createStripeWebhookVerifier } from './verifier.js';
 
 /**
  * The sandbox smoke run (FIX-COM-006 Part 2, plan P2-3 item 5). Manual and gated: never part of the
@@ -27,7 +27,9 @@ import { createStripeWebhookVerifier } from './verifier.js';
  * The journey: a test connected account and its onboarding link; a customer; a payment entry
  * confirmed with Stripe's test card; an authorization; a raise (or its refusal, recorded); a partial
  * capture with an application fee; a refund (and the application fee Stripe returned); a read by
- * operation id after the search delay; the events of the journey through the real verifier. Payouts
+ * operation id after the search delay; a second hold on the same card in place of a first one, which is then
+ * released (ADR-0023 RH-11, RH-12); the events of the journey through the real verifier, which must take every
+ * type the endpoint subscribes to. Payouts
  * are not run: they are withheld until G-COM-002-8. The new account's payout schedule is set to manual
  * before its link is asked for, so a run without a link has failed.
  *
@@ -84,6 +86,9 @@ function skip(name: string, reason: string): void {
 
 const moneyOutcome = (answer: MoneyCallAnswer): string =>
   `${answer.status}${answer.amount === null ? '' : ` ${String(answer.amount.amountMinor)} ${answer.amount.currency}`}`;
+
+/** What the endpoint sends (SC-6): the verifier must take each of these. */
+const SUBSCRIBED: ReadonlySet<string> = new Set(STRIPE_MAPPED_EVENT_TYPES);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -267,10 +272,30 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
     const releaseOutcome = (answer: Awaited<ReturnType<typeof release>>) =>
       `${moneyOutcome(answer)}; already ended: ${String(answer.holdAlreadyEnded ?? 'not said')}`;
     const held = second.providerReference ?? '';
+    // RH-11: the same card, read from the earlier hold; the earlier one stands until it is released
+    const replacement = await step(
+      'replaceAuthorization: 3500 on the same card in place of the 3000',
+      () =>
+        gateway.replaceAuthorization(
+          {
+            operationId: randomUUID(),
+            replacedAuthorizationReference: held,
+            customerReference: customer.customerReference,
+            amount: USD(3_500n),
+          },
+          CONTEXT,
+        ),
+      moneyOutcome,
+    );
     await step('releaseAuthorization of 3000', () => release(held, 3_000n), releaseOutcome);
     await step(
       'releaseAuthorization of the same hold again (expected: already ended)',
       () => release(held, 3_000n),
+      releaseOutcome,
+    );
+    await step(
+      'releaseAuthorization of the new hold of 3500',
+      () => release(replacement.providerReference ?? '', 3_500n),
       releaseOutcome,
     );
     await step(
@@ -320,8 +345,14 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
       async () => {
         const events = await stripe.events.list({ limit: 30 }, { stripeAccount: account });
         const outcomes = new Map<string, number>();
+        const refused = new Set<string>();
         for (const event of events.data) {
-          const body = JSON.stringify({ ...event, account });
+          // listed events carry the account's default version; the endpoint sends the one it was made with
+          const body = JSON.stringify({
+            ...event,
+            account,
+            api_version: STRIPE_WEBHOOK_API_VERSION,
+          });
           const t = Math.floor(Date.now() / 1000);
           const signature = createHmac('sha256', webhookSecret)
             .update(`${String(t)}.${body}`)
@@ -343,8 +374,12 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
                 : `${event.type} acknowledged (${acknowledged})`;
           } catch {
             outcome = `${event.type} refused`;
+            if (SUBSCRIBED.has(event.type)) refused.add(event.type);
           }
           outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
+        }
+        if (refused.size > 0) {
+          throw new Error(`the verifier refused ${[...refused].join(', ')}`);
         }
         return [...outcomes.entries()]
           .map(([name, count]) => `${name} x${String(count)}`)
