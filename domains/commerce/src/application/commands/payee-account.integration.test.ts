@@ -25,6 +25,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { CommerceApplication, RecoverPayeeAccountInput } from '../../contracts/application.js';
 import {
   appRejection,
+  seedReleaseOf,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
@@ -323,6 +324,35 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     expect(insideAtCall).toEqual([false]);
     expect(JSON.stringify(await readAuditEvents(db(), { actorId: STAFF }))).not.toContain(ADDRESS);
     expect((await appRejection(start(one.company))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
+  });
+
+  test('whoever released or repeated a payout of the company does not repair its account; another person does (OD-COM-002-06)', async () => {
+    const one = await held();
+    const [releaser, repeater, another] = [randomUUID(), randomUUID(), randomUUID()];
+    await inTx((tx) => seedReleaseOf(tx, one.company, releaser, repeater, fake.providers.provider));
+    fake.scripts.findPayees.script(listed(one.reference), listed(one.reference));
+    // a look shows no address, so it stays open to them
+    const looked = await one.recover('LOOK', { actor: person(releaser) });
+    const asks = fake.scripts.onboardPayee.callCount;
+    for (const actor of [person(releaser), person(repeater)]) {
+      for (const [action, more] of [
+        ['CONFIRM', { providerCreatedAt: looked.provider_created_at }],
+        ['REPEAT', {}],
+      ] as const) {
+        expect(await appRejection(one.recover(action, { actor, ...more }))).toMatchObject({
+          code: 'COMMERCE_PRECONDITION_NOT_MET',
+          details: { precondition: 'PAYOUT_SENT_BY_YOU' },
+        });
+      }
+    }
+    expect(fake.scripts.onboardPayee.callCount).toBe(asks);
+    await unchanged(one);
+    expect(
+      await one.recover('CONFIRM', {
+        actor: person(another),
+        providerCreatedAt: looked.provider_created_at,
+      }),
+    ).toMatchObject({ result: 'RECORDED' });
   });
 
   test('who confirms or asks again is kept as a person who set the company up; who only looks is not (OD-COM-002-06)', async () => {

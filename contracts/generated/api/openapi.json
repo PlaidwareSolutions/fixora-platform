@@ -52,7 +52,7 @@
       "post": {
         "operationId": "startPayeeOnboarding",
         "summary": "Start a contractor company's provider onboarding (staff)",
-        "description": "StartPayeeOnboarding (FIX-COM-002 Part 11; G-COM-002-7; owner decision 2026-12-02: a staff member starts the payment provider's hosted onboarding for one contractor company). The company's account at the provider is created once and its reference recorded as the payee reference (never answered); the answer carries the provider's hosted onboarding address, which the staff member passes to the company, with its validity. The address is never stored: a request answered from the record (the account was created by an earlier request whose answer was lost) carries onboarding null. Refused 403 for a member of that company, 404 for a company that is not a contractor company, 409 COMMERCE_PAYEE_ALREADY_ONBOARDED once the reference is recorded, 409 COMMERCE_PAYEE_ONBOARDING_HELD while an earlier request has an unclear outcome (nothing is sent again), and COMMERCE_PROVIDER_NOT_CONFIGURED while no payout provider is composed. Not idempotent by key and no Idempotency-Key: the provider is called outside any transaction and a repeated request never creates a second account. Staff, two factors, a sign-in within 15 minutes. Whoever asks cannot release a payout of that company from then on. Permission payee.onboard.",
+        "description": "StartPayeeOnboarding (FIX-COM-002 Part 11; G-COM-002-7; owner decision 2026-12-02: a staff member starts the payment provider's hosted onboarding for one contractor company). The company's account at the provider is created once and its reference recorded as the payee reference (never answered); the answer carries the provider's hosted onboarding address, which the staff member passes to the company, with its validity. The address is never stored: a request answered from the record (the account was created by an earlier request whose answer was lost) carries onboarding null. Refused 403 for a member of that company, 404 for a company that is not a contractor company, 409 COMMERCE_PAYEE_ALREADY_ONBOARDED once the reference is recorded, 409 COMMERCE_PAYEE_ONBOARDING_HELD while an earlier request has an unclear outcome (nothing is sent again), and COMMERCE_PROVIDER_NOT_CONFIGURED while no payout provider is composed. Not idempotent by key and no Idempotency-Key: the provider is called outside any transaction and a repeated request never creates a second account. Staff, two factors, a sign-in within 15 minutes. Whoever asks cannot release a payout of that company from then on. Refused (COMMERCE_PRECONDITION_NOT_MET, PAYOUT_SENT_BY_YOU) to a person who already released or repeated a payout of that company: another staff member asks. Permission payee.onboard.",
         "security": [
           {
             "bearerAuth": []
@@ -146,6 +146,7 @@
           "COMMERCE_PAYEE_ONBOARDING_HELD",
           "COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE",
           "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
           "COMMERCE_PROVIDER_NOT_CONFIGURED",
           "COMMERCE_REQUEST_INVALID",
           "COMMERCE_WRITE_CONFLICT",
@@ -162,7 +163,7 @@
       "post": {
         "operationId": "renewPayeeOnboardingAddress",
         "summary": "Make a new setup address for a contractor company that has its account (staff)",
-        "description": "RenewPayeeOnboardingAddress (G-COM-002-11 a; test money only): a company has its account at the payment provider, but the address where it finishes its setup was lost or ran out. A staff member asks for another one and hands it to the company. It moves no money and creates nothing that lasts. The address is answered once and never stored, so there is no Idempotency-Key: every request asks the provider for a new address, and an earlier address may still work. Refused 403 for a member of that company, 404 for a company that is not a contractor company, 409 COMMERCE_PAYEE_NOT_ONBOARDED while no account is recorded, 409 COMMERCE_PAYEE_ONBOARDING_HELD while a person has an open item about the account, 409 COMMERCE_PAYEE_SETUP_FINISHED once the provider needs nothing more from the company, 409 COMMERCE_PAYEE_PAYOUTS_NOT_HELD when the setup is finished but the provider does not confirm that only Fixora starts its payouts, 503 COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE when the provider answered no status or no address (ask again), and 503 COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED, not retryable, when the provider refused for good or setup is withheld (asking again does not help while nothing else has changed). Staff, two factors, a sign-in within 15 minutes. Whoever asks cannot release a payout of that company from then on. Permission payee.onboard.",
+        "description": "RenewPayeeOnboardingAddress (G-COM-002-11 a; test money only): a company has its account at the payment provider, but the address where it finishes its setup was lost or ran out. A staff member asks for another one and hands it to the company. It moves no money and creates nothing that lasts. The address is answered once and never stored, so there is no Idempotency-Key: every request asks the provider for a new address, and an earlier address may still work. Refused 403 for a member of that company, 404 for a company that is not a contractor company, 409 COMMERCE_PAYEE_NOT_ONBOARDED while no account is recorded, 409 COMMERCE_PAYEE_ONBOARDING_HELD while a person has an open item about the account, 409 COMMERCE_PAYEE_SETUP_FINISHED once the provider needs nothing more from the company, 409 COMMERCE_PAYEE_PAYOUTS_NOT_HELD when the setup is finished but the provider does not confirm that only Fixora starts its payouts, 503 COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE when the provider answered no status or no address (ask again), and 503 COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED, not retryable, when the provider refused for good or setup is withheld (asking again does not help while nothing else has changed). Staff, two factors, a sign-in within 15 minutes. Whoever asks cannot release a payout of that company from then on. Refused (COMMERCE_PRECONDITION_NOT_MET, PAYOUT_SENT_BY_YOU) to a person who already released or repeated a payout of that company: another staff member asks. Permission payee.onboard.",
         "security": [
           {
             "bearerAuth": []
@@ -259,6 +260,7 @@
           "COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE",
           "COMMERCE_PAYEE_SETUP_FINISHED",
           "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
           "COMMERCE_PROVIDER_NOT_CONFIGURED",
           "COMMERCE_REQUEST_INVALID",
           "COMMERCE_WRITE_CONFLICT",
@@ -2036,7 +2038,7 @@
       "post": {
         "operationId": "recoverPayeeAccount",
         "summary": "Settle a contractor company's unclear account (staff)",
-        "description": "RecoverPayeeAccount (G-COM-002-11 b; ADR-0019, amendment 2026-12-24, part B; test money only): the payment provider's answer about a contractor company's account was lost, so the company cannot be onboarded. The item names no payment; listReconciliationItems names its company. The actions, the 23 hours, the refusals and the audit are those of recoverCustomerRecord. The answer to a REPEAT may carry the provider's hosted onboarding address, which is never stored: it is answered once. Any other item is 404. Staff, two factors, a sign-in within 15 minutes; never a member of the company. Whoever asks (a LOOK alone does not count) cannot release a payout of that company from then on. Permission payee.onboard.",
+        "description": "RecoverPayeeAccount (G-COM-002-11 b; ADR-0019, amendment 2026-12-24, part B; test money only): the payment provider's answer about a contractor company's account was lost, so the company cannot be onboarded. The item names no payment; listReconciliationItems names its company. The actions, the 23 hours, the refusals and the audit are those of recoverCustomerRecord. The answer to a REPEAT may carry the provider's hosted onboarding address, which is never stored: it is answered once. Any other item is 404. Staff, two factors, a sign-in within 15 minutes; never a member of the company. Whoever asks (a LOOK alone does not count) cannot release a payout of that company from then on. Refused (COMMERCE_PRECONDITION_NOT_MET, PAYOUT_SENT_BY_YOU) to a person who already released or repeated a payout of that company: another staff member asks. Permission payee.onboard.",
         "security": [
           {
             "bearerAuth": []
@@ -60971,7 +60973,7 @@
             "type": "boolean"
           },
           "given_back": {
-            "description": "Staff only, and present only when true, beside covered: the refunds that give this money back were paid, not only asked for.",
+            "description": "Staff only, and present only when true, beside covered, or beside failed_at when the refund was sent again: the refunds that give this money back were paid, not only asked for.",
             "type": "boolean"
           },
           "still_owed_amount": {

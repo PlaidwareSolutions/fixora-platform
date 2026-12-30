@@ -315,6 +315,12 @@ describe('the buttons on the page', () => {
     expect(ended(PERSON_ID, [refund({ not_paid: 'OWED' }), paid])).toContain(NOTE);
     const asked = refund({ id: OTHER_REFUND, requested_at: '2026-12-29T10:00:00.000Z' });
     expect(ended(PERSON_ID, [covered, asked])).toContain(NOTE);
+    // the same refund sent again: on its way, then paid
+    const sentAgain = { failed_at: '2026-12-29T10:00:00.000Z' };
+    expect(ended(PERSON_ID, [refund(sentAgain), asked])).toContain(NOTE);
+    const done = ended(PERSON_ID, [refund({ ...sentAgain, given_back: true }), paid]);
+    expect(done).not.toContain(NOTE);
+    expect(actions(done)).toContain('payment-refund');
   });
 
   it('each permission shows its own buttons only, and the page says that some are missing', () => {

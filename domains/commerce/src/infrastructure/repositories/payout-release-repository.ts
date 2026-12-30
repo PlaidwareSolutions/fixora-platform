@@ -176,6 +176,30 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
       );
       return rows.length > 0;
     },
+
+    async hasSentPayoutTo(tx: Transaction, input) {
+      requireSetupPerson(tx, 'hasSentPayoutTo', input);
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.payout_release_intents i
+          WHERE i.payee_organization_id = $1 AND i.provider = $2
+            AND (i.asked_by_user_id = $3 OR EXISTS (
+              SELECT 1 FROM commerce.payout_release_repeats r
+               WHERE r.operation_id = i.operation_id AND r.asked_by_user_id = $3)) LIMIT 1`,
+        [input.payeeOrganizationId, input.provider, input.userId],
+      );
+      return rows.length > 0;
+    },
+
+    async lockPayeePeople(tx: Transaction, { payeeOrganizationId, provider }) {
+      const operation = 'lockPayeePeople';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      await tx.query('SELECT commerce.lock_payee_people($1::uuid, $2)', [
+        payeeOrganizationId,
+        provider,
+      ]);
+    },
   });
 }
 

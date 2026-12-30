@@ -1396,9 +1396,12 @@ Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; th
 | PP-5 | It holds for good and for this one company; there is no command to lift it | An address may work longer than anybody remembers it |
 | PP-6 | The homeowner who pays for the job, should they also be staff, releases and retries no payout of it. Starting again and repeating refused that already | One rule for all four commands |
 | PP-7 | Staff read it before they press: each of these forms says that another person will have to send the payouts. On a waiting payout the page tells such a person why, in place of the button | Nobody should be stuck without knowing why |
-| PP-8 | The same thought for refunds (OD-COM-002-05): whoever confirmed that a refund took nothing does not ask for that money again, neither with a new refund nor by sending it again (`SECOND_PERSON_NEEDED`), until later refunds gave it back. The one who only asked the provider may. The page says so before the press | Confirming is the judgement; if it is wrong, the customer is paid twice |
+| PP-8 | The same thought for refunds (OD-COM-002-05): whoever confirmed that a refund took nothing does not ask for that money again, neither with a new refund nor by sending it again (`SECOND_PERSON_NEEDED`), until later refunds gave it back, also when it was the same refund sent again. The one who only asked the provider may. The page says so before the press | Confirming is the judgement; if it is wrong, the customer is paid twice |
+| PP-9 | It holds in the other order too: whoever released a payout of the company, or sent one again, gets no setup address of it, starts none of its setups and repairs none of its accounts (`PAYOUT_SENT_BY_YOU`), and the database refuses it as well. Another staff member does it, and the page says so | Who sent money first and changes the account afterwards has both in hand just the same |
+| PP-10 | A release and a setup at the same moment wait for each other (one lock for the company at the provider), and the one that comes second is refused | Neither may miss what the other one is still writing |
+| PP-11 | Just before the money is sent, once in the check and once in the claim itself, Fixora looks again at who released and who repeated. If one of them counts as a person who set the company up, nothing is sent, an item says so, and another person starts the payout again | A record from before this rule may name one person for both |
 
-**Already there before this rule.** The migration counts everybody who asked for an account. Who only asked for another address before it is in the audit record, not in the new list. No real account exists.
+**Already there before this rule.** The migration counts everybody who asked for an account. Who before it only repaired a lost account, or only asked for another address, is in the audit record and not in the new list. A person who both set a company up and released a payout of it before the rule is counted too; a payout of theirs that still waits is not sent (PP-11). No real account exists.
 
 **Open, by area.** No number is invented here.
 
@@ -1406,7 +1409,9 @@ Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; th
 - **G-COM-005-36:** how many card setups and refused cards one person may have. To be counted, per person: card pages asked for, cards refused. The owner sets for each how many in which time, and what then happens (OD-SEC-002-01). Until then nothing is limited and no number is assumed.
 - **A small team.** With only one or two people who can do both, a company's payouts may find nobody who may send them. They then wait and are not lost: each stays in its state, and its page says to those people why they cannot send it, who can, and to tell the commerce lead if nobody can. The way out is to give one more person the right to send payouts, or to let the same one person do every company's setup. The rule has no switch. Refunds need no third person (PP-8): the one who asked the provider sends the money. If that one also read the provider's list since, the one who confirmed reads it once more, and then the other one may ask. With one person only, neither the confirmation nor the refund is possible, and the refund stays shown as owed. Which people these are is the owner's choice (OD-COM-002-06, OD-W6-08).
 
-Tests: PP = `not-taken.integration.test.ts` (PP-8), `payouts.integration.test.ts`, `payee-onboarding.integration.test.ts`, `payee-account.integration.test.ts`, `payee-setup-address.integration.test.ts`.
+**Refunds that fail later, in the provider's sandbox.** What a run showed about a refund that fails after it was accepted is recorded with the next pull request, in ADR-0021 and at Z-63 and Z-72. Nothing in this part depends on it.
+
+Tests: PP = `not-taken.integration.test.ts` (PP-8), `payout-repository.integration.test.ts` (the rows copied by the migration), `payouts.integration.test.ts`, `payee-onboarding.integration.test.ts`, `payee-account.integration.test.ts`, `payee-setup-address.integration.test.ts`.
 
 ## A charge that was sent more than once and then declined (G-COM-005-12 d, 2026-12-29, its own pull request)
 

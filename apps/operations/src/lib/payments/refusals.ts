@@ -293,6 +293,11 @@ const BY_DETAIL: Readonly<
         'Another staff member must send this payout',
         'You helped to set up this company’s bank account with the payment provider: you started it, asked for a new setup link, or repaired it. So that no one person can both set up an account and send money to it, ask a staff member who did none of these. Nothing was sent.',
       ),
+      PAYOUT_SENT_BY_YOU: entry(
+        'keep',
+        'Another staff member must do this setup',
+        'You have already sent a payout to this company, or sent one again. So that no one person can both set up a company’s bank account and send money to it, ask a staff member who has never sent this company a payout. Nothing was asked for.',
+      ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
         'The provider gave two different answers about an earlier request',

@@ -2018,6 +2018,16 @@ export interface PayeeReferenceRepository {
   ): Promise<readonly string[]>;
   /** Such a person never releases a payout of that company (the schema refuses it too). */
   isPayeeSetupPerson(tx: Transaction, input: Omit<PayeeSetupPerson, 'at'>): Promise<boolean>;
+  /** Whether this person released or repeated a payout of that company: they never set it up (the schema too). */
+  hasSentPayoutTo(tx: Transaction, input: Omit<PayeeSetupPerson, 'at'>): Promise<boolean>;
+  /**
+   * Taken before either question is asked and held until the transaction ends, so that a release and a setup by
+   * the same person cannot pass each other.
+   */
+  lockPayeePeople(
+    tx: Transaction,
+    input: Pick<PayeeSetupPerson, 'payeeOrganizationId' | 'provider'>,
+  ): Promise<void>;
 }
 
 export interface PayeeSetupPerson {

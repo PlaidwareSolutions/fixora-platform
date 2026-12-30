@@ -216,7 +216,7 @@ export async function isRefundListAsked(
  * Whether refunds that are recorded as paid gave this money back since it is owed: the newest try of the same
  * refund, or others by the one rule (`isRefundCovered`).
  */
-function isPaidSince(owed: Refund, now: RefundsNow): boolean {
+export function isPaidSince(owed: Refund, now: RefundsNow): boolean {
   const next = now.refunds.find((r) => r.replacesRefundId === owed.id);
   if (next !== undefined) return next.status === 'COMPLETED' || isPaidSince(next, now);
   return isRefundCovered(owed, now, { paidOnly: true });

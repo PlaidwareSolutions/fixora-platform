@@ -962,10 +962,18 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect(await refusalOf(repeat(OTHER_STAFF))).toEqual(refused);
       // the one who asked the provider: two people have judged it, so a team of two is not stuck
       const sent = followUpOf(await repeat(STAFF));
+      // it is only on its way: not given back yet, and the page goes on saying so
+      const [replaced] = (await paymentOf(of.id)).refunds;
+      expect(replaced).toHaveProperty('failed_at');
+      expect(replaced).not.toHaveProperty('given_back');
       fake.scripts.refund.script(done(`re_${randomUUID().slice(0, 12)}`, of.amount));
       expect(await app.providerCalls.advance(sent)).toMatchObject({ kind: 'APPLIED' });
       // the money went back, so nothing is asked for again: a new, other refund is open to everybody
       later();
+      expect((await paymentOf(of.id)).refunds).toMatchObject([
+        { id: refunds[0]?.id, failed_at: expect.any(String) as unknown, given_back: true },
+        { status: 'COMPLETED' },
+      ]);
       expect(followUpOf(await ask(OTHER_STAFF, 1_000n))).toBeDefined();
     });
 

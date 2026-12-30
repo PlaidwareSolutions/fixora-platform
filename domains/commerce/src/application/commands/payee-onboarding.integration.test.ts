@@ -28,6 +28,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { CommerceApplication } from '../../contracts/application.js';
 import {
   appRejection,
+  seedReleaseOf,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { type World, composeFor, newWorld, person } from './application.test-support.js';
@@ -187,6 +188,33 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     const kept = JSON.stringify([events, recorded]);
     expect(kept).not.toContain('acct_one');
     expect(kept).not.toContain(ADDRESS);
+  });
+
+  test('whoever released a payout of the company does not start its setup nor go on with it; another person does (OD-COM-002-06)', async () => {
+    const id = company();
+    const [releaser, repeater] = [randomUUID(), randomUUID()];
+    await inTx((tx) => seedReleaseOf(tx, id, releaser, repeater, fake.providers.provider));
+    const refused = async () => {
+      for (const as of [releaser, repeater]) {
+        expect(await appRejection(start(id, { as }))).toMatchObject({
+          code: 'COMMERCE_PRECONDITION_NOT_MET',
+          details: { precondition: 'PAYOUT_SENT_BY_YOU' },
+        });
+      }
+    };
+    await refused();
+    expect(fake.scripts.onboardPayee.callCount).toBe(0);
+    fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+    await appRejection(start(id));
+    // the ask of another person is open now
+    await refused();
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    fake.scripts.onboardPayee.script(account('acct_after_a_payout'));
+    expect((await start(id)).onboarding).not.toBeNull();
+    // a payout of another company does not count
+    const elsewhere = company();
+    fake.scripts.onboardPayee.script(account('acct_elsewhere'));
+    expect((await start(elsewhere, { as: releaser })).onboarding).not.toBeNull();
   });
 
   test('whoever asks is kept as a person who set it up, also one who goes on with an open ask (OD-COM-002-06)', async () => {

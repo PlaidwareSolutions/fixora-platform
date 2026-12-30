@@ -226,6 +226,17 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         at: world.now,
       }),
     );
+  /** The same, of someone who had already sent the company a payout: only possible before the rule existed. */
+  const setUpBeforeRule = (seeded: Seeded, userId: string) =>
+    inTx(async (tx) => {
+      await tx.query('SET LOCAL session_replication_role = replica');
+      await payeeReferenceRepository.recordPayeeSetupPerson(tx, {
+        payeeOrganizationId: seeded.payeeOrganizationId,
+        provider: fake.providers.provider,
+        userId,
+        at: world.now,
+      });
+    });
   const payerOf = async (seeded: Seeded): Promise<string> => {
     const payment = await inTx((tx) => paymentRepository.loadPayment(tx, seeded.payout.paymentId));
     return String(payment?.payerUserId);
@@ -1153,6 +1164,176 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       ]) {
         expect(await refused(change)).toMatch(/append|constraint|reject/i);
       }
+    });
+
+    describe('OD-COM-002-06, the other order: sent first, set up afterwards', () => {
+      const NEXT = 'https://provider.example/setup/next';
+      const setupApp = () =>
+        composeFor(db(), world, fake.providers, {
+          payeeCompanies: { contractorExists: () => Promise.resolve(true) },
+        });
+      /** The command itself: another setup address for the company of this payout. */
+      const askAddress = (s: Seeded, userId: string) =>
+        runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+          setupApp().payeeOnboarding.renewAddress({
+            actor: person(userId),
+            payeeOrganizationId: s.payeeOrganizationId,
+            reason: 'the address ran out',
+          }),
+        );
+      const addressAnswers = () => {
+        fake.scripts.getPayeeStatus.script(
+          succeed({ status: 'PENDING', occurredAt: PROVIDER_TIME }),
+        );
+        fake.scripts.createOnboardingAddress.script(
+          succeed({ url: NEXT, expiresAt: new Date('2027-01-01T00:00:00.000Z') }),
+        );
+      };
+      const sentByYou = {
+        code: 'COMMERCE_PRECONDITION_NOT_MET',
+        details: { precondition: 'PAYOUT_SENT_BY_YOU' },
+      };
+      const setUpByYou = {
+        code: 'COMMERCE_PRECONDITION_NOT_MET',
+        details: { precondition: 'PAYEE_SET_UP_BY_YOU' },
+      };
+      const people = async (s: Seeded) =>
+        (await app.queries.getPayoutAsStaff(s.payout.id)).set_up_by_user_ids;
+      const waiting = () =>
+        vi.waitUntil(
+          async () =>
+            (
+              await rows(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory' AND query LIKE '%lock_payee_people%'",
+              )
+            ).length > 0,
+          { timeout: 30_000, interval: 20 },
+        );
+
+      test('whoever released a payout gets no setup address of the company, before and after it is paid; another person does', async () => {
+        const s = await held();
+        const asked = followUpOf(await release(s.payout.id));
+        expect(await appRejection(askAddress(s, OTHER_STAFF))).toMatchObject(sentByYou);
+        fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+        expect((await app.payoutCalls.advance(asked)).kind).toBe('APPLIED');
+        expect(await appRejection(askAddress(s, OTHER_STAFF))).toMatchObject(sentByYou);
+        // nobody waited for the provider in vain, and nobody was kept
+        expect(fake.scripts.getPayeeStatus.callCount).toBe(0);
+        expect(await people(s)).toEqual([]);
+        addressAnswers();
+        expect((await askAddress(s, STAFF)).onboarding.url).toBe(NEXT);
+        expect(await people(s)).toEqual([STAFF]);
+      });
+
+      test('the database refuses it for the releaser and the repeater, whatever command writes it', async () => {
+        const s = await held();
+        const asked = followUpOf(await release(s.payout.id));
+        fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+        await app.payoutCalls.advance(asked);
+        const [repeater, another] = [randomUUID(), randomUUID()];
+        await rows(
+          `INSERT INTO commerce.payout_release_repeats
+             (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at,
+              after_attempt)
+           VALUES ($1, 1, $2, $3, now(), 1) RETURNING id`,
+          [asked.operationId, OTHER_STAFF, repeater],
+        );
+        for (const by of [OTHER_STAFF, repeater]) {
+          await expect(
+            rows(
+              `INSERT INTO commerce.payee_setup_people
+                 (payee_organization_id, provider, user_id, first_at)
+               VALUES ($1, $2, $3, now()) RETURNING user_id`,
+              [s.payeeOrganizationId, fake.providers.provider, by],
+            ),
+          ).rejects.toMatchObject({ cause: { constraint: 'payee_setup_by_another_person' } });
+          expect(await appRejection(askAddress(s, by))).toMatchObject(sentByYou);
+        }
+        await setUpBy(s, another);
+        expect(await people(s)).toEqual([another]);
+      });
+
+      test('two open transactions, the release first: the setup waits for it and is refused', async () => {
+        const s = await held();
+        const { version } = await payoutNow(s.payout.id);
+        const written = Promise.withResolvers<undefined>();
+        const gate = Promise.withResolvers<undefined>();
+        const releasing = inTx(async (tx) => {
+          const result = await app.commands.releasePayout(tx, {
+            actor: person(OTHER_STAFF),
+            payoutId: s.payout.id,
+            expectedVersion: version,
+            reason: 'test release',
+          });
+          written.resolve(undefined);
+          await gate.promise;
+          return result;
+        });
+        await written.promise;
+        const setup = appRejection(askAddress(s, OTHER_STAFF));
+        try {
+          await waiting();
+        } finally {
+          gate.resolve(undefined);
+        }
+        expect((await releasing).outcome).toBe('changed');
+        expect(await setup).toMatchObject(sentByYou);
+        expect(await people(s)).toEqual([]);
+      });
+
+      test('two open transactions, the setup first: the release waits for it and is refused', async () => {
+        const s = await held();
+        const written = Promise.withResolvers<undefined>();
+        const gate = Promise.withResolvers<undefined>();
+        const setup = inTx(async (tx) => {
+          await payeeReferenceRepository.recordPayeeSetupPerson(tx, {
+            payeeOrganizationId: s.payeeOrganizationId,
+            provider: fake.providers.provider,
+            userId: OTHER_STAFF,
+            at: world.now,
+          });
+          written.resolve(undefined);
+          await gate.promise;
+        });
+        await written.promise;
+        const releasing = appRejection(release(s.payout.id, OTHER_STAFF));
+        try {
+          await waiting();
+        } finally {
+          gate.resolve(undefined);
+        }
+        await setup;
+        expect(await releasing).toMatchObject(setUpByYou);
+        expect(await intents(s.payout.id)).toEqual([]);
+      });
+
+      test('one who is both, from before this rule: nothing is sent, a person is told, and another person sends it', async () => {
+        const s = await held();
+        const asked = followUpOf(await release(s.payout.id));
+        await setUpBeforeRule(s, OTHER_STAFF);
+        expect(await app.payoutCalls.advance(asked)).toMatchObject({
+          kind: 'RECONCILIATION',
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        const again = async (userId: string) => {
+          const { version } = await payoutNow(s.payout.id);
+          return inTx((tx) =>
+            app.commands.startPayoutAgain(tx, {
+              actor: person(userId),
+              payoutId: s.payout.id,
+              expectedVersion: version,
+              reason: 'another person sends it',
+            }),
+          );
+        };
+        expect(await appRejection(again(OTHER_STAFF))).toMatchObject(setUpByYou);
+        const next = followUpOf(await again(STAFF));
+        fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+        expect((await app.payoutCalls.advance(next)).kind).toBe('APPLIED');
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+      });
     });
 
     test('a system actor is refused: only a person asks', async () => {
@@ -2153,6 +2334,17 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(calls()).toBe(1);
       });
 
+      test('one who repeated and is among those who set the company up, from before this rule: nothing is sent', async () => {
+        const { s } = await notTaken();
+        const asked = await repeat(s.payout.id);
+        await setUpBeforeRule(s, STAFF);
+        expect(await app.payoutCalls.advance(followUpOf(asked))).toMatchObject({
+          kind: 'RECONCILIATION',
+          resolved: true,
+        });
+        expect(calls()).toBe(1);
+      });
+
       // that a repeat does not restart the window is held by the payments package's own suite
       test('the window: allowed just inside it, refused just after it', async () => {
         const { s, operationId } = await notTaken();
@@ -2186,6 +2378,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         [
           'the releaser closes a conflict about it',
           (s: Seeded) => closedConflictBy(s, OTHER_STAFF),
+        ],
+        ['the person counts as one who set it up', (s: Seeded) => setUpBeforeRule(s, STAFF)],
+        [
+          'the releaser counts as one who set it up',
+          (s: Seeded) => setUpBeforeRule(s, OTHER_STAFF),
         ],
         [
           'the provider reports the payout',

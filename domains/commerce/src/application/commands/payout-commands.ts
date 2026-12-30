@@ -706,7 +706,8 @@ const START_AGAIN: ReleaseAsk = Object.freeze({
 
 /**
  * OD-COM-002-06 (test money; the safe answer): whoever had a hand in setting up the company's account may have
- * entered its bank account, so another person sends the money. The schema refuses it too.
+ * entered its bank account, so another person sends the money. The schema refuses it too. The lock is the one of
+ * `recordSetupPerson`, so a setup by the same person is seen here or refused there.
  */
 export async function requireNotSetUpBy(
   runtime: PayoutRuntime,
@@ -714,11 +715,27 @@ export async function requireNotSetUpBy(
   { payeeOrganizationId, provider }: Payout,
   { userId }: UserActor,
 ): Promise<void> {
+  await runtime.payeeReferences.lockPayeePeople(tx, { payeeOrganizationId, provider });
   if (
     await runtime.payeeReferences.isPayeeSetupPerson(tx, { payeeOrganizationId, provider, userId })
   ) {
     throw precondition('PAYEE_SET_UP_BY_YOU');
   }
+}
+
+/** The same just before the send, for the one who released and the one who repeated: `true` sends nothing. */
+export async function wasSetUpBySender(
+  runtime: Pick<PayoutRuntime, 'payeeReferences'>,
+  tx: Transaction,
+  { payeeOrganizationId, provider, askedByUserId, repeat }: PayoutReleaseIntent,
+): Promise<boolean> {
+  const people = await runtime.payeeReferences.listPayeeSetupPeople(tx, {
+    payeeOrganizationId,
+    provider,
+  });
+  return [askedByUserId, repeat?.askedByUserId].some(
+    (userId) => userId !== undefined && people.includes(userId),
+  );
 }
 
 /** The ask of a release, a retry and a start again: the same checks, the same record before any call. */

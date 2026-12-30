@@ -83,7 +83,7 @@ export interface RefundDto {
   readonly in_question?: true;
   /** Staff only: another refund gives this money back, so nothing is owed for this one any more. */
   readonly covered?: true;
-  /** Staff only, beside `covered`: what gives it back was paid, not only asked for. */
+  /** Staff only, beside `covered` or `failed_at` (sent again): what gives it back was paid, not only asked for. */
   readonly given_back?: true;
   /** Only beside `not_paid`, when others gave back a part of it since: what is left. */
   readonly still_owed_amount?: MoneyWire;
@@ -488,11 +488,14 @@ export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
 export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
   const { refundsNotPaid, refundsCovered, refundsStillOwed, refundsGivenBack } = facts;
   const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
+  const givenBack = refundsGivenBack.has(refund.id) ? { given_back: true as const } : {};
+  if (refund.status === 'FAILED')
+    return Object.freeze({ ...toRefundDto(refund, {}), ...givenBack });
   return covered
     ? Object.freeze({
         ...toRefundDto(refund, { notPaid: 'CLOSED' }),
         covered: true,
-        ...(refundsGivenBack.has(refund.id) ? { given_back: true } : {}),
+        ...givenBack,
       })
     : toRefundDto(refund, {
         notPaid: refundsNotPaid.get(refund.id),

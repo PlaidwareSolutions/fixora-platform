@@ -147,7 +147,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_confirmations',
         // G-COM-005-37 (migration 0178)
         'refund_take_backs',
-        // OD-COM-002-06 (migration 0176)
+        // OD-COM-002-06 (migration 0179)
         'payee_setup_people',
       ].sort(),
     );

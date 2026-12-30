@@ -43,7 +43,7 @@ export const NEEDS_SIGN_IN = 'It needs a sign-in from the last 15 minutes. Test 
 export const MOVES_NO_MONEY = 'This moves no money.';
 /** OD-COM-002-06: no one person both sets up a company's account and sends money to it. */
 export const NO_RELEASE_AFTER =
-  'After this you can no longer send payouts to this company yourself: another staff member must.';
+  'After this you can no longer send payouts to this company yourself: another staff member must. If you have already sent it a payout, you cannot do this: ask a colleague who has not.';
 /** Of a question to the provider and of its confirmation: the server refuses them both to these people. */
 export const NOT_FOR_PARTIES =
   'The person who pays and people of the company being paid cannot do this.';
