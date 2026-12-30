@@ -118,6 +118,7 @@ const READ_SUBJECT = Object.freeze({
   capture: 'CAPTURE',
   // the provider's answer about the first hold itself says nothing once the hold is cancelled
   authorize: 'CAPTURE',
+  replaceAuthorization: 'CAPTURE',
   releaseAuthorization: 'CAPTURE',
   // the hold itself, for the amount that it keeps
   adjustAuthorization: 'CAPTURE',
@@ -130,7 +131,8 @@ const factSubject = (operation: ReadOperation) =>
   operation === 'adjustAuthorization' ? 'AUTHORIZATION_ADJUSTMENT' : READ_SUBJECT[operation];
 
 /** Read only to see that the hold is gone. */
-const isReadForGone = (operation: string): boolean => operation === 'authorize';
+const isReadForGone = (operation: string): boolean =>
+  operation === 'authorize' || operation === 'replaceAuthorization';
 
 const isReadOperation = (operation: string | undefined): operation is ReadOperation =>
   operation !== undefined && Object.hasOwn(READ_SUBJECT, operation);

@@ -423,6 +423,11 @@ it("says Fixora's fee in the provider's numbers (G-COM-005-41)", () => {
   const back =
     '$30.00 taken. $5.00 of it went back to the company with refunds, so Fixora keeps $25.00. As the provider showed it today.';
   expect(feeAtProviderInWords(payment(fee(500, 2500)), at)).toBe(back);
+  // a refund paid before that read is in those numbers; one paid later is not
+  const paidAt = (completed_at: string) =>
+    feeAtProviderInWords(payment({ ...fee(500, 2500), refunds: [refund({ completed_at })] }), at);
+  expect(paidAt(AT)).toBe(back);
+  expect(paidAt('2026-12-20T11:00:00.001Z')).toBe(`${back} A refund was paid since; check again.`);
   expect(
     feeAtProviderInWords(
       payment({ ...fee(500, 2500), refunds: [refund({ not_paid: 'OWED' })] }),

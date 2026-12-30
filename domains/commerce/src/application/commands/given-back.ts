@@ -104,7 +104,7 @@ const CHARGED_NOT_DISPUTED: readonly Payment['state'][] = [
  * says nothing about the payment. Of a recorded charge (G-COM-005-16) that is every report. Of an ordinary one
  * (G-COM-005-34) it is every report while the payment does not read `DISPUTED`, as long as the provider
  * confirmed one: such a dispute was refused by the rules, always so after a part was refunded. An ordinary
- * payment that reads `DISPUTED` keeps its own rule: it has no refund at all.
+ * payment that reads `DISPUTED` keeps its own rule: no refund of it is asked for or sent.
  */
 async function countedReports(
   runtime: ChargeRecords,
@@ -224,7 +224,7 @@ export async function dealtWithRefusedDispute(
 /**
  * For a refund: `returned`, what the ended disputes of the charge gave back, or the most they can have given back
  * (`leftAsideForDisputes`); nothing when nobody can tell either. A
- * `DISPUTED` payment has a refund only with it, so only a recorded charge has one. Every other rule of a refund holds as for any payment.
+ * `DISPUTED` payment is refunded only with it, so only a recorded charge is. Every other rule of a refund holds as for any payment.
  */
 export async function returnedOf(
   runtime: ChargeRecords,
