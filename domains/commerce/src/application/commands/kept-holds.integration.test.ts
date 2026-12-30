@@ -2676,6 +2676,37 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       },
     );
 
+    test('the charge that staff decided was said to have taken nothing and was made after all, beside a newer proposal: it is still their decision, so nobody is asked who gets the money (G-COM-002-27)', async () => {
+      const of = await kept(usd(20_000n));
+      await propose(of, 6_000n);
+      const ask = followUpOf(await confirm(of));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      await app.providerCalls.advance(ask);
+      await propose(of, 5_000n);
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: of.hold,
+          amount: usd(6_000n),
+          occurredAt: AT,
+        }),
+      );
+      await look(of.paymentId, ask.operationId);
+      await reconcile(
+        of.paymentId,
+        ask.operationId,
+        'CONFIRM',
+        STAFF,
+        await latestRead(ask.operationId),
+      );
+      expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+      expect(await statuses(of.paymentId)).toContain('CHARGE:NOT_CHARGED');
+      await check();
+      expect(await itemsOf(of.paymentId)).not.toContain('CHARGED_JOB_ENDED');
+    });
+
     test('the job turns out otherwise after two people recorded the charge: the regular check corrects what it is for, and says when and why', async () => {
       const of = await kept();
       const amount = usd(of.job.price.amountMinor + 700n);

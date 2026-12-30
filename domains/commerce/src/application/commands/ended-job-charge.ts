@@ -40,6 +40,8 @@ export async function isChargeWithoutWork(
   if (await isRecordedCharge(runtime, tx, payment.id)) return false;
   const decisions = await runtime.keptHolds.listDecisions(tx, payment.id);
   if (decisions.some((d) => d.outcome === 'CHARGE' && d.status === 'DECIDED')) return false;
+  // also when that charge was first said to have taken nothing, and the decision ended as one not charged
+  if ((await runtime.keptHolds.chargedDecision(tx, payment.id)) !== null) return false;
   return !(await isGivenBack(runtime, tx, payment));
 }
 

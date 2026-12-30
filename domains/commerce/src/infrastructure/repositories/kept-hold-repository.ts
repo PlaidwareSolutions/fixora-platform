@@ -418,6 +418,19 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     return rows[0]?.operation_id ?? null;
   },
 
+  async chargedDecision(tx: Transaction, paymentId) {
+    const operation = 'chargedDecision';
+    assertTransaction(tx, operation);
+    assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+    // a charge goes by the id of its decision
+    const { rows } = await tx.query<{ readonly kept_hold_charge_id: string } & QueryRow>(
+      `SELECT kept_hold_charge_id FROM commerce.platform_fees
+        WHERE payment_id = $1 AND kept_hold_charge_id IS NOT NULL`,
+      [paymentId],
+    );
+    return rows[0]?.kept_hold_charge_id ?? null;
+  },
+
   async listRecordedCharges(tx: Transaction, input) {
     const operation = 'listRecordedCharges';
     assertTransaction(tx, operation);
