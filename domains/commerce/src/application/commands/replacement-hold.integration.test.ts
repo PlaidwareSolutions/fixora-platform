@@ -1389,6 +1389,9 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(releases()).toEqual([OLD]);
         expect(await openItems()).toEqual([]);
         expect(fake.scripts.capture.callCount).toBe(0);
+        // the provider's own word about the recorded charge says nothing about the hold that is gone
+        await twinReported('CAPTURE');
+        expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
       });
 
       test('charged first, then gone: the item stays until the other one is settled', async () => {
