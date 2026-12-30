@@ -21,8 +21,8 @@ import { pastStanding } from './status';
  * status (the payer, OD-W6-18 A), the current scope and, when a payment exists, the payment. A 403 on
  * the status ends the read as the server's refusal: nothing else is asked. FOUR calls per refresh
  * with no payment, FIVE with one (pinned by `load.test.ts`), and one more for each earlier payment of the same work
- * that was found charged (G-COM-005-16). THREE more, once, when the payment moved after a status that says a new
- * hold is awaited. Nothing here decides anything.
+ * that was found charged (G-COM-005-16). THREE more, at most twice, when the payment moved between its status and
+ * itself (`readOneMoment`). Nothing here decides anything.
  *
  * FIX-COM-005 box 4: a job that ended may have been charged, and then nobody is on the request or a new work
  * order took its place. The person is told all the same, and goes on being told when what Fixora records of it
@@ -53,6 +53,8 @@ export type ServicePayment =
       readonly earlier: readonly PaymentView[];
       /** Payments of this same work that had ended and were found charged (G-COM-005-16), oldest first. */
       readonly beside: readonly PaymentView[];
+      /** The payment kept moving between the reads: they do not show one moment, so the page reads again soon. */
+      readonly moving?: true;
     };
 
 /** The payments of ended work orders whose card was held or charged, or that a person checks (`pastStanding`). */
@@ -120,15 +122,7 @@ export async function loadServicePayment(
   if (work === 'pending' || !work.ok) return work;
   if (work.data.kind !== 'work') return { ok: true, data: work.data };
   const workOrderId = work.data.id;
-  let now = await readCurrent(api, workOrderId, { correlationId, ...extra });
-  // the provider answered between the two reads: once more, so "waiting" never stands beside the new hold
-  if (now !== 'pending' && now.ok && now.data !== 'unreadable' && movedWhileWaiting(now.data)) {
-    const again = await readCurrent(api, workOrderId, { correlationId, ...extra });
-    // a second read that failed takes nothing away: the first one is shown. A refusal or a sign-out stands
-    const failed =
-      again !== 'pending' && (again.ok ? again.data === 'unreadable' : isRetryable(again.failure));
-    if (!failed) now = again;
-  }
+  const now = await readOneMoment(api, workOrderId, { correlationId, ...extra });
   if (now === 'pending' || !now.ok) return now;
   if (now.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
   const { status, scope, payment } = now.data;
@@ -150,6 +144,7 @@ export async function loadServicePayment(
       raise: status.kind === 'payment' ? status.raise : null,
       earlier: earlier.data,
       beside: beside.data,
+      ...(isOfTwoMoments(now.data) ? { moving: true as const } : {}),
     }),
   };
 }
@@ -160,11 +155,35 @@ interface CurrentPayment {
   readonly payment: PaymentView | null;
 }
 
-const movedWhileWaiting = ({ status, payment }: CurrentPayment): boolean =>
-  status.kind === 'payment' &&
-  status.raise?.standing === 'WAITING' &&
-  payment !== null &&
-  payment.version !== status.raise.version;
+/** The status and the payment are two reads: their versions say whether the payment moved in between. */
+const isOfTwoMoments = ({ status, payment }: CurrentPayment): boolean =>
+  status.kind === 'payment' && payment !== null && payment.version !== status.version;
+
+/** How often both are read again at once. After that the page shows the last answer and reads again soon. */
+const READS_AGAIN = 2;
+
+/**
+ * The status and the payment as of one moment, so an offer to hold a total never stands beside the hold of it.
+ * When the payment moved in between, both are read again at once.
+ */
+async function readOneMoment(
+  api: Caller,
+  workOrderId: string,
+  extra: { readonly correlationId: string; readonly signal?: AbortSignal },
+): Promise<LoadAnswer<CurrentPayment | 'unreadable'>> {
+  let shown = await readCurrent(api, workOrderId, extra);
+  for (let again = 0; again < READS_AGAIN; again += 1) {
+    if (shown === 'pending' || !shown.ok || shown.data === 'unreadable') return shown;
+    if (!isOfTwoMoments(shown.data)) return shown;
+    const next = await readCurrent(api, workOrderId, extra);
+    // a read that failed takes nothing away: the one before is shown. A refusal or a sign-out stands
+    if (next !== 'pending' && (next.ok ? next.data === 'unreadable' : isRetryable(next.failure))) {
+      return shown;
+    }
+    shown = next;
+  }
+  return shown;
+}
 
 /** The status of the newest payment, then the scope and that payment. */
 async function readCurrent(
