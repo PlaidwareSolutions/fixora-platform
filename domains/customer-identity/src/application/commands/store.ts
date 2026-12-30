@@ -84,7 +84,7 @@ export interface IdentityStore {
   readonly loadAccount: typeof userAccountRepository.loadAccount;
   readonly findRoleByKey: typeof roleCatalogRepository.findRoleByKey;
   readonly loadGrant: typeof propertyAccessRepository.loadGrant;
-  readonly findActiveGrant: typeof propertyAccessRepository.findActiveGrant;
+  readonly findLatestGrant: typeof propertyAccessRepository.findLatestGrant;
   readonly loadAssignmentFacts: typeof roleCatalogRepository.loadAssignmentFacts;
   readonly erasePersonalData: typeof userAccountRepository.erasePersonalData;
   /** FIX-ID-008 (G-ID-008-1): the platform's own deletion of the erased person's HTTP records. */
@@ -145,8 +145,8 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
     roleCatalogRepository.findRoleByKey(...args),
   loadGrant: (...args: Parameters<typeof propertyAccessRepository.loadGrant>) =>
     propertyAccessRepository.loadGrant(...args),
-  findActiveGrant: (...args: Parameters<typeof propertyAccessRepository.findActiveGrant>) =>
-    propertyAccessRepository.findActiveGrant(...args),
+  findLatestGrant: (...args: Parameters<typeof propertyAccessRepository.findLatestGrant>) =>
+    propertyAccessRepository.findLatestGrant(...args),
   loadAssignmentFacts: (...args: Parameters<typeof roleCatalogRepository.loadAssignmentFacts>) =>
     roleCatalogRepository.loadAssignmentFacts(...args),
   erasePersonalData: (...args: Parameters<typeof userAccountRepository.erasePersonalData>) =>
