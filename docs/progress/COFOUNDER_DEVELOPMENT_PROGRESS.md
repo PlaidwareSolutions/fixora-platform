@@ -492,7 +492,7 @@ The ledger below is the complete record for the current wave: every requirement 
 
 | Seq | Requirement | Title | Status | Evidence |
 |---|---|---|---|---|
-| 04 | FIX-ID-010 | Customer & Identity: consent to voice input for homeowners and technicians | DONE | completed by pull request #971 on 2026-12-30; built and closed: voice may not be used, because no composition names a current wording and no environment variable can. One consent type (`voice_input`), its own record stream, bound to the version of its wording; a newer wording is a new grant, the same one a repeat; whoever granted can always withdraw; one read (`GET /api/v1/me/voice-input-consent`) and one facade question for FIX-PLAT-012; both consent events stay at version 1; one migration of one row. A newer wording of the other five consents is still open (G-HO-CONSENT-1, Z-98) |
+| 04 | FIX-ID-010 | Customer & Identity: consent to voice input for homeowners and technicians | DONE | completed by pull request #1244 on 2026-12-30; built and closed: voice may not be used, because no composition names a current wording and no environment variable can. One consent type (`voice_input`), its own record stream, bound to the version of its wording; a newer wording is a new grant, the same one a repeat; whoever granted can always withdraw; one read (`GET /api/v1/me/voice-input-consent`) and one facade question for FIX-PLAT-012; both consent events stay at version 1; one migration of one row. A newer wording of the other five consents is still open (G-HO-CONSENT-1, Z-98) |
 
 ## 7. Key Architecture and Product Decisions
 
