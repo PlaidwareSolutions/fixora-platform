@@ -124,6 +124,11 @@ domain, with the rules of the fourteen above and `INTERNAL`: staff closed a requ
 started. It says the request, its state, one of two reason codes and the instant. Engagement tells the
 homeowner from it. A cancellation by the homeowner still publishes no event of the request.
 
+**`HOMEOWNER_QUESTION_ASKED` (G-ID-009-4, part 2).** Version 1, the sixteenth event of this domain,
+`INTERNAL`: staff asked the homeowner in the app if Fixora should go on looking. It says the request and
+the instant, and never the question. No state moves. Engagement tells the homeowner from it. The answer
+publishes no event.
+
 ## Service Execution events (FIX-SVC-004)
 
 Fifteen v1 events under `service-execution/` (producer `service-execution`; aggregates `WorkOrder`,

@@ -32,7 +32,7 @@ describe('FIX-FUL-001 public contract surface', () => {
     expect(strip('./public.ts')).not.toMatch(/Location|Eta\b|ETA|Price|Payment|Address/);
   });
 
-  test('the events entry exports the fifteen identities of section 9 (the fifteenth is G-FUL-002-1) and the consumed types (FIX-FUL-004)', async () => {
+  test('the events entry exports the sixteen identities of section 9 (the last two are G-FUL-002-1 and G-ID-009-4) and the consumed types (FIX-FUL-004)', async () => {
     const events = await import('./events.js');
     expect(events.FULFILLMENT_EVENTS.map((e) => e.constant)).toEqual([
       'SERVICE_REQUESTED',
@@ -50,6 +50,7 @@ describe('FIX-FUL-001 public contract surface', () => {
       'TECHNICIAN_ARRIVED',
       'MANUAL_DISPATCH_REQUIRED',
       'REQUEST_CLOSED_BEFORE_WORK',
+      'HOMEOWNER_QUESTION_ASKED',
     ]);
     for (const event of events.FULFILLMENT_EVENTS) {
       expect(event.eventType).toBe(

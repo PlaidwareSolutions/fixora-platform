@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
@@ -13,17 +17,20 @@ import { NOW } from './application.test-support.js';
 import { createWorld } from './part-b.test-support.js';
 
 /**
- * G-ID-009-4, step 1, against a real PostgreSQL: staff ask the homeowner in the app if Fixora should go on
+ * G-ID-009-4, step 1, against a real PostgreSQL and the REAL outbox: staff ask the homeowner in the app if Fixora should go on
  * looking. The fixture rule for an unreached homeowner is a placeholder and asks for 2 tries and 24
  * hours. Every refusal writes nothing.
  */
+const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+if (root === undefined) throw new Error('no repository root');
+const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
 const FORBIDDEN = 'FULFILLMENT_ACTOR_NOT_PERMITTED';
 const PRECONDITION = 'FULFILLMENT_PRECONDITION_NOT_MET';
 const HOUR = 60 * 60 * 1000;
 
 describe('G-ID-009-4: the question to the homeowner in the app', { timeout: 120_000 }, () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = createWorld({ db, bare, readOutbox: readOutboxEvents });
+  const world = createWorld({ db, bare, outbox, readOutbox: readOutboxEvents });
   const { inTx, user, parties } = world;
   let app = undefined as unknown as ReturnType<typeof world.build>['app'];
   beforeAll(() => {
@@ -172,7 +179,33 @@ describe('G-ID-009-4: the question to the homeowner in the app', { timeout: 120_
     expect(await fingerprint(requestId, [STAFF, person])).toBe(before);
   };
 
-  test('asked, seen by the requester, answered: two attempts, two audit rows, no event', async () => {
+  test('each question is announced once, in its own transaction; a repeat, a refusal and an answer announce nothing', async () => {
+    const { requestId, requester } = await waiting();
+    const announced = async () =>
+      (await world.eventsOfRequest(requestId))
+        .filter(
+          (event) => event.event_type === 'fixora.marketplace_fulfillment.homeowner_question_asked',
+        )
+        .map((event) => [event.actor_type, event.actor_id, event.payload_json]);
+    expect(await announced()).toEqual([]);
+    const operationId = op();
+    const first = await ask(requestId, { operationId });
+    const asked = [
+      'user',
+      STAFF,
+      { service_request_id: requestId, asked_at: first.data.homeowner_question.asked_at },
+    ];
+    expect(await announced()).toEqual([asked]);
+    await ask(requestId, { operationId });
+    await expect(ask(requestId)).rejects.toThrow();
+    expect(await announced()).toEqual([asked]);
+    await yes(requestId, requester, await questionId(requestId, requester));
+    expect(await announced()).toEqual([asked]);
+    await ask(requestId);
+    expect(await announced()).toHaveLength(2);
+  });
+
+  test('asked, seen by the requester, answered: two attempts, two audit rows, one event', async () => {
     const { requestId, requester } = await waiting();
     const none = await app.queries.getDispatchRequest(requestId);
     expect(none.homeowner_wish).toBe('NOT_SAID');
@@ -224,7 +257,7 @@ describe('G-ID-009-4: the question to the homeowner in the app', { timeout: 120_
       reason: 'APP_QUESTION_KEEP_LOOKING',
       after_summary: { authority: 'service-request.cancel', version: version + 1 },
     });
-    expect(await world.eventsOfRequest(requestId)).toHaveLength(events);
+    expect(await world.eventsOfRequest(requestId)).toHaveLength(events + 1);
     // no staff id and no name of who asked leaves by either read
     expect(JSON.stringify([seen, await read(requestId, requester)])).not.toContain(STAFF);
   });

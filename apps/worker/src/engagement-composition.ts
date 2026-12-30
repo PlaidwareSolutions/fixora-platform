@@ -1,4 +1,7 @@
-import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import {
+  type CustomerIdentityFacade,
+  createCustomerIdentityFacade,
+} from '@fixora/domain-customer-identity';
 import {
   type EmailChannel,
   type EngagementWorker,
@@ -52,18 +55,41 @@ export interface EngagementLookups {
   readonly caseOwner: (id: string) => Promise<string | undefined>;
   /** Fulfillment `lookups.requestFacts` on the decision pool. */
   readonly requestFacts: (id: string) => Promise<{ readonly requesterUserId: string } | undefined>;
+  /** Fulfillment `lookups.homeownerQuestion` on the decision pool (G-ID-009-4). */
+  readonly homeownerQuestion: (id: string) => Promise<
+    | {
+        readonly waitsFor: {
+          readonly requesterUserId: string;
+          readonly propertyId: string;
+        } | null;
+      }
+    | undefined
+  >;
   /** Service Execution `lookups.workOrderFacts` on the decision pool. */
   readonly workOrderFacts: (
     id: string,
   ) => Promise<{ readonly serviceRequestId: string } | undefined>;
 }
 
-/** The three recipient ports over the providers' reads (D-7); `null` for an unknown record. */
-export function createNoticeRecipients(lookups: EngagementLookups): NoticeRecipientsPort {
+/** The recipient ports over the providers' reads (D-7); `null` for an unknown record. */
+export function createNoticeRecipients(
+  lookups: EngagementLookups,
+  /** Customer & Identity on the decision pool: the homes a person has now. */
+  identity: Pick<CustomerIdentityFacade, 'getPropertyAccess'>,
+): NoticeRecipientsPort {
   return Object.freeze({
     diagnosticCaseOwner: async (id: string) => (await lookups.caseOwner(id)) ?? null,
     serviceRequestRequester: async (id: string) =>
       (await lookups.requestFacts(id))?.requesterUserId ?? null,
+    // as on the person's own page: the question is open, and they still have the home of the request
+    homeownerQuestionAnswerer: async (id: string) => {
+      const question = await lookups.homeownerQuestion(id);
+      if (question === undefined) return null;
+      if (question.waitsFor === null) return { userId: null };
+      const { requesterUserId, propertyId } = question.waitsFor;
+      const { propertyIds } = await identity.getPropertyAccess(requesterUserId);
+      return { userId: propertyIds.includes(propertyId) ? requesterUserId : null };
+    },
     workOrderServiceRequest: async (id: string) =>
       (await lookups.workOrderFacts(id))?.serviceRequestId ?? null,
   });
@@ -100,7 +126,7 @@ export function composeEngagementWorker(options: {
     // FIX-ENG-006 D-10: the verified address at the hand-off, on the decision pool, never kept
     deliveryAddress: createDeliveryAddressAdapter(identity),
     ...(options.emailChannel === undefined ? {} : { emailChannel: options.emailChannel }),
-    recipients: createNoticeRecipients(options.lookups),
+    recipients: createNoticeRecipients(options.lookups, identity),
     ...(options.promotionalDelivery === undefined
       ? {}
       : { promotionalDelivery: options.promotionalDelivery }),

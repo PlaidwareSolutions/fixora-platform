@@ -22,6 +22,7 @@ import {
   appointmentCancelledEvent,
   appointmentRescheduledEvent,
   appointmentScheduledEvent,
+  homeownerQuestionAskedEvent,
   jobAcceptedEvent,
   jobDeclinedEvent,
   jobOfferExpiredEvent,
@@ -134,6 +135,7 @@ const BUILT = [
     'MANUAL_DISPATCH_REQUIRED',
     manualDispatchRequiredEvent(context, request('MANUAL_DISPATCH'), 'NO_ELIGIBLE_CANDIDATE'),
   ],
+  ['HOMEOWNER_QUESTION_ASKED', homeownerQuestionAskedEvent(context, request('MANUAL_DISPATCH'), T)],
 ] as const;
 
 /** What the outbox does with an input: it adds the identity and the clock, then validates the whole envelope. */
@@ -229,6 +231,7 @@ describe('FIX-FUL-004 AC-01: the fourteen Fulfillment events', () => {
     expect(() => jobOfferedEvent(context, offer('ACCEPTED'))).toThrow(TypeError);
     expect(() => matchCandidatesGeneratedEvent(context, request('OFFERING'), 0)).toThrow(TypeError);
     expect(() => appointmentCancelledEvent(context, appointment('SCHEDULED'))).toThrow(TypeError);
+    expect(() => homeownerQuestionAskedEvent(context, request('CANCELLED'), T)).toThrow(TypeError);
     expect(() => technicianAssignedEvent(context, { ...assignment, endedAt: T })).toThrow(
       TypeError,
     );
@@ -314,9 +317,15 @@ describe('FIX-FUL-004 D-2: the table from transition records to events', () => {
     for (const key of new Set([...operations, 'ServiceRequest:createServiceRequest'])) {
       expect(EVENT_OF_RECORD[key], key).toBeDefined();
     }
-    // and nothing in the table names an operation that does not exist
+    // and nothing in the table names an operation that does not exist: the question to the homeowner is
+    // the one record that moves no state (G-ID-009-4)
+    const known = [
+      ...operations,
+      'ServiceRequest:createServiceRequest',
+      'ServiceRequest:askHomeowner',
+    ];
     for (const key of Object.keys(EVENT_OF_RECORD)) {
-      expect([...operations, 'ServiceRequest:createServiceRequest'], key).toContain(key);
+      expect(known, key).toContain(key);
     }
   });
 
