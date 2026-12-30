@@ -2,7 +2,11 @@ import { type MoneyWire, toWire } from '@fixora/money';
 
 import type { Transaction } from '@fixora/platform-database';
 
-import type { PayeeKeptHoldDecision, PayoutRepository } from '../../domain/aggregates/model.js';
+import type {
+  PayeeKeptHoldDecision,
+  PayeeWaitingPay,
+  PayoutRepository,
+} from '../../domain/aggregates/model.js';
 import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
 import { certainlyBack, isGivenBack } from '../commands/given-back.js';
 import { type CommerceRuntime, readId, requireDatabase } from '../commands/runtime.js';
@@ -135,29 +139,37 @@ async function unfinishedJobsOf(
   return Object.freeze(jobs);
 }
 
-/** One row for each job. A charge beside another payment that a lost dispute gave back holds nothing up. */
-async function payWaitingOf(
-  runtime: ContractorPayoutsRuntime,
+/**
+ * One row for each job, newest first. A charge beside another payment holds nothing up once the homeowner
+ * certainly has it back, by refunds or by a lost dispute; one refund that failed since, and it does again.
+ * Those that were given back never leave the list, so it is read page by page until `limit` jobs really wait or
+ * no row is left: they take nobody's place.
+ */
+export async function payWaitingOf(
+  runtime: CommerceRuntime,
   tx: Transaction,
   contractor: string,
+  limit = PAYOUT_REPORT_LIMIT,
 ): Promise<readonly PayWaitingDto[]> {
   const waiting = new Map<string, PayWaitingDto>();
-  for (const row of await runtime.keptHolds.listWaitingPayOfPayee(
-    tx,
-    contractor,
-    PAYOUT_REPORT_LIMIT,
-  )) {
-    if (waiting.has(row.workOrderId)) continue;
-    if (row.besideLive) {
-      const beside = await runtime.payments.loadPayment(tx, row.paymentId);
-      if (beside !== undefined && (await isGivenBack(runtime, tx, beside))) continue;
+  let page: readonly PayeeWaitingPay[];
+  let after: PayeeWaitingPay | undefined;
+  do {
+    page = await runtime.keptHolds.listWaitingPayOfPayee(tx, contractor, limit, after);
+    for (const row of page) {
+      after = row;
+      if (waiting.size === limit || waiting.has(row.workOrderId)) continue;
+      if (row.besideLive) {
+        const beside = await runtime.payments.loadPayment(tx, row.paymentId);
+        if (beside !== undefined && (await isGivenBack(runtime, tx, beside))) continue;
+      }
+      waiting.set(
+        row.workOrderId,
+        Object.freeze({ work_order_id: row.workOrderId, since: row.since.toISOString() }),
+      );
     }
-    waiting.set(
-      row.workOrderId,
-      Object.freeze({ work_order_id: row.workOrderId, since: row.since.toISOString() }),
-    );
-  }
-  return Object.freeze([...waiting.values()]);
+  } while (page.length === limit && waiting.size < limit);
+  return Object.freeze([...waiting.values()].sort((a, b) => b.since.localeCompare(a.since)));
 }
 
 export async function getContractorPayouts(
