@@ -111,7 +111,13 @@ export async function expectReasons(page: Page): Promise<number> {
       reason: (el.getAttribute('aria-describedby') ?? '')
         .split(' ')
         .map((id) => document.getElementById(id))
-        .filter((message) => message !== null && message.getClientRects().length > 0)
+        // the hint that is there before anything is wrong is not a reason
+        .filter(
+          (message) =>
+            message !== null &&
+            !message.classList.contains('help') &&
+            message.getClientRects().length > 0,
+        )
         .map((message) => message?.textContent.trim() ?? '')
         .join(' '),
     })),
