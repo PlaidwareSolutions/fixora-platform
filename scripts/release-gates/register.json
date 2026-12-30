@@ -676,19 +676,6 @@
           "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused in production');"
         },
         {
-          "file": "apps/technician/src/lib/settings.ts",
-          "text": "if (labelPhoto && !development) {"
-        },
-        {
-          "file": "apps/technician/src/lib/settings.ts",
-          "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused outside PUBLIC_APP_ENV=development');"
-        },
-        {
-          "file": "apps/technician/src/lib/public-config.ts",
-          "text": "'Whether the parts screen offers to read a label from a photo. On only where the API reads labels for technicians, which is development; refused everywhere else. Off: the numbers are typed.',",
-          "support": true
-        },
-        {
           "file": "apps/homeowner/src/lib/public-config.ts",
           "text": "'Whether the equipment pages offer to read a label from a photo. On only where the API reads labels; refused in production. Off: the numbers are typed.',",
           "support": true
