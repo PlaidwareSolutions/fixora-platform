@@ -50,7 +50,8 @@ const NEXT: Readonly<Record<AskedKind, string>> = Object.freeze({
   NewHold:
     'The earlier hold stays as it is, and the customer can ask for a new hold again, also with another card.',
   CapturePayment: 'The hold stays on the card, and a staff member can charge it again.',
-  RefundPayment: 'The money was not given back, and a staff member can ask for the refund again.',
+  RefundPayment:
+    'The money was not given back, and a staff member can ask for the refund again. Whoever confirms this cannot: another staff member must.',
 });
 
 const PROOF: Readonly<Record<AskedKind, string>> = Object.freeze({
@@ -58,7 +59,8 @@ const PROOF: Readonly<Record<AskedKind, string>> = Object.freeze({
   AdjustAuthorization: 'the hold with the amount it had before',
   NewHold: 'no hold of this request on any card of the customer',
   CapturePayment: 'the hold still on the card and not charged',
-  RefundPayment: 'no refund of this request, and no refund that Fixora does not know',
+  RefundPayment:
+    'no money that went back for this request alone: it has no refund there, a declined one, or one that Fixora already recorded for another refund',
 });
 
 /** A raise whose hold is gone: whether it arrived does not matter any more. */
@@ -70,6 +72,14 @@ const HOLD_GONE = Object.freeze({
 
 const RAISED_AT_PROVIDER =
   ' If the provider already shows the higher hold, the request did arrive: its report settles it. If that does not come, tell the commerce lead.';
+
+/** A refund may have arrived and paid nothing: it was declined, or the money is recorded for another refund. */
+const refundWords = (what: string, asked: string, from: string) => ({
+  title: `Confirm that nothing was paid for this request: ${what}`,
+  ask: `Nobody knows yet whether the request to ${what} paid anything. It may still arrive until ${from}. If it is still not clear after that, ask the provider again here. When its records show that nothing was paid for it, another staff member can confirm that.`,
+  noProof: `${asked}The provider’s records did not prove that nothing was paid for the request to ${what}. Look at the provider, or ask again later. Until it is clear, it stays open, so that nobody pays or is paid twice.`,
+  found: `${asked}The provider’s records show ${PROOF.RefundPayment}. So the request to ${what} paid nothing.`,
+});
 
 export function notTakenWords(
   intent: Pick<PaymentIntent, 'command' | 'amount' | 'replaces_hold' | 'provider_answer'>,
@@ -120,5 +130,6 @@ export function notTakenWords(
       : `${asked}The provider’s records show ${PROOF[kind]}, so the request to ${what} never arrived.`,
     effect,
     applied,
+    ...(intent.command === 'RefundPayment' ? refundWords(what, asked, at(from)) : {}),
   };
 }

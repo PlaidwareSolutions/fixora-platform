@@ -290,6 +290,7 @@ listTechnicians
 listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUnreadableProviderEvents
 listUsers
 listVisitsForStaff
 listWarranties

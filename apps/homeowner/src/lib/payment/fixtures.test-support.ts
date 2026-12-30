@@ -54,7 +54,13 @@ export interface PaymentOptions {
   /** Every hold after the first took the place of the one before it; else each is a raise. */
   readonly newHolds?: boolean;
   readonly capture?: number | null;
-  readonly refunds?: readonly { minor: number; completed: boolean; notPaid?: 'OWED' | 'CLOSED' }[];
+  readonly refunds?: readonly {
+    minor: number;
+    completed: boolean;
+    notPaid?: 'OWED' | 'CLOSED';
+    inQuestion?: boolean;
+    stillOwed?: number;
+  }[];
   /** The minor units charged for work that was not completed; `for` is WORK unless given, `null` when nobody decided it. */
   readonly unfinished?: { readonly minor: number; readonly for?: unknown } | null;
   /** `dispute_return`: what the bank gave back, in minor units, or `undecided`. */
@@ -104,6 +110,8 @@ export function paymentBody(o: PaymentOptions = {}) {
       requested_at: AT,
       completed_at: r.completed ? AT : null,
       ...(r.notPaid === undefined ? {} : { not_paid: r.notPaid }),
+      ...(r.inQuestion === undefined ? {} : { in_question: r.inQuestion }),
+      ...(r.stillOwed === undefined ? {} : { still_owed_amount: usd(r.stillOwed) }),
     })),
     unfinished_work_charge:
       o.unfinished === undefined || o.unfinished === null

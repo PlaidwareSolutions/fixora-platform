@@ -1,17 +1,50 @@
 import { type MoneyWire, toWire } from '@fixora/money';
+import { AppError } from '@fixora/platform-errors';
+import { UNREADABLE_EVENT_ID_PATTERN } from '@fixora/platform-payments';
 
+import type { ItemUnreadableEvent } from '../../domain/aggregates/model.js';
+import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { ReconciliationItemStatus } from '../../domain/value-objects/vocabulary.js';
-import { type CommerceRuntime, requestInvalid, requireDatabase } from '../commands/runtime.js';
+import {
+  type CommerceRuntime,
+  readId,
+  requestInvalid,
+  requireDatabase,
+} from '../commands/runtime.js';
+import { UNREADABLE_EVENT_KIND } from '../commands/unreadable-events.js';
 
 /**
  * `GetReconciliationStatus` (Commerce section 8; FIX-OPSW-008 S-1): the open reconciliation items,
  * oldest first, so a person can find what waits. An item names a payment, a payout, both or neither
- * (G-COM-004-9). Never the provider's event or reference, nor who resolved an item. The route
- * authorised `payment.staff-read`.
+ * (G-COM-004-9). An item that a report of the provider opened names the provider's record and the
+ * reported amount, so a person can find it there (G-COM-002-5). The provider's event ids are named only
+ * where the item is about events nobody could read, because a person must look them up (G-COM-006-3). These
+ * staff lists are the only answers that name a record or an event at the provider; the card entry names the
+ * company's account. Never who resolved an item. The route authorised `payment.staff-read`.
  */
 
 /** An engineering bound on one answer. */
 export const RECONCILIATION_LIST_LIMIT = 50;
+/** What the list shows at once of the events nobody could read; `listUnreadableProviderEvents` has them all. */
+export const UNREADABLE_EVENTS_SHOWN = Object.freeze({ perType: 10, perItem: 50 });
+export const UNREADABLE_EVENTS_PAGE = 50;
+
+/** An event of the provider nobody could read, for the person who looks it up there (G-COM-006-3). */
+export interface UnreadableProviderEventDto {
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly provider_account: string;
+  /** The company Fixora holds that account for; null when it holds none. */
+  readonly payee_organization_id: string | null;
+}
+
+const toEvent = (event: ItemUnreadableEvent): UnreadableProviderEventDto =>
+  Object.freeze({
+    event_id: event.eventId,
+    event_type: event.eventType,
+    provider_account: event.accountReference,
+    payee_organization_id: event.payeeOrganizationId,
+  });
 
 export interface ListedReconciliationItemDto {
   readonly id: string;
@@ -24,6 +57,19 @@ export interface ListedReconciliationItemDto {
   readonly payout_id: string | null;
   /** The company of an onboarding request whose answer was lost (G-COM-002-11 (b)). */
   readonly payee_organization_id: string | null;
+  /**
+   * Events of an `UNREADABLE_PROVIDER_EVENT` item, oldest first, at most `UNREADABLE_EVENTS_SHOWN`; empty
+   * for any other (G-COM-006-3).
+   */
+  readonly unreadable_events: readonly UnreadableProviderEventDto[];
+  /** How many such events the item holds. */
+  readonly unreadable_events_total: number;
+  /** The provider's record its report is about; null when no report opened the item (G-COM-004-9). */
+  readonly provider_record: {
+    readonly reference: string | null;
+    readonly amount: MoneyWire | null;
+    readonly occurred_at: string;
+  } | null;
 }
 
 export interface ReconciliationItemsDto {
@@ -42,9 +88,15 @@ export async function listReconciliationItems(
       tx,
       RECONCILIATION_LIST_LIMIT + 1,
     );
+    const listed = rows.slice(0, RECONCILIATION_LIST_LIMIT);
+    const events = await runtime.unreadableEvents.listUnreadableEvents(
+      tx,
+      listed.flatMap(({ item }) => (item.kind === UNREADABLE_EVENT_KIND ? [item.id] : [])),
+      UNREADABLE_EVENTS_SHOWN,
+    );
     return Object.freeze({
       items: Object.freeze(
-        rows.slice(0, RECONCILIATION_LIST_LIMIT).map(({ item, payeeOrganizationId }) =>
+        listed.map(({ item, payeeOrganizationId, providerRecord }) =>
           Object.freeze({
             id: item.id,
             kind: item.kind,
@@ -55,10 +107,67 @@ export async function listReconciliationItems(
             payment_id: item.paymentId,
             payout_id: item.payoutId,
             payee_organization_id: payeeOrganizationId,
+            provider_record:
+              providerRecord === null
+                ? null
+                : Object.freeze({
+                    reference: providerRecord.reference,
+                    amount: providerRecord.amount === null ? null : toWire(providerRecord.amount),
+                    occurred_at: providerRecord.occurredAt.toISOString(),
+                  }),
+            unreadable_events: Object.freeze(
+              events.filter((event) => event.reconciliationItemId === item.id).map(toEvent),
+            ),
+            unreadable_events_total:
+              events.find((event) => event.reconciliationItemId === item.id)?.total ?? 0,
           }),
         ),
       ),
       truncated: rows.length > RECONCILIATION_LIST_LIMIT,
+    });
+  });
+}
+
+export interface UnreadableProviderEventsDto {
+  readonly events: readonly UnreadableProviderEventDto[];
+  /** How many the item holds. */
+  readonly total: number;
+  /** The `after` of the next page; null at the end. */
+  readonly next_after: string | null;
+}
+
+/**
+ * `ListUnreadableProviderEvents` (G-COM-006-3): every event of one `UNREADABLE_PROVIDER_EVENT` item, open
+ * or closed, oldest first, a page at a time. An item of another kind is not found.
+ */
+export async function listUnreadableProviderEvents(
+  runtime: CommerceRuntime,
+  input: { readonly reconciliationItemId: unknown; readonly after: unknown },
+): Promise<UnreadableProviderEventsDto> {
+  const reconciliationItemId = readId(input.reconciliationItemId, 'reconciliation_item_id');
+  const after = input.after ?? null;
+  if (after !== null && !(typeof after === 'string' && UNREADABLE_EVENT_ID_PATTERN.test(after))) {
+    throw requestInvalid(['after']);
+  }
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const item = await runtime.reconciliation.loadReconciliationItem(tx, reconciliationItemId);
+    if (item?.kind !== UNREADABLE_EVENT_KIND) {
+      throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
+    }
+    const page = (from: string | null, limit: number) =>
+      runtime.unreadableEvents.pageUnreadableEvents(tx, {
+        reconciliationItemId,
+        after: from,
+        limit,
+      });
+    const events = await page(after, UNREADABLE_EVENTS_PAGE);
+    const last = events.at(-1);
+    const more = last !== undefined && (await page(last.eventId, 1)).length > 0;
+    return Object.freeze({
+      events: Object.freeze(events.map(toEvent)),
+      // an empty page says nothing of the total by itself
+      total: last?.total ?? (await page(null, 1))[0]?.total ?? 0,
+      next_after: more ? last.eventId : null,
     });
   });
 }

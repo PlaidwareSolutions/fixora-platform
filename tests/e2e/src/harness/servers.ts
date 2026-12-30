@@ -96,6 +96,8 @@ export const TECHNICIAN_ENV: Readonly<Record<string, string>> = Object.freeze({
   PUBLIC_AUTH_PROVIDER: 'fixture',
   // FIX-TECH-010 D-6: the loopback storage the evidence photos go to (test-only, like the homeowner's)
   PUBLIC_STORAGE_ORIGIN: STORAGE_ORIGIN,
+  // FIX-TECH-023: the label photo is offered; the E2E API has no reader, so its specs script the answer
+  PUBLIC_LABEL_PHOTO: 'on',
   NEXT_TELEMETRY_DISABLED: '1',
 });
 
