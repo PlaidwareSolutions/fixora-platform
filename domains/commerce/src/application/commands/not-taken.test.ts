@@ -24,6 +24,8 @@ const said = vi.hoisted(() => ({
   ownAnswer: null as string | null,
   attempts: 1,
   shownPaid: null as string | null,
+  /** What the same read showed of the request for a hold (G-COM-005-44). */
+  holdShown: null as string | null,
   answerExpected: false,
   inRepeatWindow: false,
   until: new Date('2026-12-29T09:00:00.000Z'),
@@ -50,6 +52,7 @@ vi.mock('@fixora/platform-payments', async (original) => ({
         ? undefined
         : {
             finding: 'SUCCEEDED',
+            holdShown: said.holdShown,
             fact: { outcome: 'CONFIRMED', providerReference: said.shownPaid },
             otherRefund: null,
           },
@@ -583,5 +586,7 @@ describe('a request that a person confirmed as done from what the provider showe
     said.ownAnswer = 'PENDING';
     said.shownPaid = 'pi_1';
     expect(await inTheWay('authorize')).toBe('EARLIER_REQUEST_UNDECIDED');
+    said.holdShown = 'MADE';
+    expect(await inTheWay('authorize')).toBeUndefined();
   });
 });

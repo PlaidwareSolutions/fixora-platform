@@ -2145,6 +2145,35 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await openItems()).toEqual([]);
       });
 
+      test.each([
+        ['cancelled', null, false],
+        ['held', OTHER_TOTAL, false],
+        ['held, after the clock was set back', OTHER_TOTAL, true],
+      ] as const)(
+        'G-COM-005-44: a report that names only the other hold says %s after the read: the read does not count',
+        async (_what, amount, setBack) => {
+          await look(request, gone(NEW));
+          if (setBack) await inTx((tx) => clockWasAhead(tx, id));
+          await report({
+            subject: 'AUTHORIZATION',
+            outcome: 'CONFIRMED',
+            providerReference: TWIN,
+            amount,
+          });
+          expect((await staffView()).reported_charge).toMatchObject({
+            shown: null,
+            holds_to_settle: 2,
+          });
+          expect(await refusal(confirm(request))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+          await settle(gone(NEW));
+          await settle(gone(TWIN));
+          expect(await staffView()).toMatchObject({
+            charge_in_doubt: false,
+            reported_charge: null,
+          });
+        },
+      );
+
       test('G-COM-005-39: a look that the version before the counter makes during a deploy settles no hold', async () => {
         await look(request, gone(NEW));
         await inTx((tx) => keptByOldVersion(tx, { operationId: request }));

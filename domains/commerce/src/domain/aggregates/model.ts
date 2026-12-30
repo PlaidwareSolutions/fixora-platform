@@ -942,6 +942,16 @@ export interface ReportedProviderRecord {
   readonly amount: Money | null;
   /** When it happened, as the provider says. */
   readonly occurredAt: Date;
+  /** The reports of the same kind about the same record that came after it; null when none came. */
+  readonly later: LaterReports | null;
+}
+
+export interface LaterReports {
+  readonly count: number;
+  /** What the newest of them says. */
+  readonly outcome: ProviderEventFact['outcome'];
+  readonly amount: Money | null;
+  readonly occurredAt: Date;
 }
 
 export interface ReconciliationRepository {

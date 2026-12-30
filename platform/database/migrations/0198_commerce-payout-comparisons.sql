@@ -1,4 +1,4 @@
--- 0197_commerce-payout-comparisons.sql (FIX-COM-005 box 4, row 17: a second payout that nobody reported)
+-- 0198_commerce-payout-comparisons.sql (FIX-COM-005 box 4, row 17: a second payout that nobody reported)
 -- owner: commerce
 --
 -- The payment provider may make a payout and never report it. So a scheduled job reads the provider's whole list of

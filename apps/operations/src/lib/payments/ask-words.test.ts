@@ -19,7 +19,8 @@ describe('what asking about an open request does', () => {
     ['CapturePayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
     ['RefundPayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
     ['AuthorizePayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
-    ['CapturePayment', 'PENDING', false, 'the provider is not asked again'],
+    ['CapturePayment', 'PENDING', false, 'the card is not charged a second time'],
+    ['AuthorizePayment', 'PENDING', false, 'If the hold was made, or if there is none'],
     ['RefundPayment', 'PENDING', false, 'If they show the refund as paid or as failed'],
     ['AdjustAuthorization', 'PENDING', false, 'If the hold keeps the higher amount'],
     ['CapturePayment', 'CONFIRMED', false, 'already has the provider’s answer'],
@@ -67,6 +68,25 @@ describe('what asking about an open request does', () => {
     expect(said.title).toContain('make a new hold on the card of $300.00');
     expect(said.statement).toContain('also with another card');
     expect(said.statement).not.toContain('raised');
+  });
+
+  it('a new hold, or a release, that was answered with "pending": asked by what it is (G-COM-005-44)', () => {
+    const pending = intent({
+      provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+    });
+    const newHold = askInWords(
+      { ...pending, command: 'AdjustAuthorization', replaces_hold: true },
+      () => 'yesterday',
+    );
+    expect(newHold).toMatchObject({ movesMoney: false, action: 'READ' });
+    expect(newHold.statement).toContain('what became of the hold');
+    expect(newHold.statement).not.toContain('higher amount');
+    for (const command of ['ReleaseAuthorization', 'ReleaseReplacedHold'] as const) {
+      const said = askInWords({ ...pending, command }, () => 'yesterday');
+      expect(said).toMatchObject({ movesMoney: false, action: 'READ' });
+      expect(said.statement).toContain('whether the hold is gone');
+      expect(said.statement).toContain('two people settle that');
+    }
   });
 
   it('freeing an earlier hold sent again: says that the newer one stays (ADR-0023 RH-12)', () => {

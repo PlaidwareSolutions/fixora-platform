@@ -11,7 +11,7 @@ import { assertTransaction, write } from './sql.js';
 
 /**
  * How an alert about money ends outside Fixora: what one person stated, and who confirmed it (FIX-COM-005
- * box 4; migration `0196`). Also what Fixora knows about the case at a moment, to see whether anything came since.
+ * box 4; migration `0197`). Also what Fixora knows about the case at a moment, to see whether anything came since.
  */
 
 const COLUMNS = `id, reconciliation_item_id, finding, evidence, status, stated_by_user_id, stated_at,
@@ -93,6 +93,10 @@ const EVIDENCE_OF_PAYMENT_SQL = `WITH requests AS (${REQUESTS})
     SELECT finding FROM commerce.dispute_checks WHERE payment_id = $1
      ORDER BY ${checkPlaceSql('dispute_checks')} DESC, id LIMIT 1) c`;
 
+/**
+ * A report is kept before the sweep adds it to the open item, and until then the page of whoever has the item open does
+ * not show it. The item's version changes when it is added, so what was stated without having seen it falls then.
+ */
 const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
     SELECT e.id, e.provider, e.provider_object_reference FROM commerce.reconciliation_items i
       JOIN commerce.provider_events e ON e.id = i.provider_event_id WHERE i.id = $1
@@ -107,14 +111,15 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
     LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = f.provider_event_id
    WHERE f.provider_event_id IN (SELECT id FROM same)
   UNION ALL
-  SELECT 'item:' || id FROM commerce.reconciliation_items
+  SELECT 'item:' || id || ':' || version FROM commerce.reconciliation_items
    WHERE provider_event_id IN (SELECT id FROM same)`;
 
 /**
  * Whoever asked for the money that the request `$1` moved, or recorded what became of it. For a payout every
  * request of it counts, because the alert may be about a payout that went out twice. The same for a hold
  * or a charge: a report names only the hold, so everybody counts who asked for a hold or a charge of the payment,
- * decided what to charge of a kept hold, or confirmed what was charged. An alert about a refund that Fixora never
+ * decided what to charge of a kept hold, confirmed what was charged, or confirmed what the provider showed
+ * of such a request (that a hold was made, or that there is none; G-COM-005-44). An alert about a refund that Fixora never
  * asked for names the request that was asked about, so whoever recorded such a refund, or took its
  * record back, counts for the payment too.
  */
@@ -125,11 +130,18 @@ const ACTORS_SQL = `WITH release AS (
     SELECT refund_id FROM commerce.provider_call_intents
      WHERE operation_id = $1 AND refund_id IS NOT NULL),
   card AS (
-    SELECT o.payment_id, o.asked_by_user_id, o.kept_hold_decision_id FROM commerce.provider_call_intents i
+    SELECT o.operation_id, o.payment_id, o.asked_by_user_id, o.kept_hold_decision_id FROM commerce.provider_call_intents i
       JOIN commerce.provider_call_intents o ON o.payment_id = i.payment_id AND o.refund_id IS NULL
-     WHERE i.operation_id = $1 AND i.refund_id IS NULL)
+     WHERE i.operation_id = $1 AND i.refund_id IS NULL),
+  card_items AS (
+    SELECT p.reconciliation_item_id FROM commerce.provider_call_intents p
+     WHERE p.operation_id IN (SELECT operation_id FROM card)
+    UNION SELECT l.reconciliation_item_id FROM commerce.reconciliation_item_operations l
+     WHERE l.operation_id IN (SELECT operation_id FROM card))
   SELECT asked_by_user_id AS user_id FROM commerce.provider_call_intents WHERE operation_id = $1
   UNION SELECT asked_by_user_id FROM card
+  UNION SELECT resolved_by_user_id FROM commerce.reconciliation_items
+         WHERE id IN (SELECT reconciliation_item_id FROM card_items) AND kind = 'CONFIRMATION_REQUIRED'
   UNION SELECT d.person FROM commerce.kept_hold_decisions k
          CROSS JOIN LATERAL (VALUES (k.proposed_by_user_id), (k.decided_by_user_id)) d (person)
          WHERE k.id IN (SELECT kept_hold_decision_id FROM card)
