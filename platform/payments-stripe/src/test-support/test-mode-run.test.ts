@@ -155,7 +155,7 @@ describe('the port suite in test mode', () => {
   test('a refusal we caused with an unknown field is told as such, and is not Stripe finding a fault', async () => {
     const { record } = await run();
     const spoiled = record.results.filter((one) => one.madeBy === 'SPOILED');
-    expect(spoiled).toHaveLength(10);
+    expect(spoiled).toHaveLength(11);
     for (const one of spoiled) {
       expect(one.case).toContain('PROVIDER_REJECTED');
       const refused = '400 invalid_request_error parameter_unknown';
