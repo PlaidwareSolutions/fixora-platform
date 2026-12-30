@@ -3616,6 +3616,7 @@ export type StaffPaymentResponse = {
     } | null;
     readonly not_taken: {
       readonly possible_from: string;
+      readonly every_hold: boolean;
       readonly read: {
         readonly id: string;
         readonly nothing_taken: boolean;
