@@ -21,11 +21,18 @@ export async function expectAccessible(page: Page, state: string): Promise<void>
 
 /**
  * The browser's title names the screen that is shown: one title, the page's own h1 and the app
- * (G-OPSW-015-3). The home is called "Home", as its heading only repeats the app's name.
+ * (G-OPSW-015-3), or its code where the h1 is what the record is called. The home
+ * is called "Home", as its heading only repeats the app's name.
  */
 export async function expectTitle(page: Page): Promise<void> {
   const shown = async (): Promise<string> => {
     const h1 = (await page.locator('h1').first().innerText()).replace(/\.$/, '');
+    // a record called by its name has its code behind it: the tab, and so the history, keeps the code
+    const code = page.locator('.title-line .ref');
+    if ((await code.count()) > 0) {
+      const kind = new URL(page.url()).pathname.includes('/companies/') ? 'Company' : 'Technician';
+      return `${kind} ${await code.innerText()} - Fixora operations`;
+    }
     return `${h1 === 'Operations' ? 'Home' : h1} - Fixora operations`;
   };
   await expect

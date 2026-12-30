@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { useMemo } from 'react';
 
 import { availabilityOffered } from '../../lib/credentials/availability';
 import { UUID } from '../../lib/credentials/bodies';
@@ -10,6 +10,7 @@ import {
   skillsOffered,
   technicianOffer,
 } from '../../lib/credentials/offer';
+import { useCompanyNames } from '../../lib/credentials/use-company-names';
 import { type WorkbenchData, useWorkbench } from '../../lib/credentials/use-credential-data';
 import { shortRef } from '../review/labels';
 import { AvailabilityPanel } from './availability-panel';
@@ -19,6 +20,7 @@ import { CredentialNotice } from './credential-notice';
 import { CredentialTable } from './credential-table';
 import { BackgroundCheckDecision, TechnicianDecision } from './decision-forms';
 import { TECHNICIAN_STATUS } from './labels';
+import { CompanyLink, technicianTitle } from './names';
 import { type RecordBody, RecordScreen } from './record-screen';
 import { SkillsPanel } from './skills-panel';
 import { Coded, Fact, When } from '../blocks';
@@ -40,6 +42,7 @@ export function WorkbenchBody({
 }: RecordBody<WorkbenchData>) {
   const { technician, eligibility } = data;
   const offers = technicianOffer(technician.status);
+  const companies = useCompanyNames(useMemo(() => [technician], [technician]));
   return (
     <div className="bench">
       <div className="bench-facts">
@@ -53,12 +56,10 @@ export function WorkbenchBody({
               <When iso={technician.status_changed_at} />
             </Fact>
             <Fact label="Company">
-              <Link
-                href={`/ops/credentials/companies/${technician.contractor_id}`}
-                aria-label={`Open company ${shortRef(technician.contractor_id)}`}
-              >
-                {shortRef(technician.contractor_id)}
-              </Link>
+              <CompanyLink
+                id={technician.contractor_id}
+                name={companies.get(technician.contractor_id)}
+              />
             </Fact>
             <Fact label="Service profile approved">
               {technician.service_profile_approved ? 'Yes' : 'No'}
@@ -175,6 +176,8 @@ export function TechnicianWorkbench({ technicianId }: { readonly technicianId: s
   return (
     <RecordScreen
       title={`Technician ${shortRef(technicianId)}`}
+      name={({ technician }) => technicianTitle(technician)}
+      reference={shortRef(technicianId)}
       lead="The record, the credentials, and the decisions its status allows."
       chip={(data) => TECHNICIAN_STATUS[data.technician.status]}
       noun="technician"
