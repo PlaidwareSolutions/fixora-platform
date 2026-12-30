@@ -112,33 +112,33 @@ export async function namedRequestToKeep(
   return payee?.providerPayeeReference === named.account ? named.request : NAMED_REQUEST_UNCLEAR;
 }
 
+interface Release {
+  readonly intent: PayoutReleaseIntent;
+  readonly payout: Payout;
+}
+
 /**
- * G-COM-002-20: a payout report that joins no call still speaks about a request when it carries the
- * request's id, when its payout's own data names it, or when its payout is known for one. Those
- * requests are locked until the report is saved, so a send that is being claimed waits and then sees
- * it. In the order the requests were asked, as `lockReleaseRequests` takes them.
+ * Every request that this provider payout is known for: a report, the provider's list or an own answer names both.
+ * With `more`, those too. They are locked in the order they were asked, as `lockReleaseRequests` takes them.
  */
-export async function lockRequestsOfHeldReport(
+async function lockRequestsOfPayout(
   runtime: PayoutRuntime,
   tx: Transaction,
   provider: string,
-  fact: PaymentProviderFact,
-  named: NamedPayoutRequest | null,
-): Promise<void> {
-  if (fact.ask.kind !== 'HELD' || !isPayoutFactSubject(fact.subject)) return;
-  const { providerReference } = fact;
-  const ofPayout =
-    providerReference === null
-      ? undefined
-      : ((await runtime.providerEvents.findPayoutRequestOfReference(tx, {
-          provider,
-          providerReference,
-        })) ??
-        (await findCallOfAnswer(tx, { provider, operation: 'createPayout', providerReference })));
-  const ofData = named === null || named.request === NAMED_REQUEST_UNCLEAR ? null : named.request;
+  providerReference: string | null,
+  more: readonly (string | null)[],
+): Promise<readonly Release[]> {
+  const ids = new Set(more);
+  if (providerReference !== null) {
+    const named = { provider, providerReference };
+    for (const id of await runtime.providerEvents.listPayoutRequestsOfReference(tx, named)) {
+      ids.add(id);
+    }
+    ids.add((await findCallOfAnswer(tx, { ...named, operation: 'createPayout' })) ?? null);
+  }
   const requests: PayoutReleaseIntent[] = [];
-  for (const operationId of new Set([heldOperationIdOf(fact), ofData, ofPayout])) {
-    if (operationId === null || operationId === undefined) continue;
+  for (const operationId of ids) {
+    if (operationId === null) continue;
     const request = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
     if (request !== undefined) requests.push(request);
   }
@@ -148,9 +148,92 @@ export async function lockRequestsOfHeldReport(
       one.createdAt.getTime() - other.createdAt.getTime() ||
       (one.operationId < other.operationId ? -1 : 1),
   );
+  const locked: Release[] = [];
   for (const { operationId } of requests) {
-    await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+    const release = await lockPayoutRelease(runtime, tx, operationId);
+    if (release !== undefined) locked.push(release);
   }
+  return locked;
+}
+
+/**
+ * G-COM-002-20: a payout report that joins no call still speaks about a request when it carries the
+ * request's id, when its payout's own data names it, or when its payout is known for one. Those
+ * requests are locked until the report is saved, so a send that is being claimed waits and then sees
+ * it.
+ */
+export async function lockRequestsOfHeldReport(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  provider: string,
+  fact: PaymentProviderFact,
+  named: NamedPayoutRequest | null,
+): Promise<void> {
+  if (fact.ask.kind !== 'HELD' || !isPayoutFactSubject(fact.subject)) return;
+  const ofData = named === null || named.request === NAMED_REQUEST_UNCLEAR ? null : named.request;
+  await lockRequestsOfPayout(runtime, tx, provider, fact.providerReference, [
+    heldOperationIdOf(fact),
+    ofData,
+  ]);
+}
+
+/**
+ * One provider payout, named for requests of two payouts of Fixora (G-COM-002-20): neither is sent again, so each of
+ * them gets an alert that says so. Answers the alert of each payout, first the one that was asked first.
+ */
+export async function tellOfEveryPayout(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly fact: PaymentProviderFact;
+    readonly namedRequest: string | null;
+    readonly providerEventId: string;
+    readonly actor: CommerceEventActor;
+  },
+): Promise<readonly string[]> {
+  const { provider, fact, namedRequest, providerEventId, actor } = input;
+  if (!isPayoutFactSubject(fact.subject)) return [];
+  const releases = await lockRequestsOfPayout(runtime, tx, provider, fact.providerReference, [
+    namedRequest === NAMED_REQUEST_UNCLEAR ? null : namedRequest,
+  ]);
+  const told = new Set<string>();
+  const items: string[] = [];
+  for (const release of releases) {
+    if (told.has(release.payout.id)) continue;
+    told.add(release.payout.id);
+    // the request of this payout that an open alert is about already, or the one that was asked first
+    const ofPayout = releases.filter(({ payout }) => payout.id === release.payout.id);
+    items.push(
+      (await joinOpenConflict(runtime, tx, ofPayout, providerEventId)) ??
+        (await openItemForRelease(runtime, tx, release, 'PROVIDER_ANSWER_CONFLICT', {
+          actor,
+          fact,
+          providerEventId,
+        })),
+    );
+  }
+  return items;
+}
+
+async function joinOpenConflict(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  releases: readonly Release[],
+  providerEventId: string,
+): Promise<string | undefined> {
+  const { reconciliation } = runtime;
+  for (const { intent } of releases) {
+    const open = await reconciliation.findOpenItemOfOperation(
+      tx,
+      intent.operationId,
+      'PROVIDER_ANSWER_CONFLICT',
+    );
+    if (open !== undefined && (await reconciliation.reportJoinedItem(tx, open, providerEventId))) {
+      return open;
+    }
+  }
+  return undefined;
 }
 
 /**

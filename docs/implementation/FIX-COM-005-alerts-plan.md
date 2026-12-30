@@ -87,7 +87,7 @@ So at least three staff members with these permissions are needed before live mo
 
 One migration (provisional number 0197; the branch carries 0196 until that one has landed): the table `commerce.item_settlements`, CONFIDENTIAL, kept like every Commerce record. One staff operation, `settleReconciliationItemOutside`, with the permission `payment.reconcile` and a sign-in within 15 minutes. Two optional fields that staff read: `outside` on an item, `waits_for_second_person` in the list. No event, state or permission is new. The page has no new screen: the steps are in the item's own place, and the second step says for everybody that another person is needed.
 
-**The rows of the audit of box 4 that this answers:** 1, 2b, 3b, 7b, 11, 15, 18 and 19. Row 17 is answered in section 8. Not answered here: row 4, and the dispute rows.
+**The rows of the audit of box 4 that this answers:** 1, 2b, 3b, 7b, 11, 15, 18 and 19. Row 17 is answered in section 8, row 4 in section 9. Not answered here: the dispute rows.
 
 ## 7. Broken by hand
 
@@ -115,3 +115,17 @@ Two change nothing, because something else holds the same: whoever decided what 
 **A deploy.** Two new tables, and one more name in the list of checks; an instance of the version before ignores them. It does not count a found payout when it judges a repeat, for the minutes in which both run. An alert that is open already holds the repeat there too, when the payout's own data names the request.
 
 **Broken by hand.** Seventeen breaks of these rules. Fifteen make a test fail. Two do not, because each rule holds for a second reason: an answer that names a payout is also on the payout's own record, and two workers at once are also held apart by `found_payouts_once_key`.
+
+## 9. One payout at the provider, named for two payouts of a company (row 4)
+
+A report links a payout at the provider to payout A, and that payout's own data names the request of payout B. Both retries were refused before, but staff were told on one of them only (G-COM-002-20).
+
+| # | Rule | Held by | Proven in `payouts.integration` |
+| --- | --- | --- | --- |
+| TP-1 | Each payout of Fixora that such a report speaks about gets one open alert. A later report joins it. Nothing moves | `tellOfEveryPayout`, `joinOpenConflict` | "each of the two gets one alert ..." |
+| TP-2 | Every request that the payout is known for is locked before the report is saved, and before staff are told, oldest first. So a send of any of them waits, and two reports never wait for each other | `lockRequestsOfPayout` | "a send of either one waits ..."; "a send and the reports about both of its requests ..." |
+| TP-3 | As before: when Fixora's own answer names the payout for A, a different request in its data is not believed. Only A gets the alert, and B may go out again (ADR-0021 SC-5) | `joinAsk`, `namedRequestToKeep` | "its own answer names the payout ..." |
+
+The report itself keeps the alert of the payout that was asked first. The daily look at the provider's list (section 8) does not repeat this: a payout that a report names is told of by that report. No migration, permission, event or screen is new.
+
+**Broken by hand.** Five breaks, each makes a test fail: only the first payout told; a later report opens a second alert; the request that the data names not locked; the requests that the payout is known for not locked; the newest one locked first.

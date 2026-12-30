@@ -1293,3 +1293,9 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **What it does not do.** It moves nothing and records nothing as paid. It finds such a payout afterwards, up to a day later; it cannot prevent it.
 - **When it cannot look.** No whole list of a company for three days: the worker's list of failed jobs says so (`commerce-check-payout-lists`).
 - **Section 16.** New: `commerce.payout_list_checks` and `commerce.found_payouts`. CONFIDENTIAL, never changed or deleted.
+
+# Amendment 2026-12-30: one payout at the provider, named for two payouts of a company (G-COM-002-20; sections 7 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event or permission is new.
+
+A report can link a payout at the provider to one payout of Fixora while that payout's own data names the request of another one, of the same company. Neither goes out again. Staff now get an alert on each of the two (`PROVIDER_ANSWER_CONFLICT`), not on one only, and nothing moves. Every request that the payout is known for is locked before the report is saved, oldest first. When Fixora's own answer already names the payout, a different request in its data is still not believed. Rules TP-1 to TP-3: `docs/implementation/FIX-COM-005-alerts-plan.md`, section 9.

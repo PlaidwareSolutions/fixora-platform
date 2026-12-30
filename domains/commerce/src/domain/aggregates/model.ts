@@ -1655,6 +1655,14 @@ export interface ProviderEventRepository {
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<string | undefined>;
   /**
+   * Every payout request that a report, or a payout found in the provider's list, names together with this provider
+   * payout, in the order they were asked (G-COM-002-20): the locks are taken in that order.
+   */
+  listPayoutRequestsOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<readonly string[]>;
+  /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), applied when it was received or later by the provider sweep.
    */

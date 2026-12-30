@@ -2286,6 +2286,31 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.operation_id;
     },
 
+    async listPayoutRequestsOfReference(tx: Transaction, input) {
+      const operation = 'listPayoutRequestsOfReference';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      const { rows } = await tx.query<{ readonly operation_id: string } & QueryRow>(
+        `SELECT r.operation_id FROM commerce.payout_release_intents r
+          WHERE r.provider = $1 AND (
+            EXISTS (
+              SELECT 1 FROM commerce.provider_events e
+                JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+                LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
+               WHERE e.provider = $1 AND e.provider_object_reference = $2
+                 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+                 AND (${NAMES_REQUEST('f', 'r')} OR r.operation_id = s.restored_operation_id))
+            OR EXISTS (
+              SELECT 1 FROM commerce.found_payouts l
+               WHERE l.provider = $1 AND l.provider_reference = $2
+                 AND l.operation_id = r.operation_id))
+          ORDER BY r.asked_at, r.created_at, r.operation_id`,
+        [input.provider, input.providerReference],
+      );
+      return Object.freeze(rows.map((row) => row.operation_id));
+    },
+
     async appliedPayoutReferences(tx: Transaction, input) {
       const operation = 'appliedPayoutReferences';
       assertTransaction(tx, operation);

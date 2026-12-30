@@ -348,8 +348,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     if (result.followUp === undefined) throw new Error('the release named no follow-up');
     return result.followUp;
   };
-  const held = async (): Promise<Seeded> => {
-    const s = await favourable();
+  const held = async (payeeOrganizationId?: string): Promise<Seeded> => {
+    const s = await favourable(
+      payeeOrganizationId === undefined ? undefined : await seedPayout({ payeeOrganizationId }),
+    );
     await evaluate(s.payout.id);
     expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
     return s;
@@ -5732,9 +5734,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         options: {
           readonly first?: (call: { operationId: string; reference: string }) => Promise<unknown>;
           readonly database?: Database;
+          readonly payeeOrganizationId?: string;
         } = {},
       ) {
-        const s = await held();
+        const s = await held(options.payeeOrganizationId);
         const followUp = followUpOf(await release(s.payout.id));
         const reference = `po_${randomUUID().slice(0, 8)}`;
         await options.first?.({ operationId: followUp.operationId, reference });
@@ -6714,8 +6717,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           named: { request, account },
           occurredAt: new Date(EVENT_TIME.getTime() + minutes * 60_000),
         });
-      const onceFailed = async () => {
-        const call = await inFlight();
+      const onceFailed = async (payeeOrganizationId?: string) => {
+        const call = await inFlight(
+          payeeOrganizationId === undefined ? {} : { payeeOrganizationId },
+        );
         await call.answer(finalAnswer('PENDING', call.reference));
         await failedReport(call);
         return { ...call, unknown: `po_${randomUUID().slice(0, 8)}` };
@@ -7262,6 +7267,106 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }
         },
       );
+
+      describe('G-COM-002-20: one provider payout is named for two payouts of the same company', () => {
+        const openOf = async (s: Seeded) =>
+          (await itemsOf(s.payout.id))
+            .filter((item) => item.status === 'OPEN')
+            .map(({ kind, version }) => ({ kind, version }));
+        const CONFLICT = 'PROVIDER_ANSWER_CONFLICT';
+
+        test('a report that joins no request: each of the two gets one alert, a later report joins both, and neither goes out again', async () => {
+          const one = await onceFailed();
+          const other = await onceFailed(one.s.payeeOrganizationId);
+          const account = accountOf(one.s);
+          // known for the first one by a report with its request, then named for the second one by its own data
+          await failedReport({ operationId: one.operationId, reference: one.unknown });
+          await sweepReports();
+          await closeAll(one.s);
+          expect(await naming(other.operationId, account, one.unknown, 'CONFIRMED')).toEqual(HELD);
+          for (const { s } of [one, other]) {
+            await expect(retry(s.payout.id)).rejects.toMatchObject(undecided);
+          }
+          await sweepReports();
+          for (const { s } of [one, other]) {
+            expect(await openOf(s)).toEqual([{ kind: CONFLICT, version: 1 }]);
+          }
+          await naming(other.operationId, account, one.unknown, 'CONFIRMED', 2);
+          await sweepReports();
+          for (const { s } of [one, other]) {
+            expect(await openOf(s)).toEqual([{ kind: CONFLICT, version: 2 }]);
+            await closeAll(s);
+            await expect(retry(s.payout.id)).rejects.toMatchObject(undecided);
+          }
+        });
+
+        test('its own answer names the payout: the data is not believed, and only that one gets the alert', async () => {
+          const one = await onceFailed();
+          const other = await onceFailed(one.s.payeeOrganizationId);
+          expect(
+            await naming(other.operationId, accountOf(one.s), one.reference, 'CONFIRMED'),
+          ).toEqual(HELD);
+          await sweepReports();
+          expect(await openOf(one.s)).toEqual([{ kind: CONFLICT, version: 1 }]);
+          expect(await openOf(other.s)).toEqual([]);
+          expect((await retry(other.s.payout.id)).outcome).toBe('changed');
+        });
+
+        test.each(['the first one', 'the second one'] as const)(
+          'a send of either one waits while such a report is saved, and then sends nothing (%s)',
+          async (which) => {
+            const one = await onceFailed();
+            const other = await onceFailed(one.s.payeeOrganizationId);
+            await failedReport({ operationId: one.operationId, reference: one.unknown });
+            await sweepReports();
+            await closeAll(one.s);
+            const { s } = which === 'the first one' ? one : other;
+            const again = followUpOf(await retry(s.payout.id));
+            let saved: () => void = () => undefined;
+            let commit: () => void = () => undefined;
+            const isSaved = new Promise<void>((resolve) => (saved = resolve));
+            const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+            const reporting = deliver({
+              subject: 'PAYOUT_PAID',
+              outcome: 'CONFIRMED',
+              providerReference: one.unknown,
+              named: { request: other.operationId, account: accountOf(one.s) },
+              occurredAt: later,
+              beforeCommit: () => {
+                saved();
+                return mayCommit;
+              },
+            });
+            await isSaved;
+            const sending = app.payoutCalls.advance(again);
+            await vi.waitFor(async () => {
+              const sent = fake.scripts.createPayout.callCount;
+              expect(sent + (await waitingForRequest()).length).toBeGreaterThan(0);
+            }, WAITS);
+            commit();
+            await reporting;
+            expect(await sending).toMatchObject(notSent);
+            expect(fake.scripts.createPayout.callCount).toBe(0);
+          },
+        );
+
+        test('two such reports at once: each payout gets one alert, and the sweeps never wait for each other', async () => {
+          const one = await onceFailed();
+          const other = await onceFailed(one.s.payeeOrganizationId);
+          const account = accountOf(one.s);
+          // each payout of the provider is known for one of the two and named for the other
+          await failedReport({ operationId: one.operationId, reference: one.unknown });
+          await failedReport({ operationId: other.operationId, reference: other.unknown });
+          await sweepReports();
+          for (const { s } of [one, other]) await closeAll(s);
+          await naming(other.operationId, account, one.unknown, 'CONFIRMED');
+          await naming(one.operationId, account, other.unknown, 'CONFIRMED');
+          await Promise.all([sweepReports(), sweepReports()]);
+          for (const { s } of [one, other]) {
+            expect(await openOf(s)).toEqual([{ kind: CONFLICT, version: 2 }]);
+          }
+        });
+      });
 
       test('G-COM-002-20 part 2: while the release is open, a report that only names it is never applied', async () => {
         const call = await inFlight();
