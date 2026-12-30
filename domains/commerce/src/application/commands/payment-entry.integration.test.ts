@@ -25,7 +25,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication, PaymentEntryDto } from '../../contracts/application.js';
+import type { PaymentEntryDto } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -39,6 +39,7 @@ import {
   person,
   seedJob,
   seedPayeeReference,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -659,11 +660,11 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       stranger.message,
       stranger.details,
     ]);
-    // the payee is not active at the provider
+    // the company has no account at the provider (G-COM-002-7)
     const inactive = seedJob(world);
     const inactivePayment = await payable(inactive, { payee: false });
     expect((await appRejection(prepare(inactive, inactivePayment))).code).toBe(
-      'COMMERCE_PARTIES_UNAVAILABLE',
+      'COMMERCE_PAYEE_NOT_READY',
     );
     // a cancelled work order is not charged, so no customer is made for it
     const cancelled = seedJob(world);
@@ -703,7 +704,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     ).toBe('COMMERCE_REQUEST_INVALID');
   });
 
-  test('a payment past CREATED has no card entry; its authorization uses the customer of its payee', async () => {
+  test('a payment whose hold holds has no card entry; its authorization uses the customer of its payee', async () => {
     const job = seedJob(world);
     const paymentId = await payable(job);
     fake.scripts.createCustomerReference.script(customer('acct_payee/cus_7'));
@@ -738,8 +739,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       }),
     ]);
     expect(await appRejection(prepare(job, paymentId))).toMatchObject({
-      code: 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
-      details: { operation: 'preparePaymentEntry', state: 'AUTHORIZED' },
+      details: { precondition: 'SCOPE_VERSION_ALREADY_HELD' },
     });
     expect(fake.scripts.createPaymentEntry.callCount).toBe(1);
   });

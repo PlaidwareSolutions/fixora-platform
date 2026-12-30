@@ -136,6 +136,7 @@ import {
   createWorkRecordsAdapter,
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
+import { composeBusinessSettingRoutes } from '../composition/business-settings.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
 import { composeIntelligenceRoutes } from '../composition/intelligence.js';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
@@ -1071,6 +1072,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             catalog: composeFlagCatalog([]),
             staffGrants: application.staffGrants,
           }),
+          // FIX-MGMT-008 Part 2: the business settings; the contact is read again at every request, so
+          // a browser test sees an activation at once
+          businessSettings: composeBusinessSettingRoutes({
+            database,
+            staffGrants: application.staffGrants,
+            environment: IDENTITY.environment,
+            contactTtlMs: 0,
+          }),
           // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
           eventRedeliveries: {
             redeliveries: createEventRedeliveries({
@@ -1914,7 +1923,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           return;
         }
         if (request.method === 'GET' && url.pathname === '/payments/holds') {
-          send(response, 200, { holds: payments.holdsAsked(), raises: payments.raisesAsked() });
+          send(response, 200, {
+            holds: payments.holdsAsked(),
+            raises: payments.raisesAsked(),
+            new_holds: payments.newHoldsAsked(),
+          });
           return;
         }
         // FIX-VS-008 Part 2a: the worker's Home learning consumers on or off (off by default), with

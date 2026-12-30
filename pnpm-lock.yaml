@@ -368,6 +368,9 @@ importers:
       '@fixora/domain-trust-risk':
         specifier: workspace:*
         version: link:../../domains/trust-risk
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../../platform/adapters
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
@@ -377,6 +380,9 @@ importers:
       '@fixora/platform-auth-stytch':
         specifier: workspace:*
         version: link:../../platform/auth-stytch
+      '@fixora/platform-business-settings':
+        specifier: workspace:*
+        version: link:../../platform/business-settings
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
@@ -2204,6 +2210,49 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
+      '@fixora/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
+      eslint:
+        specifier: 'catalog:'
+        version: 10.11.0(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
+
+  platform/business-settings:
+    dependencies:
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../audit
+      '@fixora/platform-database':
+        specifier: workspace:*
+        version: link:../database
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+    devDependencies:
+      '@fixora/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../observability
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

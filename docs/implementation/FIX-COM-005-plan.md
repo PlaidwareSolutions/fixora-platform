@@ -354,7 +354,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 - Where nobody can know, or a person must first agree a rule, three things must hold: the money stays blocked; the alert stays in sight and cannot be closed while nothing moves the payment; and the way out is owed before live keys.
 - The lost customer record and the lost contractor account are not named by the requirement and are not money, so the box does not need them. Their commands exist all the same.
 
-**Every kind that exists** (`RECONCILIATION_KINDS`, 20), read from the code. "Close" is `ResolveReconciliationItem`.
+**Every kind that exists** (`RECONCILIATION_KINDS`, 23 since 2026-12-29), read from the code. "Close" is `ResolveReconciliationItem`.
 
 | Kind | What happened | The command that ends it | Proof |
 | --- | --- | --- | --- |
@@ -387,6 +387,8 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED` | One dispute with one ending. The bank decides | Close, then another person releases the payout | D "FIX-COM-005 Part 2b: only the command of a person outside the job closes a dispute item, once; the dispute and the provider are untouched"; D "the homeowner lost and every item is closed: a person releases it; the payment stays DISPUTED and no refund becomes possible" |
 | `PROVIDER_FACT_REFUSED`, `DISPUTE_NOT_RECORDED` | A second dispute, or a changed outcome (G-COM-005-5, G-COM-005-8, #826) | `CheckPaymentDisputes`, then another person releases | D "a second dispute is recorded beside the first, and the payout goes only when both ended won"; D "a changed outcome ends through the check: the provider shows it won, and another person releases". Its button: #850 |
 | `UNMATCHED_AUTHORIZATION`, `_CAPTURE`, `_REFUND`, `_DISPUTE`, `_PAYOUT` | A report that matches no payment | `ResolveUnmatchedReconciliationItem` | UI "lists the item with neither a payment nor a payout, closes it once with an audit row, and moves nothing else" |
+| `PAYEE_NOT_READY` | The provider does not say that a company's account is active, so a payment or a payout was stopped (G-COM-002-7) | None moves money: only the provider's own later answer opens the way. Staff close the item with `ResolveUnmatchedReconciliationItem`; the next stop opens a new one | `payee-status.integration` "the list names the company; staff close it, its own members may not; the next stop opens another" |
+| `UNREADABLE_PROVIDER_EVENT` | A genuine report of the provider that Fixora cannot read (G-COM-006-3) | A person looks it up at the provider and closes with `ResolveUnmatchedReconciliationItem`; nothing is concluded from it | `unreadable-events.integration` "staff close it with a reason; an old event stays known and a new one opens a new item" |
 | `WORK_ORDER_NOT_CHARGEABLE` | The job ended before the hold was sent | Close: nothing was held | `commands.integration` "FIX-COM-004 review MAJOR-1: a cancelled work order is never charged (G-COM-004-1 a)" |
 
 A refund request is no alert: a person asks for it, and it is audited (PF "a refund request").
@@ -1139,7 +1141,7 @@ Two things were found this way and corrected: a report that named only the hold,
 - `kept-holds.integration`: the payer's own look at the options no longer answers a proposal with a refusal; it answers none. "read, confirmed, recorded once ..." also expects that the homeowner is told of that charge.
 - `UnfinishedWorkCharge.charged_for` can be null, and the company's list has one more outcome, `BEING_CHECKED`. Both are new in this change, so no client is older.
 
-**Not part of this change:** the checks before an ordinary first charge (G-COM-005-24) get a change of their own, which blocks live keys. A kept hold that was reported as charged is built: W-13 to W-15.
+The checks before an ordinary first charge (G-COM-005-24) are the last part of this file. A kept hold that was reported as charged is built: W-13 to W-15.
 
 The kept hold that was reported as charged, each rule broken by hand once (`kept-holds.integration`, "the kept hold of an ended job was reported as charged"):
 
@@ -1148,7 +1150,7 @@ The kept hold that was reported as charged, each rule broken by hand once (`kept
 | The same person may confirm a real charge | "never one person alone, nor the homeowner, nor a member of the paid company: neither reads nor confirms" |
 | A report since the read counts | "a report since the read of ...: read once more first" (two) |
 | The open decision ends | "reported after the second person confirmed ..."; "a proposal that waits is over ..." |
-| Only while the hold is kept; only when something was reported | "nobody asks this way while the job goes on, or without a report" |
+| Only while the hold is kept; only when something was reported | "nobody asks this way without a report" (while the job goes on: last part of this file) |
 | Not while a charge, or a raise of the hold, is unclear | "a charge whose answer is lost ..."; "a raise of the hold whose answer was lost: nobody asks yet" |
 | Never more than the hold | "only the read the second person saw, and never one that shows nothing or more than the hold" |
 | A confirmed charge is no confirmed "not charged" | "the database itself: never the same person twice, and one recorded charge for each payment" |
@@ -1186,7 +1188,7 @@ Why a cell waits, and what a mark means:
 
 **One person is enough in one case.** A read shows a charge, a newer read of the same request shows that hold gone, and nothing else ever said that it was charged: then one person's confirmation ends the payment. The newest record of the provider answers the older one, and no report or answer speaks against it. A charge that was shown under another request of the hold, a report, an answer or a dispute still asks for two people.
 
-Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees, when the provider's record names no fee that fits one of them (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports. The checks before an ordinary first charge get a change of their own, which blocks live keys (G-COM-005-24).
+Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees, when the provider's record names no fee that fits one of them (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports, and the hold is not charged until two people settled it (G-COM-005-24, last part of this file).
 
 **Open, each blocks live keys** (register G-COM-004-1, checklist Z-100): the approved words and the legal side of the charge for unfinished work; a message to the homeowner; how the company is paid for it; the support line that takes an objection. **Only the provider's sandbox can show:** that a charge below the hold frees the rest; the answer to a release of a charged hold; a refund of a charge that carried no Fixora fee; what a read shows for a cancelled hold.
 
@@ -1234,6 +1236,23 @@ Tier HIGH, test money only; recommended option under the part-owner's standing i
 | F-4 | The adapter reads the fee from the charge itself, and reads none when the balance transaction lists its fees and does not name exactly this one | The fee on the payment intent: a later try that failed may have changed it |
 
 **Tests:** `closed-charge.integration` "two tries that carried different fees" (seven), `kept-holds.integration` "tries for different amounts asked for the same fee ...", `calls.integration` "the platform fee of the charge is kept with the read ...", `answers.test`, `adapter.test`. **Open, blocks live keys:** the sandbox proof that the provider names the fee this way (G-COM-005-11).
+
+## News before the first charge (G-COM-005-24, 2026-12-29)
+
+Tier HIGH, test money only. Recommended option taken under the part-owner's standing instruction, looked at again before live keys.
+
+**What was wrong.** The card is held and the work goes on. Something says that this hold was charged already: a report that names only the hold, or a dispute. The first ordinary charge was asked for and sent all the same, because only a second try, and the charge of a kept hold, looked for such news. The provider would most likely refuse it, but Fixora relied on that. Nobody could check the report either, and the homeowner still read "Nothing has been charged".
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| N-1 | Every charge asks, at the button and again when the call is claimed, whether anything said that this hold was charged. The payment is locked first, as a report and a dispute lock it: the news is seen, or it comes after the send | Asking only at the button: the news can come in between |
+| N-2 | A charge that is stopped this way is closed as not sent and stays with a person | Sending it later by itself |
+| N-3 | The way out is the one of a kept hold, also while the job goes on: one person asks the provider, another confirms. Charged: recorded, with what was authorized as the measure (O-1 to O-4). Still on the card: the report is set aside, and the card can be charged. A charge that was already asked for stays owed, and an open item goes on saying so. Gone: the report is set aside and the payment ends, unless the job has ended: staff then decide | A way of its own, with other rules. Closing every item: nobody would be told that the charge is owed, and once the hold ran out nothing could end the payment |
+| N-4 | The homeowner reads that a person at Fixora is checking the payment, and that no charge is recorded. A new total is not offered to be held meanwhile; the command refuses it, and a raise that was already asked for is not sent | Saying nothing: "Nothing has been charged" may be untrue |
+
+A dispute is never set aside: when the provider does not show a charge, the payment waits. Until two people settled it the company's payout waits as well, because no charge is recorded.
+
+**Tests:** `kept-holds.integration`, "news that the hold was charged, while the job goes on"; in the browser `ho-013-payment-states.spec`.
 
 ## A second refund only after a check at the provider (2026-12-29, its own pull request)
 
@@ -1410,7 +1429,7 @@ Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; th
 
 - **G-COM-005-35:** what Fixora learns when a company's bank account changes later, and what then happens to its payouts.
 - **G-COM-005-36:** how many card setups and refused cards one person may have. To be counted, per person: card pages asked for, cards refused. The owner sets for each how many in which time, and what then happens (OD-SEC-002-01). Until then nothing is limited and no number is assumed.
-- **A small team.** With only one or two people who can do both, a company's payouts may find nobody who may send them. They then wait and are not lost: each stays in its state, and its page says to those people why they cannot send it, who can, and to tell the commerce lead if nobody can. The way out is to give one more person the right to send payouts, or to let the same one person do every company's setup. The rule has no switch. Refunds need no third person (PP-8): the one who asked the provider sends the money. If that one also read the provider's list since, the one who confirmed reads it once more, and then the other one may ask. With one person only, neither the confirmation nor the refund is possible, and the refund stays shown as owed. Which people these are is the owner's choice (OD-COM-002-06, OD-W6-08).
+- **A small team.** With only one or two people who can do both, a company's payouts may find nobody who may send them. They then wait and are not lost: each stays in its state, and its page says to those people why they cannot send it, who can, and to tell the commerce lead if nobody can. The way out is to give one more person the right to send payouts, or to let the same one person do every company's setup. The rule has no switch. **It can also stop the setup:** once everybody who may do both has sent this company a payout, nobody can start its setup, repair its account or ask for a new address (PP-9), until one more person gets the right to do it. **To send a payout again needs a third person:** not the one who released it, and not one who set the company up. Refunds need no third person (PP-8): the one who asked the provider sends the money. If that one also read the provider's list since, the one who confirmed reads it once more, and then the other one may ask. With one person only, neither the confirmation nor the refund is possible, and the refund stays shown as owed. Which people these are is the owner's choice (OD-COM-002-06, OD-W6-08).
 
 **Refunds that fail later, in the provider's sandbox.** What a run showed about a refund that fails after it was accepted is recorded in ADR-0021, at RF-14 and RF-15 and at Z-63 and Z-72. Nothing in this part depends on it.
 

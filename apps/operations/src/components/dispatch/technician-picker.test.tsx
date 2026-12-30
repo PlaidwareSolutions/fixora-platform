@@ -66,6 +66,24 @@ describe('the technicians to choose from', () => {
     );
   });
 
+  it('when the rules exclude everybody, says that it may be the reader and that somebody else can look', () => {
+    const count = (technicians: TechnicianChoice[]) =>
+      howMany({ technicians, next_after: null, limit_reached: false });
+    const barred = one({ eligible_now: 'NO', reason_codes: ['POLICY'] });
+    const own = 'This may be because of your own connection to the job. Ask another staff member.';
+    expect(count([barred, one({ eligible_now: 'NO', reason_codes: ['TRADE', 'POLICY'] })])).toBe(
+      `Listed: 2. Can take the job now: nobody. ${own}`,
+    );
+    for (const other of [
+      one(),
+      one({ eligible_now: 'UNKNOWN' }),
+      one({ eligible_now: 'NO', reason_codes: ['TRADE'] }),
+    ]) {
+      expect(count([barred, other])).not.toContain(own);
+    }
+    expect(count([])).not.toContain(own);
+  });
+
   it('says beside the chosen one what the list says against them', () => {
     expect(chosenNote(one())).toBe('');
     expect(chosenNote(one({ eligible_now: 'UNKNOWN' }))).toContain('not known right now');

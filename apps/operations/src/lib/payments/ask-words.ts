@@ -1,13 +1,13 @@
 import { COMMAND_LABEL } from './labels';
 import { amountText } from './money';
-import type { ProviderRequest } from './offer';
+import { type ProviderRequest, kindOf } from './offer';
 
 /**
  * What asking about a request that is still open does (FIX-OPSW-008; `ReconcilePayment`). A question
  * (`READ`) never sends anything (FIX-COM-005 box 2). What follows depends on what the provider answered:
  *
  * - `NOT_APPLIED`: SENT AGAIN under its own operation id, after the server's checks, by an action of its
- *   own (`SEND_AGAIN`). A first hold is not sent again: Fixora keeps no payment method;
+ *   own (`SEND_AGAIN`). A first or a new hold is not sent again: the customer asks once more;
  * - `UNKNOWN`: the provider is asked what became of it, and nothing is sent;
  * - `PENDING`, `CONFIRMED`, `DECLINED`: Fixora goes by the answer it has, and nobody is asked;
  * - `IN_PROGRESS`: the provider is being asked now, and nothing is sent.
@@ -31,6 +31,8 @@ function effectOf({ command, amount }: ProviderRequest): string {
       return `the customer’s card can be charged ${shown}`;
     case 'RefundPayment':
       return `the customer can get ${shown} back`;
+    case 'ReleaseReplacedHold':
+      return `the earlier hold of ${shown} on the card is freed. The newer hold stays, and nothing is charged`;
     case 'ReleaseAuthorization':
       return `the whole hold of ${shown} on the card is freed and nothing is charged`;
     default:
@@ -45,12 +47,12 @@ const REPEATED =
   'It is sent again only within 23 hours of the first try, because after 24 hours the provider may no longer recognise it. Later than that nothing is sent: the request is closed, and Fixora asks the provider what became of a charge or a refund.';
 /** Freeing a hold has no such limit: a second time changes nothing (G-COM-004-1). */
 const repeatedOf = ({ command }: ProviderRequest): string =>
-  command === 'ReleaseAuthorization' ? '' : ` ${REPEATED}`;
+  command === 'ReleaseAuthorization' || command === 'ReleaseReplacedHold' ? '' : ` ${REPEATED}`;
 const CONFIRMED_NEXT = 'If the provider settles it, a person confirms the answer next.';
 
 export function askInWords(intent: ProviderRequest, at: (instant: string) => string): AskWords {
   const request = `the request of ${at(intent.asked_at)}`;
-  const what = `${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}`;
+  const what = `${COMMAND_LABEL[kindOf(intent)]} ${amountText(intent.amount)}`;
   const question = `Ask the provider what happened: ${what}`;
   const only = (statement: string): AskWords => ({
     title: question,
@@ -59,6 +61,7 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
     action: 'READ',
   });
   const firstHold = intent.command === 'AuthorizePayment';
+  const newHold = intent.replaces_hold === true;
   switch (intent.provider_answer.status) {
     case 'NOT_ASKED':
       return {
@@ -68,16 +71,20 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
         action: 'SEND_AGAIN',
       };
     case 'NOT_APPLIED':
-      return firstHold
+      return newHold
         ? only(
-            `The provider did not take ${request}. It cannot be sent again, because Fixora keeps no card details. This records what the provider answered; the customer can then have to enter a card again.`,
+            `The provider did not take ${request}. It cannot be sent again. This records what the provider answered; the customer can then ask for a new hold once more, also with another card.`,
           )
-        : {
-            title: `Send again what the provider did not take: ${what}`,
-            statement: `The provider did not take ${request}. This sends the same request to the provider once more. If the provider takes it this time, ${effectOf(intent)}.${repeatedOf(intent)} ${CHECKED}`,
-            movesMoney: true,
-            action: 'SEND_AGAIN',
-          };
+        : firstHold
+          ? only(
+              `The provider did not take ${request}. It cannot be sent again, because Fixora keeps no card details. This records what the provider answered; the customer can then have to enter a card again.`,
+            )
+          : {
+              title: `Send again what the provider did not take: ${what}`,
+              statement: `The provider did not take ${request}. This sends the same request to the provider once more. If the provider takes it this time, ${effectOf(intent)}.${repeatedOf(intent)} ${CHECKED}`,
+              movesMoney: true,
+              action: 'SEND_AGAIN',
+            };
     case 'IN_PROGRESS':
       return only(
         `The provider is being asked now, about ${request}. Nothing is sent again. ${CONFIRMED_NEXT}`,

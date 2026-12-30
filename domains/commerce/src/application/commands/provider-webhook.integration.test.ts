@@ -32,11 +32,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  CommerceApplication,
-  CommerceOutbox,
-  CommerceOutboxEventInput,
-} from '../../contracts/application.js';
+import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -66,6 +62,7 @@ import {
   failingReads,
   pausedAfterAnswer,
   sweepLater,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -1205,9 +1202,9 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
   test('re-review MINOR-2: a raise declined, another intent raising the same scope and price, then a late decline webhook of the first: no item', async () => {
     const job = seedJob(world);
     const first = await declinedRaise(job);
-    // intent B raises the same approved scope version to the same price, and is confirmed
+    // intent B asks for the same approved price again: a new hold, because the raise was declined (ADR-0023 RH-11)
     const before = await app.queries.getPaymentAsStaff(first.paymentId);
-    fake.scripts.adjustAuthorization.script(answer('SUCCEEDED', 'pi_1', 15_000n));
+    fake.scripts.replaceAuthorization.script(answer('SUCCEEDED', 'pi_2', 15_000n));
     const second = await inTx((tx) =>
       app.commands.adjustAuthorization(tx, {
         actor: person(job.payerUserId),

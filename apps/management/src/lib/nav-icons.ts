@@ -5,6 +5,7 @@ export const NAV_ICON: Readonly<Record<string, string>> = Object.freeze({
   '/manage/policies': 'rules',
   '/manage/trades': 'tools',
   '/manage/pricing': 'wallet',
+  '/manage/config': 'message',
   '/manage/partners': 'link',
   '/manage/flags': 'flag',
   '/manage/ai': 'spark',

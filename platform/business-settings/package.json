@@ -1,0 +1,40 @@
+{
+  "name": "@fixora/platform-business-settings",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Business settings for the Fixora backend deployables (FIX-MGMT-008 Part 2, ADR-0024): values staff change that are neither a policy, a feature flag nor process configuration. Server-only. The settings are declared in this package (one: the support contact) with the check of their value; a value goes from draft through validation, approval by a second person and activation as an append-only version, each step one audit row; going back is a new version through the same steps. One cached read gives the public the contact in use and nothing else.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/platform-audit": "workspace:*",
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -121,12 +121,14 @@ import {
   createServiceTechnicianAdapter,
   createServiceTradeAdapter,
 } from '../composition/service-execution.js';
+import { watchProviderReads } from '../composition/provider-read-alert.js';
 import {
   createServiceExecutionVisitWork,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { composeBusinessSettingRoutes } from '../composition/business-settings.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
 import { composeIntelligenceRoutes } from '../composition/intelligence.js';
 import { composeIntelligenceApplication } from '@fixora/domain-intelligence/application';
@@ -1356,7 +1358,13 @@ export async function startIdentityApi(
             outbox,
             ...(options.commerce.providers === undefined
               ? {}
-              : { providers: options.commerce.providers }),
+              : {
+                  providers: watchProviderReads(options.commerce.providers, {
+                    database: faults,
+                    logger,
+                    telemetry: riskTelemetry,
+                  }),
+                }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               // on the decision pool, as the bootstrap's `fulfillmentForService` (P1): a hold and a
@@ -1431,6 +1439,13 @@ export async function startIdentityApi(
           database: faults,
           catalog: composeFlagCatalog(options.flagDefinitions ?? []),
           staffGrants: application.staffGrants,
+        }),
+        // FIX-MGMT-008 Part 2: the business settings, in the suite's environment
+        businessSettings: composeBusinessSettingRoutes({
+          database: faults,
+          staffGrants: application.staffGrants,
+          environment: options.environment ?? 'development',
+          contactTtlMs: 0,
         }),
         // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
         eventRedeliveries: {

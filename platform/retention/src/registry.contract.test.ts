@@ -521,6 +521,27 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-payee-status-reading',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_status_readings',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payee-status-item',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_status_items',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-unreadable-provider-event',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.unreadable_provider_events',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-refund-confirmation',
         'deferred',
         '@fixora/domain-commerce',
@@ -1553,6 +1574,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-not-taken-read',
         'commerce-not-taken-confirmation',
         'commerce-payout-outcome-review',
+        'commerce-payee-status-reading',
+        'commerce-payee-status-item',
+        'commerce-unreadable-provider-event',
         'commerce-refund-confirmation',
         'commerce-refund-take-back',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
@@ -1795,6 +1819,12 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     const tables = RETENTION_CLASSES.map((entry) => entry.table);
     expect(tables).not.toContain('platform.feature_flags');
     expect(tables).not.toContain('platform.feature_flag_rollouts');
+  });
+
+  test('business settings and their changes are not registered: they are the setting history (FIX-MGMT-008 Part 2, ADR-0024)', () => {
+    const tables = RETENTION_CLASSES.map((entry) => entry.table);
+    expect(tables).not.toContain('platform.business_settings');
+    expect(tables).not.toContain('platform.business_setting_changes');
   });
 
   test('audit and policy records are not registered: they never expire here (FD-14 F-3, OD-0010-2)', () => {

@@ -144,6 +144,11 @@ export function userActor(value: unknown, operation: string): UserActor {
   throw new TypeError(`${operation}: actor must be { type: 'user', userId } with a uuid`);
 }
 
+/** The people behind a staff command: the actor, and whoever proposed and approved it (G-FUL-002-2). */
+export function deciders(actor: UserActor, others: readonly string[] = []): readonly string[] {
+  return [actor.userId, ...others.map((id) => readId(id, 'alsoDecidedBy'))];
+}
+
 /** A registered system actor, by registry key: the only system actor a system-driven command accepts. */
 function systemActorOf(
   runtime: FulfillmentRuntime,

@@ -596,6 +596,11 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-not-taken-read',
         'commerce-not-taken-confirmation',
         'commerce-payout-outcome-review',
+        // G-COM-002-7: what the provider said about a company's account
+        'commerce-payee-status-reading',
+        'commerce-payee-status-item',
+        // G-COM-006-3: the provider's events nobody could read
+        'commerce-unreadable-provider-event',
         // G-COM-005-17: what two people settled about a refund
         'commerce-refund-confirmation',
         // G-COM-005-37: a refund that failed after it was recorded as paid

@@ -100,6 +100,7 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
 const ACTED: Partial<Record<PortMethod, keyof typeof references>> = {
   authorize: 'authorization',
   adjustAuthorization: 'authorization',
+  replaceAuthorization: 'replacement',
   capture: 'capture',
   refund: 'refund',
   getPaymentStatus: 'capture',
@@ -112,6 +113,7 @@ const references = {
   customer: 'cus_1',
   paymentMethod: 'pm_1',
   authorization: 'pi_1',
+  replacement: 'pi_2',
   capture: 'ch_1',
   refund: 're_1',
   payout: 'po_1',
@@ -236,6 +238,7 @@ describe('the suite finds what it is for', () => {
       [
         'authorize',
         'adjustAuthorization',
+        'replaceAuthorization',
         'releaseAuthorization',
         'capture',
         'refund',
@@ -298,6 +301,23 @@ describe('the suite finds what it is for', () => {
     expect(
       await failing(answers(paid, { ...paid, providerReference: 're_2', status: 'DECLINED' })),
     ).toContain('listRefunds: SEVERAL');
+  });
+
+  test('refunds in another order pass; the statuses of two refunds exchanged do not', async () => {
+    const amount = PORT_SUITE_AMOUNTS.refund;
+    const list = (first: string, second: string) =>
+      gatewayWith({
+        listRefunds: () =>
+          Promise.resolve({
+            complete: true,
+            refunds: [
+              { providerReference: 're_2', status: second, amount },
+              { providerReference: references.refund, status: first, amount },
+            ],
+          }),
+      });
+    expect(await failing(list('SUCCEEDED', 'PENDING'))).not.toContain('listRefunds: SEVERAL');
+    expect(await failing(list('PENDING', 'SUCCEEDED'))).toContain('listRefunds: SEVERAL');
   });
 
   test('a search that names one of two records, or a record of another call', async () => {

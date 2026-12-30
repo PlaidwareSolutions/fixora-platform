@@ -31,7 +31,7 @@ function sources(dir: string): string[] {
 function calledOperations(): Set<string> {
   const called = new Set<string>();
   for (const file of sources(SRC)) {
-    for (const match of readFileSync(file, 'utf8').matchAll(/call\('([A-Za-z]+)'/g)) {
+    for (const match of readFileSync(file, 'utf8').matchAll(/call\('([A-Za-z0-9]+)'/g)) {
       if (match[1] !== undefined) called.add(match[1]);
     }
   }

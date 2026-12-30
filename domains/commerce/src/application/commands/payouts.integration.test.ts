@@ -87,6 +87,7 @@ import {
   pausedAfterAnswer,
   sweepLater,
   seenUnpaid,
+  seedPayeeReference,
 } from './application.test-support.js';
 import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
@@ -208,14 +209,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       }),
     );
   const recordPayee = (seeded: Seeded) =>
-    inTx((tx) =>
-      payeeReferenceRepository.recordPayeeReference(tx, {
-        payeeOrganizationId: seeded.payeeOrganizationId,
-        provider: fake.providers.provider,
-        providerPayeeReference: `acct_${seeded.payeeOrganizationId.slice(0, 8)}`,
-        recordedAt: world.now,
-      }),
-    );
+    inTx((tx) => seedPayeeReference(tx, seeded, fake.providers.provider));
   /** This person had a hand in setting up the company's account at the provider (OD-COM-002-06). */
   const setUpBy = (seeded: Seeded, userId: string) =>
     inTx((tx) =>
@@ -660,7 +654,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             operation: 'createPayout',
             input: {
               operationId: followUp.operationId,
-              payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+              payeeReference: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
               amount: usd(8_700n),
             },
           },
@@ -755,7 +749,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           operation: 'createPayout',
           input: {
             operationId: followUp.operationId,
-            payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+            payeeReference: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
             amount: usd(1n),
           },
         },
@@ -1216,9 +1210,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await appRejection(askAddress(s, OTHER_STAFF))).toMatchObject(sentByYou);
         fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
         expect((await app.payoutCalls.advance(asked)).kind).toBe('APPLIED');
+        // the send itself may ask for the account's status (G-COM-002-7); the refusal asks for nothing
+        const statusAsked = fake.scripts.getPayeeStatus.callCount;
         expect(await appRejection(askAddress(s, OTHER_STAFF))).toMatchObject(sentByYou);
-        // nobody waited for the provider in vain, and nobody was kept
-        expect(fake.scripts.getPayeeStatus.callCount).toBe(0);
+        expect(fake.scripts.getPayeeStatus.callCount).toBe(statusAsked);
+        expect(fake.scripts.createOnboardingAddress.callCount).toBe(0);
+        // nobody was kept
         expect(await people(s)).toEqual([]);
         addressAnswers();
         expect((await askAddress(s, STAFF)).onboarding.url).toBe(NEXT);
@@ -1612,7 +1609,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           ? {
               named: {
                 request: operationId,
-                account: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+                account: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
               },
             }
           : {}),
@@ -3382,7 +3379,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               ? {
                   named: {
                     request: operationId,
-                    account: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+                    account: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
                   },
                 }
               : {}),
@@ -4633,7 +4630,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               operation: 'createPayout',
               input: {
                 operationId: followUp.operationId,
-                payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+                payeeReference: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
                 amount: usd(8_700n),
               },
             },
@@ -6074,7 +6071,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         ).toEqual([{ kind: 'UNMATCHED_PAYOUT', payout_id: null }]);
       });
 
-      const accountOf = (s: Seeded) => `acct_${s.payeeOrganizationId.slice(0, 8)}`;
+      const accountOf = (s: Seeded) => `acct_${s.payeeOrganizationId.slice(0, 12)}`;
       /** As `withoutRequest`, but the payout's own data names a request. */
       const naming = (
         request: string,
@@ -8868,7 +8865,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             amountMinor: outcome === 'CONFIRMED' ? 8_700n : null,
             named: {
               request: operationId,
-              account: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+              account: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
             },
             occurredAt: new Date(EVENT_TIME.getTime() + 60_000),
           });
@@ -9567,7 +9564,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             operation: 'createPayout',
             input: {
               operationId,
-              payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+              payeeReference: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
               amount: usd(8_700n),
             },
           },
