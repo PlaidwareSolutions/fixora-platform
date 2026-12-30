@@ -94,11 +94,23 @@ export type HoldRaise = (typeof HOLD_RAISES)[number];
 const isHoldRaise = (value: unknown): value is HoldRaise =>
   typeof value === 'string' && (HOLD_RAISES as readonly string[]).includes(value);
 
+/** Why a new hold takes the place of the one on the card (`hold_replacement`; G-HO-013-H5-1). */
+export const NEW_HOLD_REASONS = Object.freeze(['NEW_TOTAL', 'HOLD_RAN_OUT'] as const);
+export interface NewHoldView {
+  readonly reason: (typeof NEW_HOLD_REASONS)[number];
+  /** The earlier hold still stands, so the bank may show two for a short time: said before the person asks. */
+  readonly bothMayShow: boolean;
+}
+const isNewHoldReason = (value: unknown): value is NewHoldView['reason'] =>
+  typeof value === 'string' && (NEW_HOLD_REASONS as readonly string[]).includes(value);
+
 /** The server's word about the raise with the payment version it was read at: they go together. */
 export interface RaiseView {
   readonly standing: HoldRaise;
   readonly paymentId: string;
   readonly version: number;
+  /** Set when the card provider makes a new hold; absent: the hold on the card is raised. */
+  readonly newHold?: NewHoldView;
 }
 
 export type StatusAnswer =
@@ -131,12 +143,32 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
   // absent: an API older than this page, which records no such charge
   const beside = own(raw, 'charged_beside') ?? [];
   if (!Array.isArray(beside) || !(beside as unknown[]).every(isId)) return { kind: 'unreadable' };
+  const chargedBeside = Object.freeze([...(beside as string[])]);
+  // absent: an API older than this page, which only raises a hold
+  const rawNew = own(payment, 'hold_replacement') ?? null;
+  if (rawNew === null) {
+    return Object.freeze({
+      kind: 'payment',
+      id,
+      state,
+      raise: raise === null ? null : Object.freeze({ standing: raise, paymentId: id, version }),
+      chargedBeside,
+    });
+  }
+  if (!isRecord(rawNew)) return { kind: 'unreadable' };
+  const reason = own(rawNew, 'reason');
+  const standing = own(rawNew, 'standing');
+  const bothMayShow = own(rawNew, 'both_holds_may_show');
+  if (!isNewHoldReason(reason) || !isHoldRaise(standing) || typeof bothMayShow !== 'boolean') {
+    return { kind: 'unreadable' };
+  }
+  const newHold = Object.freeze({ reason, bothMayShow });
   return Object.freeze({
     kind: 'payment',
     id,
     state,
-    raise: raise === null ? null : Object.freeze({ standing: raise, paymentId: id, version }),
-    chargedBeside: Object.freeze([...(beside as string[])]),
+    raise: Object.freeze({ standing, paymentId: id, version, newHold }),
+    chargedBeside,
   });
 }
 
@@ -144,6 +176,8 @@ export interface HoldView {
   readonly sequence: number;
   readonly amount: Money;
   readonly at: string;
+  /** A new hold in place of the one before it, not a raise of it: the bank may show both for a short time. */
+  readonly isNewHold: boolean;
 }
 
 export interface RefundView {
@@ -162,7 +196,7 @@ export interface PaymentView {
   readonly release: HoldRelease | null;
   /** Sent back as `expected_version` by the authorization. */
   readonly version: number;
-  /** The holds the provider confirmed, oldest first (more than one: the hold was raised). */
+  /** The holds the provider confirmed, oldest first (more than one: the hold was raised, or a new one took its place). */
   readonly holds: readonly HoldView[];
   readonly capture: { readonly amount: Money; readonly at: string } | null;
   readonly refunds: readonly RefundView[];
@@ -205,7 +239,8 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     const amount = readAmount(own(item, 'amount'), currency);
     const at = own(item, 'authorized_at');
     if (!isVersion(sequence) || amount === undefined || !isInstant(at)) return bad;
-    holds.push(Object.freeze({ sequence, amount, at }));
+    const isNewHold = own(item, 'replaces_hold') === true;
+    holds.push(Object.freeze({ sequence, amount, at, isNewHold }));
   }
   holds.sort((a, b) => a.sequence - b.sequence);
 
@@ -318,6 +353,8 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
 
 /** The scope being authorized: the current version's words and, when the server holds one, its price. */
 export interface AuthorizedScopeView {
+  /** The approved scope version: a hold names it, so that nobody agrees to a price they did not see. */
+  readonly id: string;
   readonly text: string;
   readonly price: PriceView | null;
 }
@@ -337,7 +374,8 @@ export function parseAuthorizedScope(raw: unknown, workOrderId: string): ScopeAn
     return { kind: 'unreadable' };
   }
   const text = serverHeldText(own(current, 'work_description'), MAX_WORK_DESCRIPTION);
-  if (!isId(own(current, 'id')) || text === undefined) return { kind: 'unreadable' };
+  const id = own(current, 'id');
+  if (!isId(id) || text === undefined) return { kind: 'unreadable' };
   const rawPrice = own(current, 'price');
   let price: PriceView | null = null;
   if (rawPrice !== null) {
@@ -345,5 +383,5 @@ export function parseAuthorizedScope(raw: unknown, workOrderId: string): ScopeAn
     if (read === undefined) return { kind: 'unreadable' };
     price = read;
   }
-  return { kind: 'scope', view: Object.freeze({ text, price }) };
+  return { kind: 'scope', view: Object.freeze({ id, text, price }) };
 }

@@ -34,6 +34,19 @@ export type EarlierRequestInTheWay = Extract<
 /** The requests this check covers. A capture (FIX-COM-005) and a release have rules of their own. */
 export type GuardedOperation = Exclude<IntentProviderOperation, 'capture' | 'releaseAuthorization'>;
 
+const MORE_HELD: readonly IntentProviderOperation[] = [
+  'adjustAuthorization',
+  'replaceAuthorization',
+];
+/** A raise and a new hold in its place ask for the same money, so each stands in the other's way. */
+const SAME_KIND: Readonly<Record<GuardedOperation, readonly IntentProviderOperation[]>> =
+  Object.freeze({
+    authorize: ['authorize'],
+    adjustAuthorization: MORE_HELD,
+    replaceAuthorization: MORE_HELD,
+    refund: ['refund'],
+  });
+
 /**
  * Why this request is still in the way, or `undefined` when it is not:
  *
@@ -152,10 +165,11 @@ export async function earlierRequestInTheWay(
       : of.id === undefined
         ? []
         : [of.id];
+  const kinds = SAME_KIND[operation];
   for (const paymentId of paymentIds) {
     const refunds = operation === 'refund' ? await runtime.payments.listRefunds(tx, paymentId) : [];
     for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
-      if (intent.providerOperation !== operation || intent.operationId === except) continue;
+      if (!kinds.includes(intent.providerOperation) || intent.operationId === except) continue;
       const reason = await requestInTheWay(runtime, tx, intent);
       if (reason !== undefined) return reason;
       // G-COM-005-13: a refund that does not count any more (sent again, or withdrawn) and that a report
