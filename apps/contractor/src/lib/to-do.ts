@@ -1,5 +1,6 @@
 import type {
   ContractorAgreementResponse,
+  OwnPayeeSetupResponse,
   SupplyCredentialResponse,
   SupplyServiceZonesResponse,
   TechnicianResponse,
@@ -24,6 +25,7 @@ export interface ToDoFacts {
   /** The server has more technicians than the page that was read. */
   readonly moreTechnicians?: boolean | undefined;
   readonly zones?: SupplyServiceZonesResponse['zones'] | undefined;
+  readonly paymentSetup?: OwnPayeeSetupResponse['state'] | undefined;
 }
 
 export interface ToDo {
@@ -92,7 +94,7 @@ export function toDosOf(facts: ToDoFacts): readonly ToDo[] {
   const add = (key: string, href: string, icon: string, title: string, note: string): void => {
     list.push({ key, href, icon, title, note });
   };
-  const { agreement, credentials, technicians, zones } = facts;
+  const { agreement, credentials, paymentSetup, technicians, zones } = facts;
   if (agreement?.status === 'PENDING') {
     add(
       'agreement',
@@ -118,6 +120,16 @@ export function toDosOf(facts: ToDoFacts): readonly ToDo[] {
       'pin',
       'Choose your service areas',
       'You have not chosen any yet.',
+    );
+  }
+  // only where the company itself has something to do: Fixora does the other steps (FIX-CON-013)
+  if (paymentSetup === 'DETAILS_NEEDED') {
+    add(
+      'payment-setup',
+      ROUTES.payouts,
+      'wallet',
+      'Check your payment setup',
+      'Your company can be paid only when it is finished. (Placeholder)',
     );
   }
   if (technicians?.length === 0) {
