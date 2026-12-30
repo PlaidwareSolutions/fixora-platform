@@ -473,6 +473,32 @@ export async function recordProviderWebhook(
 }
 
 /**
+ * G-COM-005-15: a report names the request of an ended payment and another hold than its recorded answer, so it
+ * joins no call and nobody would be told. That hold may stand on the homeowner's card, so a person looks: closing
+ * this item lets a new card through. Reports share the open item. The caller holds the locks of both.
+ */
+async function tellOfHoldAfterTheEnd(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+  fact: PaymentProviderFact,
+  providerEventId: string,
+): Promise<string | null> {
+  if (fact.subject !== 'AUTHORIZATION' || fact.outcome === 'DECLINED') return null;
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent?.providerOperation !== 'authorize' || intent.resolution !== 'RECONCILIATION') {
+    return null;
+  }
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment?.state !== 'AUTH_FAILED') return null;
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  return (
+    (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
+    (await openUnlinkedItem(runtime, tx, intent, kind, { actor: RUN.actor, fact, providerEventId }))
+  );
+}
+
+/**
  * The request of a held report that names only the provider's refund: an earlier report joined the two,
  * or the call's own answer named that refund. The same two places `referencesOfCall` and the reads of
  * the reports look in, so the claim sees this report or comes before it.
@@ -523,7 +549,12 @@ async function record(
   const named = ask.kind === 'HELD' ? heldOperationIdOf(fact) : null;
   const about = named ?? (await requestOfHeldRefund(runtime, tx, provider, fact));
   if (about !== null) {
-    const held = await runtime.intents.loadIntent(tx, about);
+    const known = await runtime.intents.loadIntent(tx, about);
+    // the request before its payment, as everywhere: an item about an ended hold may be opened below
+    const held =
+      known?.providerOperation === 'authorize'
+        ? await runtime.intents.lockIntent(tx, about)
+        : known;
     if (held !== undefined) await runtime.payments.lockPayment(tx, held.paymentId);
   }
   // FIX-COM-002 Part 5 (G-COM-002-8): a payout fact joins the release's recorded call, not a
@@ -558,11 +589,11 @@ async function record(
   const source: FactSource = { kind: 'PROVIDER_EVENT', providerEventId: event.id, eventId };
   let outcome: Settled;
   if (ask.kind === 'HELD') {
-    // one that names a request has that request's payment locked already; the sweep looks at it
+    // one that names a request has that request and its payment locked already; the sweep looks at it
     const told =
       named === null
         ? await tellOfChargedHold(runtime, tx, fact, { id: event.id, provider })
-        : null;
+        : await tellOfHoldAfterTheEnd(runtime, tx, named, fact, event.id);
     outcome = settled('HELD', told ?? null);
   } else if (release !== undefined && payouts !== undefined) {
     outcome = await applyPayoutFact(payouts, tx, release, fact, {

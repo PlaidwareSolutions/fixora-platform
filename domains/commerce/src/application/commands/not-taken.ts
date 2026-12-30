@@ -57,7 +57,10 @@ import type { CommerceRuntime } from './runtime.js';
  */
 export type NotTakenStanding = 'ASK' | 'TOO_EARLY' | 'NO';
 
-type StandingRecords = Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>;
+type StandingRecords = Pick<
+  CommerceRuntime,
+  'payments' | 'providerEvents' | 'reconciliation' | 'intents'
+>;
 
 /**
  * Whether the number of this request for a first hold had already carried another request for a hold, and nothing
@@ -212,7 +215,7 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone'>,
+  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone' | 'shownHolds'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   // that a hold was told of is what the question was about: only what came since the read counts

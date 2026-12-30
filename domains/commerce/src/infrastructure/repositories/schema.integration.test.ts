@@ -139,6 +139,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_checks',
         // G-COM-002-16 (migration 0173)
         'not_taken_reads',
+        // G-COM-005-15: the holds that such a read showed
+        'not_taken_read_holds',
         'not_taken_confirmations',
         // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
         'payout_outcome_reviews',
@@ -483,6 +485,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews.confirmed_by_user_id',
         'refund_checks.read_by_user_id',
         'not_taken_reads.read_by_user_id',
+        'not_taken_read_holds.provider_reference',
         'not_taken_confirmations.read_by_user_id',
         'not_taken_confirmations.confirmed_by_user_id',
         'payout_outcome_reviews.paid_reference',
@@ -913,6 +916,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'started_at',
         'created_at',
       ],
+      not_taken_read_holds: ['read_id', 'provider_reference', 'created_at'],
       not_taken_confirmations: [
         'operation_id',
         'read_id',

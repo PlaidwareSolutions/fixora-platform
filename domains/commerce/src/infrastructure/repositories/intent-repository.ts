@@ -18,6 +18,7 @@ import {
   isRate,
   isRecord,
   isProvider,
+  isProviderReference,
   isUuid,
   isVersionNumber,
   optional,
@@ -529,6 +530,12 @@ export function createIntentRepository(): IntentRepository {
       );
       assertThat(typeof input.holdGone === 'boolean', operation, 'holdGone', 'true or false');
       assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
+      assertThat(
+        input.shownHolds.every(isProviderReference),
+        operation,
+        'shownHolds',
+        'opaque provider references',
+      );
       await write(
         tx,
         `INSERT INTO commerce.not_taken_reads
@@ -544,6 +551,27 @@ export function createIntentRepository(): IntentRepository {
           input.holdGone,
         ],
       );
+      if (input.shownHolds.length === 0) return;
+      await write(
+        tx,
+        `INSERT INTO commerce.not_taken_read_holds (read_id, provider_reference)
+         SELECT $1, reference FROM unnest($2::text[]) AS reference`,
+        [input.id, [...input.shownHolds]],
+      );
+    },
+
+    async listShownHolds(tx: Transaction, operationId) {
+      const operation = 'listShownHolds';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ readonly provider_reference: string } & QueryRow>(
+        `SELECT DISTINCT h.provider_reference
+           FROM commerce.not_taken_read_holds h
+           JOIN commerce.not_taken_reads r ON r.id = h.read_id
+          WHERE r.operation_id = $1 ORDER BY h.provider_reference`,
+        [operationId],
+      );
+      return Object.freeze(rows.map((row) => row.provider_reference));
     },
 
     async latestNotTakenCheck(tx: Transaction, operationId) {
@@ -558,11 +586,14 @@ export function createIntentRepository(): IntentRepository {
             readonly hold_gone: boolean;
             readonly started_at: Date;
             readonly read_by_user_id: string;
+            readonly shown_holds: string[];
           } & QueryRow
         >(
           // reads can overlap: one shows that nothing was taken only if it began after every read that
           // did not show it was kept
           `SELECT r.id, r.started_at, r.read_by_user_id, r.hold_gone,
+                  ARRAY(SELECT h.provider_reference FROM commerce.not_taken_read_holds h
+                         WHERE h.read_id = r.id ORDER BY h.provider_reference) AS shown_holds,
                   r.nothing_taken AND NOT EXISTS (
                     SELECT 1 FROM commerce.not_taken_reads o
                      WHERE o.operation_id = r.operation_id AND NOT o.nothing_taken
@@ -580,6 +611,7 @@ export function createIntentRepository(): IntentRepository {
             holdGone: row.hold_gone,
             startedAt: row.started_at,
             readByUserId: row.read_by_user_id,
+            shownHolds: Object.freeze(row.shown_holds),
           });
     },
 

@@ -342,6 +342,11 @@ export interface NotTakenCheck {
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
   readonly readByUserId: string;
+  /**
+   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15; migration `0187`).
+   * Empty for every other read.
+   */
+  readonly shownHolds: readonly string[];
 }
 
 export interface NewNotTakenCheck extends NotTakenCheck {
@@ -1609,6 +1614,8 @@ export interface IntentRepository {
   recordNotTakenCheck(tx: Transaction, input: NewNotTakenCheck): Promise<void>;
   /** The newest of them; an older one is never confirmed. */
   latestNotTakenCheck(tx: Transaction, operationId: string): Promise<NotTakenCheck | undefined>;
+  /** Every hold that any of them showed for this request: only such a list may ever have named it. */
+  listShownHolds(tx: Transaction, operationId: string): Promise<readonly string[]>;
   /**
    * The second person's confirmation, once for each request. The database refuses the person who read, and a
    * read that did not show that nothing was taken.

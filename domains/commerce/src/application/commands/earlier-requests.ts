@@ -15,6 +15,7 @@ import type {
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
+import { holdNewsAfterTheEnd } from './every-hold.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import { readRefundNews } from './refund-news.js';
@@ -50,11 +51,11 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture' | 'rel
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
  */
 export async function requestInTheWay(
-  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'intents'>,
+  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'intents' | 'payments'>,
   tx: Transaction,
   request: Pick<
     ProviderCallIntent,
-    'operationId' | 'providerOperation' | 'resolution' | 'notTakenAt' | 'updatedAt'
+    'operationId' | 'paymentId' | 'providerOperation' | 'resolution' | 'notTakenAt' | 'updatedAt'
   >,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
@@ -90,20 +91,13 @@ export async function requestInTheWay(
   ) {
     return undefined;
   }
-  // two people saw that every hold it can have made is gone (G-COM-005-15). A hold was told of before that read;
-  // what came since counts against it
-  if (
-    request.notTakenAt !== null &&
-    open.length === 0 &&
-    request.providerOperation === 'authorize'
-  ) {
-    const read = await runtime.intents.latestNotTakenCheck(tx, operationId);
-    if (
-      read?.holdGone === true &&
-      !(await runtime.providerEvents.hasReportOfCall(tx, operationId, read.startedAt))
-    ) {
-      return undefined;
-    }
+  // its payment ended because its hold, or every one that it can have made, was seen gone (G-COM-005-15). What the
+  // provider told of since stops a new card until a person has looked at it and closed the item about it
+  if (open.length === 0) {
+    const news = await holdNewsAfterTheEnd(runtime, tx, request, items);
+    // the item that the confirmation closed is no check of what came later
+    if (news === 'OPEN') return 'EARLIER_REQUEST_UNDECIDED';
+    if (news !== undefined && request.notTakenAt !== null) return undefined;
   }
   if (resolution === 'APPLIED') {
     if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;

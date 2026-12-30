@@ -594,6 +594,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-refund-check',
         // G-COM-002-16: a request that never arrived
         'commerce-not-taken-read',
+        'commerce-not-taken-read-hold',
         'commerce-not-taken-confirmation',
         'commerce-payout-outcome-review',
         // G-COM-002-7: what the provider said about a company's account

@@ -202,7 +202,7 @@ export async function isNumberOfOtherCharge(
  * that is gone says nothing about the other, and when the number carried a request of another kind.
  */
 async function doubtfulHoldReference(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation' | 'intents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<string | undefined> {
@@ -294,7 +294,7 @@ export async function stillTellsOfOtherRequest(
 
 /** The one hold of a payment that waits and that is read to see that it is gone: the wrong one, or one in doubt. */
 export const holdReadForGone = async (
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation' | 'intents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<string | undefined> =>
@@ -561,7 +561,7 @@ export async function holdReportedSince(
  * A dispute that names the hold says the same, because only a charge can be disputed (G-COM-005-27).
  */
 export async function isHoldReportedCharged(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'keptHolds'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'keptHolds' | 'intents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
@@ -581,9 +581,9 @@ export async function isHoldReportedCharged(
   );
 }
 
-/** Every hold that an answer to this request, or a report about it, names. */
+/** Every hold that an answer to this request, a report about it, or a list that staff asked for names. */
 export async function namedHolds(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
@@ -599,10 +599,13 @@ export async function namedHolds(
       providerReference: null,
     })),
   ];
-  return named.flatMap((n) => {
-    const reference = n?.providerReference ?? null;
-    return reference === null ? [] : [reference];
-  });
+  return [
+    ...named.flatMap((n) => {
+      const reference = n?.providerReference ?? null;
+      return reference === null ? [] : [reference];
+    }),
+    ...(await runtime.intents.listShownHolds(tx, intent.operationId)),
+  ];
 }
 
 /**

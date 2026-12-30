@@ -140,7 +140,11 @@ const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}
   } as ProviderCallIntent;
 };
 const arrived = (kind: Kind, holdGone = false) =>
-  isSaidToHaveArrived(runtime(), tx, payment, request(kind), { startedAt: READ_AT, holdGone });
+  isSaidToHaveArrived(runtime(), tx, payment, request(kind), {
+    startedAt: READ_AT,
+    holdGone,
+    shownHolds: [],
+  });
 
 const KINDS = ['authorize', 'adjustAuthorization', 'capture', 'refund'] as const;
 const CONFLICT = { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'RESOLVED' };
