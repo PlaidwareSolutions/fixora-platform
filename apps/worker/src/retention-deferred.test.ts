@@ -1,6 +1,11 @@
 import type * as Retention from '@fixora/platform-retention';
 import { describe, expect, test, vi } from 'vitest';
 
+// imported here, not in the test: loading the whole worker is slow on a busy machine and is no part of what the
+// test measures. The mock below is hoisted above these imports, so they read the changed registry
+import { DEFAULT_WORKER_RETENTION } from './bootstrap.js';
+import { assertWorkerRetention } from './retention.js';
+
 /**
  * The requirement's Ops Fallback (FIX-DATA-007): stopping expiry for a class is a reviewed registry
  * change marking it deferred with a reason. This file makes exactly that change to
@@ -36,9 +41,7 @@ vi.mock('@fixora/platform-retention', async (importOriginal) => {
 });
 
 describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fallback)', () => {
-  test('the start-up check passes and only the classes still active are bound', async () => {
-    const { assertWorkerRetention } = await import('./retention.js');
-    const { DEFAULT_WORKER_RETENTION } = await import('./bootstrap.js');
+  test('the start-up check passes and only the classes still active are bound', () => {
     expect(() => {
       assertWorkerRetention(DEFAULT_WORKER_RETENTION, 12);
     }).not.toThrow();
@@ -56,6 +59,5 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
       'supply-aggregate-operation',
       'webhook-receipt-marker', // G-COM-006-2
     ]);
-    // the first import of ./retention.js is cold and can pass vitest's 5 s default under load
-  }, 30_000);
+  });
 });
