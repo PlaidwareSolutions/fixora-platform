@@ -972,13 +972,11 @@ describe('a second refund of a payment', () => {
       // a report that it failed, and then a look that shows it as failed: each is the last word until a newer look
       await setBack(paymentId);
       await reportByHand(one, 'DECLINED');
-      await closeItems(paymentId, OTHER_STAFF);
       expect(await refusal(paymentId, STAFF)).toEqual(NOT_CHECKED);
-      await look(OTHER_STAFF, one);
       await look(OTHER_STAFF, { ...one, status: 'DECLINED' });
-      await closeItems(paymentId, OTHER_STAFF);
       expect(await refusal(paymentId, STAFF)).toEqual(NOT_CHECKED);
       await look(OTHER_STAFF, one);
+      await closeItems(paymentId, OTHER_STAFF);
       await expect(askRefund(paymentId, STAFF)).resolves.toBeDefined();
     });
 
@@ -1364,6 +1362,8 @@ describe('a second refund of a payment', () => {
           },
         },
       ]);
+    });
+  });
 
   describe('G-COM-005-39: what came first is counted, whatever the clock says', () => {
     const setBack = (of: Asked) => inTx((tx) => clockWasAhead(tx, of.paymentId));
