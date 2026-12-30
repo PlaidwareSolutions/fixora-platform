@@ -133,7 +133,7 @@ Recorded by the FIX-ID-009 plan (`docs/implementation/FIX-ID-009-plan.md`, decis
 
 ## Note, 2026-12-29 (FIX-MGMT-008 Part 2: the business setting permissions, proposed)
 
-Recommended option taken under the part-owner's standing instruction; no owner was asked it separately. Three permissions with no resource type, held by `platform_admin` only and by no other role: `business-setting.read` (see the settings and their history), `business-setting.draft` (draft and validate a change) and `business-setting.decide` (approve, activate, decline). Approval is by a person who did not draft the change, and approval and activation need a recent sign-in (ADR-0024, BS-4). The public read of the support contact is `anonymous` and needs no permission.
+Recommended option taken under the part-owner's standing instruction; no owner was asked it separately. Three permissions with no resource type, held by `platform_admin` only and by no other role: `business-setting.read` (see each setting: the value in use, the one before it and the open change), `business-setting.draft` (draft and validate a change) and `business-setting.decide` (approve, activate, decline). Approval is by a person who did not draft the change, and approval and activation need a recent sign-in (ADR-0024, BS-4). The public read of the support contact is `anonymous` and needs no permission. Corrected the same day: this note first said that the read permission shows the history. It does not; older versions, the reasons and who took each step are in the stored versions and the audit rows, which no route of this package shows.
 
 ## Consequences
 

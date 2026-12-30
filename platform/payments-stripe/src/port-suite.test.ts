@@ -15,7 +15,8 @@ import { type Reply, error, object, ok, recorder } from './recorder.test-support
  * The Stripe adapter against the shared port suite, the one the scripted fake passes in
  * `platform/payments/src/port-suite.test.ts` (FIX-COM-006 box 4). No network: each outcome is an
  * answer of `fixtures/*.json`, written from Stripe's published shapes and replayed through the real
- * SDK client. **It is not a run against Stripe's test mode**, which box 4 also asks for.
+ * SDK client. **It is not a run against Stripe's test mode**, which box 4 asks for: that is
+ * `test-support/test-mode-run.ts`, and the cases it could not reach are in `unproven-cases.json`.
  */
 const ACCOUNT = 'acct_Fx0000000001';
 const PI = 'payment_intent_requires_capture';
