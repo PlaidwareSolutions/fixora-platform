@@ -1701,7 +1701,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           expect(await retry(OTHER_STAFF)).toBe('EARLIER_REFUND_NOT_CHECKED');
         });
 
-        test('of an ended job: the homeowner and the company see what the bank gave back, and staff what the item is about', async () => {
+        test('of an ended job: the homeowner sees what the bank gave back, the company only that it was charged, and staff what the item is about', async () => {
           const of = await ended();
           await chargeReported(of);
           const scope = world.scopes.get(of.job.workOrderId);
@@ -1720,12 +1720,12 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           const row = {
             work_order_id: of.job.workOrderId,
             outcome: 'CHARGED',
-            amount: wire(of.job.price),
+            decided_at: expect.any(String) as string,
           };
           const none = { undecided: false, amount: wire(usd(0n)) };
-          expect(await seen()).toMatchObject({
+          expect(await seen()).toEqual({
             homeowner: none,
-            company: [{ ...row, given_back: null }],
+            company: [row],
           });
           await refund(of, usd(300n), 'PAID');
           const tell = disputeOf(of, usd(of.job.price.amountMinor + 1n));
@@ -1735,20 +1735,17 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
             'PROVIDER_FACT_REFUSED',
           ]);
           await closeAll(of);
-          expect(await seen()).toMatchObject({
+          expect(await seen()).toEqual({
             homeowner: { undecided: true, amount: wire(usd(0n)) },
-            company: [{ ...row, given_back: wire(usd(300n)) }],
+            company: [row],
           });
           await check(of, [[tell.reference, 'LOST', usd(700n)]]);
-          expect(await seen()).toMatchObject({
+          expect(await seen()).toEqual({
             homeowner: { undecided: false, amount: wire(usd(700n)) },
-            company: [{ ...row, given_back: wire(usd(1_000n)) }],
+            company: [row],
           });
-          // the bank gave back more than was charged: the company never reads more than its amount
           await check(of, [[tell.reference, 'LOST', usd(of.job.price.amountMinor + 500n)]]);
-          expect((await seen()).company).toMatchObject([
-            { ...row, given_back: wire(of.job.price) },
-          ]);
+          expect((await seen()).company).toEqual([row]);
         });
 
         test('a check that does not say how each dispute ended settles nothing', async () => {
