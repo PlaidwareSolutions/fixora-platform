@@ -148,6 +148,7 @@ import {
   engagementUnsubscribeSection,
 } from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
+import { watchProviderReads } from './composition/provider-read-alert.js';
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
@@ -692,7 +693,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // FIX-HO-013 Part 2 (P2-1): the public browser key the card-entry answer carries
       ...(payments === undefined
         ? {}
-        : { providers: payments.providers, entryClientKey: payments.publishableKey }),
+        : {
+            // G-COM-002-5: a failed read is counted, and a refused key shows on the failed jobs list
+            providers: watchProviderReads(payments.providers, { database, logger, telemetry }),
+            entryClientKey: payments.publishableKey,
+          }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads

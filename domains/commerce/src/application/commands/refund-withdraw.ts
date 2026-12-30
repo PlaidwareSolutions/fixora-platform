@@ -8,6 +8,7 @@ import {
   withdrawUnsentRefund,
 } from '../../domain/state-machines/payment-operations.js';
 import { closeItem } from './advance.js';
+import { closeRefundItem } from './refund-owed-again.js';
 import { type PaymentCommandData, type PaymentCommandInput, respond } from './payment-commands.js';
 import { reasonText } from './reason-text.js';
 import { intentOfRefund } from './refund-attempts.js';
@@ -87,14 +88,24 @@ export async function withdrawUnsentRefundCommand(
       },
       withdrawnAt: runtime.clock(),
     });
-    const item =
-      intent.reconciliationItemId === null
-        ? undefined
-        : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
-    const closed = item?.status === 'OPEN' ? item.id : null;
-    if (closed !== null) await closeItem(runtime, tx, closed, actor.userId);
-    const saved = await runtime.payments.savePayment(tx, change);
-    await runtime.payments.failRefund(tx, paymentId, saved.version, failure);
+    // an earlier refund whose place it had taken is owed again, and a person is told of it
+    const { closed, openedItemIds } = await closeRefundItem(
+      runtime,
+      tx,
+      intent,
+      { type: 'user', id: actor.userId },
+      async () => {
+        const item =
+          intent.reconciliationItemId === null
+            ? undefined
+            : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
+        const itemId = item?.status === 'OPEN' ? item.id : null;
+        if (itemId !== null) await closeItem(runtime, tx, itemId, actor.userId);
+        const saved = await runtime.payments.savePayment(tx, change);
+        await runtime.payments.failRefund(tx, paymentId, saved.version, failure);
+        return itemId;
+      },
+    );
     await auditPayment(runtime, tx, {
       actor,
       action: 'payment.refund.withdraw',
@@ -105,6 +116,9 @@ export async function withdrawUnsentRefundCommand(
         operation_id: operationId,
         refund_id: refundId,
         closed_reconciliation_item_id: closed,
+        ...(openedItemIds.length === 0
+          ? {}
+          : { opened_reconciliation_item_ids: openedItemIds.join(',') }),
       },
     });
     return respond(runtime, tx, 'changed', paymentId, undefined, { refund_id: refundId });

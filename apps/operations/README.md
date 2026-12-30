@@ -295,7 +295,8 @@ audited list (FIX-OPSW-011 D-12).
 ## The payment and payout workbenches (FIX-OPSW-008)
 
 `/ops/payments` lists Commerce's open reconciliation items (`listReconciliationItems`: at most 50, oldest
-first; the screen says when more exist) and the `PAYMENT` queue's cases (needs `ops-queue.read`; the page
+first; the screen says when more exist; of reports nobody could read it shows some, says of how many, and reads
+all of them with `listUnreadableProviderEvents`) and the `PAYMENT` queue's cases (needs `ops-queue.read`; the page
 says so without it), and opens a payment or a payout by identifier. `/ops/payments/{paymentId}` reads one
 payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to the provider, items and
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
@@ -533,7 +534,7 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
 `ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
-`confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
+`confirm_refund_paid`, `confirm_refund_failed`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
 `free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
 `check_reported_charge`, `confirm_report_false`, `confirm_not_taken`,
 `look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's

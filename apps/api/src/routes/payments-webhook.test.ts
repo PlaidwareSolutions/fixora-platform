@@ -26,7 +26,10 @@ const identity = {
 } as const;
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
 const verifier = createTestWebhookVerifier({ secret: 'payments-route-secret' });
-const recorder = { record: () => Promise.resolve('RECORDED' as const) };
+const recorder = {
+  record: () => Promise.resolve('RECORDED' as const),
+  recordUnreadable: () => Promise.resolve('TOLD'),
+};
 const payeeChanged = () => Promise.resolve();
 const joinDatabase = {
   transaction: () => Promise.reject(new Error('not reached')),
@@ -55,6 +58,14 @@ describe('paymentWebhookRoutes', () => {
   test('a composition without a verifier or a recorder, or with a bad provider label, is refused', () => {
     for (const composition of [
       { provider: 'acme', verifier, recorder: undefined, database: joinDatabase, payeeChanged },
+      // a recorder that could not tell a person of an unreadable event (G-COM-006-3)
+      {
+        provider: 'acme',
+        verifier,
+        recorder: { record: recorder.record },
+        database: joinDatabase,
+        payeeChanged,
+      },
       { provider: 'acme', verifier, recorder: {}, database: joinDatabase, payeeChanged },
       { provider: 'acme', verifier: {}, recorder, database: joinDatabase, payeeChanged },
       { provider: 'acme', verifier, recorder, payeeChanged },

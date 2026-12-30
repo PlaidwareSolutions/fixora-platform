@@ -209,6 +209,7 @@ describe('a charge that only a report tells of', () => {
           reconciliation_item_id: null,
           not_taken: null,
           not_taken_at: null,
+          refund_shown: null,
           refund_id: null,
           provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: false },
           provider_read: { id: 'read', found: 'DECLINED', read_at: '2026-12-22T11:00:00.000Z' },

@@ -1,10 +1,17 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
-import type { ReactNode } from 'react';
+import {
+  StateView,
+  focusIsOwed,
+  useAnnounced,
+  useFocusIsOwed,
+  useGiven,
+} from '@fixora/staff-shell';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { readableCode, whenText } from '../lib/words';
 import { useShell } from '../lib/shell-context';
+import { nothingFocused } from '../lib/use-confirm-focus';
 
 /** The blocks the Operations screens are composed of. Presentation only: no block reads or decides. */
 
@@ -17,12 +24,81 @@ export function Loading({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** What the last command did, in a new object each time, so the same words twice are two answers. */
+export interface DoneMessage {
+  readonly text: string;
+}
+
 /** What the last command did, announced. */
-export function Done({ children }: { readonly children: string }) {
+export function Done({ message }: { readonly message: DoneMessage }) {
+  const { text } = message;
+  const words = useAnnounced(message);
   return (
     <p role="status" className="done" data-testid="done">
-      {children}
+      <span style={words}>{text}</span>
     </p>
+  );
+}
+
+const inField = (): boolean => document.activeElement?.matches('input, select, textarea') === true;
+
+/**
+ * `Done` on the page of one record. The command may have taken its own panel away (a closed case has
+ * none), and a person who works by keyboard would be left at the top of the document. So once the
+ * record is read again and nothing has the focus, the message takes it. A panel that is still there
+ * takes it back, on its button or on its heading (`useConfirmFocus`), and nobody is moved. A panel may
+ * wait longer than the record does, for a read of its own; the message waits until that is over.
+ *
+ * It is said once: by the focus when it takes it, else by the status, whose words are kept from a
+ * screen reader until that is known. A person who looks at the page sees them at once.
+ */
+export function DoneHere({
+  message,
+  settled,
+  far = false,
+}: {
+  readonly message: DoneMessage;
+  /** The record was read again after the command. */
+  readonly settled: boolean;
+  /** The message takes the focus from the button too, and from nobody who fills in a field. */
+  readonly far?: boolean;
+}) {
+  const { text } = message;
+  const box = useRef<HTMLDivElement>(null);
+  const words = useId();
+  const [said, setSaid] = useState<
+    { readonly answer: DoneMessage; readonly by: 'focus' | 'status' } | undefined
+  >(undefined);
+  const by = said?.answer === message ? said.by : undefined;
+  const given = useGiven(by === 'status' ? message : undefined);
+  const owed = useFocusIsOwed();
+  useEffect(() => {
+    if (!settled || by !== undefined || (owed && !far)) return;
+    let live = true;
+    queueMicrotask(() => {
+      // owed since the page was drawn: this runs again when it no longer is
+      if (!live || (!far && focusIsOwed())) return;
+      setSaid({ answer: message, by: (far ? !inField() : nothingFocused()) ? 'focus' : 'status' });
+    });
+    return () => {
+      live = false;
+    };
+  }, [message, settled, by, far, owed]);
+  useEffect(() => {
+    if (by === 'focus') box.current?.focus();
+  }, [message, by]);
+  return (
+    <div
+      ref={box}
+      tabIndex={-1}
+      {...(by === 'focus' ? { role: 'group', 'aria-labelledby': words } : {})}
+    >
+      <p role={by === 'focus' ? undefined : 'status'} className="done" data-testid="done">
+        <span id={words} aria-hidden={by === 'focus' || given ? undefined : true}>
+          {text}
+        </span>
+      </p>
+    </div>
   );
 }
 

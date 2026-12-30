@@ -1,6 +1,7 @@
 import type { AppEnvironment } from '@fixora/platform-config';
 
 import type { StripePayeeOnboarding } from './adapter.js';
+import { UNPROVEN_PAYMENT_CASES, type UnprovenCase } from './unproven-cases.js';
 
 /**
  * What each environment may do with the payment provider (ADR-0021 SC-10, amendment of 2026-12-29;
@@ -42,10 +43,15 @@ export const PRODUCTION_HOLD_RAISES: PaymentEnvironment['holdRaises'] = 'withhel
 
 const APPROVAL_RECORD = /^docs\/01-business\/founder-decisions\/[a-z0-9][a-z0-9-]*\.md$/;
 
-/** Whether an approval lets Production select a provider: it must name a decision record. */
+/**
+ * Whether an approval lets Production select a provider: it must name a decision record, and no case of
+ * the port suite may still be unproven, whatever the record says.
+ */
 export function productionProvider(
   approval: ProductionPaymentApproval | null,
+  unproven: readonly UnprovenCase[] = UNPROVEN_PAYMENT_CASES,
 ): PaymentEnvironment['provider'] {
+  if (unproven.length > 0) return 'refused';
   return approval !== null && APPROVAL_RECORD.test(approval.record) ? 'allowed' : 'refused';
 }
 

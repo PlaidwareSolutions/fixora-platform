@@ -9,6 +9,7 @@ import {
 } from '@fixora/platform-config';
 
 import { PAYMENT_ENVIRONMENTS } from './environments.js';
+import { UNPROVEN_PAYMENT_CASES, type UnprovenCase } from './unproven-cases.js';
 
 const OWNER = 'FIX-COM-006';
 const SECTION = 'payments';
@@ -70,9 +71,28 @@ export type PaymentsConfig = SectionValues<typeof paymentsSection.fields>;
  * a live key for good; OD-W6-09 extends the refusal to every environment until Wave 11, the vendor
  * confirmations (P2-O4) and counsel allow live money. Allowing Production is a reviewed code change
  * to this list, never configuration. It is a second lock beside `PAYMENT_ENVIRONMENTS`, whose row must
- * take live keys too.
+ * take live keys too, and it opens nothing while a case of the port suite is unproven
+ * (`liveKeyRefusal`).
  */
 export const LIVE_KEY_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze([]);
+
+/**
+ * Why a live key is refused in this environment, or `null` when it may be loaded: only where the list
+ * above names the environment and `unproven-cases.json` is empty.
+ */
+export function liveKeyRefusal(
+  appEnv: AppEnvironment,
+  environments: readonly AppEnvironment[] = LIVE_KEY_ENVIRONMENTS,
+  unproven: readonly UnprovenCase[] = UNPROVEN_PAYMENT_CASES,
+): string | null {
+  const reasons = [
+    ...(environments.includes(appEnv) ? [] : ['test money only: OD-W6-09, ADR-0021 SC-10']),
+    ...(unproven.length === 0
+      ? []
+      : [`${String(unproven.length)} payment cases are unproven: unproven-cases.json`]),
+  ];
+  return reasons.length === 0 ? null : reasons.join('; ');
+}
 
 /** The key shapes Stripe issues; the mode is the second segment. */
 const SERVER_KEY = /^(sk|rk)_(test|live)_[A-Za-z0-9]{8,247}$/;
@@ -109,7 +129,7 @@ function modeOf(pattern: RegExp, value: string): StripeKeyMode | 'malformed' {
 /**
  * Checks one key's shape and mode. A key of the wrong shape (for example a secret key pasted where
  * the publishable key goes, which the API would hand to a browser) is refused; a live key is refused
- * outside `LIVE_KEY_ENVIRONMENTS`, and a key of the kind the environment does not take is refused, so
+ * while `liveKeyRefusal` has a reason, and a key of the kind the environment does not take is refused, so
  * Production refuses a test key. Findings name the key, never its value or any part of it.
  */
 function checkKey(
@@ -121,15 +141,12 @@ function checkKey(
   appEnv: AppEnvironment,
 ): StripeKeyMode | 'malformed' {
   const mode = modeOf(pattern, value);
+  const refusal = mode === 'live' ? liveKeyRefusal(appEnv) : null;
   if (mode === 'malformed') {
     findings.push(finding('CONFIG_INVALID', key, `must be ${expected}`));
-  } else if (mode === 'live' && !LIVE_KEY_ENVIRONMENTS.includes(appEnv)) {
+  } else if (refusal !== null) {
     findings.push(
-      finding(
-        'CONFIG_INVALID',
-        key,
-        `is a live-mode key, refused in ${appEnv} (test money only: OD-W6-09, ADR-0021 SC-10)`,
-      ),
+      finding('CONFIG_INVALID', key, `is a live-mode key, refused in ${appEnv} (${refusal})`),
     );
   } else if (mode !== PAYMENT_ENVIRONMENTS[appEnv].keys) {
     findings.push(
@@ -150,7 +167,7 @@ function requireAllowed(findings: ConfigFinding[], appEnv: AppEnvironment): void
     finding(
       'CONFIG_INVALID',
       'PAYMENT_PROVIDER',
-      `must stay unselected in ${appEnv} until a reviewed change names the record that approves a provider there (ADR-0021 SC-10)`,
+      `must stay unselected in ${appEnv} until a reviewed change names the record that approves a provider there and no payment case is unproven (ADR-0021 SC-10)`,
     ),
   );
 }
@@ -204,7 +221,8 @@ export function paymentWorkerSettingsFrom(
 /**
  * The API's selection (P2-D9, P2-D10): with `stripe`, an environment that may select a provider, the server key, the webhook signing secret and
  * the publishable key are required together; each is checked for its shape, a live key is refused
- * outside `LIVE_KEY_ENVIRONMENTS`, and the publishable key's mode must match the server key's.
+ * outside `LIVE_KEY_ENVIRONMENTS`, and everywhere while `unproven-cases.json` lists a case
+ * (`liveKeyRefusal`), and the publishable key's mode must match the server key's.
  */
 export function paymentApiSettingsFrom(
   config: PaymentsConfig,

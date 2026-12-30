@@ -1137,6 +1137,268 @@ describe('the Production smoke on a made-up, filled manifest (FIX-DEP-008 AC-3, 
   });
 });
 
+describe('a Staging rolled back on purpose: --rolled-back --sha <the older commit> (FIX-DEP-008 D-8)', () => {
+  const ARGS = ['--environment', 'staging', '--sha', SHA];
+  const BACK = [...ARGS, '--rolled-back'];
+  const entry = (service, status, commit = SHA, generation = 1) => ({
+    id: deploymentId(service, generation),
+    status,
+    meta: { commitHash: commit },
+  });
+  const gitWith =
+    ({
+      migrations = [],
+      changed = [],
+      ledger = ['0005_x.sql'],
+      fails = () => false,
+      seen = [],
+    } = {}) =>
+    (args) => {
+      seen.push(args);
+      if (fails(args)) return { status: 1, stdout: '' };
+      // the newer commit is no ancestor of the one Staging was put back to
+      if (args[0] === 'merge-base') return { status: args[2] === NEWER ? 1 : 0, stdout: '' };
+      if (args[0] === 'ls-tree') {
+        return {
+          status: 0,
+          stdout: ledger.map((name) => `platform/database/migrations/${name}\n`).join(''),
+        };
+      }
+      if (args[0] !== 'diff') return { status: 0, stdout: '' };
+      const files = args.at(-1) === 'platform/database/migrations' ? migrations : changed;
+      return { status: 0, stdout: files.map((name) => `${name}\0`).join('') };
+    };
+  /** `main` is at NEWER, which Staging deployed; every service was then put back to SHA. */
+  const back = ({ lists = {}, ...overrides } = {}) =>
+    world({
+      statuses: { [SHA]: combined(), [NEWER]: combined() },
+      compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }] } },
+      git: gitWith(),
+      deployments: Object.fromEntries(
+        SERVICES.map((service) => [
+          service,
+          lists[service] ?? [
+            entry(service, 'SUCCESS', SHA, 3),
+            entry(service, 'REMOVED', NEWER, 2),
+            entry(service, 'REMOVED'),
+          ],
+        ]),
+      ),
+      httpAnswers: Object.fromEntries(
+        SERVICES.map((service) => [`req-${service}`, deploymentId(service, 3)]),
+      ),
+      ...overrides,
+    });
+
+  test('it passes for the commit that serves again, and says in the summary what it judged', async () => {
+    const w = back();
+    assert.equal(await w.run(BACK), 0, w.text());
+    assert.match(w.text(), new RegExp(`rolled back on purpose from ${NEWER} to ${SHA}`));
+    assert.equal(linesOf(w, 'PASS', 1).length, SERVICES.length);
+    assert.equal(linesOf(w, 'PASS', 10).length, SERVICES.length);
+    assert.match(w.lines.at(-1), /environment=staging .*result=PASS .* rolled_back=true at=/);
+    assertReadOnlyRailway(w);
+  });
+
+  test('also when Railway starts the old deployment again instead of making a new one', async () => {
+    const w = back({
+      lists: Object.fromEntries(
+        SERVICES.map((service) => [
+          service,
+          [entry(service, 'REMOVED', NEWER, 2), entry(service, 'SUCCESS')],
+        ]),
+      ),
+      httpAnswers: {},
+    });
+    assert.equal(await w.run(BACK), 0, w.text());
+  });
+
+  test('without the option the same Staging stays superseded: never a pass', async () => {
+    const w = back();
+    assert.equal(await w.run(ARGS), 2, w.text());
+    assert.equal(linesOf(w, 'REFUSED', 1).length, SERVICES.length);
+    assert.match(w.text(), /superseded by the deployment of the newer main commit/);
+    assert.doesNotMatch(w.lines.at(-1), /rolled_back/);
+  });
+
+  test('the newest commit is no pass while Staging is rolled back', async () => {
+    const w = back({
+      sha: NEWER,
+      compare: { [NEWER]: { status: 'identical', commits: [] } },
+      checkRuns: { [NEWER]: { conclusion: 'success', status: 'completed' } },
+      deployLogs: Object.fromEntries(
+        SERVICES.map((service) => [
+          deploymentId(service, 2),
+          START_LINES[service] === undefined ? '' : deployLog(service, { version: NEWER }),
+        ]),
+      ),
+      statuses: {
+        [NEWER]: combined(
+          Object.fromEntries(
+            SERVICES.map((service) => [service, status(service, { id: deploymentId(service, 2) })]),
+          ),
+        ),
+      },
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(4\) fixora-api: .*answered by the newer deployment/);
+  });
+
+  for (const [what, argv] of [
+    ['without a commit', ['--environment', 'staging', '--rolled-back']],
+    ['for Development', ['--environment', 'development', '--sha', SHA, '--rolled-back']],
+    ['for Production', ['--environment', 'production', '--sha', SHA, '--rolled-back']],
+  ]) {
+    test(`it is refused ${what}, before any call`, async () => {
+      const w = back();
+      assert.equal(await w.run(argv), 2);
+      assert.match(w.text(), /--rolled-back is for Staging only and needs --sha/);
+      assert.equal(w.calls.gh.length + w.calls.railway.length, 0);
+    });
+  }
+
+  test('it is refused when no newer commit was deployed: that is not a rollback', async () => {
+    for (const statuses of [{ [SHA]: combined() }, { [SHA]: combined(), [NEWER]: allSkipped() }]) {
+      const w = back({ statuses });
+      assert.equal(await w.run(BACK), 2, w.text());
+      assert.match(w.text(), /no newer main commit was deployed/);
+    }
+  });
+
+  test('it is refused when a migration lies between: never go back over one', async () => {
+    const seen = [];
+    const w = back({
+      git: gitWith({ migrations: ['platform/database/migrations/0006_new.sql'], seen }),
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /a migration \(.*0006_new\.sql\) lies between .*roll forward/);
+    assert.ok(
+      seen.some((args) => args[0] === 'diff' && args.includes(SHA) && args.includes(NEWER)),
+    );
+    assert.equal(w.calls.fetch.length, 0);
+  });
+
+  test('a release that failed counts too: its migration may have run before it did', async () => {
+    const BROKEN = 'e'.repeat(40);
+    const failed = combined(
+      Object.fromEntries(
+        SERVICES.map((service) => [
+          service,
+          status(service, { state: 'failure', description: 'Deployment failed' }),
+        ]),
+      ),
+    );
+    const onlyInBroken = (args) =>
+      args[0] === 'diff' && args.at(-1) === 'platform/database/migrations' && args.includes(BROKEN)
+        ? { status: 0, stdout: 'platform/database/migrations/0006_broken.sql\0' }
+        : gitWith()(args);
+    const w = back({
+      statuses: { [SHA]: combined(), [NEWER]: combined(), [BROKEN]: failed },
+      compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }, { sha: BROKEN }] } },
+      git: onlyInBroken,
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /a migration \(.*0006_broken\.sql\).* may have run even if its release/);
+    assert.equal(w.calls.fetch.length, 0);
+  });
+
+  test('it is refused when GitHub does not list every newer commit', async () => {
+    const w = back({
+      compare: { [SHA]: { status: 'ahead', ahead_by: 300, commits: [{ sha: NEWER }] } },
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /300 commits ahead .* cannot be compared/);
+  });
+
+  test('it is refused when git cannot answer whether a migration lies between', async () => {
+    for (const command of ['cat-file', 'diff']) {
+      const w = back({ git: gitWith({ fails: (args) => args[0] === command }) });
+      assert.equal(await w.run(BACK), 2, w.text());
+      assert.equal(w.calls.fetch.length, 0);
+    }
+  });
+
+  test('a backend whose database is ahead of its build fails (6), whatever git says', async () => {
+    const ahead = deployLog('fixora-worker').replace(
+      '"ledger_version":"0005"',
+      '"ledger_version":"0007"',
+    );
+    const w = back({ deployLogs: { [deploymentId('fixora-worker', 3)]: ahead } });
+    assert.equal(await w.run(BACK), 1, w.text());
+    assert.match(w.text(), /FAIL \(6\) fixora-worker: .*ledger 0007, build 0005/);
+  });
+
+  for (const service of ['operations-web', 'fixora-api', 'fixora-ai-worker']) {
+    test(`a service the rollback forgot is no pass: ${service}`, async () => {
+      const w = back({
+        lists: { [service]: [entry(service, 'SUCCESS', NEWER, 2), entry(service, 'REMOVED')] },
+      });
+      assert.equal(await w.run(BACK), 2, w.text());
+      assert.match(
+        w.text(),
+        new RegExp(`REFUSED \\([15]\\) ${service}: .* of commit ${NEWER} now runs`),
+      );
+    });
+    test(`a service that crashed after the rollback fails: ${service}`, async () => {
+      const w = back({
+        lists: { [service]: [entry(service, 'CRASHED', SHA, 3), entry(service, 'REMOVED')] },
+      });
+      assert.equal(await w.run(BACK), 1, w.text());
+      assert.match(w.text(), new RegExp(`FAIL \\([15]\\) ${service}: .* is CRASHED`));
+    });
+  }
+
+  test('a rollback still on its way is no pass', async () => {
+    const service = 'management-web';
+    const w = back({
+      lists: {
+        [service]: [entry(service, 'DEPLOYING', SHA, 3), entry(service, 'SUCCESS', NEWER, 2)],
+      },
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /REFUSED \(1\) management-web: .* is DEPLOYING/);
+  });
+
+  test('a service put back too far fails (10): a file it watches changed up to the commit', async () => {
+    const w = back({
+      statuses: {
+        [SHA]: combined({ 'homeowner-web': status('homeowner-web', { description: SKIPPED }) }),
+        [NEWER]: combined(),
+      },
+      lists: { 'homeowner-web': [entry('homeowner-web', 'SUCCESS', OLD, 3)] },
+      git: gitWith({ changed: ['apps/homeowner/src/page.tsx'] }),
+    });
+    assert.equal(await w.run(BACK), 1, w.text());
+    assert.match(w.text(), /FAIL \(10\) homeowner-web: left out of the rollback: serves b{40}/);
+  });
+
+  test('the other checks stay as strict: a silent API, a red page, live drift', async () => {
+    for (const [options, line] of [
+      [
+        {
+          fetchOverride: (url) =>
+            url.pathname === '/health/ready' ? new Response('', { status: 503 }) : undefined,
+        },
+        /FAIL \(2\)/,
+      ],
+      [
+        {
+          fetchOverride: (url) =>
+            url.pathname === '/' && url.protocol === 'https:'
+              ? new Response('', { status: 500 })
+              : undefined,
+        },
+        /FAIL \(8\)/,
+      ],
+      [{ verify: () => 1 }, /FAIL \(9\)/],
+    ]) {
+      const w = back(options);
+      assert.equal(await w.run(BACK), 1, w.text());
+      assert.match(w.text(), line);
+    }
+  });
+});
+
 describe('the smoke holds the read-only line itself, whatever calls it', () => {
   test('the real apply.mjs verify makes only its known reads, and the smoke lets no other through', async () => {
     const w = world({ realVerify: true });

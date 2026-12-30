@@ -457,6 +457,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-payee-setup-person',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_setup_people',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-check-failure',
         'deferred',
         '@fixora/domain-commerce',
@@ -525,6 +532,27 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-commerce',
         'commerce.payee_status_items',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-unreadable-provider-event',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.unreadable_provider_events',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-refund-confirmation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.refund_confirmations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-refund-take-back',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.refund_take_backs',
         'CONFIDENTIAL',
       ],
       [
@@ -1537,6 +1565,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-payout-release-repeat',
         'commerce-customer-reference-intent',
         'commerce-payee-onboarding-intent',
+        'commerce-payee-setup-person',
         'commerce-check-failure',
         'commerce-kept-hold-charge',
         'commerce-kept-hold-decision',
@@ -1547,6 +1576,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-payout-outcome-review',
         'commerce-payee-status-reading',
         'commerce-payee-status-item',
+        'commerce-unreadable-provider-event',
+        'commerce-refund-confirmation',
+        'commerce-refund-take-back',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
       ...[

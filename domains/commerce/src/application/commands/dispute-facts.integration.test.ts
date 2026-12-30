@@ -24,7 +24,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   PayoutFollowUp,
@@ -58,6 +57,7 @@ import {
   seedProfile,
   usd,
   seedPayeeReference,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -1648,6 +1648,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             { kind: 'payer', userId: job.payerUserId },
             paymentId,
           );
+          // one refund by itself reads the same as in the list
+          for (const refund of refunds) {
+            const viewer = { kind: 'payer' as const, userId: job.payerUserId };
+            expect(await app.queries.getRefund(viewer, paymentId, refund.id)).toEqual(refund);
+          }
           return { notPaid: refunds.map((r) => r.not_paid), dispute_return };
         };
         await dispute(evt, { reference, charge, stage: 'OPENED', amount: null });
