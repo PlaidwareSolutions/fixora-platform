@@ -473,7 +473,7 @@ export const SCREENS: readonly ScreenRow[] = [
       marker: '[data-testid="ended-assignments-empty"]',
     },
     noAction: 'it only reads: each record is resolved from its case',
-    recordText: ['OUTBOX_DISPATCH_FAILED'],
+    recordText: [{ sent: 'OUTBOX_DISPATCH_FAILED', shown: 'Outbox dispatch failed' }],
   },
   {
     page: '/ops/claims',

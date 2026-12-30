@@ -2219,8 +2219,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         },
       );
 
-      /** G-COM-002-29, not solved: these two tests show the state as it is; whoever solves it changes them. */
-      test('a real dispute of a partly refunded payment: the waiting refund cannot be ended, only the open item of the dispute holds it back', async () => {
+      /** G-COM-002-29: before the provider's record proves it. Its end by two people: `refund-shown.integration`. */
+      test('a real dispute of a partly refunded payment: no single person ends the waiting refund, and it is not sent', async () => {
         const job = seedJob(world);
         const { charge, reference, evt } = refs();
         const paymentId = await captured(job, charge);
@@ -2518,6 +2518,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       amount: usd(500n),
       echoedOperationId: null,
       namedRequest: null,
+      payeeProviderReferenceId: null,
       ask: { kind: 'NONE' },
       dispute: { stage: 'OPENED', disputedReference: input.charge },
       needsConfirmation: false,
@@ -3729,11 +3730,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       });
 
       test.each([
-        ['another person', CHECKER, true],
-        ['the person who released', STAFF, false],
+        ['another person', CHECKER],
+        ['the person who released', STAFF],
       ] as const)(
-        'G-COM-005-9: "send again" after a check that %s asked for',
-        async (_who, checker, another) => {
+        'G-COM-005-9, G-COM-005-23: "send again" after a check that %s asked for: a third person sends it once',
+        async (_who, checker) => {
           const ready = await withPayout();
           const first = await sendOf(ready, STAFF);
           fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
@@ -3743,22 +3744,66 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           await closeAll(ready.paymentId, 'DISPUTE_CLOSED');
           expect(await check(ready, listed([ready.reference, 'WON']), checker)).toBe('ALL_WON');
           await needsAnother(ready.repeat(checker));
-          if (another) {
-            const { followUp } = await ready.repeat(THIRD_STAFF);
-            if (followUp === undefined) throw new Error('no follow-up');
-            fake.scripts.createPayout.script(pending());
-            expect((await app.payoutCalls.advance(followUp)).kind).toBe('WAITING');
-          } else {
-            // both people must be free of it, the one who released and the one who repeats
-            await needsAnother(ready.repeat(THIRD_STAFF));
-            // G-COM-005-23: nor can anybody start it again, as the first request may have arrived
-            expect((await appRejection(ready.startAgain(THIRD_STAFF))).details).toEqual({
-              precondition: 'EARLIER_REQUEST_UNDECIDED',
-            });
-          }
-          expect(fake.scripts.createPayout.callCount).toBe(another ? 2 : 1);
+          await needsAnother(ready.repeat(STAFF));
+          // nobody starts it again under a new id, as the first request may have arrived
+          expect((await appRejection(ready.startAgain(THIRD_STAFF))).details).toEqual({
+            precondition: 'EARLIER_REQUEST_UNDECIDED',
+          });
+          const { followUp } = await ready.repeat(THIRD_STAFF);
+          if (followUp === undefined) throw new Error('no follow-up');
+          expect(followUp.operationId).toBe(first.operationId);
+          fake.scripts.createPayout.script(pending());
+          expect((await app.payoutCalls.advance(followUp)).kind).toBe('WAITING');
+          await app.payoutCalls.advance(followUp);
+          expect(fake.scripts.createPayout.callCount).toBe(2);
         },
       );
+
+      test('G-COM-005-23: the releaser closed the item but has not committed: the press still sees it open and is refused', async () => {
+        const ready = await withPayout();
+        const first = await sendOf(ready, STAFF);
+        fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+        await app.payoutCalls.advance(first);
+        await ended(ready);
+        await closeAll(ready.paymentId, 'DISPUTE_OPENED');
+        const item = (await itemsOf(ready.paymentId)).find(
+          (one) => one.kind === 'DISPUTE_CLOSED' && one.status === 'OPEN',
+        );
+        await inTx(async (tx) => {
+          await app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: ready.paymentId,
+            reconciliationItemId: item?.id ?? '',
+            reason: 'looked at with the provider',
+            expectedVersion: 1,
+          });
+          expect((await appRejection(ready.repeat(THIRD_STAFF))).code).toBe(
+            'COMMERCE_PAYOUT_NOT_ELIGIBLE',
+          );
+        });
+        // committed: a press now comes after the judgement
+        const { followUp } = await ready.repeat(THIRD_STAFF);
+        if (followUp === undefined) throw new Error('no follow-up');
+        fake.scripts.createPayout.script(pending());
+        expect((await app.payoutCalls.advance(followUp)).kind).toBe('WAITING');
+        expect(fake.scripts.createPayout.callCount).toBe(2);
+      });
+
+      test('G-COM-005-23: the releaser asks for another check between the press and the send: nothing goes out', async () => {
+        const ready = await withPayout();
+        const first = await sendOf(ready, STAFF);
+        fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+        await app.payoutCalls.advance(first);
+        await ended(ready);
+        await closeAll(ready.paymentId, 'DISPUTE_OPENED');
+        await closeAll(ready.paymentId, 'DISPUTE_CLOSED');
+        expect(await check(ready, listed([ready.reference, 'WON']), STAFF)).toBe('ALL_WON');
+        const { followUp } = await ready.repeat(THIRD_STAFF);
+        if (followUp === undefined) throw new Error('no follow-up');
+        expect(await check(ready, listed([ready.reference, 'WON']), STAFF)).toBe('ALL_WON');
+        expect((await app.payoutCalls.advance(followUp)).kind).toBe('RECONCILIATION');
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+      });
 
       // the rules of G-COM-002-20 part 2 and this check, joined
       /** A payout the provider reports itself; only the payout's own data names our request. */

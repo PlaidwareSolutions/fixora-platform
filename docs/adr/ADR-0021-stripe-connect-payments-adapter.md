@@ -448,6 +448,16 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **Three conditions for all.** The read began after the 23 hours in which Fixora may send the request, and after its last answer could come. No report, answer or other read ever said that it arrived; the two exceptions are in ADR-0019 PC-5, amendment of 2026-12-29. Another staff member than the one who asked confirms exactly that read.
 - **What is left, and blocks live keys.** After an incident Stripe may still create an object later (ADR-0019, S7). A late hold would hold the card a second time and charge nothing. A late charge or raise is limited by its one hold. **A late refund could be a second one:** Stripe never returns more than was charged, and once it is reported Fixora opens an item and stops every further refund.
 - **To verify in the sandbox run (Z-63), before live keys:** that both lists show an entry at once, and that the metadata set on creation is in them.
+- **Seen in the sandbox on 2026-12-29 (test money, a signed-up company, version `2026-10-28.endive`).**
+  - The customer's list of PaymentIntents and the charge's list of refunds both showed the new entry at once (0.1 seconds after the answer), with `fixora_operation_id` in it.
+  - A refund the balance could not cover was `pending`, with `pending_reason` `insufficient_funds`. The charge's `amount_refunded` and the returned fee counted it at once. `refund.created` and `charge.refunded` came at once, and `refund.updated` and `charge.refund.updated` with `succeeded` about 2 minutes later. A second refund under a new key was accepted while the first one was pending.
+  - **`charge.refunded` comes for a refund that is only pending too,** so that event proves no payment.
+  - **The same idempotency key gives the first answer back unchanged.** After 80 seconds a repeat still said `pending` or `succeeded`, as at first. A repeated answer can therefore be older than what was reported since. The rule for it is in the Commerce document, amendment of 2026-12-29 about a refund that failed later.
+  - **A refund that fails later** (test card; a charge of 50.00 with a fee of 5.00, two refunds of 20.00). Each one first said `succeeded`. About 2 minutes later came `refund.updated` and `charge.refund.updated`, still `succeeded`; 3 to 4 seconds after that `refund.failed` and `charge.refund.updated` with status `failed`, `failure_reason` `expired_or_canceled_card` and a `failure_balance_transaction` of +20.00. There was **no** `refund.updated` for the failure. All of these events carried `fixora_operation_id`.
+  - The charge's `amount_refunded` went back to 0. No `charge.refunded` or `charge.updated` said so.
+  - **Fixora's returned fee did not come back:** the application fee's `amount_refunded` stayed 4.00 after both refunds had failed. The company then has the 40.00 back and 4.00 of Fixora's fee as well (G-COM-005-41).
+  - **Every further refund of that charge was refused,** for any amount and under a new key: 400 `invalid_request_error` without a code, which is `PROVIDER_REJECTED` (SC-8). Sending it again cannot give this money back (G-COM-005-40). The error's text is not used as a rule.
+  - Seen with one test card on one account. What other causes of a failure do, and how long after it one can come, is not known.
 
 ## Amendment 2026-12-29: raises of a hold are asked for only where the account has them (OD-W6-03; G-HO-013-H5-2)
 
@@ -485,6 +495,17 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **Not seen:** a hold that Stripe ended by itself after 7 days. Its documentation says that it is then cancelled too. When no card can be read, nothing is sent and the homeowner enters a card.
 - **Evidence on a connected account (sandbox, 2026-12-29, active test account).** Status, customer, card entry and card; hold 5000; the raise refused before anything was sent; charge 4500 with a fee of 500; refund 900 with 100 of the fee returned; a release, and a second release answered as already ended; the release of the charged hold declined; the read by operation id after about 20 seconds. All as this ADR expects. With raises switched on, the hold itself is refused on the connected account too, so they stay withheld.
 - **The webhook endpoint** is created with exactly the version `2026-11-18.endive`; with it, every subscribed type is read. The smoke run now uses that version and fails when a subscribed type is refused.
+
+## Amendment 2026-12-29: a payout report always says whose account it came from (SC-5 "Echo", SC-6; G-COM-002-20, part 3)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** It builds the design adopted on 2026-12-25 under the part-owner's standing instruction; not a separate answer. Nothing is switched on.
+
+**Example.** A payout of $400 to Ali's company failed. Stripe then reports that $400 was paid to that company's bank, in a payout Fixora does not know, with no request number. Before, staff could send the $400 again. Now they must first find out what that payout was.
+
+- **What is read.** For `payout.created`, `payout.paid`, `payout.failed` and `payout.canceled` the verifier passes on the event's account, also when the payout's metadata names no request. Nothing more of the event crosses.
+- **What it does.** Only Commerce knows whose account it is. A report "made" or "paid" of that company, about a payout that nothing ties to a request, stops a retry, a start again and a repeat (Commerce specification, amendment of the same day). It never applies a report and moves nothing.
+- **Whose payout it can be.** Fixora turns Stripe's own payout schedule off, so a payout Fixora did not ask for is somebody's act in the dashboard, or Stripe's own collection of a balance below zero. Both hold that company's repeated payouts until a person has looked.
+- **Not covered.** A payout that Stripe never reports; a report that arrives after the repeated payout was sent; an account Fixora does not hold.
 
 ## Amendment 2026-12-29: a charge without a fee, and refusals without a request id (SC-3 items 3 and 5; SC-8)
 
