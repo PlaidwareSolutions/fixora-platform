@@ -76,7 +76,10 @@ describe('composePayments', () => {
     expect(payments?.providers.provider).toBe('stripe');
     expect(payments?.publishableKey).toBe(key('pk', 'test'));
     const payeeChanged = () => Promise.resolve();
-    const recorder = { record: () => Promise.resolve('RECORDED' as const) };
+    const recorder = {
+      record: () => Promise.resolve('RECORDED' as const),
+      recordUnreadable: () => Promise.resolve('TOLD'),
+    };
     const database = {
       transaction: () => Promise.reject(new Error('unused')),
     } as unknown as Database;
@@ -147,7 +150,10 @@ describe('the composed /webhooks/payments/stripe route (ADR-0019 PC-8)', () => {
       },
     } as unknown as Database;
     const payeeChanged = () => Promise.resolve();
-    const recorder = { record: () => Promise.resolve('RECORDED' as const) };
+    const recorder = {
+      record: () => Promise.resolve('RECORDED' as const),
+      recordUnreadable: () => Promise.resolve('TOLD'),
+    };
     const server = createApiServer({
       router: createRouter(
         apiRoutes(identity, HEALTH, {

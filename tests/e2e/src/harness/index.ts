@@ -121,4 +121,4 @@ export {
   takeContractViolations,
 } from './contract-mocks.js';
 export { partnerState, setPartnerLane, setPartnerMode } from './partner-fixtures.js';
-export { answerNextPayment, holdsAsked, raisesAsked } from './payment-fixtures.js';
+export { answerNextPayment, holdsAsked, newHoldsAsked, raisesAsked } from './payment-fixtures.js';

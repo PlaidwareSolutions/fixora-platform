@@ -1,4 +1,4 @@
--- 0188_identity-voice-input-consent.sql (FIX-ID-010)
+-- 0186_identity-voice-input-consent.sql (FIX-ID-010)
 -- owner: customer-identity
 --
 -- The sixth consent type of FD-14 statement 1 (amendment of 2026-12-29, which transcribes statement 7

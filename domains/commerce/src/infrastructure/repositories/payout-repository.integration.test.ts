@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs';
+
 import { basisPoints } from '@fixora/money';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
@@ -14,6 +16,7 @@ import {
   newId,
   refusal,
   rejection,
+  seedReleaseOf,
   usd,
   useTestDatabase,
 } from './commerce.test-support.js';
@@ -67,6 +70,67 @@ describe('FIX-COM-001: the Payout repository', () => {
   const { inTx, db } = useTestDatabase(testing, { beforeAll, afterAll });
   const raw = (sql: string, params: unknown[] = []) =>
     inTx((tx) => tx.query(sql, params as never[]));
+
+  test('OD-COM-002-06: the migration copies who asked for an account before it, also one who released a payout', async () => {
+    const folder = new URL('../../../../../platform/database/migrations/', import.meta.url);
+    const name = readdirSync(folder).find((f) => f.endsWith('_commerce-payee-setup-people.sql'));
+    const migration = readFileSync(new URL(String(name), folder), 'utf8');
+    const undone = new Error('nothing of this stays');
+    const [company, other, first, second] = [newId(), newId(), newId(), newId()];
+    const ask = (of: string, by: string, minutes: number) =>
+      [of, PROVIDER, by, later(minutes)] as const;
+    let copied: readonly unknown[] = [];
+    const work = inTx(async (tx) => {
+      await tx.query('DROP TABLE commerce.payee_setup_people');
+      for (const gone of [
+        'payee_setup_by_another_person()',
+        'payout_release_by_another_person()',
+        'lock_payee_people(uuid, text)',
+      ]) {
+        await tx.query(`DROP FUNCTION commerce.${gone} CASCADE`);
+      }
+      // the same person asked twice, another once, and the first one released a payout as well
+      for (const row of [
+        ask(company, first, 5),
+        ask(company, first, 1),
+        ask(company, second, 9),
+        ask(other, second, 3),
+      ]) {
+        await tx.query(
+          `INSERT INTO commerce.payee_onboarding_intents
+             (operation_id, payee_organization_id, provider, asked_by_user_id, asked_at, resolution, resolved_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4, 'NOT_APPLIED', now() + interval '10 years')`,
+          [...row],
+        );
+      }
+      await seedReleaseOf(tx, company, first);
+      await tx.query(migration);
+      copied = (
+        await tx.query(
+          `SELECT payee_organization_id, provider, user_id, first_at FROM commerce.payee_setup_people
+            WHERE payee_organization_id = ANY($1::uuid[])`,
+          [[company, other]],
+        )
+      ).rows;
+      throw undone;
+    });
+    expect(await rejection(work)).toBe(undone);
+    const row = (of: string, by: string, minutes: number) => ({
+      payee_organization_id: of,
+      provider: PROVIDER,
+      user_id: by,
+      first_at: later(minutes),
+    });
+    expect(copied).toHaveLength(3);
+    expect(copied).toEqual(
+      expect.arrayContaining([
+        row(company, first, 1),
+        row(company, second, 9),
+        row(other, second, 3),
+      ]),
+    );
+  });
+
   const newPayout = ({ share, fee }: Recorded, overrides: Record<string, unknown> = {}) =>
     inTx((tx) =>
       repo.createPayout(tx, {

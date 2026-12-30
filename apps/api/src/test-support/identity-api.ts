@@ -121,6 +121,7 @@ import {
   createServiceTechnicianAdapter,
   createServiceTradeAdapter,
 } from '../composition/service-execution.js';
+import { watchProviderReads } from '../composition/provider-read-alert.js';
 import {
   createServiceExecutionVisitWork,
   createServiceExecutionWorkOrderCounts,
@@ -1362,7 +1363,13 @@ export async function startIdentityApi(
             outbox,
             ...(options.commerce.providers === undefined
               ? {}
-              : { providers: options.commerce.providers }),
+              : {
+                  providers: watchProviderReads(options.commerce.providers, {
+                    database: faults,
+                    logger,
+                    telemetry: riskTelemetry,
+                  }),
+                }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               // on the decision pool, as the bootstrap's `fulfillmentForService` (P1): a hold and a
