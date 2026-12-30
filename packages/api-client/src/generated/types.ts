@@ -3453,6 +3453,7 @@ export type PaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
 };
 
@@ -3653,6 +3654,7 @@ export type StaffPaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
   readonly recorded_charge: boolean;
   readonly reported_charge: {
