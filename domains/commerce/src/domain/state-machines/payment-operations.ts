@@ -1104,12 +1104,14 @@ export interface PrepareRefundInput {
    * a won dispute left with Fixora is still owed.
    */
   readonly returned?: Money;
+  /** What was given back outside the provider (`outsideTotal`): it leaves no second time (G-COM-005-40). */
+  readonly outside?: Money;
 }
 
 /** `requireState`, and a `DISPUTED` payment whose disputes have ended (`PrepareRefundInput.returned`). */
 function requireRefundable(
   payment: Payment,
-  operation: 'prepareRefund' | 'retryDeclinedRefund',
+  operation: 'prepareRefund' | 'retryDeclinedRefund' | 'giveBackOutside',
   returned: Money | undefined,
 ): void {
   if (payment.state === 'DISPUTED' && returned !== undefined) return;
@@ -1137,7 +1139,13 @@ export function prepareRefund(
   const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
   const captured = capturedAmount(payment, input.captures);
   const returned = input.returned ?? zero(payment.currency);
-  const committed = add(add(refundTotal(payment, input.refunds), returned), amount);
+  const outside = input.outside ?? zero(payment.currency);
+  const committed = sum(payment.currency, [
+    refundTotal(payment, input.refunds),
+    returned,
+    outside,
+    amount,
+  ]);
   if (compare(committed, captured) > 0) throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
   if (payment.state === 'CAPTURED' && equals(amount, captured)) {
     throw precondition('FULL_REFUND_FROM_CAPTURED');
@@ -1146,6 +1154,67 @@ export function prepareRefund(
     ...keep(payment),
     refund: Object.freeze({ amount, requestedAt: input.requestedAt }),
   });
+}
+
+/** The record of that refund that nobody confirmed or withdrew yet: only the newest one can still be decided. */
+export const outsideWaiting = ({ outside = [] }: Pick<Refund, 'outside'>) => {
+  const newest = outside.at(-1);
+  return newest?.confirmedAt === null && newest.withdrawnAt === null ? newest : undefined;
+};
+
+/** What people gave back outside the provider and a second one confirmed (G-COM-005-40), for these refunds. */
+export const outsideTotal = (currency: Money['currency'], refunds: readonly Refund[]): Money =>
+  sum(
+    currency,
+    refunds
+      .flatMap((r) => (r.outside ?? []).filter((o) => o.confirmedAt !== null))
+      .map((o) => o.amount),
+  );
+
+/**
+ * G-COM-005-40 (test money): money of a refund that the provider did not pay out was given back another way. One
+ * person writes it down and another one confirms it; both are checked by this. Fixora moves nothing: the payment
+ * and the refund stay as they are, and what is still owed is less by it. Never more than is owed for this refund,
+ * and never more than was charged, together with every other refund that counts.
+ */
+export function giveBackOutside(
+  payment: Payment,
+  input: {
+    readonly actor: unknown;
+    readonly captures: readonly PaymentCapture[];
+    /** The other refunds that count against the charge. */
+    readonly counted: readonly Refund[];
+    readonly refund: Refund;
+    readonly amount: Money;
+    /** What is left to give back for it; `null` when nobody can say that it is owed. */
+    readonly stillOwed: Money | null;
+    /** All that was given back outside before, for every refund of the payment. */
+    readonly outside: Money;
+    readonly returned?: Money;
+  },
+): PaymentResult {
+  const operation = 'giveBackOutside';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireOperator(payment, input.actor, operation);
+  requireRefundable(payment, operation, input.returned);
+  assertOwnRows(input.captures, payment, operation, 'captures');
+  assertOwnRows(input.counted, payment, operation, 'counted');
+  assertOwnRows([input.refund], payment, operation, 'refund');
+  const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
+  if (input.refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
+  if (input.stillOwed === null || isZero(input.stillOwed)) throw precondition('REFUND_NOT_OWED');
+  if (compare(amount, input.stillOwed) > 0) throw precondition('MORE_THAN_OWED');
+  const back = sum(payment.currency, [
+    refundTotal(payment, input.counted),
+    input.outside,
+    input.returned ?? zero(payment.currency),
+    amount,
+  ]);
+  if (compare(back, capturedAmount(payment, input.captures)) > 0) {
+    throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+  }
+  return Object.freeze(keep(payment));
 }
 
 /** What Fixora knows about a declined refund and the ones it replaced (plan F-2 to F-6). */
@@ -1217,6 +1286,7 @@ export function retryDeclinedRefund(
     amount: declined.amount,
     requestedAt: input.requestedAt,
     ...(input.returned === undefined ? {} : { returned: input.returned }),
+    ...(input.outside === undefined ? {} : { outside: input.outside }),
   });
   return Object.freeze({
     ...asked,
@@ -1303,6 +1373,48 @@ export function takeBackRefund(
     ...(stays ? keep(payment) : move(payment, operation)),
     completedAt: refund.completedAt,
   });
+}
+
+/**
+ * A refund that Fixora never asked for (FIX-COM-005 box 4, test money): the provider's whole list shows it as
+ * paid, one person asked for that list and another one confirms exactly this refund. It is recorded as given back,
+ * so it counts against what can still be refunded. Together never more than was charged, and never the whole charge
+ * in one step (OD-COM-003-01): then nothing is recorded and a person keeps the item. The caller proves the list
+ * under the request's and the payment's lock.
+ */
+export function recordFoundRefund(
+  payment: Payment,
+  input: {
+    readonly captures: readonly PaymentCapture[];
+    readonly refunds: readonly Refund[];
+    readonly amount: Money;
+    readonly providerReference: string;
+    readonly readByUserId: string;
+    readonly confirmedByUserId: string;
+    /** What was given back outside the provider (`outsideTotal`, G-COM-005-40): it counts against the charge too. */
+    readonly outside: Money;
+  },
+): PaymentResult {
+  const operation = 'recordFoundRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertOwnRows(input.captures, payment, operation, 'captures');
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertMove(payment, operation);
+  if (input.readByUserId === input.confirmedByUserId) throw precondition('SECOND_PERSON_NEEDED');
+  const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
+  if (input.refunds.some((r) => r.providerReference === input.providerReference)) {
+    throw precondition('PROVIDER_REFERENCE_MISMATCH');
+  }
+  const paid = input.refunds.filter((r) => r.status === 'COMPLETED');
+  const after = add(refundTotal(payment, paid), amount);
+  const captured = capturedAmount(payment, input.captures);
+  if (compare(add(after, input.outside), captured) > 0) {
+    throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+  }
+  const full = equals(after, captured);
+  if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
+  return payment.state === 'PARTIALLY_REFUNDED' && !full ? keep(payment) : move(payment, operation);
 }
 
 /**

@@ -18,6 +18,8 @@ const out = (leftOut: string): CopyLine => ({ leftOut });
 
 /** Nobody has decided whether these belong in the copy. */
 const OPEN = 'G-PROD-005-3 (open)';
+/** The same question, for a table that names or leads to staff only; `what` it holds about them. */
+const staff = (what: string): CopyLine => out(`${OPEN}; staff only: ${what}`);
 /** The household's records, not one member's: the reading of round 15 that awaits the owner's word. */
 const HOUSEHOLD = 'FIX-ID-006 plan C10 (shared records; the owner is still to confirm)';
 const HOME_ENTRIES = 'G-HOME-009-3 (open)';
@@ -66,7 +68,12 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.not_taken_read_holds': out(OPEN),
   'commerce.not_taken_confirmations': out(OPEN),
   'commerce.refund_confirmations': out(OPEN),
+  'commerce.refund_outside_decisions': out(OPEN),
+  'commerce.refund_outside_records': out(OPEN),
   'commerce.refund_take_backs': out(OPEN),
+  'commerce.found_refunds': out(OPEN),
+  'commerce.found_refund_records': out(OPEN),
+  'commerce.found_refund_looks': out(OPEN),
   'commerce.refunds': out(OPEN),
   'commerce.unreadable_provider_events': out(OPEN),
   'commerce.work_order_service_facts': out(OPEN),
@@ -89,6 +96,9 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'diagnosis.safety_checks': out(OPEN),
   'diagnosis.safety_findings': out(OPEN),
   'diagnosis.transcripts': out(OPEN),
+
+  'ecosystem.partner_entitlements': staff('who gave a partner access, and who took it away'),
+  'ecosystem.webhook_deliveries': staff('sent for a partner access, which names who gave it'),
 
   // names nobody itself: it belongs to a notification, and the copy shows it there
   'engagement.delivery_attempts': IN,
@@ -116,9 +126,17 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'fulfillment.technician_operational_locations': out('nothing writes it (OD-W4-05 A)'),
 
   'growth.attributions': out(OPEN),
+  'growth.audience_definitions': staff('who wrote an audience'),
   'growth.campaign_recipients': out(OPEN),
+  'growth.campaign_runs': staff('a run of a campaign, which names who wrote it'),
+  'growth.campaign_triggers': staff('a rule of a campaign version, which names who wrote it'),
+  'growth.campaign_versions': staff('who wrote a version of a campaign'),
+  'growth.campaigns': staff('who wrote, checked and approved a campaign'),
+  'growth.eligibility_rules': staff('a rule of a campaign version, which names who wrote it'),
   'growth.erasure_intents': out(PROTOCOL),
   'growth.lifecycle_states': out(OPEN),
+  'growth.segments': staff('who wrote a segment'),
+  'growth.suppression_rules': staff('a rule of a campaign version, which names who wrote it'),
 
   'home.equipment': out(HOUSEHOLD),
   'home.equipment_identifiers': out(HOUSEHOLD),
@@ -172,6 +190,9 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'operations.timeline_entries': out(OPEN),
 
   'platform.audit_events': out(OPEN),
+  'platform.event_redeliveries': out(
+    `${OPEN}; which staff member asked for an event to be sent again, and that event, which can be about a customer`,
+  ),
   'platform.idempotency_records': out(TECHNICAL),
   'platform.job_failures': out(TECHNICAL),
   'platform.outbox_events': out(TECHNICAL),
@@ -249,11 +270,13 @@ interface LeadingColumn {
 const idNameOf = (table: string): string =>
   `${(table.split('.')[1] ?? '').replace(/ies$/, 'y').replace(/s$/, '')}_id`;
 
+const ACCOUNTS = 'identity.users';
+
 /**
  * Tables that lead to a person although nobody said what the copy does with them: the register calls them
- * "no person", and a column points to a table of the list, by a foreign key or by its name
- * (`asked_by_user_id` is an account). An id kept under a general name (`aggregate_id`, `subject_id`), or
- * under another name of a staff member (`created_by_user_id`), is not recognised.
+ * "no person", and a column points to a table of the list, by a foreign key or by its name. Every
+ * `..._user_id` is an account, whoever it names. An id kept under a general name (`aggregate_id`,
+ * `subject_id`, `approved_by`) is not recognised.
  */
 export function leadsUnsaid(
   columns: ReadonlyMap<string, readonly LeadingColumn[]>,
@@ -267,7 +290,7 @@ export function leadsUnsaid(
         const to =
           references !== null && copy[references] !== undefined
             ? references
-            : names.get(name === 'asked_by_user_id' ? 'user_id' : name);
+            : (names.get(name) ?? (name.endsWith('_user_id') ? ACCOUNTS : undefined));
         return to === undefined
           ? []
           : [`${table}.${name}: leads to ${to}, and the copy's list does not name it`];

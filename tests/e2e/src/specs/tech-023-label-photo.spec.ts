@@ -463,6 +463,33 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
     await expect(serial(page)).toHaveValue('SYN24H0071936');
   });
 
+  test('a field tapped the moment the panel changes keeps the focus: the panel never takes it back', async ({
+    page,
+  }) => {
+    await reader(page, answer(READ));
+    await open(page, shared);
+    // the quickest person there can be: in the field at once when the photo is on the page
+    await page.evaluate(() => {
+      const box = document.querySelector('[data-testid="label-photo"]')?.parentElement;
+      const field = document.querySelector<HTMLElement>('[data-testid="part-model"]');
+      if (box === null || box === undefined || field === null) throw new Error('no panel or field');
+      const lost: string[] = [];
+      Object.assign(window, { lost });
+      field.addEventListener('blur', () => lost.push('the field lost the focus'));
+      new MutationObserver((_, observer) => {
+        if (box.querySelector('[data-phase="reading"] img') === null) return;
+        observer.disconnect();
+        field.focus();
+      }).observe(box, { subtree: true, childList: true, attributes: true });
+    });
+    await take(page);
+    await expect(page.getByTestId('label-news')).toHaveText(
+      'Photo of the label: Check these against the photo',
+    );
+    await expect(model(page)).toBeFocused();
+    expect(await page.evaluate(() => (window as unknown as { lost: string[] }).lost)).toEqual([]);
+  });
+
   test('each new state is told: the focus moves again for a good read and for an unreadable label', async ({
     page,
   }) => {

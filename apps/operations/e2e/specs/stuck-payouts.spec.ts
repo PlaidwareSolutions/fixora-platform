@@ -538,7 +538,7 @@ test('another request may have paid too: refused in words, and nothing changes',
     'PAID',
   );
   await press(page, CONFIRM);
-  await expect(refusal(page)).toContainText('Another request of this payout may have paid too');
+  await expect(refusal(page)).toContainText('Another request may have paid the same money');
   expect(ps.payout(1).state).toBe('FAILED');
   expect(ps.violations).toEqual([]);
 });
