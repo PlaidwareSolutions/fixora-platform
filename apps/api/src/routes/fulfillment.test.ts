@@ -18,9 +18,12 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 the single dispatch read of FIX-OPSW-006 the two staff routes of G-FUL-002-1, the two of its Q7a and the staff list of technicians', () => {
+  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 the single dispatch read of FIX-OPSW-006 the two staff routes of G-FUL-002-1, the two of its Q7a, the two of G-ID-009-4 and the staff list of technicians', () => {
     expect([...byId.keys()].sort()).toEqual([
       'acceptJobOffer',
+      // G-ID-009-4: the question to the homeowner in the app, and their answer
+      'answerHomeownerQuestion',
+      'askHomeowner',
       'assignTechnician',
       'cancelAppointmentAsHomeowner',
       'cancelAppointmentAsTechnician',
@@ -111,6 +114,9 @@ describe('fulfillmentRoutes', () => {
       // G-FUL-002-1, Q7a: the same authority again
       recordHomeownerContact: 'dispatch.assign',
       closeServiceRequestBeforeWork: 'dispatch.assign',
+      // G-ID-009-4: asking follows the recorded try, answering follows the cancellation
+      askHomeowner: 'dispatch.assign',
+      answerHomeownerQuestion: 'service-request.cancel',
       // FIX-FUL-006
       getBookingOffer: 'service-request.create',
       listCaseServiceRequests: 'service-request.read',

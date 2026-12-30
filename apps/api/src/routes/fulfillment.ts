@@ -749,6 +749,30 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         return ok(result.data);
       },
     }),
+    // G-ID-009-4: "yes, keep looking". A "no" is `cancelServiceRequest`, and who may do that may say this
+    route({
+      method: 'POST',
+      path: '/service-requests/:requestId/homeowner-question/answer',
+      operationId: 'answerHomeownerQuestion',
+      permission: SERVICE_REQUEST_CANCEL,
+      resource: onRequest,
+      errors: COMMAND_ERRORS,
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['question_id', 'answer']);
+        if (typeof body.question_id !== 'string' || !UUID.test(body.question_id)) {
+          throw requestInvalid(['question_id']);
+        }
+        const result = await commands.answerHomeownerQuestion(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          questionId: body.question_id,
+          answer: body.answer,
+        });
+        return ok(result.data);
+      },
+    }),
     route({
       method: 'GET',
       path: '/manage/dispatch-exceptions',
@@ -1441,6 +1465,24 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           requestId,
           channel: body.channel,
           outcome: body.outcome,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/homeowner-question',
+      operationId: 'askHomeowner',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        readBody(request.body, []);
+        const result = await commands.askHomeowner(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
         });
         return ok(result.data);
       },

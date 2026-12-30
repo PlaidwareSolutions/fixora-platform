@@ -130,7 +130,15 @@ No new number and no new gate; no price or threshold is set or approved. The sam
 
 **Still true:** the search sees only the words and forms of section 5. The second acceptance criterion stays unticked for the lead to judge.
 
-## Note 2026-12-29 (third): a wider search, a row for every entry, and the counts
+## Note 2026-12-29 (third): the question to a waiting customer
+
+| Line | What it is | Registered as |
+| --- | --- | --- |
+| `keep-looking.tsx`: three texts marked "(Placeholder)" | The question staff can put to a customer in the app, and what the page says after the answer (G-ID-009-4). The server refuses to ask where no placeholder is accepted, as in Production | The new gate `RG-38`, the owner's: approve the words |
+
+The result is 38 gates open, 0 unregistered, 0 stale, 0 disagreements. The class is an engineering classification, not an owner decision.
+
+## Note 2026-12-29 (fourth): a wider search, a row for every entry, and the counts
 
 | What passed and should not | What the check does now |
 | --- | --- |
@@ -139,6 +147,6 @@ No new number and no new gate; no price or threshold is set or approved. The sam
 | A new Production refusal registered as neutral | A line that refuses by environment cannot be `neutral`. Every register entry needs exactly one checklist row: a gate in section 3, any other in section 14 |
 | A wrong count in the checklist | Each section's count and the total of section 1 are compared with the rows. Four were behind: sections 3, 10 and 13, and the total |
 
-Also found now: a refusal ending in `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`, and an empty `{}` table. The new lines went to existing entries, and three help texts that describe a refusal moved from `N-02` to `PR-06`. The scope note that the Operations screen hides in Production, because it is refused there, moved from `N-02` to `RG-11` (three lines). One entry is new, `OUT-03` (notice templates and trial variants: records of a database). No gate was added, lifted or marked met: 37 gates open, 0 unregistered, 0 stale, 0 disagreements. Fifteen rules were each broken once by hand; each time a named test failed.
+Also found now: a refusal ending in `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`, and an empty `{}` table. The new lines went to existing entries, and three help texts that describe a refusal moved from `N-02` to `PR-06`. The scope note that the Operations screen hides in Production, because it is refused there, moved from `N-02` to `RG-11` (three lines). One entry is new, `OUT-03` (notice templates and trial variants: records of a database). No gate was added, lifted or marked met: 38 gates open, 0 unregistered, 0 stale, 0 disagreements. Fifteen rules were each broken once by hand; each time a named test failed.
 
 **The second acceptance criterion** ("fails when a refusal or placeholder exists that the checklist does not list") stays unticked. The check runs in CI, and one of each form it knows, added by hand, fails it. Read strictly the sentence covers every refusal, and a search of the text cannot promise that: the forms left in section 5 are not seen.

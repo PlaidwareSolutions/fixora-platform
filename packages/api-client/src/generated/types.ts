@@ -2661,6 +2661,10 @@ export type HomeownerServiceRequestResponse = {
   readonly closed_by_staff?: {
     readonly reason_code: string | null;
   };
+  readonly question?: {
+    readonly question_id: string;
+    readonly asked_at: string;
+  };
 };
 
 /** The request a command returned. */
@@ -2727,6 +2731,27 @@ export type DispatchRequestResponse = {
   readonly reason: string | null;
   readonly version: number;
   readonly homeowner_contacts?: readonly HomeownerContact[];
+  readonly homeowner_wish?: "NOT_SAID" | "ASKED_TO_CLOSE" | "WANTS_TO_GO_ON";
+  readonly homeowner_question?: HomeownerQuestion;
+};
+
+/** One question to the homeowner in the app (G-ID-009-4), in the answer of askHomeowner and of getDispatchRequest, there the last one since the request last came to a person and absent when there is none: asked when, answered when, and whether it can still be answered. An answer is always "keep looking". Who asked is not told. */
+export type HomeownerQuestion = {
+  readonly asked_at: string;
+  readonly answered_at: string | null;
+  readonly open: boolean;
+};
+
+/** The request and the question it now waits on. */
+export type AskHomeownerResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly homeowner_question: HomeownerQuestion;
+};
+
+/** The question the person read, and the one answer there is. */
+export type AnswerHomeownerQuestionRequest = {
+  readonly question_id: string;
+  readonly answer: "KEEP_LOOKING";
 };
 
 /** One recorded try to reach the homeowner (G-FUL-002-1, Q7a): the way, what came of it and when. */
@@ -3829,6 +3854,7 @@ export type StaffPaymentResponse = {
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
     readonly refund_id?: string | null;
     readonly about_dispute: boolean;
+    readonly record_held?: boolean;
     readonly id: string;
     readonly kind: string;
     readonly status: "OPEN" | "RESOLVED";
@@ -3891,6 +3917,7 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly record_held?: boolean;
     readonly unreadable_events: readonly UnreadableProviderEvent[];
     readonly unreadable_events_total: number;
     readonly provider_record: {
@@ -6978,6 +7005,12 @@ export interface OperationTypes {
     readonly body: RecordHomeownerContactRequest;
     readonly data: HomeownerContactsResponse;
   };
+  readonly askHomeowner: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: AskHomeownerResponse;
+  };
   readonly offerJob: {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
@@ -7631,6 +7664,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianEtaResponse;
+  };
+  readonly answerHomeownerQuestion: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: AnswerHomeownerQuestionRequest;
+    readonly data: ServiceRequestCommandResponse;
   };
   readonly listWorkOrdersForServiceRequest: {
     readonly params: { readonly requestId: string; };

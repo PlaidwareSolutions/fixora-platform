@@ -275,21 +275,25 @@ async function openAsk(
   return { intent, spare: false };
 }
 
-/** Ends the ask when the company has another account than `answered`, and says whether it has. */
-async function endIfSpare(
-  runtime: PayeeOnboardingRuntime,
+/**
+ * Ends the ask when the company has another account than `answered`. `NO`: it has not. `LEFT`: it has, and the ask
+ * stays open while its call may still be answered.
+ */
+export async function endIfSpare(
+  runtime: CommerceRuntime & Pick<PayeeOnboardingRuntime, 'onboardingIntents' | 'payeeReferences'>,
   tx: Transaction,
   actor: UserActor,
   operationId: string,
   answered?: string,
-): Promise<boolean> {
+): Promise<'NO' | 'LEFT' | 'ENDED'> {
   const intent = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
   if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
   const { payeeOrganizationId, provider } = intent;
   const own = await runtime.payeeReferences.loadPayeeReference(tx, payeeOrganizationId, provider);
-  if (own === undefined || own.providerPayeeReference === answered) return false;
+  if (own === undefined || own.providerPayeeReference === answered) return 'NO';
   const ask = { operationId, paymentId: null, resolution: intent.resolution };
-  await endSpareAsk(runtime, tx, ask, own.providerPayeeReference, NAME, async (resolution) => {
+  const recorded = own.providerPayeeReference;
+  const ended = await endSpareAsk(runtime, tx, ask, recorded, NAME, async (resolution) => {
     await runtime.onboardingIntents.resolveOnboardingIntent(
       tx,
       operationId,
@@ -303,7 +307,7 @@ async function endIfSpare(
       resolution,
     });
   });
-  return true;
+  return ended ? 'ENDED' : 'LEFT';
 }
 
 /** Writes the answered reference once, under the ask's lock, and resolves the ask. */
@@ -469,7 +473,8 @@ export async function startPayeeOnboardingCommand(
       // an older version of the server may have recorded another account meanwhile: nobody gets the setup
       // address of this one
       const spare = await database.transaction(async (tx) => {
-        if (await endIfSpare(runtime, tx, actor, operationId, providerReference)) return true;
+        const other = await endIfSpare(runtime, tx, actor, operationId, providerReference);
+        if (other !== 'NO') return true;
         await recordReference(runtime, tx, actor, operationId, providerReference);
         return false;
       });

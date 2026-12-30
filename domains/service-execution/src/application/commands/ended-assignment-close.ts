@@ -91,9 +91,26 @@ export async function requireIndependentOfJob(
   // what is the same for everybody is read once
   const job: JobFacts = {
     technician: once(() => technicianRowOf(runtime, workOrder)),
-    parties: once(() => requestParties(runtime, workOrder.serviceRequestId)),
+    parties: once(async () => {
+      const parties = await requestParties(runtime, workOrder.serviceRequestId);
+      if (parties === null) warnUnknownRequest(runtime, workOrder.id);
+      return parties;
+    }),
   };
   await everyCheck([...people].map((userId) => () => requireOneIndependent(runtime, userId, job)));
+}
+
+/** Everybody is refused then, whoever they are: the records have to be looked at, not the person. */
+function warnUnknownRequest(runtime: ServiceRuntime, workOrderId: string): void {
+  try {
+    runtime.logger.warn('service staff command refused: the request of the work order is unknown', {
+      aggregate_type: 'WorkOrder',
+      aggregate_id: workOrderId,
+      ops_review: true,
+    });
+  } catch {
+    // telemetry never fails the work
+  }
 }
 
 interface JobFacts {
