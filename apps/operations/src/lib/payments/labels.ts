@@ -2,9 +2,11 @@ import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
 import {
+  type PaymentIntent,
   type PaymentItem,
   type PaymentState,
   type PayoutState,
+  type ProviderRequest,
   type RequestKind,
   isAboutPayout,
 } from './offer';
@@ -84,6 +86,30 @@ export function requestInWords(
     answer.status === 'NOT_APPLIED' ||
     (answer.status === 'UNKNOWN' && resolution === 'RECONCILIATION');
   return `${stands ? `${said}. ` : ''}The request ${ANSWERED_AS[resolution]}.`;
+}
+
+/**
+ * G-COM-002-16: since when an open request is pending at the provider, and when staff last asked about it.
+ * `undefined` for every other request.
+ */
+export function pendingInWords(
+  intent: Pick<ProviderRequest, 'resolution' | 'provider_answer' | 'asked_at' | 'provider_read'> &
+    Partial<Pick<PaymentIntent, 'not_taken'>>,
+  at: (instant: string) => string,
+): string | undefined {
+  if (intent.resolution !== null || intent.provider_answer.status !== 'PENDING') return undefined;
+  const last = [intent.provider_read?.read_at, intent.not_taken?.read?.read_at]
+    .filter((read) => read !== undefined)
+    .reduce<string | undefined>(
+      (newest, read) =>
+        newest === undefined || Date.parse(read) > Date.parse(newest) ? read : newest,
+      undefined,
+    );
+  return `Pending at the provider since ${at(intent.asked_at)}. ${
+    last === undefined
+      ? 'No staff member has asked the provider about it yet.'
+      : `The provider was last asked ${at(last)}.`
+  }`;
 }
 
 /** The provider's words are from Fixora's side; this says who won in plain words (the runbook). */

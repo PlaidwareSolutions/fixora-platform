@@ -512,6 +512,13 @@ const PROBLEM_TEXT: Readonly<Record<string, string>> = Object.freeze({
   order: 'The end must be after the start.',
 });
 
+const ZONE_MOVED_AT_SEND =
+  'The time zone of this device has changed, so nothing was sent. Check the times below, then send.';
+
+/** Whether a moment reads the same in both zones, which may well have different names. */
+const readsTheSame = (iso: string, one: Zone, other: Zone): boolean =>
+  whenIn(iso, one) === whenIn(iso, other);
+
 /**
  * The typed window in the zone of the job's area, when that is not the zone it is typed in: the window
  * above the form is in the area's zone, and the two must not be mixed up.
@@ -529,8 +536,7 @@ export function AreaWindow({
   if (!proposal.ok || !zone.local) return null;
   const { starts_at: from, ends_at: to } = proposal.payload;
   const here = deviceZone();
-  if (whenIn(from, zone) === whenIn(from, here) && whenIn(to, zone) === whenIn(to, here))
-    return null;
+  if (readsTheSame(from, zone, here) && readsTheSame(to, zone, here)) return null;
   return (
     <p className="notice" data-testid="reschedule-area">
       At the job, in {zone.label}, this is {whenIn(from, zone)} to {whenIn(to, zone)}.
@@ -540,12 +546,15 @@ export function AreaWindow({
 
 function RescheduleForm({
   zone,
+  current,
   onSubmit,
   onCancel,
   focusRef,
 }: {
   /** The zone of the job's area, as the server states it. */
   readonly zone: Zone;
+  /** The window the appointment has now, shown to compare the clocks until another one is typed. */
+  readonly current: { readonly startsAt: string | null; readonly endsAt: string | null };
   readonly onSubmit: (payload: { starts_at: string; ends_at: string }) => void;
   readonly onCancel: () => void;
   readonly focusRef?: Ref<HTMLElement> | undefined;
@@ -553,6 +562,39 @@ function RescheduleForm({
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  /** The zone the form names; `followZone` moves it. */
+  const [here, setHere] = useState<Zone>(() => deviceZone());
+  const [zoneMoved, setZoneMoved] = useState(false);
+  /** The device may change its zone while the form is open: the form names the new one. True when it had changed. */
+  const followZone = useCallback((): boolean => {
+    const now = deviceZone();
+    if (now.id === here.id) return false;
+    setHere(now);
+    setZoneMoved(true);
+    return true;
+  }, [here]);
+  useEffect(() => {
+    const back = (): void => {
+      followZone();
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [followZone]);
+  // both ends: one of the two clocks may change between them
+  const jobReadsOtherwise = [
+    instantOfLocal(start) ?? current.startsAt,
+    instantOfLocal(end) ?? current.endsAt,
+  ].some((moment) => moment !== null && !readsTheSame(moment, zone, here));
+  /** The person changes the times, so they have seen the notice; a new change of the zone says it again. */
+  const edited = (): void => {
+    if (followZone()) return;
+    setZoneMoved(false);
+    setProblem((said) => (said === ZONE_MOVED_AT_SEND ? undefined : said));
+  };
   return (
     <section
       className="state"
@@ -564,17 +606,27 @@ function RescheduleForm({
     >
       <h2 id="reschedule-heading">Propose a new arrival window</h2>
       <p>
-        Enter the times in <span data-testid="reschedule-zone">{deviceZone().label}</span>, the time
-        zone of this device.
-        {zone.local && zone.id !== deviceZone().id
+        Enter the times in <span data-testid="reschedule-zone">{here.label}</span>, the time zone of
+        this device.
+        {zone.local && jobReadsOtherwise
           ? ` The job is in ${zone.label}; the form says what your window is there.`
           : ''}{' '}
         Fixora decides whether the window is acceptable; nothing changes until it confirms.
+      </p>
+      <p role="status" data-testid="reschedule-zone-moved">
+        {zoneMoved
+          ? `The time zone of this device has changed. The times below are now in ${here.label}. Check them.`
+          : ''}
       </p>
       <form
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
+          // never sends a window in another zone than the one the form names
+          if (followZone()) {
+            setProblem(ZONE_MOVED_AT_SEND);
+            return;
+          }
           const proposal: WindowProposal = proposeWindow(start, end);
           if (proposal.ok) onSubmit(proposal.payload);
           else {
@@ -590,6 +642,7 @@ function RescheduleForm({
             type="datetime-local"
             value={start}
             onChange={(e) => {
+              edited();
               setStart(e.target.value);
             }}
             aria-describedby={
@@ -605,6 +658,7 @@ function RescheduleForm({
             type="datetime-local"
             value={end}
             onChange={(e) => {
+              edited();
               setEnd(e.target.value);
             }}
             aria-describedby={
@@ -833,6 +887,7 @@ function DetailContent({
       {detail.phase === 'ready' && detail.form === 'reschedule' ? (
         <RescheduleForm
           zone={zoneOf(detail.appointment.timeZone)}
+          current={detail.appointment}
           onSubmit={handlers.submitReschedule}
           onCancel={handlers.closeForm}
           focusRef={focusRef}
