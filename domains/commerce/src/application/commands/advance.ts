@@ -94,7 +94,7 @@ import {
 import {
   countFailedRefundAgain,
   failCountedRefundAgain,
-  noDisputeOfRefund,
+  disputeStopsRefund,
   refundsFitTheCharge,
   replacedRefundsStillFailed,
   triedRefundWaits,
@@ -1716,6 +1716,8 @@ export function intentStillOpen(
 export type RefundBlock =
   /** A dispute of the payment was reported. */
   | 'DISPUTE'
+  /** The dispute is settled, but whoever asked for the refund also dealt with that dispute. */
+  | 'SAME_PERSON'
   /** The refund it replaces is not known to have failed any more. */
   | 'REPLACED_REFUND_IN_DOUBT'
   /** With the other refunds it would give back more than was charged. */
@@ -2636,9 +2638,8 @@ async function advanceInContext(
         await requireRepeatWindow(runtime, tx, operationId);
         await noChargeSinceFirstTry(runtime, tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
-        if (!(await noDisputeOfRefund(runtime, tx, operationId, sentAgainBy))) {
-          throw new RefundRetryBlocked('DISPUTE');
-        }
+        const stop = await disputeStopsRefund(runtime, tx, operationId, sentAgainBy);
+        if (stop !== undefined) throw new RefundRetryBlocked(stop);
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('REPLACED_REFUND_IN_DOUBT');
         }
@@ -2679,7 +2680,7 @@ async function advanceInContext(
         }
         const waits =
           sent instanceof RefundRetryBlocked &&
-          sent.by === 'DISPUTE' &&
+          (sent.by === 'DISPUTE' || sent.by === 'SAME_PERSON') &&
           (await triedRefundWaits(runtime, tx, intent));
         if (sent instanceof RefundRetryBlocked && !waits) {
           await runtime.audit(tx, {
