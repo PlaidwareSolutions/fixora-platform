@@ -158,6 +158,18 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A payment can have several such items:** the first shows zero, and later ones show a difference. Close what is still open once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
 
+## Fixora does not know how much the company gets (`PAY_WAITS_...`)
+
+Nothing went wrong technically. The owners have not decided a rule, so no button can pay the company.
+
+| The item | The missing rule |
+| --- | --- |
+| `PAY_WAITS_CHARGE_DIFFERS` | What the company gets of a charge that two people recorded from the provider |
+| `PAY_WAITS_DISPUTE_LOST` | Who bears it when the bank decided for the customer |
+| `PAY_WAITS_REFUND_PAID` | How much of a refund comes out of the company's pay |
+
+Tell the commerce lead that the payment waits for that rule. **Never pay the company outside Fixora:** it could be paid twice. The item cannot be closed (`PAYOUT_STUCK`) while its reason holds. If the reason is gone, for example because a check shows that the dispute was won after all, close it. If another reason holds as well, a new item follows by itself.
+
 ## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
 
 This kind of item (`SWEEP_ADVANCE_FAILED`) has four causes. Find out which one it is first:

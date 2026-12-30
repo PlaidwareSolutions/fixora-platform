@@ -127,6 +127,10 @@ const kind = (
 const NEVER_RECORDED =
   'Close it ONLY when you have looked at the provider and seen that there is no dispute of this charge. If one is open, or one has ended, leave this item open: it is what stops the payout and any refund. Write in the reason what you looked at and when.';
 
+/** Pay that waits for a rule of the owners: no button of this page moves it. */
+const RULE_MISSING =
+  'Nothing went wrong technically: a rule of the owners is missing, and no button here can pay the company. Tell the commerce lead that this payment waits for that rule. This item stays until the pay is decided. Never pay the company outside Fixora because of it: it could be paid twice.';
+
 const LOOKED =
   'Close it only when you have looked at the payment at the provider and know what happened.';
 
@@ -194,6 +198,19 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   UNREADABLE_PROVIDER_EVENT: kind(
     'The provider sent reports that Fixora could not read',
     'Nothing was changed because of them, so what they say is missing in Fixora. Look up each report listed here at the provider, by its number. If one is about a dispute, a refund or a payout, tell the commerce lead before that company is paid: Fixora does not stop a payout for it. If more reports came than are shown, press “Show every report”. Close the item when somebody has dealt with every one of them; a report that comes later opens a new item. If Fixora can read such reports later, the provider can send them again.',
+  ),
+  // FIX-COM-005 box 4; the wording of these three waits for approval
+  PAY_WAITS_CHARGE_DIFFERS: kind(
+    'Fixora does not know how much the company gets for this charge',
+    `Two people recorded this charge from the provider, so Fixora never worked out its fee and the company’s share. ${RULE_MISSING}`,
+  ),
+  PAY_WAITS_DISPUTE_LOST: kind(
+    'The bank gave the customer money back, and Fixora does not know how much the company gets',
+    `The customer won a dispute before the company was paid. Who bears that loss, the company or Fixora, is not decided. ${RULE_MISSING}`,
+  ),
+  PAY_WAITS_REFUND_PAID: kind(
+    'The customer got a refund, and Fixora does not know how much the company gets',
+    `Money was given back before the company was paid. How much of it comes out of the company’s pay is not decided. ${RULE_MISSING}`,
   ),
   // G-COM-002-20 part 3; this wording waits for approval
   UNMATCHED_PAYOUT: kind(

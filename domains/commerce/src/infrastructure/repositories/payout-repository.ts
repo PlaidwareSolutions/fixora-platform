@@ -357,6 +357,43 @@ export function createPayoutRepository(): PayoutRepository {
       return Object.freeze(rows.map(toPayout));
     },
 
+    async listPaymentsWithUndecidedPay(tx: Transaction, input) {
+      const operation = 'listPaymentsWithUndecidedPay';
+      assertTransaction(tx, operation);
+      const { waiting, toldBy, limit, afterPaymentId = null } = input;
+      assertThat(
+        afterPaymentId === null || isUuid(afterPaymentId),
+        operation,
+        'afterPaymentId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      const { rows } = await tx.query<{ readonly payment_id: string } & QueryRow>(
+        `SELECT w.payment_id FROM (
+           SELECT o.payment_id FROM commerce.payouts o
+            WHERE o.state = ANY($1::text[]) AND (
+              EXISTS (SELECT 1 FROM commerce.refunds f
+                       WHERE f.payment_id = o.payment_id AND f.status = 'COMPLETED')
+              OR EXISTS (SELECT 1 FROM commerce.disputes d WHERE d.payment_id = o.payment_id))
+           UNION
+           SELECT r.payment_id FROM commerce.false_charge_reviews r
+            WHERE r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL AND r.job <> 'ENDED'
+              AND NOT EXISTS (
+                SELECT 1 FROM commerce.platform_fees p WHERE p.payment_id = r.payment_id)) w
+          WHERE ($3::uuid IS NULL OR w.payment_id > $3::uuid)
+            AND NOT EXISTS (SELECT 1 FROM commerce.reconciliation_items i
+                 WHERE i.payment_id = w.payment_id AND i.status = 'OPEN' AND i.kind = ANY($2::text[]))
+          ORDER BY w.payment_id LIMIT $4`,
+        [[...waiting], [...toldBy], afterPaymentId, limit],
+      );
+      return Object.freeze(rows.map((row) => row.payment_id));
+    },
+
     async listPayoutsOfPayee(tx: Transaction, payeeOrganizationId, limit) {
       const operation = 'listPayoutsOfPayee';
       assertTransaction(tx, operation);

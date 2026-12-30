@@ -97,7 +97,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 - Where nobody can know, or a person must first agree a rule, three things must hold: the money stays blocked; the alert stays in sight and cannot be closed while nothing moves the payment; and the way out is owed before live keys.
 - The lost customer record and the lost contractor account are not named by the requirement and are not money, so the box does not need them. Their commands exist all the same.
 
-**Every kind that exists** (`RECONCILIATION_KINDS`, 23 since 2026-12-29), read from the code. "Close" is `ResolveReconciliationItem`.
+**Every kind that exists** (`RECONCILIATION_KINDS`, 26 since 2026-12-30), read from the code. "Close" is `ResolveReconciliationItem`.
 
 | Kind | What happened | The command that ends it | Proof |
 | --- | --- | --- | --- |
@@ -136,6 +136,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | `UNMATCHED_AUTHORIZATION`, `_CAPTURE`, `_REFUND`, `_DISPUTE`, `_PAYOUT` | A report that matches no payment | `ResolveUnmatchedReconciliationItem` | UI "lists the item with neither a payment nor a payout, closes it once with an audit row, and moves nothing else" |
 | `PAYEE_NOT_READY` | The provider does not say that a company's account is active, so a payment or a payout was stopped (G-COM-002-7) | None moves money: only the provider's own later answer opens the way. Staff close the item with `ResolveUnmatchedReconciliationItem`; the next stop opens a new one | `payee-status.integration` "the list names the company; staff close it, its own members may not; the next stop opens another" |
 | `UNREADABLE_PROVIDER_EVENT` | A genuine report of the provider that Fixora cannot read (G-COM-006-3) | A person looks it up at the provider and closes with `ResolveUnmatchedReconciliationItem`; nothing is concluded from it | `unreadable-events.integration` "staff close it with a reason; an old event stays known and a new one opens a new item" |
+| `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_REFUND_PAID` | A company's pay waits because an owner's rule is missing (G-COM-005-16, G-COM-005-6, OD-W6-06) | None yet: the rule comes first. The item cannot be closed while its cause holds (`PAYOUT_STUCK`) | EC and DF "FIX-COM-005 box 4" (last part of this file) |
 | `WORK_ORDER_NOT_CHARGEABLE` | The job ended before the hold was sent | Close: nothing was held | `commands.integration` "FIX-COM-004 review MAJOR-1: a cancelled work order is never charged (G-COM-004-1 a)" |
 
 A refund request is no alert: a person asks for it, and it is audited (PF "a refund request").
@@ -158,7 +159,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A hold whose answer and report disagree, or whose id already carried another request | G-COM-005-29 | **Built 2026-12-29** where the provider's record shows what became of it: two people end it (last part of this file, with the cases that stay closed). Until then it stays in sight: PS "review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)"; R "Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it" |
 | A charge whose id already carried another request | G-COM-005-29 | **Built 2026-12-29:** two people record a charge or an end that somebody doubts; a hold that is simply gone needs one person (HD-2). The cases that stay closed are in the last part of this file. Until then: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
 | A charge that was sent more than once and then declined | G-COM-005-12 d | **Built 2026-12-29:** two people end it when the hold still stands uncharged, and the charge can be tried again (last part of this file). Until then: CR "is not proven declined: no second try, and its last alert cannot be closed" |
-| A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended, and 2026-12-29 for every other one (last part of this file): two people record what was charged. What the company is paid for it waits for a named owner. Until it is recorded, yes: CR "a charge: its last alert stays open, by the answer and by a report" |
+| A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended, and 2026-12-29 for every other one (last part of this file): two people record what was charged. What the company is paid for it waits for a named owner; since 2026-12-30 one item says so and stays (`PAY_WAITS_CHARGE_DIFFERS`). Until it is recorded, yes: CR "a charge: its last alert stays open, by the answer and by a report" |
 | A charge tried twice with different fees, and made after all | G-COM-005-21 | Built 2026-12-29: recorded with the fee that the provider names, CL "the provider names the fee it took ..." (two). When it names none that fits: two people record it without a fee (2026-12-30), CL "G-COM-005-21: the provider ...: never by one person; two people record the charge without a fee ..." (three) |
 | A charge or refund whose own answer and the provider's record name different amounts | G-COM-005-20 | Built 2026-12-28 for a charge that the record shows exactly as asked: two people. A refund: two people since 2026-12-29 (RS-2). Yes (`CONFIRMATION_WAITING`): CL "the item that says the hold was charged cannot be closed instead of confirmed" |
 | A wrong hold that was reported as charged | G-COM-005-15, G-COM-005-24 | When the provider shows it gone, two people end it since 2026-12-28. When it really was charged, still open. Yes, also after the payment ended |
@@ -168,9 +169,9 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A refund that was tried twice, could not be reached, or was tried before an earlier one was reported paid | G-COM-002-29 | **Closable on purpose,** for the same reason. The amount keeps counting, so never too much goes back, until two people end it with the provider's record. RA "tried twice, and every item closed: closing alone does not free the amount" |
 | A tried refund of a partly refunded payment that is then disputed | G-COM-002-29 | Yes (`INTENT_OPEN`). Only the open item of the dispute holds the send back: D "a real dispute of a partly refunded payment: no single person ends the waiting refund, and it is not sent". Two people end it (G-COM-002-29) |
 | A payout in one of the other orders of G-COM-005-19: reported paid and then failed, "made" dated after "failed", a report without our number, an attempt without its answer | G-COM-005-19, G-COM-005-26 | **Built 2026-12-29:** two people settle it on the provider's own record (last part of this file). Where nothing can be read it stays blocked, with an open item (`PAYOUT_STUCK`) |
-| A dispute the homeowner won: who bears the loss | G-COM-005-6, the owner with counsel | The payout stays refused. The payment reads `DISPUTED` |
+| A dispute the homeowner won: who bears the loss | G-COM-005-6, the owner with counsel | The payout stays refused. The payment reads `DISPUTED`. Since 2026-12-30 one item says so and stays (`PAY_WAITS_DISPUTE_LOST`) |
 | A payout after a refund the provider could not be reached for, that is unclear, or that was sent more than once | G-COM-005-28, G-COM-002-29 | The payout stays refused (`REFUND_RECORDED`), and its reasons say so |
-| A payout after a refund that was really paid: what the contractor's share then is | OD-W6-06, the owner | The payout stays refused (`REFUND_RECORDED`) |
+| A payout after a refund that was really paid: what the contractor's share then is | OD-W6-06, the owner | The payout stays refused (`REFUND_RECORDED`). Since 2026-12-30 one item says so and stays (`PAY_WAITS_REFUND_PAID`) |
 | A dispute the check finds at the provider and no report ever told of (#826) | G-COM-005-5 | The payout stays refused, and the finding is on the payment |
 | A payout the provider was too busy for, whose releaser also judged the dispute (#826) | G-COM-005-23 | **Built 2026-12-29:** a third person who judged nothing sends the same request again within 23 hours. After that it stays blocked (`PAYOUT_STUCK`) |
 | Finished work that was closed as taken back at the same moment | G-COM-002-27, the opposite order | Yes, and **built 2026-12-28**, last part of this file (W-10): `RetryDeclinedCapture` charges it once the work reads completed |
@@ -917,3 +918,24 @@ Tier HIGH, test money only. **The defect:** when the provider refused to raise a
 | RC-4 | A raise that never arrived says nothing about the card: it is raised again | `isAnsweredNo` | "a raise that never arrived says nothing about the card ..." |
 
 **Both parts of 2026-12-30 broken by hand, one at a time, each caught and restored (9).** Beside a dispute: two people cannot record it; the provider's answer alone records it; one person is enough; the whole charge in one step is recorded; a refund that failed later cannot be taken back. The raise: one that never arrived counts as refused; the two cards change places; a refused raise is offered again; the first request counts and not the last (caught only after a step was added to the test).
+
+# Pay that waits only for an owner's rule is told of (box 4, 2026-12-30)
+
+Tier HIGH, test money only. No migration. **Before:** a company's pay could wait for good because a rule is missing, and no open item said so. The box asks that such an alert stays in sight. This part adds the alert. It does not make the rule, so the three rows of "Nobody can know, or a person must first agree a rule" stay open.
+
+| # | Rule | Held by | Proven in |
+| --- | --- | --- | --- |
+| PW-1 | A charge that two people recorded: one item exactly as long as the company's list says that its pay waits. Not for a job that ended without completed work: that charge is owed back whole | `isRecordedPayWaiting` | EC "another amount was charged than agreed ...", "a charge beside another payment ...", "two earlier payments of one job ..." |
+| PW-2 | A lost dispute, once no item about a dispute is open. A won one tells nobody | `disputeReturnOf` | DF "the bank decided for the homeowner ...", "the bank decided for Fixora ..." |
+| PW-3 | A refund that was paid, a part or all of it. One that was only asked for, declined, or reported as failed since is none | `undecidedPayOf` | DF "a refund was paid before the company was ...", "a refund that was only asked for ..." |
+| PW-4 | PW-2 and PW-3 only when the work is owed: the completion is on record, or two people charged the work of an unfinished job. The dividing line to the charge of a job that ended (G-COM-002-27), so no payment has both | `isWorkOwed` | DF "nobody said that the work is completed ..." |
+| PW-5 | One item for each payment. The lost dispute goes before the refund, and the refund follows once the first item is closed | `tell` | DF "both hold ..." |
+| PW-6 | A payout that a dispute check holds back keeps its own item and gets no second one | `heldPayouts` | DF "a dispute check holds the payout back ..." |
+| PW-7 | The item cannot be closed while its cause holds, and Fixora never closes it. It stops no refund | `isSignOfUndecidedPay`, `readRefundStanding` | DF and EC, the same tests |
+| PW-8 | The database picks the payments that can have a cause and have no such item, 100 at a time to the end, so pay that waits only for its review period costs nothing. One that fails keeps no other from being told, and makes the run `partial` | `createTellOfUndecidedPay` | DF "a run that is stopped goes on from there ..."; the worker's "pay that waits for a rule ..." |
+
+**Deployment.** The worker that knows the three kinds must run before anything publishes them.
+
+**For the lead:** the staff words of the three items and one sentence of a refusal wait for approval. **What this does not settle:** an inquiry of the bank that ended in another way than won or lost also refuses the payout, and only a check of the disputes can settle it; no item tells of it.
+
+EC = `ended-charge.integration.test.ts`, DF = `dispute-facts.integration.test.ts`.

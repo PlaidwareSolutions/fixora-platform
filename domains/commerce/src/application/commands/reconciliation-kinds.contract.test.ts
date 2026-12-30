@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 import { RECONCILIATION_KINDS } from './advance.js';
+import { UNDECIDED_PAY_KINDS } from './undecided-pay-item.js';
 
 /**
  * FIX-COM-004 re-review N-2: the closed list of reconciliation kinds in code is exactly the `kind`
@@ -36,9 +37,15 @@ const UNMATCHED = [
 ];
 
 describe('G-COM-004-9: reconciliation_exception_created.v2', () => {
-  test('its kinds are those of version 1, the five unmatched ones, the one about a company (G-COM-002-7) and the one about unreadable events (G-COM-006-3)', () => {
+  test('its kinds are those of version 1, the five unmatched ones, the one about a company (G-COM-002-7), the one about unreadable events (G-COM-006-3) and the three about pay that waits for a rule (FIX-COM-005 box 4)', () => {
     expect([...kindsOf(2)].sort()).toEqual(
-      [...kindsOf(1), ...UNMATCHED, 'PAYEE_NOT_READY', 'UNREADABLE_PROVIDER_EVENT'].sort(),
+      [
+        ...kindsOf(1),
+        ...UNMATCHED,
+        'PAYEE_NOT_READY',
+        'UNREADABLE_PROVIDER_EVENT',
+        ...UNDECIDED_PAY_KINDS,
+      ].sort(),
     );
   });
 });

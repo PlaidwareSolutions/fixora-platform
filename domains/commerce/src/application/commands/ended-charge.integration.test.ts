@@ -1004,6 +1004,67 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       expect(await payWaits(of)).toEqual([of.job.workOrderId]);
     });
 
+    /** Whether staff have an open item that the pay waits for a rule (FIX-COM-005 box 4). */
+    async function toldOfPay(of: Pick<Waiting, 'id'>) {
+      await app.jobs.tellOfUndecidedPay();
+      await app.jobs.tellOfUndecidedPay();
+      return (await itemsOf(of.id)).filter((i) => i.startsWith('PAY_WAITS_'));
+    }
+    const TOLD = 'PAY_WAITS_CHARGE_DIFFERS:OPEN';
+
+    test("FIX-COM-005 box 4: another amount was charged than agreed: staff have one item as long as the company's list says that its pay waits", async () => {
+      const of = await ended();
+      await chargeReported(of);
+      expect(await toldOfPay(of)).toEqual([]);
+      await recordCharge(of, usd(of.job.price.amountMinor + 700n));
+      expect(await payWaits(of)).toEqual([of.job.workOrderId]);
+      expect(await toldOfPay(of)).toEqual([TOLD]);
+      expect(await refused(of, () => closeAll(of, 'PAY_WAITS'))).toEqual(
+        notApplicable('PAYOUT_STUCK'),
+      );
+      // what was above the agreed amount went back: that is no second question
+      await refund(of, usd(700n), 'PAID');
+      expect(await toldOfPay(of)).toEqual([TOLD]);
+
+      // the job ends without completed work: the charge is owed back whole, so nothing is left to share
+      const view = world.scopes.get(of.job.workOrderId);
+      if (view === undefined) throw new Error('no scope');
+      world.scopes.set(of.job.workOrderId, {
+        ...view,
+        workOrderState: 'CANCELLED',
+        workStart: 'STARTED',
+      });
+      await app.jobs.releaseHolds({ now: world.now });
+      const report = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
+      expect(report.pay_waiting).toEqual([]);
+      await closeAll(of, 'PAY_WAITS');
+      expect(await toldOfPay(of)).toEqual(['PAY_WAITS_CHARGE_DIFFERS:RESOLVED']);
+    });
+
+    test('FIX-COM-005 box 4: a charge beside another payment is told of until all of it was given back', async () => {
+      const { of, next } = await besideAnother();
+      expect(await toldOfPay(of)).toEqual([TOLD]);
+      expect(await toldOfPay({ id: next })).toEqual([]);
+      await refund(of, usd(700n), 'PAID');
+      await refund(of, usd(of.job.price.amountMinor - 700n), 'PAID');
+      expect(await payWaits(of)).toEqual([]);
+      await closeAll(of, 'PAY_WAITS');
+      expect(await toldOfPay(of)).toEqual(['PAY_WAITS_CHARGE_DIFFERS:RESOLVED']);
+    });
+
+    test('FIX-COM-005 box 4: two earlier payments of one job were charged: the pay waits with the one that stands, and is told once', async () => {
+      const of = await ended();
+      const newer = await ended('DECLINED', of.job);
+      await chargeReported(of);
+      await recordCharge(of, of.job.price);
+      await chargeReported(newer);
+      await recordCharge(newer, of.job.price);
+      expect((await paymentOf(newer.id)).charge_difference?.reason).toBe('OTHER_PAYMENT');
+      expect(await toldOfPay(newer)).toEqual([]);
+      expect(await toldOfPay(of)).toEqual([TOLD]);
+      expect(await payWaits(of)).toEqual([of.job.workOrderId]);
+    });
+
     /** A later charge beside another payment, of another job of the same company. */
     async function laterOfSameCompany({ payeeOrganizationId }: Job) {
       const job = { ...seedJob(world), payeeOrganizationId };

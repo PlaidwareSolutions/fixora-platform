@@ -113,6 +113,7 @@ import {
 } from './stuck-requests.js';
 import { returnedOf } from './given-back.js';
 import { isSignOfHeldPayout, tellOfHeldPayouts } from './held-payouts.js';
+import { isSignOfUndecidedPay } from './undecided-pay.js';
 import { type JobEnd, chargeTookNothing, jobEndOf, readReleaseStanding } from './hold-release.js';
 import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
@@ -1824,6 +1825,8 @@ export async function resolveReconciliationItemCommand(
     if (await isUndecidedHold(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
     // G-COM-005-34: a dispute check holds this payout back, and this item is all that shows it
     if (await isSignOfHeldPayout(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
+    // FIX-COM-005 box 4: the company's pay still waits for an owner's rule, and this item is all that says so
+    if (await isSignOfUndecidedPay(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
     let ended: PaymentResult | undefined;
     if (
       request !== undefined &&

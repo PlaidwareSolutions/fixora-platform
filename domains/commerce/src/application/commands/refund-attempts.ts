@@ -19,6 +19,7 @@ import {
 } from './given-back.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
+import { isUndecidedPayItem } from './undecided-pay-item.js';
 
 /**
  * What Fixora knows about a refund the provider declined (FIX-COM-005, a declined refund may be sent
@@ -103,6 +104,8 @@ export async function readRefundStanding(
       (i) =>
         i.status === 'OPEN' &&
         i.kind !== 'PROVIDER_DECLINED' &&
+        // that the company's pay waits for a rule says nothing about this refund
+        !isUndecidedPayItem(i) &&
         !(i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id)),
     ),
     conflictClosedByActor:

@@ -1559,3 +1559,17 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 
 - **Section 7: `AdjustAuthorization`.** A raise that the provider refused outright counts like a declined one: the next request is a new hold in place of the old one, not the same raise again. A raise that never arrived is still raised again.
 - **Section 8: `GetPaymentStatus`.** `hold_replacement.method_not_accepted` says which card was declined for the new total: `EARLIER_CARD`, `ENTERED_CARD` or `BOTH_CARDS`. The homeowner's page then offers another card or support, and the earlier card only when that one was not declined. A request that the provider refused for another reason says nothing about the card. No text of the provider is shown.
+
+# Amendment 2026-12-30: staff are told of pay that waits for an owner's rule (FIX-COM-005 box 4; sections 7, 9 and 14)
+
+**Status: in force for test money only.** Recommended option taken under the part-owner's standing instruction. It decides no rule: it invents no share, pays nothing and gives nothing back.
+
+- **When.** A company's pay waits, nothing failed, and only a rule that no owner has made could move it. One open item for each payment says which:
+  - `PAY_WAITS_CHARGE_DIFFERS` (G-COM-005-16): two people recorded the charge, so it has no fee and no payout. The condition is that of the company's own list `pay_waiting`.
+  - `PAY_WAITS_DISPUTE_LOST` (G-COM-005-6): a payout waits, and the bank decided for the homeowner.
+  - `PAY_WAITS_REFUND_PAID` (OD-W6-06): a payout waits, and a refund was paid, a part or the whole charge.
+- **Only for work that is owed.** The last two need the completion of the work on record, or a charge for the work of an unfinished job that two people decided. Without either the open question is whether the company gets anything at all for that job (G-COM-002-27), and these items say nothing.
+- **One item.** When two causes hold, a lost dispute is told before a refund. The other one follows once the first item is closed. A payout that a dispute check holds back keeps the item it has (`SWEEP_ADVANCE_FAILED`, G-COM-005-34).
+- **Section 7: `ResolveReconciliationItem`** refuses such an item (`PAYOUT_STUCK`) while its cause holds. Fixora never closes it. Once the cause is gone, a person closes it like any other. It stops no refund and no second try of one.
+- **Section 14.** `ReconcilePayments` looks for such pay after the payouts were evaluated. It asks no provider. A payment that nobody could be told of makes the run `partial` and counts as a failure of the check.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the three kinds, with the payment's id.

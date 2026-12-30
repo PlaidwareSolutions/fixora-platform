@@ -1,0 +1,230 @@
+import { isZero, money } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
+import { getContext, runWithContext } from '@fixora/platform-observability';
+
+import type { Payment, Payout, ReconciliationItem } from '../../domain/aggregates/model.js';
+import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
+import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
+import { isWriteConflict } from './advance.js';
+import { disputeReturnOf, isGivenBack } from './given-back.js';
+import { WAITING, heldPayouts } from './held-payouts.js';
+import type { PayoutRuntime } from './payout-commands.js';
+import { refundsSaidFailed } from './refund-failed.js';
+import { handOver, requireDatabase } from './runtime.js';
+import {
+  UNDECIDED_PAY_KINDS,
+  type UndecidedPayKind,
+  isUndecidedPayItem,
+} from './undecided-pay-item.js';
+
+/** Payments read at a time by the check. */
+const BATCH = 100;
+/** More than one payment can have. */
+const PAYOUTS_READ = 50;
+const OPERATION = 'EvaluatePayoutEligibility';
+const ACTOR = RECONCILE_PAYMENTS_ACTOR;
+
+/** The rule for the pay of a charge that two people recorded, as the company's list has it (`payWaitingOf`). */
+async function isRecordedPayWaiting(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payment: Payment,
+  job: 'APPROVED_PRICE' | 'OTHER_PAYMENT' | 'ENDED',
+): Promise<boolean> {
+  // the job ended without completed work: the whole charge is owed back, and nothing is left to share
+  if (job === 'ENDED') return false;
+  if (job === 'APPROVED_PRICE') return true;
+  // beside another payment that was charged: the pay goes the ordinary way with that one
+  const others = await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId);
+  if (others.some((o) => !o.besideLive && PAYMENT_STATES_CHARGED.includes(o.state))) return false;
+  return !(await isGivenBack(runtime, tx, payment));
+}
+
+interface UndecidedPay {
+  /** The causes that hold now, the one that is told first in front. */
+  readonly causes: readonly UndecidedPayKind[];
+  /** The payout that waits; none for a charge that two people recorded. */
+  readonly payout: Payout | undefined;
+}
+
+/** Why the pay of this payment waits for a rule. The caller holds the payment's lock to act on it. */
+async function undecidedPayOf(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<UndecidedPay> {
+  const none: UndecidedPay = { causes: [], payout: undefined };
+  if (!PAYMENT_STATES_CHARGED.includes(payment.state)) return none;
+  const job = await runtime.keptHolds.recordedChargeJob(tx, payment.id);
+  if (job !== null) {
+    // it has no payout, so a refund or a dispute of it adds no question: how much the company gets is open anyway
+    return (await isRecordedPayWaiting(runtime, tx, payment, job))
+      ? { causes: ['PAY_WAITS_CHARGE_DIFFERS'], payout: undefined }
+      : none;
+  }
+  const payouts = await runtime.payoutRecords.listPayoutsOfPayment(tx, payment.id, PAYOUTS_READ);
+  const payout = payouts.find((p) => WAITING.includes(p.state));
+  if (payout === undefined || !(await isWorkOwed(runtime, tx, payment))) return none;
+  const causes: UndecidedPayKind[] = [];
+  const byBank = await disputeReturnOf(runtime, tx, payment);
+  if (byBank !== null && !isZero(byBank)) causes.push('PAY_WAITS_DISPUTE_LOST');
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const failed = await refundsSaidFailed(runtime, tx, payment, refunds);
+  if (refunds.some((r) => r.status === 'COMPLETED' && !failed.has(r.id))) {
+    causes.push('PAY_WAITS_REFUND_PAID');
+  }
+  return { causes, payout };
+}
+
+/** The completion is on record, or two people charged the work of a job that ended before it. */
+async function isWorkOwed(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
+  const facts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
+  if (facts.some((fact) => fact.kind === 'WORK_COMPLETED')) return true;
+  const decisions = await runtime.keptHolds.listDecisions(tx, payment.id);
+  return decisions.some((d) => d.outcome === 'CHARGE' && d.status === 'DECIDED');
+}
+
+/**
+ * Tells a person, under the payment's lock; `undefined` when nothing was written. One open item for each payment,
+ * also when two causes hold: the first of `UNDECIDED_PAY_KINDS`. The next one follows once that item is closed,
+ * which only works after its own cause is gone. A payout that a dispute check holds back has its own item
+ * already (G-COM-005-34).
+ */
+async function tell(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  paymentId: string,
+): Promise<UndecidedPayKind | undefined> {
+  const payment = await runtime.payments.lockPayment(tx, paymentId);
+  if (payment === undefined) return undefined;
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+  if (items.some((item) => item.status === 'OPEN' && isUndecidedPayItem(item))) return undefined;
+  const { causes, payout } = await undecidedPayOf(runtime, tx, payment);
+  const [kind] = causes;
+  if (kind === undefined || (await heldPayouts(runtime, tx, payment)).length > 0) return undefined;
+  const item = await runtime.reconciliation.createReconciliationItem(tx, {
+    id: runtime.newId(),
+    kind,
+    paymentId,
+    ...(payout === undefined ? {} : { payoutId: payout.id }),
+    // nothing is compared: how much the company gets is what nobody decided
+    difference: money(0n, payment.currency),
+    detectedAt: runtime.clock(),
+  });
+  await handOver(runtime, tx, OPERATION, [], ACTOR, [
+    { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
+  ]);
+  return kind;
+}
+
+/** Whether this item tells of pay that still waits for its rule: it is all that shows the case, so it stays. */
+export async function isSignOfUndecidedPay(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payment: Payment,
+  item: Pick<ReconciliationItem, 'kind'>,
+): Promise<boolean> {
+  if (!isUndecidedPayItem(item)) return false;
+  const locked = await runtime.payments.lockPayment(tx, payment.id);
+  if (locked === undefined) return false;
+  const { causes } = await undecidedPayOf(runtime, tx, locked);
+  return causes.some((cause) => cause === item.kind);
+}
+
+export interface UndecidedPayRun {
+  /** Stops between payments (the runner's signal and bound). */
+  readonly shouldStop?: () => boolean;
+  readonly batch?: number;
+}
+
+export interface UndecidedPaySummary {
+  readonly examined: number;
+  /** Counts only; never an id. */
+  readonly outcomes: Readonly<Record<string, number>>;
+  readonly interrupted: boolean;
+}
+
+/**
+ * The step of the regular record-only check that tells of such pay. It asks no provider. The database picks the
+ * payments that can have a cause and have no open item of these kinds, so pay that only waits for its review
+ * period costs nothing here, and neither does pay a person was told of. A run reads them batch by batch to the
+ * end; one that is stopped goes on from there next time, as this process remembers it.
+ */
+export function createTellOfUndecidedPay(
+  runtime: PayoutRuntime,
+): (run?: UndecidedPayRun) => Promise<UndecidedPaySummary> {
+  let afterPayment: string | undefined;
+
+  async function sweep(run: UndecidedPayRun): Promise<UndecidedPaySummary> {
+    const outcomes: Record<string, number> = {};
+    const count = (key: string): void => {
+      outcomes[key] = (outcomes[key] ?? 0) + 1;
+    };
+    const codes = new Set<string>();
+    const database = requireDatabase(runtime);
+    const limit = run.batch ?? BATCH;
+    let examined = 0;
+    let interrupted = false;
+    let more = true;
+    while (more && !interrupted) {
+      if (run.shouldStop?.() === true) {
+        interrupted = true;
+        break;
+      }
+      const from = afterPayment;
+      const page = await database.transaction((tx) =>
+        runtime.payoutRecords.listPaymentsWithUndecidedPay(tx, {
+          waiting: WAITING,
+          toldBy: UNDECIDED_PAY_KINDS,
+          limit,
+          ...(from === undefined ? {} : { afterPaymentId: from }),
+        }),
+      );
+      for (const paymentId of page) {
+        if (run.shouldStop?.() === true) {
+          interrupted = true;
+          break;
+        }
+        examined += 1;
+        afterPayment = paymentId;
+        try {
+          const told = await database.transaction((tx) => tell(runtime, tx, paymentId));
+          if (told !== undefined) count(`undecided_pay_item_${told.toLowerCase()}`);
+        } catch (error) {
+          // another writer moved it meanwhile: the next run looks again
+          if (isWriteConflict(error)) {
+            count('undecided_pay_conflict');
+            continue;
+          }
+          codes.add(isAppError(error) ? error.code : 'INTERNAL');
+          count('undecided_pay_failed');
+        }
+      }
+      more = page.length === limit;
+    }
+    if (!interrupted) afterPayment = undefined;
+    if (codes.size > 0) {
+      try {
+        // counts and stable codes only, never an id
+        runtime.logger.warn('commerce undecided pay: staff were not told of every payment', {
+          operation: 'TellOfUndecidedPay',
+          failed: outcomes.undecided_pay_failed ?? 0,
+          error_codes: [...codes].sort().join(','),
+        });
+      } catch {
+        // telemetry never fails the work it observes
+      }
+    }
+    return Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted });
+  }
+
+  return (run: UndecidedPayRun = {}) =>
+    getContext() !== undefined
+      ? sweep(run)
+      : runWithContext({ correlation_id: runtime.newId() }, () => sweep(run));
+}

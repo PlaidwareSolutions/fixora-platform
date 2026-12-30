@@ -10,11 +10,11 @@ import { handOver } from './runtime.js';
 /** More than one payment can have. */
 const PAYOUTS_READ = 50;
 /** States from which a person or the regular check would move the payout on, and the rule now refuses. */
-const WAITING: readonly Payout['state'][] = ['NOT_ELIGIBLE', 'ELIGIBLE', 'HOLD', 'FAILED'];
+export const WAITING: readonly Payout['state'][] = ['NOT_ELIGIBLE', 'ELIGIBLE', 'HOLD', 'FAILED'];
 export const HELD_PAYOUT_ITEM = 'SWEEP_ADVANCE_FAILED';
 
 /** The payouts of a payment that its latest dispute check holds back (G-COM-005-34). */
-async function heldPayouts(
+export async function heldPayouts(
   runtime: PayoutRuntime,
   tx: Transaction,
   payment: Payment,
