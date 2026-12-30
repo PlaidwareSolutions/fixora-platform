@@ -345,6 +345,11 @@ export interface CredentialInput {
   readonly body: unknown;
 }
 
+export interface CredentialDecisionInput extends CredentialInput {
+  /** Who proposed and who approved it, when it is an approved manual action; the actor is checked anyway. */
+  readonly alsoDecidedBy?: readonly string[];
+}
+
 async function runCredentialCommand(
   runtime: SupplyRuntime,
   tx: Transaction,
@@ -438,7 +443,11 @@ export const startCredentialVerification = (
   });
 
 /** `VerifyCredential`: invariant 4, a future expiry and a confirmed upload (G-3, G-5). */
-export const verifyCredential = (runtime: SupplyRuntime, tx: Transaction, input: CredentialInput) =>
+export const verifyCredential = (
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: CredentialDecisionInput,
+) =>
   runCredentialCommand(runtime, tx, input, {
     name: 'VerifyCredential',
     operation: 'verifyCredential',
@@ -449,12 +458,16 @@ export const verifyCredential = (runtime: SupplyRuntime, tx: Transaction, input:
       operation: 'verifyCredential',
       decider: replay
         ? { userId: actor.userId, contractorIds: null }
-        : await deciderFor(runtime, actor),
+        : await deciderFor(runtime, actor, input.alsoDecidedBy),
     }),
   });
 
 /** `RejectCredential`: invariant 4 and a reason code. */
-export const rejectCredential = (runtime: SupplyRuntime, tx: Transaction, input: CredentialInput) =>
+export const rejectCredential = (
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: CredentialDecisionInput,
+) =>
   runCredentialCommand(runtime, tx, input, {
     name: 'RejectCredential',
     operation: 'rejectCredential',
@@ -465,7 +478,7 @@ export const rejectCredential = (runtime: SupplyRuntime, tx: Transaction, input:
       operation: 'rejectCredential',
       decider: replay
         ? { userId: actor.userId, contractorIds: null }
-        : await deciderFor(runtime, actor),
+        : await deciderFor(runtime, actor, input.alsoDecidedBy),
       reasonCode: replay ? 'REPLAY' : readReasonCode(body, CREDENTIAL_REJECTION_REASONS),
     }),
   });

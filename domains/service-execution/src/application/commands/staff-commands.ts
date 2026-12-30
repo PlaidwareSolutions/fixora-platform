@@ -43,6 +43,7 @@ import {
   scopeHistoryOf,
   text,
 } from './context.js';
+import { requireIndependentOfJob } from './ended-assignment-close.js';
 import {
   type CommandResult,
   type ServiceRuntime,
@@ -245,14 +246,17 @@ async function asStaff(
   input: StaffWorkOrderInput,
   name: string,
   work: (context: StaffContext) => Promise<CommandResult<WorkOrderCommandData>>,
+  /** FIX-SVC-005 F-1: at least, the person is never the work order's own technician. */
+  independence: (actor: UserActor, workOrder: WorkOrder) => Promise<unknown> = (actor, workOrder) =>
+    requireIndependentOf(runtime, actor.userId, workOrder),
 ): Promise<CommandResult<WorkOrderCommandData>> {
   const actor = userActor(input.actor, name);
   const id = readId(input.workOrderId, 'work_order_id');
   return observed(runtime, name, id, async () => {
     const workOrder = await runtime.workOrders.loadWorkOrder(tx, id);
     if (workOrder === undefined) throw new AppError(SERVICE_WORK_ORDER_NOT_FOUND);
-    // FIX-SVC-005 F-1: the person is never the work order's own technician (read before any write)
-    await requireIndependentOf(runtime, actor.userId, workOrder);
+    // read before any write
+    await independence(actor, workOrder);
     if (!(await claimOperation(runtime, tx, { type: 'WorkOrder', id }, input.operationId, name))) {
       return unchanged(workOrder);
     }
@@ -459,13 +463,21 @@ export const closeWorkOrderCommand = (
  * (work continues under the last authorised scope, so the assignment must still be live, review
  * M1), `CANCEL` runs `cancelAfterRejection`. The confirmation is written once on the recorded
  * choice. With nothing recorded, nothing moves.
+ *
+ * The choice decides for both sides of the job, so the person is independent of the job as for the staff
+ * close (`requireIndependentOfJob`), and so is whoever proposed and approved it (G-OPS-006-4).
  */
+export interface ConfirmRejectionPathInput extends StaffWorkOrderInput {
+  /** Who proposed and who approved it, when it is an approved manual action; the actor is checked anyway. */
+  readonly alsoDecidedBy?: readonly string[];
+}
+
 export const confirmRejectionPathCommand = (
   runtime: ServiceRuntime,
   tx: Transaction,
-  input: StaffWorkOrderInput,
-): Promise<CommandResult<WorkOrderCommandData>> =>
-  asStaff(runtime, tx, input, 'ConfirmRejectionPath', async (c) => {
+  input: ConfirmRejectionPathInput,
+): Promise<CommandResult<WorkOrderCommandData>> => {
+  const confirm = async (c: StaffContext): Promise<CommandResult<WorkOrderCommandData>> => {
     if (c.workOrder.state !== 'CUSTOMER_REJECTED') {
       throw new AppError(SERVICE_INVALID_STATE_TRANSITION, {
         details: {
@@ -515,4 +527,8 @@ export const confirmRejectionPathCommand = (
     return result('changed', after, {
       rejection_path: toRejectionPathChoiceDto(confirmed.choice),
     });
-  });
+  };
+  return asStaff(runtime, tx, input, 'ConfirmRejectionPath', confirm, (actor, workOrder) =>
+    requireIndependentOfJob(runtime, actor, workOrder, input.alsoDecidedBy),
+  );
+};
