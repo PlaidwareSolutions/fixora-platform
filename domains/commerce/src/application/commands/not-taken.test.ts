@@ -152,7 +152,7 @@ const runtime = () =>
       listRefunds: () => Promise.resolve(kept.refunds),
       loadPayment: () => Promise.resolve({ state: kept.state }),
     },
-    keptHolds: { falseChargeReadAt: () => Promise.resolve(null) },
+    keptHolds: { listFalseChargeReads: () => Promise.resolve([]) },
   }) as never;
 const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}) => {
   asked.kind = providerOperation;

@@ -61391,8 +61391,8 @@
             "format": "uuid"
           },
           "payment_method_reference": {
-            "type": "string",
-            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+            "description": "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused.",
+            "type": "string"
           }
         }
       },
@@ -61410,8 +61410,8 @@
             "minimum": 1
           },
           "payment_method_reference": {
-            "type": "string",
-            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+            "description": "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused.",
+            "type": "string"
           }
         }
       },
@@ -61435,8 +61435,8 @@
             "format": "uuid"
           },
           "payment_method_reference": {
-            "type": "string",
-            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+            "description": "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused.",
+            "type": "string"
           }
         }
       },

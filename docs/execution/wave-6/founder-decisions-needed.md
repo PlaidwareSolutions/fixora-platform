@@ -1417,12 +1417,14 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 
 **Still open:**
 - **Part (ii), the charge of the old total when no card holds the new one:** an owner's rule, the second case of OD-COM-001-01. Not built.
-- **A replaced hold that is said to be charged:** the new hold is then not charged, a person has an item, and no command ends that state yet.
+- **Both holds charged:** Fixora never asks for it. Should the provider show it, the first charge is recorded and the second stays with a person: how a second charge of one job is recorded and given back needs an owner's rule. Nothing is paid out or refunded by itself.
+- **A replaced hold that was charged, for less than the approved total:** the charge is recorded as a fact and the new hold is freed. Who bears the difference is OD-COM-001-01.
 - **A late report about a new hold that was declined:** it is kept with the request, and nobody is told of it by itself.
 - **Freeing the earlier hold is asked for once by itself.** After a refusal a person looks (RH-13); one more try by itself is not built. The items that such a case leaves say when nothing is left to do, and a person closes them (OD-W6-25 A).
-- **A new hold that the provider made for another amount than asked:** a person has an item, and no command ends that state yet.
 - **Not seen in the sandbox:** the same card after a hold that the provider ended by itself (seven days). When no card can be read, nothing is sent and a card is entered. The rest is proven on a connected test account.
 - **The new sentences** wait for approval like the other payment sentences.
+
+**Two states got a way out, 2026-12-29 (test money only):** a replaced hold that is said to be charged, and a new hold that the provider made for another amount than asked. One staff member asks the provider, another confirms (domain document 07, amendment "one of two card holds").
 
 ### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**
 
