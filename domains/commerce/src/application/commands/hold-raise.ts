@@ -120,10 +120,13 @@ export async function prepareHoldRaise(
     readonly otherCard?: boolean;
     /** The approved scope version that the payer saw; absent where no hold is asked for: a read, the entry of a card. */
     readonly seenScopeVersionId?: unknown;
+    /** The approved price, when the caller asked for it already. */
+    readonly approvedPrice?: () => Promise<ApprovedPrice>;
   },
 ): Promise<HoldAsk> {
   const { payment, actor, expectedVersion } = input;
-  const approvedPrice = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
+  const approvedPrice = await (input.approvedPrice?.() ??
+    approvedPriceOf(runtime, payment.workOrderId, payment.currency));
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   requireExpectedVersion(payment.version, expectedVersion);
   // before the choice between a raise and a new hold: nobody agrees to a price they did not see (G-COM-005-33)
@@ -200,7 +203,11 @@ const ANSWERS: ReadonlySet<string> = new Set([
 export async function holdOfferOf(
   runtime: CommerceRuntime,
   tx: Transaction,
-  input: { readonly payment: Payment; readonly actor: UserActor },
+  input: {
+    readonly payment: Payment;
+    readonly actor: UserActor;
+    readonly approvedPrice?: () => Promise<ApprovedPrice>;
+  },
 ): Promise<HoldOffer> {
   const { payment } = input;
   // no provider is composed, or the payment holds nothing that could be raised or replaced

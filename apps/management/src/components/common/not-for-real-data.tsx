@@ -9,8 +9,8 @@ export function NotForRealData({ place }: { readonly place: 'menu' | 'page' }) {
     <details className="more test-version" data-testid="r1-notice" data-place={place}>
       <summary>Test version: not for real data</summary>
       <p>
-        Not released: do not use this with real data. The staff edge binding and its live proof are
-        not done yet (rule R-1). Placeholder text, not for release.
+        This version is still being tested, so do not use this with real data. Enter made-up people,
+        homes and jobs only. (Placeholder)
       </p>
     </details>
   );

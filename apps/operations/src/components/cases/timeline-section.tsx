@@ -46,15 +46,18 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
               {entries.map((e) => (
                 <li key={e.entry_id} data-entry={e.entry_id}>
                   <p>
-                    <strong>{eventLabel(e.event_type)}</strong>, <When iso={e.occurred_at} />, from{' '}
-                    {producerLabel(e.producer)}
+                    <strong>{eventLabel(e.event_type)}</strong>, <When iso={e.occurred_at} />
                   </p>
-                  <p className="hint fine">
-                    <code>{e.event_type}</code> version {e.event_version}; event{' '}
-                    <code title={e.event_id}>{shortRef(e.event_id)}</code>; about{' '}
-                    {readableCode(e.subject_type)}{' '}
-                    <code title={e.subject_id}>{shortRef(e.subject_id)}</code>
-                  </p>
+                  <details className="support">
+                    <summary>Details for support</summary>
+                    <p className="hint fine">
+                      Event from {producerLabel(e.producer)}: <code>{e.event_type}</code> version{' '}
+                      {e.event_version}; event{' '}
+                      <code title={e.event_id}>{shortRef(e.event_id)}</code>; about{' '}
+                      {readableCode(e.subject_type)}{' '}
+                      <code title={e.subject_id}>{shortRef(e.subject_id)}</code>
+                    </p>
+                  </details>
                 </li>
               ))}
             </ol>
