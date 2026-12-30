@@ -22,7 +22,8 @@
         "audio_narration",
         "ai_training_evaluation",
         "marketing",
-        "waitlist"
+        "waitlist",
+        "voice_input"
       ]
     },
     "scope": {

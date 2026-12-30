@@ -28,7 +28,7 @@ import {
 } from './identity-errors.js';
 
 describe('FIX-ID-001 identity errors', () => {
-  test('the thirty-seven definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007, four of FIX-ID-006, five of FIX-ID-009', () => {
+  test('the thirty-nine definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007, four of FIX-ID-006, five of FIX-ID-009, two of FIX-ID-010', () => {
     const catalog = createErrorCatalog(IDENTITY_ERRORS);
     expect(IDENTITY_ERRORS.map((definition) => definition.code)).toEqual([
       'IDENTITY_ALREADY_MAPPED',
@@ -68,6 +68,8 @@ describe('FIX-ID-001 identity errors', () => {
       'IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED',
       'IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE',
       'IDENTITY_LAST_ROLE_CHANGE_DECIDER',
+      'IDENTITY_CONSENT_NOT_OFFERED', // FIX-ID-010
+      'IDENTITY_CONSENT_WORDING_NOT_CURRENT',
     ]);
     IDENTITY_ERRORS.forEach((definition, index) => {
       expect(catalog.get(definition.code)).toBe(definition);
@@ -82,7 +84,9 @@ describe('FIX-ID-001 identity errors', () => {
                 ? 'FIX-ID-007'
                 : index < 32
                   ? 'FIX-ID-006'
-                  : 'FIX-ID-009',
+                  : index < 37
+                    ? 'FIX-ID-009'
+                    : 'FIX-ID-010',
       );
       expect(definition.retryable).toBe(false);
     });
