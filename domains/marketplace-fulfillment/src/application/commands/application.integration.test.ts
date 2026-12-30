@@ -33,6 +33,7 @@ import {
   SCOPE,
   at,
   policyPort,
+  strangersOnly,
   tech,
   type Active,
   type PolicyPortOptions,
@@ -84,6 +85,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool(() => []) }),
       transitions: sink,
       regionTimeZones: FIXTURE_REGION_ZONES,
+      jobParties: strangersOnly,
       clock: options.clock ?? (() => NOW),
     });
     return { app, records, policy };

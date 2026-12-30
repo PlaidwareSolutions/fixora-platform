@@ -31,9 +31,13 @@ Merging the change does not touch Railway or Cloudflare. Until the steps below a
 
 | Date (UTC) | Environment | Host | `/` | page | `/api/v1/me` | static | `/health` | Smoke (2) and (8) | Sign-in |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| not yet run | | | | | | | | | |
+| 2026-12-30 | Staging | `fixora-staging-operations` | 403 | 403 (`/ops`) | 403 | 403 | 200 | PASS and PASS, at `1071bbe14` | not yet |
+| 2026-12-30 | Staging | `fixora-staging-management` | 403 | 403 (`/manage`) | 403 | 403 | 200 | PASS and PASS, at `1071bbe14` | not yet |
+| not yet run | Development | both | | | | | | | |
 
-**Staging, 2026-12-29, part of the way.** The certificates of the two Staging staff hosts were issued with the DNS records set to DNS only (next section). In that state every page answered `403` and only `/health` answered `200`. **Not done yet:** the two records back to proxied, the gate checked again after that (steps 4 and 5), and the first sign-in (step 6).
+The status codes are those of requests sent directly to the origin, around the edge (step 4).
+
+**Staging, 2026-12-29, part of the way.** The certificates of the two Staging staff hosts were issued with the DNS records set to DNS only (next section). In that state every page answered `403` and only `/health` answered `200`. On 2026-12-30 (UTC) both records were proxied again and the gate was checked: the two rows above. **Not done yet:** the first sign-in (step 6), the sessions over a redeploy (step 7), and Development.
 
 Until the table is filled, AC-14 is not met, rule R-1 stands and FIX-SEC-005 stays IN PROGRESS.
 

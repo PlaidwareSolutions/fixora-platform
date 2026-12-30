@@ -97,10 +97,12 @@ export const paymentOffer = (state: PaymentState): PaymentAction | undefined =>
  */
 export function moneyOffer(payment: StaffPaymentResponse): PaymentAction | undefined {
   const { charge_difference: difference, dispute_return: byBank, capture } = payment;
+  // the rest is in no dispute: it can go although nobody knows what the bank gave back (G-COM-005-34)
+  const aside = payment.dispute_left_aside;
   const offer = paymentOffer(stateOf(payment));
   if (byBank === null || capture === null) return offer;
   if (offer !== 'refund' && payment.state !== 'DISPUTED') return offer;
-  if (byBank.undecided) return undefined;
+  if (byBank.undecided && aside === null) return undefined;
   if (payment.state === 'DISPUTED' && difference !== null && isNoAmount(difference.owed_back)) {
     return undefined;
   }
@@ -108,7 +110,10 @@ export function moneyOffer(payment: StaffPaymentResponse): PaymentAction | undef
   const asked = payment.refunds.filter(
     (refund) => refund.failed_at === undefined && refund.not_paid === undefined,
   );
-  return isSomeLeft(capture.amount, [byBank.amount, ...asked.map((refund) => refund.amount)])
+  return isSomeLeft(capture.amount, [
+    aside ?? byBank.amount,
+    ...asked.map((refund) => refund.amount),
+  ])
     ? 'refund'
     : undefined;
 }

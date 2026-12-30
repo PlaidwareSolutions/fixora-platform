@@ -99,6 +99,34 @@ describe('G-3: the independent decider (invariant 4)', () => {
     ).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
   });
 
+  test('G-OPS-006-4: whoever proposed or approved the decision is asked about as well; a known tie comes first', () => {
+    const with_ = (...alsoDecidedBy: { userId: string; contractorIds: string[] | null }[]) => {
+      const decider = { userId: REVIEWER, contractorIds: [], alsoDecidedBy };
+      requireIndependentDecider(decider, subject, 'op');
+    };
+    const outside = { userId: REVIEWER, contractorIds: [OTHER_CONTRACTOR] };
+    const unknown = { userId: REVIEWER, contractorIds: null };
+    expect(() => {
+      with_(outside);
+    }).not.toThrow();
+    for (const tied of [
+      { userId: REVIEWER, contractorIds: [CONTRACTOR] },
+      { userId: USER, contractorIds: [] },
+      { userId: USER, contractorIds: null },
+    ]) {
+      expect(
+        codeOf(() => {
+          with_(unknown, tied);
+        }),
+      ).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+    }
+    expect(
+      codeOf(() => {
+        with_(outside, unknown);
+      }),
+    ).toBe('SUPPLY_DECIDER_SCOPE_UNKNOWN');
+  });
+
   test('an unknown or malformed scope fails closed', () => {
     for (const contractorIds of [null, ['not-a-uuid']]) {
       expect(

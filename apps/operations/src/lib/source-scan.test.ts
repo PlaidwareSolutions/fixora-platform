@@ -81,6 +81,45 @@ describe('source scans', () => {
     },
   );
 
+  it('D-9: every use of the signed-in person and of the second-person words on a payment page is listed', () => {
+    // a step that needs a second person is shown to everybody, and the server refuses (FIX-OPSW-008 box 2);
+    // every line counts, so an alias, a helper that is given the person or a set that is asked is seen as well
+    const uses = /^.*(?:userId|SECOND_PERSON_NEEDED|proposed_by_you).*$/gm;
+    const found = SOURCES.filter(
+      ({ path }) => /^(components|lib)\/payments\//.test(path) && notFixture(path),
+    ).flatMap(({ path, text }) =>
+      [...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(uses)]
+        .map((m) => m[0].trim())
+        .filter((line) => !line.startsWith('//'))
+        .map((line) => `${path.replace(/^.*\//, '')}: ${line}`),
+    );
+    expect(found).toEqual([
+      // who proposed it, in a sentence; and the sentence beside a button that stays
+      'kept-hold.tsx: proposal: { decision, reason, proposed_by_you: mine },',
+      "kept-hold.tsx: proposal.confirm_refusal === 'SECOND_PERSON_NEEDED' ? (",
+      // the name of who closed an item: "you", or another staff member
+      'payment-workbench.tsx: const person = (id: string, userId: string | undefined): string =>',
+      "payment-workbench.tsx: id === userId ? 'you' : `staff member ${shortRef(id)}`;",
+      'payment-workbench.tsx: const { userId } = useShell();',
+      'payment-workbench.tsx: : ` by ${person(item.resolved_by_user_id, userId)}`}',
+      // whose unanswered press is kept over a reload (D-15)
+      'payment-workbench.tsx: const { permissions = [], userId } = useShell();',
+      'payment-workbench.tsx: const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };',
+      'payment-workbench.tsx: const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);',
+      'payout-workbench.tsx: const { permissions = [], userId } = useShell();',
+      'payout-workbench.tsx: const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };',
+      'payout-workbench.tsx: const kept = userId === undefined ? undefined : keys.read(userId, payout.id);',
+      // one more sentence beside "Send the same again", whose button stays
+      'payout-workbench.tsx: const askedFirst = sameAgain && request.asked_by_user_id === userId;',
+      'payout-workbench.tsx: const { userId } = useShell();',
+      'payout-workbench.tsx: if (userId !== undefined) releaseKeys.reconcile(userId, payout);',
+      'payout-workbench.tsx: [userId],',
+      // the words of the server's refusal
+      'refusals.ts: SECOND_PERSON_NEEDED: entry(',
+      'refusals.ts: SECOND_PERSON_NEEDED: entry(',
+    ]);
+  });
+
   it('no application module imports the test fixtures', () => {
     expect(hits(/from '\.{1,2}\/(?:[a-z-]+\/)*fixtures'/)).toEqual([]);
   });

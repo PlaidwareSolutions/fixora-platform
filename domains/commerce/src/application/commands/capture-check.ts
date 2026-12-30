@@ -9,7 +9,7 @@ import type { PaymentCapture, ReconciliationItem } from '../../domain/aggregates
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_PAYMENT_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { toPaymentDto } from '../queries/dto.js';
-import { readPaymentFacts } from '../queries/facts.js';
+import { paymentFactsNow } from '../queries/one-moment.js';
 import { type CaptureOutcome, PAYOUT_NOT_CREATED, recordForPerson } from './payout-creation.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { reasonText } from './reason-text.js';
@@ -122,7 +122,7 @@ export async function checkCaptureAgainCommand(
       outcome: 'unchanged' as const,
       aggregateId: paymentId,
       data: Object.freeze({
-        payment: toPaymentDto(await readPaymentFacts(runtime, tx, paymentId)),
+        payment: toPaymentDto(await paymentFactsNow(runtime, tx, paymentId)),
         request: Object.freeze({ payment_capture_id: capture.id, status: 'WAITING' as const }),
       }),
       followUp: Object.freeze({ paymentId, paymentCaptureId: capture.id }),

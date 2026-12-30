@@ -15,6 +15,7 @@ import {
   actionOffer,
   isRecordId,
   kindEntry,
+  outcomeNextStep,
   proposableKinds,
   recordedInputOf,
   recordedInputText,
@@ -298,5 +299,37 @@ describe('the recorded input (FIX-OPS-006 D-2, D-8)', () => {
     expect(
       recordedInputText({ ...actionIn('PROPOSED', 'NOT_A_KIND'), recorded_input: { a: 'b' } }),
     ).toEqual(['a: b']);
+  });
+});
+
+describe('the next step after a refused action (G-OPS-006-4)', () => {
+  it('somebody behind it has a tie to the record: ask another staff member', () => {
+    for (const [kind, code] of [
+      ['DISPATCH_ASSIGN', 'FULFILLMENT_ACTOR_NOT_PERMITTED'],
+      ['WORK_ORDER_STAFF_CLOSE', 'SERVICE_ACTOR_NOT_PERMITTED'],
+      ['CREDENTIAL_VERIFY', 'SUPPLY_SELF_APPROVAL_REFUSED'],
+    ] as const) {
+      expect(outcomeNextStep(kind, code), code).toBe(
+        'Ask another staff member to propose it again, and others to authorize and execute it. None of them may have a connection to the job or to the company.',
+      );
+    }
+  });
+
+  it('a path to go on with the work after the assignment ended: the staff close is the way out', () => {
+    expect(outcomeNextStep('REJECTION_PATH_CONFIRM', 'SERVICE_ACTOR_NOT_PERMITTED')).toBe(
+      'If the technician chose to go on with the work and their assignment has ended, nobody can confirm that: propose “Close the work order (assignment ended)” instead. In every other case, ask another staff member to propose it again, and others to authorize and execute it. None of them may have a connection to the job or to the company.',
+    );
+  });
+
+  it('a company that could not be read: propose it again later, not another person', () => {
+    const text = outcomeNextStep('CREDENTIAL_REJECT', 'SUPPLY_DECIDER_SCOPE_UNKNOWN');
+    expect(text).toContain('Propose it again later');
+    expect(text).not.toContain('another staff member');
+  });
+
+  it('every other outcome is said by its code alone', () => {
+    for (const code of [null, 'APPLIED', 'VERSION_CONFLICT']) {
+      expect(outcomeNextStep('REJECTION_PATH_CONFIRM', code), String(code)).toBeUndefined();
+    }
   });
 });
