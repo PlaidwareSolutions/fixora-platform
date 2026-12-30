@@ -115,7 +115,8 @@ test('the exceptions: open items, cases and a payment by its identifier', async 
   await enter(page, ps, '/ops/payments');
   await expect(page.getByRole('heading', { name: 'Payments', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Payments');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   const rows = page.locator('[data-section="open-items"] tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('A dispute was reported that Fixora could not record');
@@ -200,7 +201,7 @@ test('an unmatched report is closed with a reason, at its own version', async ({
   await expect(record).toHaveCount(2);
   for (const shown of await record.all()) {
     await expect(shown).toHaveText(
-      'Look up at the provider: dp_stub2, in the company account acct_stub1. Reported amount: $87.00. Reported for 2026-12-20 09:30 UTC.',
+      'Look up at the provider: dp_stub2, in the company account acct_stub1. Reported amount: $87.00. Reported for Dec 20, 2026, 3:30 AM CST.',
     );
   }
   await expect(panel(page, LOOSE)).toContainText('which charge the dispute is about');

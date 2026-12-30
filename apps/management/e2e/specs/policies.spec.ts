@@ -126,7 +126,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const row = page.locator('[data-version="v1"]');
     await expect(row.getByTestId('version-state')).toHaveText('Active');
     await expect(row).toContainText('Global (everywhere)');
-    await expect(row).toContainText('20 Nov 2026, 10:00 UTC to no end');
+    await expect(row).toContainText('Nov 20, 2026, 4:00 AM CST to no end');
     await row.getByRole('button', { name: 'Show the values of v1' }).click();
     await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('Veto window, in hours');
     await expect(row.locator('[data-codes]')).toContainText('vetoWindowHours');

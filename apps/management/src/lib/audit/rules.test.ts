@@ -1,3 +1,4 @@
+import { instantOfLocal } from '@fixora/staff-shell';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,7 +8,6 @@ import {
   filterOf,
   filterProblems,
   NO_FILTER,
-  instantOf,
   isUnfiltered,
   recordLink,
   recordedParts,
@@ -67,10 +67,10 @@ describe('the filter (D-2)', () => {
       filterProblems(draft({ fromLocal: '2026-11-01T00:00', beforeLocal: '2026-11-01T00:00' })),
     ).toHaveProperty('beforeLocal');
     expect(filterOf(draft({ actorId: 'x' }))).toBeUndefined();
-    expect(instantOf('not a time')).toBeUndefined();
-    expect(instantOf('2026-02-30T10:00')).toBeUndefined();
-    expect(instantOf('2026-01-01T24:00')).toBeUndefined();
-    expect(instantOf('2028-02-29T10:00')).toBe(new Date('2028-02-29T10:00').toISOString());
+    expect(instantOfLocal('not a time')).toBeUndefined();
+    expect(instantOfLocal('2026-02-30T10:00')).toBeUndefined();
+    expect(instantOfLocal('2026-01-01T24:00')).toBeUndefined();
+    expect(instantOfLocal('2028-02-29T10:00')).toBe(new Date('2028-02-29T10:00').toISOString());
   });
 
   it('offers every area the requirement names, and "every area" first', () => {
