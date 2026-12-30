@@ -1671,6 +1671,24 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           await refund(paymentId, rest - 950n);
         });
 
+        test('a list that lacked one of two is not taken back by a list without any: the amounts stay aside', async () => {
+          const { paymentId, charge, reference, evt } = await closedReports('OPENED', 700n);
+          const second = `${reference}_2`;
+          await dispute(`${evt}_2`, {
+            reference: second,
+            charge,
+            stage: 'OPENED',
+            amount: usd(50n),
+          });
+          await closeDisputes(paymentId);
+          await checkList(paymentId, [[second, 'WON', 50n]]);
+          await checkList(paymentId, []);
+          expect(await app.queries.getPaymentAsStaff(paymentId)).toMatchObject({
+            dispute_return: { undecided: true },
+            dispute_left_aside: { amount_minor: 750 },
+          });
+        });
+
         test('a report between the question and the send: nothing leaves', async () => {
           const { paymentId, charge, reference, evt } = await closedReports('CLOSED_LOST', 700n);
           await checkList(paymentId, []);
