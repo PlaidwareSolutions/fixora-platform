@@ -127,6 +127,12 @@ const PROOFS = {
     topic: 'service_updates',
     channels: ['IN_APP'],
   },
+  HOMEOWNER_QUESTION_ASKED: {
+    event: 'fixora.marketplace_fulfillment.homeowner_question_asked',
+    related: 'SERVICE_REQUEST',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
   PRIVACY_EXPORT_READY: {
     event: 'fixora.customer_identity.privacy_export_ready',
     related: 'PRIVACY_EXPORT',
@@ -903,6 +909,18 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     }
     // after that run: the homeowner asks staff to close the first request, and its notice is unsent
     const closer: Actor = { name: 'staff', principal: staff.principal };
+    // G-ID-009-4: first they ask in the app; the talk below ends that question
+    ok(
+      await step(
+        'staff ask the homeowner in the app',
+        closer,
+        'askHomeowner',
+        'POST',
+        `/manage/service-requests/${waitingId}/homeowner-question`,
+        {},
+      ),
+    );
+    await record('HOMEOWNER_QUESTION_ASKED', 'service_request_id', waitingId);
     ok(
       await step(
         'staff record that the homeowner asked to close',
@@ -1201,11 +1219,13 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       );
       expect([type, row?.actor_type, row?.actor_id]).toEqual([type, 'user', technician.userId]);
     }
-    const [closed] = await sql<{ actor_type: string; actor_id: string }>(
-      'SELECT actor_type, actor_id::text FROM platform.outbox_events WHERE id = $1',
-      [produced(made, 'REQUEST_CLOSED_BEFORE_WORK').eventId],
-    );
-    expect(closed).toEqual({ actor_type: 'user', actor_id: staff.userId });
+    for (const type of ['HOMEOWNER_QUESTION_ASKED', 'REQUEST_CLOSED_BEFORE_WORK'] as const) {
+      const [row] = await sql<{ actor_type: string; actor_id: string }>(
+        'SELECT actor_type, actor_id::text FROM platform.outbox_events WHERE id = $1',
+        [produced(made, type).eventId],
+      );
+      expect([type, row?.actor_type, row?.actor_id]).toEqual([type, 'user', staff.userId]);
+    }
     // nobody else was told: not the other homeowner, not the technician, nothing on EMAIL
     expect(await noticesOf(other.userId)).toEqual([]);
     expect(await noticesOf(technician.userId)).toEqual([]);
@@ -1477,6 +1497,9 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
         'SELECT to_jsonb(t) FROM fulfillment.assignments t WHERE service_request_id = $1 ORDER BY id',
       ],
       REQUEST_CLOSED_BEFORE_WORK: [
+        'SELECT to_jsonb(t) FROM fulfillment.service_requests t WHERE id = $1',
+      ],
+      HOMEOWNER_QUESTION_ASKED: [
         'SELECT to_jsonb(t) FROM fulfillment.service_requests t WHERE id = $1',
       ],
       APPOINTMENT_SCHEDULED: ['SELECT to_jsonb(t) FROM fulfillment.appointments t WHERE id = $1'],

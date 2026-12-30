@@ -249,6 +249,7 @@ Use IDs/object references.
 | `TECHNICIAN_ARRIVED` | `marketplace-fulfillment` | v1 | Business fact |
 | `MANUAL_DISPATCH_REQUIRED` | `marketplace-fulfillment` | v1 | Business fact |
 | `REQUEST_CLOSED_BEFORE_WORK` | `marketplace-fulfillment` | v1 | Business fact |
+| `HOMEOWNER_QUESTION_ASKED` | `marketplace-fulfillment` | v1 | Business fact |
 | `WORK_ORDER_CREATED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_ACCEPTED` | `service-execution` | v1 | Business fact |
 | `TECHNICIAN_FINDING_RECORDED` | `service-execution` | v1 | Business fact |
@@ -614,3 +615,9 @@ Recorded with ADR-0021, amendment "a company is charged for and paid out only wh
 Recorded with ADR-0021, amendment "an event that cannot be read reaches a person". The text above is unchanged; this amendment adds to it.
 
 - Version 2 gains the kind `UNREADABLE_PROVIDER_EVENT`, with a null `payment_id`: the payment provider sent authentic events that Fixora cannot read. The event names none of them. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.
+
+# Amendment 2026-12-30: G-ID-009-4, part 2 (`HOMEOWNER_QUESTION_ASKED` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03); plan `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`. The one change to the tables above is this row beside the other events of Marketplace Fulfillment.
+
+- `HOMEOWNER_QUESTION_ASKED` (owner `marketplace-fulfillment`) is registered at version 1: the service request and the instant; `INTERNAL`. Staff asked the homeowner in the app if Fixora should go on looking. It carries no words of the question, no person, no way of contact and no address. The worker that consumes it is released before the API that publishes it.

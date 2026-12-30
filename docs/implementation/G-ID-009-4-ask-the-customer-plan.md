@@ -107,3 +107,23 @@ Showing a contact detail (step 2 of the gap, registered only), calls or text mes
 | --- | --- |
 | Owner | The wording. The placeholder text is used on test data until then |
 | Counsel | The notice of part 2, with the messaging annex |
+
+## Part 2, as built (2026-12-30)
+
+It follows "Telling the customer that there is a question" above. No migration, permission key, route, channel or number is added.
+
+| # | Topic | Taken |
+| --- | --- | --- |
+| P-1 | The event | `HOMEOWNER_QUESTION_ASKED` version 1 holds the request and the instant. The question, the staff member's name and the customer are not in it. As every event it names the acting account by id |
+| P-2 | When | In the transaction of `AskHomeowner`, once for each question. A refused or repeated press publishes nothing. In Production nothing can be asked, so nothing is announced |
+| P-3 | Who is told | The person who made the request, and nobody else of the home: only that person can answer |
+| P-4 | The words | A template that staff write, key `HOMEOWNER_QUESTION_ASKED`, in-app. No text is in the code. It keeps the neutral text of OD-W7-13 until the founder decides G-HO-NOTICE-1, so the notice does not repeat the question |
+| P-5 | "Open" | Leads to the page of the request, where the question stands |
+| P-6 | Answered before the notice is sent | The notice still arrives. The neutral text stays true, and the page then shows no question |
+| P-7 | Asked again after an answer | A new question gives a new notice |
+| P-8 | Switched off | "Service updates" is off until the person switches it on. The question stands on the page either way |
+| P-9 | Staff timeline | Shows that the question was asked, as it shows every event of a request. It opens no case. The answer stays on the page of the request |
+
+**Release order: the worker before the API.** An older worker does not know the event. If the API goes first, the question still stands on the page and can be answered, but no notice and no timeline entry are made, and nothing repairs that by itself. How to see and repair it: `docs/runbooks/staff-script.md`, under "Closing a job before its work starts".
+
+Still open: counsel's list (M-1 of the messaging annex) gains this notice before real customers get it.

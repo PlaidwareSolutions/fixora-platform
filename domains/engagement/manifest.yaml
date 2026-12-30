@@ -109,6 +109,8 @@ consumes:
   - USER_REGISTERED
   # Amendment 2026-12-28 (G-FUL-002-1, Q7a): staff closed the homeowner's job before its work
   - REQUEST_CLOSED_BEFORE_WORK
+  # Amendment 2026-12-30 (G-ID-009-4, part 2): staff asked the homeowner a question in the app
+  - HOMEOWNER_QUESTION_ASKED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

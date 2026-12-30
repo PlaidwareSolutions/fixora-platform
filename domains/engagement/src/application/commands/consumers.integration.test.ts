@@ -143,6 +143,15 @@ describe('FIX-ENG-004: the Engagement consumers', () => {
             closed_at: '2026-12-28T12:00:00.000Z',
           }),
         };
+      case 'HOMEOWNER_QUESTION_ASKED':
+        owners.set(record, recipient);
+        return {
+          related: record,
+          event: envelope(CONSUMED_EVENT_TYPES.HOMEOWNER_QUESTION_ASKED, {
+            service_request_id: record,
+            asked_at: '2026-12-30T12:00:00.000Z',
+          }),
+        };
       case 'PRIVACY_EXPORT_READY':
         return {
           related: record,

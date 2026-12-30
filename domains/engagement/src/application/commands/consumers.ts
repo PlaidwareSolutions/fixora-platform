@@ -45,6 +45,7 @@ export const NOTICE_CONSUMERS = Object.freeze({
   WORK_COMPLETED: 'engagement.work-completed',
   PRIVACY_EXPORT_READY: 'engagement.privacy-export-ready',
   REQUEST_CLOSED_BEFORE_WORK: 'engagement.request-closed-before-work',
+  HOMEOWNER_QUESTION_ASKED: 'engagement.homeowner-question-asked',
 } as const);
 export const PREFERENCE_CHANGED_CONSUMER = 'engagement.preference-changed';
 
@@ -125,6 +126,13 @@ const SPECS: readonly NoticeSpec[] = Object.freeze([
   {
     // G-FUL-002-1, Q7a: the notice is about the closed request; its wording never says what follows
     type: 'REQUEST_CLOSED_BEFORE_WORK',
+    related: 'service_request_id',
+    recipient: requesterOf('service_request_id'),
+  },
+  {
+    // G-ID-009-4, part 2: the question itself is only on the page of the request; the person who made
+    // the request is the one who can answer it
+    type: 'HOMEOWNER_QUESTION_ASKED',
     related: 'service_request_id',
     recipient: requesterOf('service_request_id'),
   },
