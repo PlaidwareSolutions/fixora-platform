@@ -135,6 +135,13 @@ details.support > summary {
   cursor: pointer;
 }
 
+/* one block per record: a line keeps them apart */
+details.support > dl + dl {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
 /* fields: name, control, and what it is for */
 .field {
   min-width: 0;
