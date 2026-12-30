@@ -586,6 +586,151 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     });
   });
 
+  describe('the company has its account, and an older request is still open (an older version of the server)', () => {
+    const items = (id: string) =>
+      rows<{ id: string; kind: string; version: number }>(
+        `SELECT i.id, i.kind, i.version FROM commerce.reconciliation_items i
+           JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+           JOIN commerce.payee_onboarding_intents a ON a.operation_id = o.operation_id
+          WHERE a.payee_organization_id = $1 ORDER BY i.detected_at, i.id`,
+        [id],
+      );
+    const has = (id: string, reference: string) =>
+      inTx((tx) =>
+        payeeReferenceRepository.recordPayeeReference(tx, {
+          payeeOrganizationId: id,
+          provider: fake.providers.provider,
+          providerPayeeReference: reference,
+          recordedAt: world.now,
+        }),
+      );
+    const recordedOnly = async (id: string) =>
+      (await references(id)).map((row) => row.provider_payee_reference);
+    const lost = () => fail(new Error('the answer was lost'));
+    const notTaken = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee');
+    const callIs = async (id: string, state: Parameters<typeof setTestPaymentCall>[2]) =>
+      inTx(async (tx) => setTestPaymentCall(tx, String((await asks(id))[0]?.operation_id), state));
+
+    test.each([
+      { name: 'was never sent', ends: 'NOT_APPLIED', told: [] },
+      { name: 'was not taken', answer: notTaken, ends: 'NOT_APPLIED', told: [] },
+      {
+        name: 'made the same account',
+        answer: notTaken,
+        made: 'acct_own',
+        ends: 'RECORDED',
+        told: [],
+      },
+      {
+        name: 'made a second account',
+        answer: notTaken,
+        made: 'acct_spare',
+        ends: 'RECORDED',
+        told: ['CONFIRMATION_REQUIRED'],
+      },
+      {
+        name: 'stopped on its way',
+        answer: notTaken,
+        stalled: true,
+        ends: 'RECORDED',
+        told: ['CONFIRMATION_REQUIRED'],
+      },
+      {
+        name: 'is with a person already',
+        answer: lost,
+        ends: 'RECORDED',
+        told: ['PROVIDER_OUTCOME_UNKNOWN'],
+      },
+    ])('one that $name: ended, never sent, a person hears once', async (older) => {
+      const id = company();
+      const own = `acct_own_${id.slice(0, 12)}`;
+      const { provider } = fake.providers;
+      if (older.answer === undefined) {
+        await inTx((tx) =>
+          payeeOnboardingIntentRepository.recordOnboardingIntent(tx, {
+            operationId: randomUUID(),
+            payeeOrganizationId: id,
+            provider,
+            askedByUserId: randomUUID(),
+            askedAt: world.now,
+          }),
+        );
+      } else {
+        fake.scripts.onboardPayee.script(older.answer());
+        await appRejection(start(id));
+      }
+      if (older.stalled === true) await callIs(id, 'STALLED');
+      if (older.made !== undefined) {
+        await callIs(id, { ANSWERED_BY_A_READ: `${older.made}_${id.slice(0, 12)}` });
+      }
+      const calls = fake.scripts.onboardPayee.callCount;
+      await has(id, own);
+      // the second time nothing is open any more
+      for (let press = 0; press < 2; press += 1) {
+        expect(await appRejection(start(id))).toMatchObject({
+          code: 'COMMERCE_PAYEE_ALREADY_ONBOARDED',
+        });
+      }
+      expect(fake.scripts.onboardPayee.callCount).toBe(calls);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual([older.ends]);
+      expect(await recordedOnly(id)).toEqual([own]);
+      const opened = await items(id);
+      expect(opened.map((item) => item.kind)).toEqual(older.told);
+      const closed = (await audit(id)).filter((e) => e.action === 'payee.onboarding.close');
+      expect(closed).toHaveLength(1);
+
+      const renew = () => {
+        fake.scripts.getPayeeStatus.script(succeed({ status: 'PENDING', occurredAt: AT }));
+        fake.scripts.createOnboardingAddress.script(
+          succeed({ url: ADDRESS, expiresAt: VALID_UNTIL }),
+        );
+        return inContext(() =>
+          app.payeeOnboarding.renewAddress({
+            actor: person(staff),
+            payeeOrganizationId: id,
+            reason: 'the address ran out',
+          }),
+        );
+      };
+      // the new item holds nothing back: the company gets another setup address at once
+      if (older.answer !== lost) expect((await renew()).onboarding.url).toBe(ADDRESS);
+      for (const item of opened) {
+        await inTx((tx) =>
+          app.commands.resolveUnmatchedReconciliationItem(tx, {
+            actor: person(randomUUID()),
+            reconciliationItemId: item.id,
+            reason: 'the spare account stands unused',
+            expectedVersion: item.version,
+          }),
+        );
+      }
+      if (older.answer === lost) expect((await renew()).onboarding.url).toBe(ADDRESS);
+      await appRejection(start(id));
+      expect(await items(id)).toHaveLength(older.told.length);
+    });
+
+    test('another account is recorded while this one is on its way: nobody gets the address of the second', async () => {
+      const id = company();
+      const own = `acct_own_${id.slice(0, 12)}`;
+      let meanwhile: string | undefined;
+      duringCall = async () => {
+        await has(id, own);
+        // the call may still be answered: its ask is left to it
+        meanwhile = (await appRejection(start(id))).code;
+        expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
+        expect(await items(id)).toEqual([]);
+      };
+      fake.scripts.onboardPayee.script(account(`acct_spare_${id.slice(0, 12)}`));
+      const refused = await appRejection(start(id));
+      expect(meanwhile).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
+      expect(refused).toMatchObject({ code: 'COMMERCE_PAYEE_ALREADY_ONBOARDED' });
+      expect(JSON.stringify(refused)).not.toContain(ADDRESS);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+      expect(await recordedOnly(id)).toEqual([own]);
+      expect((await items(id)).map((item) => item.kind)).toEqual(['CONFIRMATION_REQUIRED']);
+    });
+  });
+
   test('rejected: the ask closes NOT_APPLIED and the next request asks anew under a new id', async () => {
     const id = company();
     fake.scripts.onboardPayee.script(

@@ -17,7 +17,7 @@ import {
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
-import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
+import { customerRecordItem } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
@@ -85,13 +85,14 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul className="plain-rows">
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {isLostCustomerRecord(item)
-            ? CUSTOMER_ITEM.label
-            : (
-                refundItemText(payment, item) ??
-                newHoldItem(payment, item) ??
-                itemText(payment, item)
-              ).label}{' '}
+          {
+            (
+              customerRecordItem(item) ??
+              refundItemText(payment, item) ??
+              newHoldItem(payment, item) ??
+              itemText(payment, item)
+            ).label
+          }{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
