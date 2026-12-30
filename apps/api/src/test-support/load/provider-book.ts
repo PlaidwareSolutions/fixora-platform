@@ -202,6 +202,7 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     listDisputes: () => Promise.reject(new Error('the load provider keeps no disputes')),
     // the same: nobody asks for a second refund of a payment in the run
     listRefunds: () => Promise.reject(new Error('the load provider lists no refunds')),
+    listHolds: () => Promise.reject(new Error('the load provider lists no holds')),
     findCustomerReferences: () => searchesNothing(),
   } satisfies PaymentGateway);
   const payouts: MarketplacePayoutProvider = Object.freeze({
