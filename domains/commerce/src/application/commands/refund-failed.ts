@@ -108,6 +108,26 @@ export async function foundRefundsSaidFailed(
 }
 
 /**
+ * The alerts that are, each, the only open one about a refund that is said to have failed (`foundRefundsSaidFailed`):
+ * an alert about such a refund is under the request that was asked about when it was found.
+ */
+export async function lastAlertsOfFoundRefunds(
+  runtime: Records & Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<ReadonlySet<string>> {
+  const last = new Set<string>();
+  for (const { operationId } of await foundRefundsSaidFailed(runtime, tx, payment)) {
+    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+    const [alert, ...others] = items.filter(
+      (i) => i.status === 'OPEN' && i.kind === 'PROVIDER_ANSWER_CONFLICT',
+    );
+    if (alert !== undefined && others.length === 0) last.add(alert.id);
+  }
+  return last;
+}
+
+/**
  * Those whose record was taken back because they had failed, and that the provider calls paid since (G-COM-005-42).
  * Until a whole list shows them as not paid once more, nobody can say that this money is still there.
  */
@@ -122,7 +142,7 @@ export async function paidOnceMore(
   return new Set(paid.map((one) => one.refundId));
 }
 
-/** The same, or a person has not yet closed the alert that told of it. */
+/** Those that are said to have failed, or a person has not yet closed the alert that told of it. */
 export async function foundRefundsInQuestion(
   runtime: Records & Pick<CommerceRuntime, 'reconciliation'>,
   tx: Transaction,
