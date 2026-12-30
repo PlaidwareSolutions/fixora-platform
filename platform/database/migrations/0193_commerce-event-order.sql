@@ -11,6 +11,7 @@
 ALTER TABLE commerce.not_taken_reads ADD COLUMN started_no bigint;
 ALTER TABLE commerce.dispute_checks ADD COLUMN started_no bigint;
 ALTER TABLE commerce.refund_checks ADD COLUMN started_no bigint;
+ALTER TABLE commerce.payout_outcome_reviews ADD COLUMN started_no bigint;
 -- the start of the read that two people confirmed
 ALTER TABLE commerce.false_charge_reviews ADD COLUMN read_no bigint;
 ALTER TABLE commerce.refund_take_backs ADD COLUMN read_no bigint;
@@ -24,6 +25,9 @@ ALTER TABLE commerce.not_taken_reads
   ALTER COLUMN kept_no SET DEFAULT nextval('platform.event_order_seq');
 ALTER TABLE commerce.dispute_checks ADD COLUMN kept_no bigint;
 ALTER TABLE commerce.dispute_checks
+  ALTER COLUMN kept_no SET DEFAULT nextval('platform.event_order_seq');
+ALTER TABLE commerce.payout_outcome_reviews ADD COLUMN kept_no bigint;
+ALTER TABLE commerce.payout_outcome_reviews
   ALTER COLUMN kept_no SET DEFAULT nextval('platform.event_order_seq');
 ALTER TABLE commerce.refund_checks ADD COLUMN kept_no bigint;
 ALTER TABLE commerce.refund_checks
@@ -73,3 +77,59 @@ CREATE TRIGGER reconciliation_items_number_closing
   BEFORE UPDATE ON commerce.reconciliation_items
   FOR EACH ROW WHEN (OLD.status <> 'RESOLVED' AND NEW.status = 'RESOLVED')
   EXECUTE FUNCTION commerce.number_item_closing();
+
+-- the function of migration `0174`, but for which check is newer: by its order (`checkPlaceSql` in the code)
+CREATE OR REPLACE FUNCTION commerce.payouts_guard() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.payee_amount_id IS DISTINCT FROM OLD.payee_amount_id
+    OR NEW.processing_fee_id IS DISTINCT FROM OLD.processing_fee_id
+    OR NEW.payment_id IS DISTINCT FROM OLD.payment_id
+    OR NEW.payment_capture_id IS DISTINCT FROM OLD.payment_capture_id
+    OR NEW.payee_share_minor IS DISTINCT FROM OLD.payee_share_minor
+    OR NEW.processing_fee_minor IS DISTINCT FROM OLD.processing_fee_minor
+    OR NEW.currency IS DISTINCT FROM OLD.currency
+    OR NEW.payee_organization_id IS DISTINCT FROM OLD.payee_organization_id
+    OR NEW.amount_minor IS DISTINCT FROM OLD.amount_minor
+    OR NEW.provider IS DISTINCT FROM OLD.provider
+    OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'commerce.payouts identity columns are fixed'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'payouts_identity_fixed';
+  END IF;
+  IF OLD.state = 'FAILED' AND NEW.state = 'PAID' AND NOT EXISTS (
+    SELECT 1 FROM commerce.payout_outcome_reviews review
+     WHERE review.payout_id = NEW.id
+       AND review.confirmed_at IS NOT NULL
+       AND review.paid_reference = NEW.provider_payout_reference
+       AND NOT EXISTS (
+         SELECT 1 FROM commerce.payout_outcome_reviews newer
+          WHERE newer.payout_id = NEW.id
+            AND newer.confirmed_at IS NOT NULL
+            -- also one of the same moment that found something else
+            AND coalesce(newer.started_no, newer.kept_no,
+                  (extract(epoch FROM newer.read_at) * 1000000)::bigint - 4000000000000000)
+              >= coalesce(review.started_no, review.kept_no,
+                  (extract(epoch FROM review.read_at) * 1000000)::bigint - 4000000000000000)
+            AND newer.paid_reference IS DISTINCT FROM review.paid_reference
+       )
+  ) THEN
+    RAISE EXCEPTION 'commerce.payouts a failed payout is paid only as two people found it'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'payouts_paid_after_failed_fixed';
+  END IF;
+  IF OLD.provider_payout_reference IS NOT NULL
+    AND NEW.provider_payout_reference IS DISTINCT FROM OLD.provider_payout_reference
+    AND NOT (
+      OLD.state = 'FAILED'
+      AND NEW.state = 'RELEASE_PENDING'
+      AND NEW.provider_payout_reference IS NULL
+    )
+    -- checked above
+    AND NOT (OLD.state = 'FAILED' AND NEW.state = 'PAID') THEN
+    RAISE EXCEPTION 'commerce.payouts the provider reference is written once'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'payouts_provider_reference_fixed';
+  END IF;
+  RETURN NEW;
+END;
+$$;

@@ -4,6 +4,7 @@ import { type Database, type Transaction, isInsideTransaction } from '@fixora/pl
 
 import { isProviderReference } from './answers.js';
 import { assertDatabase, assertTransaction, readPaymentCallStanding } from './calls.js';
+import type { EventOrder } from './event-order.js';
 import { type PaymentProviderFact, mintPaymentFact } from './facts.js';
 import type { PayoutListAnswer, StatusAnswer } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
@@ -310,6 +311,7 @@ async function keepRead(
         finding,
         paidReference: finding === 'PAID' ? (shown?.reference ?? null) : null,
         readAt: new Date(startedAt),
+        readOrder: startedNo,
       }),
     );
   });
@@ -456,6 +458,8 @@ export interface KeptPayoutRead {
   /** The one provider payout found paid; `null` for every other finding. */
   readonly paidReference: string | null;
   readonly readAt: Date;
+  /** The order of `readAt` (G-COM-005-39). */
+  readonly readOrder: EventOrder;
 }
 
 interface Shown {

@@ -21,8 +21,8 @@ export const eventOrderSql = (no: string, at: string): string =>
  * began before it was kept, nobody knows how long. So it may end or contradict what an earlier check showed, as if
  * it were as new as it can be; what it shows itself proves nothing (`isStartUnknownSql`).
  */
-export const checkPlaceSql = (table: string): string =>
-  eventOrderSql(`${table}.started_no, ${table}.kept_no`, `${table}.started_at`);
+export const checkPlaceSql = (table: string, startedAt = 'started_at'): string =>
+  eventOrderSql(`${table}.started_no, ${table}.kept_no`, `${table}.${startedAt}`);
 
 /** SQL: such a check. One from before the counter has neither number, and its time decides, as before. */
 export const isStartUnknownSql = (table: string): string =>

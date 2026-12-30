@@ -2210,6 +2210,8 @@ export interface PayoutOutcomeReviewRepository {
   recordRead(
     tx: Transaction,
     input: Omit<PayoutOutcomeReview, 'confirmed'> & {
+      /** The order of `readAt` (G-COM-005-39): it says which read is the newest. */
+      readonly readOrder: EventOrder;
       /** The provider payout found paid; `null` for every other finding. The payout may take only this one. */
       readonly paidReference: string | null;
     },

@@ -74,11 +74,15 @@ const TIMES_THAT_STAY: readonly string[] = [
   'infrastructure/repositories/intent-repository.ts: i.resolved_at < $2',
   'infrastructure/repositories/intent-repository.ts: i.resolved_at >= $1',
   'infrastructure/repositories/intent-repository.ts: max(t.confirmed_at',
+  'infrastructure/repositories/kept-hold-repository.ts: ORDER BY confirmed_at',
   'infrastructure/repositories/kept-hold-repository.ts: max(r.confirmed_at',
   'infrastructure/repositories/operation-repository.ts: recorded_at <= $1',
   'infrastructure/repositories/operation-repository.ts: recorded_at <= $1',
+  'infrastructure/repositories/payment-repository.ts: ORDER BY c.confirmed_at',
   'infrastructure/repositories/payout-release-repository.ts: i.detected_at >= r.resolved_at',
   'infrastructure/repositories/payout-release-repository.ts: r.resolved_at < $1',
+  'infrastructure/repositories/payout-repository.ts: ORDER BY p.created_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY r.created_at',
   'infrastructure/repositories/records-repositories.ts: f.recorded_at < $1',
   'infrastructure/repositories/records-repositories.ts: f.recorded_at < $1',
   'infrastructure/repositories/records-repositories.ts: f.recorded_at <= i.detected_at',
@@ -295,7 +299,7 @@ describe('G-COM-005-39: what came first is counted, and not read from a clock', 
   const TIME =
     '(?:created|updated|started|stored|closed|read|saved|confirmed|recorded|received|kept|notTaken|settled|detected|resolved)(?:At|_at)';
   const COMPARED = new RegExp(
-    `[\\w.]*\\b${TIME}(?:\\.getTime\\(\\))?\\s*[<>]=?\\s*[\\w.$(]+|[\\w.]+(?:\\(\\))?\\s*[<>]=?\\s*[\\w.]*\\b${TIME}\\b|max\\([\\w.]*\\b${TIME}`,
+    `[\\w.]*\\b${TIME}(?:\\.getTime\\(\\))?\\s*[<>]=?\\s*[\\w.$(]+|[\\w.]+(?:\\(\\))?\\s*[<>]=?\\s*[\\w.]*\\b${TIME}\\b|(?:max\\(|ORDER BY )[\\w.]*\\b${TIME}(?= DESC|\\))`,
     'g',
   );
   const comparedIn = (text: string) => [...text.matchAll(COMPARED)].map(([found]) => found);
@@ -314,6 +318,7 @@ describe('G-COM-005-39: what came first is counted, and not read from a clock', 
     expect(comparedIn('reported !== null && reported > read.startedAt')).toHaveLength(1);
     expect(comparedIn('AND f.created_at >= $3')).toHaveLength(1);
     expect(comparedIn('SELECT max(k.created_at) FROM')).toHaveLength(1);
+    expect(comparedIn('ORDER BY c.started_at DESC LIMIT 1')).toHaveLength(1);
     expect(comparedIn('report.storedOrder >= read.readOrder')).toEqual([]);
   });
 

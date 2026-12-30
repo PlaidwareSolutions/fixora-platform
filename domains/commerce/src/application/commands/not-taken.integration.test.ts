@@ -495,7 +495,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
   test('G-COM-005-39: a read that the version before the counter makes during a deploy ends the proof before it, and is none itself', async () => {
     const of = await lost('authorize');
     await age(of, WINDOW + 1);
-    for (const answered of [NOT_FOUND, undefined]) {
+    for (const answered of [undefined, NOT_FOUND]) {
       await look(of);
       await look(of, answered);
       await inTx((tx) => keptByOldVersion(tx, { paymentId: of.id }));

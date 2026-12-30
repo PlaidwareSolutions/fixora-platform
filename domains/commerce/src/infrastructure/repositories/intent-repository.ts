@@ -74,10 +74,10 @@ const columns = (
       WHERE n.operation_id = ${table}.operation_id),
     (SELECT max(${eventOrderSql('t.confirmed_no', 't.confirmed_at')}) ${takenBack(table)})) AS not_taken_order,
   (SELECT done.by_user_id FROM (
-      SELECT n.confirmed_at, n.confirmed_by_user_id AS by_user_id
+      SELECT ${eventOrderSql('n.confirmed_no', 'n.confirmed_at')} AS place, n.confirmed_by_user_id AS by_user_id
         FROM commerce.not_taken_confirmations n WHERE n.operation_id = ${table}.operation_id
-      UNION ALL SELECT t.confirmed_at, t.confirmed_by_user_id ${takenBack(table)}) done
-    ORDER BY done.confirmed_at DESC LIMIT 1) AS not_taken_by_user_id,
+      UNION ALL SELECT ${eventOrderSql('t.confirmed_no', 't.confirmed_at')}, t.confirmed_by_user_id ${takenBack(table)}) done
+    ORDER BY done.place DESC LIMIT 1) AS not_taken_by_user_id,
   asked_at, CASE WHEN EXISTS (SELECT 1 ${takenBack(table)}) THEN 'RECONCILIATION'
     ELSE resolution END AS resolution, resolved_at, reconciliation_item_id, created_at, updated_at,
   ${eventOrderSql(`${table}.asked_no`, `${table}.created_at`)} AS asked_order,

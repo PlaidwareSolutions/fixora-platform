@@ -3992,6 +3992,19 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(await why(retry(s.payout.id, STAFF))).toBe('EARLIER_ANSWER_IN_CONFLICT');
           expect(await why(tryClose(s))).toBe('PAYOUT_STUCK');
           expect((await requestShown(s, operationId)).outcome_step).toBe('ASK_PROVIDER');
+          // G-COM-005-39: the clock is set back, and what two people confirm next is still the last word
+          await inTx(async (tx) => {
+            await tx.query('SET LOCAL session_replication_role = replica');
+            await tx.query(
+              `UPDATE commerce.payout_outcome_reviews SET read_at = read_at + interval '1 hour'
+                WHERE payout_id = $1`,
+              [s.payout.id],
+            );
+          });
+          const again = await readAs(s, operationId, { [x]: 'SUCCEEDED' });
+          await settle(s, operationId, 'CONFIRM', OTHER_STAFF, again);
+          expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+          expect((await requestShown(s, operationId)).outcome_step).toBeNull();
         });
 
         test('a report since the read, or a newer read, refuses the confirmation', async () => {
