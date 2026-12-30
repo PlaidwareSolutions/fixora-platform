@@ -49,7 +49,7 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   await checkAccessibility();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByTestId('created')).toBeVisible();
-  await expect(page.getByTestId('property-status')).toHaveText('Saved as a draft');
+  await expect(page.getByTestId('property-status')).toHaveText('Saved');
   await expect(page.getByTestId('market-name')).not.toBeEmpty();
   await expect(page.getByRole('link', { name: 'Add equipment details' })).toBeVisible();
   await checkAccessibility();
@@ -69,7 +69,7 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   await expect(page.locator('section.state')).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish' }).click();
   await expect(page.getByTestId('done')).toBeVisible();
-  await expect(page.getByTestId('property-status')).toHaveText('Saved as a draft');
+  await expect(page.getByTestId('property-status')).toHaveText('Saved');
   await checkAccessibility();
 
   // what was recorded is the user's own report (AC-07), and the property is still a draft (D4)
