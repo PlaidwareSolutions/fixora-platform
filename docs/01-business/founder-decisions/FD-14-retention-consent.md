@@ -122,3 +122,18 @@ interim path of round 16 (owner-reviewed interim, counsel supersedes); follow-up
 of the statement-7 disclosure) now covers the exception too. No code changes: the vendor's
 retention is the vendor's; nothing in the platform stores a vendor retention value.
 
+## Amendment 2026-12-29: a sixth consent for voice input
+
+| Record | |
+| --- | --- |
+| Amends | Statement 1 (separate consents), read with the amendment of 2026-11-02 |
+| Decided | 2026-12-28 |
+| Decided by | The founder direction of 2026-12-28, statement 7 (`founder-direction-2026-12-28-business-policies.md`). This amendment transcribes it and decides nothing more |
+
+**Decision, transcribed.** "Voice input requires separate, explicit, revocable consent. Preserve non-voice alternatives."
+
+**Consequences (engineering reading).**
+
+- One key, `voice_input`, joins the separate, individually withdrawable consents of statement 1. Its one purpose is turning a person's own speech into text for a form. `audio_narration` keeps its own purpose; neither stands in for the other.
+- One key serves homeowners and technicians (OD-W12-06 option A, "for homeowners and technicians"; the owner's request of 2026-12-23).
+- **No wording is decided.** It is legal text for counsel (F-1). Until it exists the consent cannot be granted, voice input is not offered, and a draft marked not for release is kept in the repository and shown nowhere.

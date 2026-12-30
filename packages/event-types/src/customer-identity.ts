@@ -10,9 +10,14 @@
 /** Customer & Identity specification section 5: the account statuses. */
 export type AccountStatusV1 = 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 'CLOSED';
 
-/** FD-14 statement 1 as amended on 2026-11-02: the five consent types (FIX-ID-001). */
+/** FD-14 statement 1 as amended: the five consent types of FIX-ID-001, and `voice_input` (FIX-ID-010). */
 export type ConsentTypeV1 =
-  'media_capture' | 'audio_narration' | 'ai_training_evaluation' | 'marketing' | 'waitlist';
+  | 'media_capture'
+  | 'audio_narration'
+  | 'ai_training_evaluation'
+  | 'marketing'
+  | 'waitlist'
+  | 'voice_input';
 
 /**
  * The account events: `USER_VERIFIED`, `USER_SUSPENDED`, `USER_REINSTATED`, and `USER_REGISTERED`
