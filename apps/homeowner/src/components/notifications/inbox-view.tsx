@@ -4,7 +4,6 @@ import { markReadId, noticeHeadingId } from '../../lib/notifications/focus';
 import { recordTarget } from '../../lib/notifications/links';
 import { MARK_READ_COPY } from '../../lib/notifications/mark-read';
 import type { InboxItem } from '../../lib/notifications/read';
-import { noticeText } from '../../lib/notifications/words';
 import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { StateView, type ViewState } from '../state-view';
 import { TryAgain } from '../try-again';
@@ -126,6 +125,10 @@ export function InboxUnreadable({ onRetry }: { readonly onRetry: () => void }) {
   );
 }
 
+function headingOf(item: InboxItem): string {
+  return item.subject !== null && item.subject !== '' ? item.subject : INBOX_WORDS.noSubject;
+}
+
 export function InboxItemView({
   item,
   sending,
@@ -143,8 +146,7 @@ export function InboxItemView({
   readonly onOpen: (item: InboxItem) => void;
 }) {
   const headingId = noticeHeadingId(item.id);
-  const text = noticeText(item);
-  const heading = text.heading ?? INBOX_WORDS.noSubject;
+  const heading = headingOf(item);
   const target = recordTarget(item.related);
   const unread = item.readAt === null;
   return (
@@ -164,7 +166,7 @@ export function InboxItemView({
           </p>
         ) : null}
       </div>
-      <p className="notice-body">{text.body}</p>
+      <p className="notice-body">{item.body}</p>
       <p className="help">
         {INBOX_WORDS.delivered}{' '}
         <time dateTime={item.deliveredAt}>{sent.format(new Date(item.deliveredAt))}</time>
