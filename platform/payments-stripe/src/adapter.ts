@@ -1447,8 +1447,12 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return read('DECLINED', null);
       case 'canceled':
         // a hold that lapsed or was released is cancelled too: whether one was ever held cannot be
-        // read from it (G-COM-006-1), so this is no proof of a decline
-        return Object.freeze({ found: false });
+        // read from it (G-COM-006-1), so this is no proof of a decline. That nothing is held or charged now
+        // is certain (G-COM-005-46)
+        return Object.freeze({
+          found: false,
+          ...(intent.amount_received === 0 ? { holdGone: reference } : {}),
+        });
       default:
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
     }

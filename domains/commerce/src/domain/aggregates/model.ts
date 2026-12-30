@@ -464,14 +464,15 @@ export interface NotTakenCheck {
   readonly nothingTaken: boolean;
   /**
    * The hold of the raise is gone at the provider and was never charged, or every hold that a first request can
-   * have made (G-COM-005-15). Nothing can be charged on it any more, whether or not the request arrived.
+   * have made (G-COM-005-15), or the one that a lost request for a hold made (G-COM-005-46). Nothing can be charged on it any more, whether or not the request arrived.
    */
   readonly holdGone: boolean;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
   readonly readByUserId: string;
   /**
-   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15).
+   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15), or the one hold
+   * of a lost request that was shown as gone (G-COM-005-46).
    * Empty for every other read.
    */
   readonly shownHolds: readonly string[];

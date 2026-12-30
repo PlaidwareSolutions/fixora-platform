@@ -887,6 +887,52 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           : 'ANOTHER_SHARE_RETURNED';
       },
     },
+    {
+      method: 'getPaymentStatus',
+      name: 'a hold looked for by the number of its request: gone once it is cancelled, unclear beside a second one',
+      expected: 'STANDS_THEN_GONE_THEN_PROVIDER_INVALID_RESPONSE',
+      run: async () => {
+        // a customer without other holds, as somebody whose first hold got no answer
+        const owner = (await stripe.customers.create({ metadata: {} }, on)).id;
+        const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: owner }, on);
+        const operationId = randomUUID();
+        const notBefore = new Date();
+        // the second one has a key of its own, as after Stripe forgot the first
+        const make = (key: string) =>
+          portsOver('authorize', wire(options, { kind: 'NONE' }, key)).gateway.authorize(
+            {
+              operationId,
+              customerReference: at(owner),
+              paymentMethodReference: method.id,
+              amount: PORT_SUITE_AMOUNTS.authorize,
+            },
+            context,
+          );
+        const { gateway } = over('getPaymentStatus');
+        const look = async () => {
+          const read = await gateway.getPaymentStatus(
+            {
+              subject: 'AUTHORIZATION',
+              operationId,
+              accountReference: account,
+              customerReference: at(owner),
+              notBefore,
+            },
+            context,
+          );
+          if (read.found) return read.status === 'SUCCEEDED' ? 'STANDS' : read.status;
+          return read.holdGone === undefined ? 'NOT_SAID' : `GONE ${read.holdGone}`;
+        };
+        const first = (await make(`fixora-port-suite.${randomUUID()}`)).providerReference;
+        if (first === null) return 'NOT_MADE';
+        const standing = await look();
+        await stripe.paymentIntents.cancel(first.slice(first.indexOf('/') + 1), {}, on);
+        const gone = await look();
+        await make(`fixora-port-suite.${randomUUID()}`);
+        const beside = await said(async () => ({ status: await look() }));
+        return `${standing}_THEN_${gone === `GONE ${first}` ? 'GONE' : 'ANOTHER'}_THEN_${beside}`;
+      },
+    },
   ];
 
   return {

@@ -919,6 +919,7 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`; `hold_gone` for a raise whose hold is gone), and when it was ended (`not_taken_at`).
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
+- **Added 2026-12-30 (G-COM-005-46): a hold that did arrive and is cancelled.** When the provider shows the only hold under the request's number as cancelled, with nothing received, the read counts as well (`hold_gone`). The payment of a first hold ends without a hold; a new hold leaves the earlier one and the payment as they were. A report of another hold since the read refuses the confirmation.
 
 # Amendment 2026-12-29: a refund that the provider shows otherwise (G-COM-005-17, G-COM-005-20, G-COM-005-13 point 6; sections 6, 7, 8, 15 and 16)
 

@@ -620,14 +620,23 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
       cancellation_reason: 'automatic',
       amount_capturable: 0,
     });
-    for (const intent of [raised, capturedAfterRaise, lapsed]) {
-      const p = ports([ok(intent, DATE)]);
-      expect(
-        await p.gateway.getPaymentStatus(
-          { subject: 'AUTHORIZATION', providerReference: reference },
-          CONTEXT,
-        ),
-      ).toEqual({ found: false });
+    // G-COM-005-46: a cancelled one is named as gone, which is no word about a decline. Not when money was received
+    // or nothing is said about it, and not after a raise
+    const gone = { found: false, holdGone: reference };
+    for (const [intent, answer] of [
+      [raised, { found: false }],
+      [capturedAfterRaise, { found: false }],
+      [{ ...lapsed, amount_received: 0 }, gone],
+      [{ ...lapsed, amount_received: 1 }, { found: false }],
+      [{ ...lapsed, amount_received: null }, { found: false }],
+      [{ ...raised, status: 'canceled', amount_received: 0 }, { found: false }],
+    ] as const) {
+      for (const subject of ['AUTHORIZATION', 'AUTHORIZATION_REPLACEMENT'] as const) {
+        const p = ports([ok(intent, DATE)]);
+        expect(
+          await p.gateway.getPaymentStatus({ subject, providerReference: reference }, CONTEXT),
+        ).toEqual(answer);
+      }
     }
     // an intent that never held (still waiting for a payment method) is a provable decline
     const never = ports([
@@ -1438,6 +1447,38 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       ),
       // FIX-COM-005 box 4: and it says that this very hold is still on the card, and how much it keeps
     ).toEqual({ found: false, holdStands: true, heldAmount: USD(12_550n) });
+  });
+
+  test('the hold of a request, looked for in the list of the customer: gone when it is the only one (G-COM-005-46)', async () => {
+    const one = (id: string, status: string) => ({
+      ...object('payment_intent_requires_capture'),
+      id,
+      status,
+      amount_received: 0,
+      metadata: { fixora_operation_id: OP },
+    });
+    const look = (...holds: object[]) =>
+      ports([ok({ object: 'list', data: holds, has_more: false })]).gateway.getPaymentStatus(
+        {
+          subject: 'AUTHORIZATION',
+          operationId: OP,
+          accountReference: ACCOUNT,
+          customerReference: `${ACCOUNT}/cus_Fx0000000001`,
+          notBefore: new Date(DATE),
+        },
+        CONTEXT,
+      );
+    const gone = one('pi_Fx0000000001', 'canceled');
+    expect(await look(gone)).toEqual({
+      found: false,
+      holdGone: `${ACCOUNT}/pi_Fx0000000001`,
+    });
+    // beside a second one under the same number nobody can say what the request keeps, whatever that one is
+    for (const status of ['requires_capture', 'canceled']) {
+      expect(await failureCode(look(gone, one('pi_Fx0000000002', status)))).toBe(
+        'PROVIDER_INVALID_RESPONSE',
+      );
+    }
   });
 
   test('a hold that was raised says what it keeps now (G-COM-002-16)', async () => {

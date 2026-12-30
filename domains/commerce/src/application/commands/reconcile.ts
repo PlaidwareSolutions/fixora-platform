@@ -1639,7 +1639,12 @@ async function confirmNeverArrived(
     const ended = endUntakenAuthorization(payment, { basis: 'NOT_TAKEN' });
     await runtime.payments.savePayment(tx, ended.change);
     await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
-  } else if (check.holdGone && payment.state === 'AUTHORIZED') {
+  } else if (
+    // the hold of a raise is the payment's own. A new hold that is gone leaves the earlier one as it was
+    intent.providerOperation === 'adjustAuthorization' &&
+    check.holdGone &&
+    payment.state === 'AUTHORIZED'
+  ) {
     // nothing can be charged on that hold any more, so the homeowner enters a card again (a new payment)
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const ended = endUnchargedPayment(payment, { basis: 'HOLD_GONE', captures });

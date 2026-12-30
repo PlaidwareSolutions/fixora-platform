@@ -1665,9 +1665,9 @@ Area: first holds, new holds in place of another, charges and releases of a hold
 
 Area: refunds that somebody made at the provider, beside money given back another way. **Now:** a refund that would take everything given back above the charge is not recorded. The found refund stays shown to staff, the customer's total reads too low, and further refunds and the company's payout stay held. When the provider reports a refund that Fixora did ask for as paid, money given back another way is not counted in the limit. **Remedy:** record what the provider really paid, and open an item for the part above the charge, in both cases. Owner of the preparation: the lead.
 
-### G-COM-005-46 A card hold whose answer was lost, and that Stripe shows as cancelled, is not ended by the regular check (lead item; found while G-COM-005-44 was built, 2026-12-30)
+### G-COM-005-46 A card hold whose answer was lost, and that Stripe shows as cancelled, had no end (lead item; found while G-COM-005-44 was built, 2026-12-30). **Built 2026-12-30 for test money.**
 
-Area: requests for a hold whose answer was lost. **Now:** the regular check takes "cancelled" as no proof and goes on waiting, so the homeowner waits longer than needed. No money moves, and nothing is held on the card. Two staff members can end it with the look at every hold. **Remedy:** end it as "no hold", without counting it as a declined card. Owner of the preparation: the lead.
+Area: requests for a hold whose answer was lost and of which nothing ever told. Stripe's word "cancelled" was no proof, so nobody could end such a request, and the homeowner could not enter another card for that job. No money moved, and nothing was held. **Built (recommended option under the standing instruction):** a hold that Stripe shows as cancelled, with nothing received, counts as "keeps nothing on the card" in the way out of G-COM-002-16: two staff members, never before 23 hours have passed. No declined card is counted. **Still open:** the read has not been tried in Stripe's test mode; the run has a check for it. Owner of the preparation: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

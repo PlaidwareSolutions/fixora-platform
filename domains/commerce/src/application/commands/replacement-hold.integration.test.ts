@@ -244,7 +244,11 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   });
 
   /** It never arrived: one person asks the provider after its time, and another one ends it. */
-  const endedByTwo = async (operationId: string, seen: object = { nothingTaken: true }) => {
+  const endedByTwo = async (
+    operationId: string,
+    seen: object = { nothingTaken: true },
+    gone = false,
+  ) => {
     await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
     const nothing = succeed({ found: false, ...seen } as never);
     // the hold of a raise is looked at once more: for the new amount as well (G-COM-002-16)
@@ -258,7 +262,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     });
     const read = (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
       ?.read;
-    expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
+    expect(read).toMatchObject({ nothing_taken: true, hold_gone: gone });
     expect(
       await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
     ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
@@ -432,6 +436,16 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
       );
       await endedByTwo(operationId);
+      expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
+      await askAndSend(made());
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('it did arrive and is cancelled: two people end it, and the earlier hold stays as it was (G-COM-005-46)', async () => {
+      const { operationId } = await askAndSend(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+      );
+      await endedByTwo(operationId, { holdGone: NEW }, true);
       expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
       await askAndSend(made());
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);

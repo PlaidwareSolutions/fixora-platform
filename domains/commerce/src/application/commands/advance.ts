@@ -2147,7 +2147,10 @@ async function askIfNotTaken(
   if (own === undefined) return;
   if (own.failureCode !== null) reportUnsettledRead(runtime, own.failureCode);
   let read = own;
-  if (asked.wholeAccount !== undefined && own.nothingTaken) {
+  if (asked.wholeAccount !== undefined && own.goneHold !== null) {
+    // the hold under this number was made for the other request: what became of that one is no answer here
+    read = { ...own, nothingTaken: false, holdGone: false, goneHold: null };
+  } else if (asked.wholeAccount !== undefined && own.nothingTaken) {
     // G-COM-005-29: the other request under this number may have been for another customer, so the account is
     // searched for the number too. That it finds nothing proves nothing by itself; a hold that it finds counts
     const search = await readNothingTaken(
@@ -2231,7 +2234,8 @@ async function askIfNotTaken(
       nothingTaken,
       holdGone: nothingTaken && read.holdGone,
       startedAt: read.startedAt,
-      shownHolds: [],
+      // a later report about this very hold is old news (G-COM-005-46)
+      shownHolds: nothingTaken && read.goneHold !== null ? [read.goneHold] : [],
     });
   });
 }
