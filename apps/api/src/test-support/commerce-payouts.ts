@@ -16,6 +16,25 @@ const inTx = <T>(api: IdentityApi, work: (tx: Transaction) => Promise<T>): Promi
     api.database.transaction(work),
   );
 
+/**
+ * The approved scope version of a payment's work order, as the payer's page has it when a hold is asked for
+ * (G-COM-005-33); an id that names nothing for a payment that does not exist.
+ */
+export async function scopeSeenFor(api: IdentityApi, paymentId: string): Promise<string> {
+  const { rows } = await inTx(api, (tx) =>
+    tx.query<{ readonly id: string }>(
+      `SELECT s.id::text AS id FROM commerce.payments p
+       JOIN service.scope_versions s ON s.work_order_id = p.work_order_id
+      WHERE p.id = $1 AND NOT EXISTS (
+        SELECT 1 FROM service.scope_changes c
+         WHERE c.proposed_scope_version_id = s.id AND c.status <> 'APPROVED')
+      ORDER BY s.version_number DESC LIMIT 1`,
+      [paymentId],
+    ),
+  );
+  return rows[0]?.id ?? randomUUID();
+}
+
 export async function activatePolicyVersion(
   api: IdentityApi,
   policyName: string,

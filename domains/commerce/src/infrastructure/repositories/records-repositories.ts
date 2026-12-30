@@ -310,19 +310,52 @@ export function createReconciliationRepository(): ReconciliationRepository {
         'limit',
         'an integer from 1 to 51',
       );
-      const { rows } = await tx.query<ItemRow & { readonly payee_organization_id: string | null }>(
-        `SELECT ${ITEM_COLUMNS},
-                (SELECT n.payee_organization_id
-                   FROM commerce.reconciliation_item_operations o
-                   JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
-                  WHERE o.reconciliation_item_id = reconciliation_items.id) AS payee_organization_id
+      const { rows } = await tx.query<
+        ItemRow & {
+          readonly payee_organization_id: string | null;
+          readonly record_reference: string | null;
+          readonly record_occurred_at: Date | null;
+          readonly record_currency: string | null;
+          readonly record_amount_minor: string | null;
+        }
+      >(
+        `SELECT i.*, e.provider_object_reference AS record_reference,
+                e.occurred_at AS record_occurred_at, a.currency AS record_currency,
+                a.amount_minor::text AS record_amount_minor
+           FROM (SELECT ${ITEM_COLUMNS},
+                COALESCE(
+                  (SELECT n.payee_organization_id
+                     FROM commerce.reconciliation_item_operations o
+                     JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
+                    WHERE o.reconciliation_item_id = reconciliation_items.id),
+                  (SELECT s.payee_organization_id FROM commerce.payee_status_items s
+                    WHERE s.reconciliation_item_id = reconciliation_items.id)
+                ) AS payee_organization_id
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
-          ORDER BY detected_at, id LIMIT $1`,
+          ORDER BY detected_at, id LIMIT $1) i
+           LEFT JOIN commerce.provider_events e ON e.id = i.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = e.id
+          ORDER BY i.detected_at, i.id`,
         [limit],
       );
       return Object.freeze(
         rows.map((row) =>
-          Object.freeze({ item: toItem(row), payeeOrganizationId: row.payee_organization_id }),
+          Object.freeze({
+            item: toItem(row),
+            payeeOrganizationId: row.payee_organization_id,
+            // G-COM-004-9: for staff, who look the record up at the provider
+            providerRecord:
+              row.record_occurred_at === null
+                ? null
+                : Object.freeze({
+                    reference: row.record_reference,
+                    amount:
+                      row.record_amount_minor === null || row.record_currency === null
+                        ? null
+                        : amountOf(row.record_amount_minor, row.record_currency),
+                    occurredAt: row.record_occurred_at,
+                  }),
+          }),
         ),
       );
     },
@@ -522,6 +555,7 @@ const toEvent = (row: EventRow): ProviderEvent =>
 const FACT_SUBJECTS: readonly string[] = Object.freeze([
   'AUTHORIZATION',
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_REPLACEMENT',
   'AUTHORIZATION_RELEASE',
   'CAPTURE',
   'REFUND',
@@ -1419,7 +1453,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
            JOIN commerce.provider_call_intents i
              ON i.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
           WHERE e.provider = $1 AND e.provider_object_reference = $2
-            AND f.subject = 'AUTHORIZATION' AND i.command = 'AuthorizePayment'
+            AND f.subject = 'AUTHORIZATION'
+            AND i.provider_operation IN ('authorize', 'replaceAuthorization')
           ORDER BY f.created_at, f.provider_event_id LIMIT 1`,
         [input.provider, input.providerReference],
       );

@@ -89,6 +89,8 @@ const call = (kind: string, input = INPUTS[kind] ?? {}): ManualActionCall => ({
   targetType: 'WORK_ORDER',
   targetId: 'target-1',
   actorUserId: 'user-1',
+  proposedByUserId: 'user-2',
+  authorizedByUserId: 'user-3',
   reasonCode: 'REASON_1',
   idempotencyKey: 'op-1',
 });
@@ -125,6 +127,7 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
           requestId: 'target-1',
           expectedVersion: 7,
           reasonCode: 'REASON_1',
+          alsoDecidedBy: ['user-2', 'user-3'],
         },
       },
       {
@@ -146,6 +149,7 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
           operationId: 'op-1',
           requestId: 'target-1',
           assigneeTechnicianId: TECHNICIAN,
+          alsoDecidedBy: ['user-2', 'user-3'],
         },
       },
       {

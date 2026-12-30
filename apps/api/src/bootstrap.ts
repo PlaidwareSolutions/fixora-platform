@@ -99,6 +99,7 @@ import { createJobPartiesAdapter } from './composition/end-visit.js';
 import { composeWorkOrderLabels } from './composition/label-reading.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
+import { composeBusinessSettingRoutes } from './composition/business-settings.js';
 import {
   composeFeatureFlagRoutes,
   composeFlagCatalog,
@@ -147,6 +148,7 @@ import {
   engagementUnsubscribeSection,
 } from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
+import { watchProviderReads } from './composition/provider-read-alert.js';
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
@@ -691,7 +693,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // FIX-HO-013 Part 2 (P2-1): the public browser key the card-entry answer carries
       ...(payments === undefined
         ? {}
-        : { providers: payments.providers, entryClientKey: payments.publishableKey }),
+        : {
+            // G-COM-002-5: a failed read is counted, and a refused key shows on the failed jobs list
+            providers: watchProviderReads(payments.providers, { database, logger, telemetry }),
+            entryClientKey: payments.publishableKey,
+          }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
@@ -811,6 +817,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 payments: payments.webhook(
                   commerce.providerWebhooks.recorder,
                   database,
+                  // G-COM-002-7: an account the provider reports as changed is asked about again
+                  commerce.payeeStatus.askAfterReport,
                   // G-COM-006-3: an event acknowledged and not applied, by its type and id only
                   (event) => {
                     logger.info('payment webhook acknowledged, not applied', {
@@ -839,6 +847,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             database,
             catalog: flagCatalog,
             staffGrants: customerIdentity.application.staffGrants,
+          }),
+          // FIX-MGMT-008 Part 2 (ADR-0024): the business settings and the public support contact
+          businessSettings: composeBusinessSettingRoutes({
+            database,
+            staffGrants: customerIdentity.application.staffGrants,
+            environment: config.runtime.APP_ENV,
           }),
           // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
           eventRedeliveries: {
@@ -1163,6 +1177,9 @@ function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActio
 }
 
 const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: call.actorUserId });
+/** G-FUL-002-2: Fulfillment asks about whoever proposed and authorized the action too. */
+const decidedBy = (call: ManualActionCall): readonly string[] =>
+  [call.proposedByUserId, call.authorizedByUserId].filter((id) => id !== null);
 
 /**
  * Founder round 34 item 4: the reason codes each manual-action kind's owning command accepts, read
@@ -1196,6 +1213,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           requestId: call.targetId,
           expectedVersion: current.version,
           reasonCode: call.reasonCode,
+          alsoDecidedBy: decidedBy(call),
         }),
       );
     }),
@@ -1222,8 +1240,8 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
       ),
     ),
     // FIX-OPS-006 D-3: the technician is the one the proposal recorded and the authorizer saw.
-    // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, never the
-    // executor's own technician row. The request is read first for one reason only: a request
+    // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, and nobody
+    // behind the action with a tie to the job or the technician. The request is read first for one reason only: a request
     // Fulfillment does not hold is its NOT_FOUND, a refusal, and never an unknown answer that
     // leaves the action EXECUTING (the command records its operation against the request before
     // it loads it). Nothing of the read is sent on
@@ -1235,6 +1253,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           requestId: call.targetId,
           assigneeTechnicianId: recordedText(call, 'assignee_technician_id'),
+          alsoDecidedBy: decidedBy(call),
         }),
       );
     }),

@@ -24,6 +24,7 @@ export function statusBody(
     state: string;
     id?: string;
     raise?: unknown;
+    newHold?: unknown;
     /** Earlier payments of the same work that were found charged; absent as an older API sends it. */
     beside?: unknown;
   } | null,
@@ -41,6 +42,7 @@ export function statusBody(
             version: 2,
             state_changed_at: AT,
             hold_raise: payment.raise ?? null,
+            hold_replacement: payment.newHold ?? null,
           },
   };
 }
@@ -49,6 +51,8 @@ export interface PaymentOptions {
   readonly state?: string;
   readonly release?: string | null;
   readonly holds?: readonly number[];
+  /** Every hold after the first took the place of the one before it; else each is a raise. */
+  readonly newHolds?: boolean;
   readonly capture?: number | null;
   readonly refunds?: readonly {
     minor: number;
@@ -69,6 +73,7 @@ export interface PaymentOptions {
     readonly undecided?: boolean;
     readonly otherCharged?: boolean;
   };
+  readonly inDoubt?: boolean;
   readonly requests?: readonly ('WAITING' | 'RESOLVED')[];
   readonly id?: string;
   readonly workOrderId?: string;
@@ -91,6 +96,7 @@ export function paymentBody(o: PaymentOptions = {}) {
       scope_version_id: V1,
       amount: usd(minor),
       authorized_at: AT,
+      ...(o.newHolds === true && i > 0 ? { replaces_hold: true } : {}),
     })),
     capture:
       o.capture === undefined || o.capture === null
@@ -125,6 +131,7 @@ export function paymentBody(o: PaymentOptions = {}) {
             dispute_undecided: o.difference.undecided ?? false,
             other_payment_charged: o.difference.otherCharged ?? false,
           },
+    charge_in_doubt: o.inDoubt ?? false,
     dispute_return:
       o.bankReturn === undefined
         ? null

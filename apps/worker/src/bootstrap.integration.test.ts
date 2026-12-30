@@ -585,6 +585,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-customer-reference-intent',
         // FIX-COM-002 Part 11 (migration 0146)
         'commerce-payee-onboarding-intent',
+        // OD-COM-002-06: who had a hand in setting up a company's account
+        'commerce-payee-setup-person',
         // G-COM-002-31 (migration 0162)
         'commerce-check-failure',
         'commerce-kept-hold-charge',
@@ -596,6 +598,11 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-not-taken-read',
         'commerce-not-taken-confirmation',
         'commerce-payout-outcome-review',
+        // G-COM-002-7: what the provider said about a company's account
+        'commerce-payee-status-reading',
+        'commerce-payee-status-item',
+        // G-COM-006-3: the provider's events nobody could read
+        'commerce-unreadable-provider-event',
         // G-COM-005-17: what two people settled about a refund
         'commerce-refund-confirmation',
         // G-COM-005-37: a refund that failed after it was recorded as paid

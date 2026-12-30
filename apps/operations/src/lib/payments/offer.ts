@@ -1,4 +1,9 @@
-import type { ProviderAnswer, StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-client';
+import type {
+  ProviderAnswer,
+  ReconciliationItemListResponse,
+  StaffPaymentResponse,
+  StaffPayoutResponse,
+} from '@fixora/api-client';
 
 import { isNoAmount, isSomeLeft } from './money';
 
@@ -15,13 +20,21 @@ import { isNoAmount, isSomeLeft } from './money';
 export type PaymentState = StaffPaymentResponse['state'] | 'VOID_PENDING' | 'VOIDED';
 export type PayoutState = StaffPayoutResponse['state'];
 export type PaymentCommand =
-  StaffPaymentResponse['intents'][number]['command'] | 'ReleaseAuthorization';
+  | StaffPaymentResponse['intents'][number]['command']
+  | 'ReleaseAuthorization'
+  | 'ReleaseReplacedHold';
 /** A request a person asked for. */
 export type PaymentIntent = StaffPaymentResponse['intents'][number];
 /** One request to the provider, whoever asked for it: also the one to free the hold. */
 export type ProviderRequest = Omit<PaymentIntent, 'command' | 'asked_by_user_id'> & {
   readonly command: PaymentCommand;
 };
+/** What a request is called: an `AdjustAuthorization` raises the hold, or makes a new one (ADR-0023 RH-11). */
+export type RequestKind = PaymentCommand | 'NewHold';
+export const kindOf = <C extends PaymentCommand>(request: {
+  readonly command: C;
+  readonly replaces_hold?: true | undefined;
+}): C | 'NewHold' => (request.replaces_hold === true ? 'NewHold' : request.command);
 export type PaymentItem = StaffPaymentResponse['reconciliation_items'][number];
 export type ReleaseRequest = StaffPayoutResponse['release_requests'][number];
 
@@ -37,22 +50,32 @@ export const stateOf = (payment: StaffPaymentResponse): PaymentState =>
       ? 'VOIDED'
       : payment.state;
 
-/** Every request of the payment, with the one to free the hold, which Fixora asks by itself. */
-export const requestsOf = (payment: StaffPaymentResponse): readonly ProviderRequest[] =>
-  payment.hold_release_request
-    ? [
-        ...payment.intents,
-        {
-          ...payment.hold_release_request,
-          command: 'ReleaseAuthorization',
-          refund_id: null,
-          // freeing a hold twice moves nothing, so it is simply sent again
-          not_taken: null,
-          not_taken_at: null,
-          refund_shown: null,
-        },
-      ]
-    : payment.intents;
+/** The requests to free a hold that a new one took the place of; an API older than this screen has none. */
+const replacedHoldsOf = (
+  payment: Partial<Pick<StaffPaymentResponse, 'replaced_hold_releases'>>,
+): StaffPaymentResponse['replaced_hold_releases'] => payment.replaced_hold_releases ?? [];
+
+const freeing = (
+  request: NonNullable<StaffPaymentResponse['hold_release_request']>,
+  command: 'ReleaseAuthorization' | 'ReleaseReplacedHold',
+): ProviderRequest => ({
+  ...request,
+  command,
+  refund_id: null,
+  // freeing a hold twice moves nothing, so it is simply sent again
+  not_taken: null,
+  not_taken_at: null,
+  refund_shown: null,
+});
+
+/** Every request of the payment, with the ones to free a hold, which Fixora asks by itself. */
+export const requestsOf = (payment: StaffPaymentResponse): readonly ProviderRequest[] => [
+  ...payment.intents,
+  ...replacedHoldsOf(payment).map((request) => freeing(request, 'ReleaseReplacedHold')),
+  ...(payment.hold_release_request
+    ? [freeing(payment.hold_release_request, 'ReleaseAuthorization')]
+    : []),
+];
 
 const PAYMENT_OFFER: Readonly<Partial<Record<PaymentState, PaymentAction>>> = Object.freeze({
   AUTHORIZED: 'capture',
@@ -209,16 +232,33 @@ export function waitsForAsker(payout: StaffPayoutResponse): boolean {
   );
 }
 
+const UNREADABLE_REPORTS = 'UNREADABLE_PROVIDER_EVENT';
+
 /**
  * A provider's report that matches no payment (G-COM-004-9): closed on the list itself, by a command of
- * its own. The server refuses any other kind of item there.
+ * its own. So are reports that Fixora could not read (G-COM-006-3). The server refuses any other kind of
+ * item there.
  */
 export const isUnmatched = (item: {
   readonly kind: string;
   readonly payment_id: string | null;
   readonly payout_id: string | null;
 }): boolean =>
-  item.payment_id === null && item.payout_id === null && item.kind.startsWith('UNMATCHED_');
+  item.payment_id === null &&
+  item.payout_id === null &&
+  (item.kind.startsWith('UNMATCHED_') || item.kind === UNREADABLE_REPORTS);
+
+type ListedItem = ReconciliationItemListResponse['items'][number];
+
+export type UnreadableReport = ListedItem['unreadable_events'][number];
+
+/** The reports of such an item that the list shows, and how many it holds; an older API leaves both out. */
+export function unreadableOf(
+  item: Partial<Pick<ListedItem, 'unreadable_events' | 'unreadable_events_total'>>,
+): { readonly reports: readonly UnreadableReport[]; readonly total: number } {
+  const reports = item.unreadable_events ?? [];
+  return { reports, total: item.unreadable_events_total ?? reports.length };
+}
 
 /** What the server says an item is about; an API older than this screen leaves the field out. */
 export const subjectOf = (

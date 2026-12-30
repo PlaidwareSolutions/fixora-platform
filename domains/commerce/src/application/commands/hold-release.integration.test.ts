@@ -22,11 +22,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  CommerceApplication,
-  CommerceOutbox,
-  CommerceOutboxEventInput,
-} from '../../contracts/application.js';
+import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
 import {
   appRejection,
@@ -51,6 +47,7 @@ import {
   seedProfile,
   sweepLater,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { TAKEN_BACK_SETTLES_MS, askForRelease } from './hold-release.js';
 
@@ -1086,7 +1083,10 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         await inTx((tx) =>
           statusReadScopeOf(runtimeFor(db(), world, fake.providers), tx, operationId),
         ),
-      ).toEqual({ paymentReference: HOLD });
+      ).toEqual({
+        paymentReference: HOLD,
+        accountReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+      });
       fake.scripts.getPaymentStatus.script(
         succeed({
           found: true,

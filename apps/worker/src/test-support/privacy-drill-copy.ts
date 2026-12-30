@@ -38,6 +38,8 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.kept_hold_charges': out(OPEN),
   'commerce.kept_hold_decisions': out(OPEN),
   'commerce.payee_amounts': out(OPEN),
+  'commerce.payee_setup_people': out(OPEN),
+  'commerce.payee_status_items': out(OPEN),
   'commerce.payment_authorizations': out(OPEN),
   'commerce.payment_captures': out(OPEN),
   'commerce.payments': out(OPEN),
@@ -64,6 +66,7 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.refund_confirmations': out(OPEN),
   'commerce.refund_take_backs': out(OPEN),
   'commerce.refunds': out(OPEN),
+  'commerce.unreadable_provider_events': out(OPEN),
   'commerce.work_order_service_facts': out(OPEN),
 
   // the cases and a list of the files; not the answers, the transcripts or the estimates

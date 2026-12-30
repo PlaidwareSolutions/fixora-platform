@@ -36,11 +36,14 @@ import {
   platformFeePolicy,
   refundPolicy,
 } from '../../contracts/application.js';
+import type { PayeeStatusWord } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import { unreadableEventRepository } from '../../infrastructure/repositories/unreadable-event-repository.js';
+import { payeeStatusRepository } from '../../infrastructure/repositories/payee-status-repository.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import {
   customerPaymentProfileRepository,
@@ -191,6 +194,23 @@ export function recordingSink(world: World): TransitionSink {
   };
 }
 
+type Commands = CommerceApplication['commands'];
+type Unseen<K extends 'authorizePayment' | 'adjustAuthorization'> = (
+  tx: Transaction,
+  input: Omit<Parameters<Commands[K]>[1], 'scopeVersionId'> & { readonly scopeVersionId?: unknown },
+) => ReturnType<Commands[K]>;
+
+/**
+ * The application of a test. A caller of the product must name the approved scope version the payer read
+ * (G-COM-005-33); a test that is about something else may leave it out, and then it is not compared.
+ */
+export type TestApplication = Omit<CommerceApplication, 'commands'> & {
+  readonly commands: Omit<Commands, 'authorizePayment' | 'adjustAuthorization'> & {
+    readonly authorizePayment: Unseen<'authorizePayment'>;
+    readonly adjustAuthorization: Unseen<'adjustAuthorization'>;
+  };
+};
+
 export function composeFor(
   database: Database,
   world: World,
@@ -213,7 +233,7 @@ export function composeFor(
     /** FIX-COM-002 Part 11: Supply's `contractorExists` (absent: not composed). */
     readonly payeeCompanies?: PayeeCompanyPort;
   } = {},
-): CommerceApplication {
+): TestApplication {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
     sink: options.logSink ?? createMemorySink(),
@@ -221,7 +241,7 @@ export function composeFor(
   const note = (): void => {
     world.portCalls.push({ inTransaction: options.insideTransaction?.() ?? false });
   };
-  return composeCommerceApplication({
+  const app: unknown = composeCommerceApplication({
     database,
     logger,
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
@@ -296,6 +316,7 @@ export function composeFor(
       : { outbox: options.outbox }),
     clock: () => new Date(world.now.getTime()),
   });
+  return app as TestApplication;
 }
 
 export interface Job {
@@ -355,12 +376,14 @@ export function approveChange(world: World, job: Job, price: Money): string {
  * The payer's customer reference at the provider on the payee's account (G-COM-002-1; ADR-0021
  * SC-2 option A), recorded directly, for the suites that start at authorization.
  */
-export function seedProfile(
+export async function seedProfile(
   tx: Transaction,
   job: { readonly payerUserId: string; readonly payeeOrganizationId: string },
   provider: string,
   reference = `cus_${job.payerUserId.slice(0, 8)}`,
 ): Promise<unknown> {
+  // a customer on the company's account means that there is one, and a first hold needs it active
+  await seedPayeeReference(tx, job, provider);
   return customerPaymentProfileRepository.recordProfileReference(tx, {
     payerUserId: job.payerUserId,
     provider,
@@ -369,18 +392,37 @@ export function seedProfile(
   });
 }
 
-/** The payee's account at the provider (P3-D4, G-COM-002-7: recorded directly by tests). */
-export function seedPayeeReference(
+/**
+ * The payee's account at the provider, recorded once, and an answer of the provider about it just now
+ * (G-COM-002-7). `status: null` records no answer: whether the company can be paid is then unknown.
+ */
+export async function seedPayeeReference(
   tx: Transaction,
   job: { readonly payeeOrganizationId: string },
   provider: string,
-): Promise<unknown> {
-  return payeeReferenceRepository.recordPayeeReference(tx, {
-    payeeOrganizationId: job.payeeOrganizationId,
+  status: PayeeStatusWord | null = 'ACTIVE',
+): Promise<string> {
+  const known = await payeeReferenceRepository.loadPayeeReference(
+    tx,
+    job.payeeOrganizationId,
     provider,
-    providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
-    recordedAt: new Date('2026-11-27T09:00:00.000Z'),
-  });
+  );
+  const { id } =
+    known ??
+    (await payeeReferenceRepository.recordPayeeReference(tx, {
+      payeeOrganizationId: job.payeeOrganizationId,
+      provider,
+      providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+      recordedAt: new Date('2026-11-27T09:00:00.000Z'),
+    }));
+  if (status !== null) {
+    await payeeStatusRepository.recordReading(tx, {
+      payeeProviderReferenceId: id,
+      status,
+      askedAt: await payeeStatusRepository.startReading(tx),
+    });
+  }
+  return id;
 }
 
 /**
@@ -437,6 +479,8 @@ export function runtimeFor(
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
+    payeeStatuses: payeeStatusRepository,
+    unreadableEvents: unreadableEventRepository,
     keptHolds: keptHoldRepository,
     database,
     providers,

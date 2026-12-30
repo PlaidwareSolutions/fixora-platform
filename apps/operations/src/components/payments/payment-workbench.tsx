@@ -24,6 +24,7 @@ import {
   callOffer,
   isUnsentRefund,
   canClose,
+  kindOf,
   requestsOf,
   canCheckDisputes,
   moneyOffer,
@@ -35,6 +36,7 @@ import {
   paymentScope,
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
+import { newHoldItem } from '../../lib/payments/new-hold';
 import { readOffer } from '../../lib/payments/read-offer';
 import {
   isRefundJudgedBy,
@@ -85,7 +87,11 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
         <li key={item.id} data-item={item.id} data-status={item.status}>
           {isLostCustomerRecord(item)
             ? CUSTOMER_ITEM.label
-            : (refundItemText(payment, item) ?? itemText(payment, item)).label}{' '}
+            : (
+                refundItemText(payment, item) ??
+                newHoldItem(payment, item) ??
+                itemText(payment, item)
+              ).label}{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -217,7 +223,7 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
         <ul className="plain-rows">
           {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
-              To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
+              To {COMMAND_LABEL[kindOf(intent)]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
               {!isNotTaken(intent)
                 ? ''
