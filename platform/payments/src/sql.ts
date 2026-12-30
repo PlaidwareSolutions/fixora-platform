@@ -122,20 +122,23 @@ export const READ_WEBHOOK_RECEIPT_SQL =
  * writes nothing unless the call is a payout the provider accepted.
  */
 export const READ_STARTED_SQL = 'SELECT clock_timestamp()::text AS started_at';
+/** Whether the moment `$1` is less than `$2` seconds ago, on the database clock. */
+export const WITHIN_SECONDS_SQL =
+  'SELECT clock_timestamp() < $1::timestamptz + make_interval(secs => $2::int) AS within';
 export const INSERT_PAYOUT_READ_SQL =
   "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' AND c.state IN ('PENDING', 'SUCCEEDED') AND c.provider_reference IS NOT NULL";
-/** A read of a stuck payout (G-COM-005-9): `$5` the references asked about, `$6` the reports known, `$7` those of them that did not say failed, `$8` the payout found, `$9` whether one was shown pending or paid. */
+/** A read of a stuck payout (G-COM-005-9): `$5` the references asked about, `$6` the reports known, `$7` those of them that did not say failed, `$8` the payout found, `$9` whether one was shown pending or paid, `$10` how often the request had been sent when the account's whole list was read, else null; `$11` how many payouts of that list name no request and did not fail (G-COM-005-19). */
 export const INSERT_STUCK_PAYOUT_READ_SQL =
-  "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, shown_not_failed) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz, $5::text[], $6::integer, $7::integer, $8, $9::boolean FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' RETURNING read_id::text AS read_id";
+  "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, shown_not_failed, attempts_listed, unnamed_payouts) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz, $5::text[], $6::integer, $7::integer, $8, $9::boolean, $10::integer, $11::integer FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' RETURNING read_id::text AS read_id";
 export const LATEST_PAYOUT_READ_SQL =
-  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference FROM platform.payment_payout_reads WHERE operation_id = $1::uuid AND ($2::uuid IS NULL OR read_id = $2::uuid) ORDER BY started_at DESC, id DESC LIMIT 1';
+  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, attempts_listed, unnamed_payouts FROM platform.payment_payout_reads WHERE operation_id = $1::uuid AND ($2::uuid IS NULL OR read_id = $2::uuid) ORDER BY started_at DESC, id DESC LIMIT 1';
 /** The newest read of any of these payout requests (G-COM-005-19). */
 export const NEWEST_PAYOUT_READ_SQL =
   'SELECT read_id::text AS read_id FROM platform.payment_payout_reads WHERE operation_id = ANY($1::uuid[]) ORDER BY started_at DESC, id DESC LIMIT 1';
 
 /** The latest read that found every payout of a request failed, and whether one that started later showed a payout that had not (G-COM-005-9). `$2` the reads that do not count. */
 export const LATEST_PAYOUT_FAILURE_READ_SQL =
-  "SELECT r.read_id::text AS read_id, r.asked_references, r.reports_seen, r.undeclined_reports_seen, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL AND NOT (r.read_id = ANY($2::uuid[])) ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
+  "SELECT r.read_id::text AS read_id, r.asked_references, r.reports_seen, r.undeclined_reports_seen, r.attempts_listed, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL AND NOT (r.read_id = ANY($2::uuid[])) ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
 
 /** G-COM-005-13 (ADR-0019 PC-5, second amendment of 2026-12-24): `closed-calls.ts` only. */
 export const PAYMENT_CLOSED_CALL_READS_TABLE = 'platform.payment_closed_call_reads';
@@ -189,7 +192,7 @@ export const INSERT_CALL_ANSWER_AMOUNT_SQL =
 
 /** Every own answer the call gave, compared or not, by attempt. */
 export const LIST_CALL_ANSWERS_SQL =
-  'SELECT a.state, a.conflict, a.provider_reference, m.amount_minor::text AS amount_minor, m.currency FROM platform.payment_call_answers a LEFT JOIN platform.payment_call_answer_amounts m ON m.operation_id = a.operation_id AND m.attempt = a.attempt WHERE a.operation_id = $1::uuid ORDER BY a.attempt';
+  'SELECT a.state, a.conflict, a.provider_reference, a.saved_at, m.amount_minor::text AS amount_minor, m.currency FROM platform.payment_call_answers a LEFT JOIN platform.payment_call_answer_amounts m ON m.operation_id = a.operation_id AND m.attempt = a.attempt WHERE a.operation_id = $1::uuid ORDER BY a.attempt';
 
 const NO_LATER_ANSWER =
   'NOT EXISTS (SELECT 1 FROM platform.payment_call_answers later WHERE later.operation_id = a.operation_id AND later.attempt > a.attempt)';

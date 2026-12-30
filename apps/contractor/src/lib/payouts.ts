@@ -4,13 +4,13 @@ import { readAtText } from './job-report';
 
 /**
  * The company's payout report (FIX-CON-010 plan D-6 to D-12; OD-W6-20 option A). Pure: it reads the
- * server's answer to `listContractorPayouts`, maps each payout state to words, decides what is
+ * server's answer to `listContractorPayoutsV2`, maps each payout state to words, decides what is
  * current and builds the CSV file. It computes no payout truth: no total, sum, fee or share, and no
  * figure the server did not send (Contractor App Specification section 7, journey 5: Commerce
  * remains financial truth). Nothing is ever written to the device: the last good answer lives in the
  * screen's memory only (D-11).
  */
-export const PAYOUTS_OPERATIONS = Object.freeze(['listContractorPayouts'] as const);
+export const PAYOUTS_OPERATIONS = Object.freeze(['listContractorPayoutsV2'] as const);
 
 /** The words for each payout state Commerce records (D-10); no time is promised (OD-W6-07 A). */
 export const PAYOUT_STATUS_WORDS = Object.freeze({
@@ -82,7 +82,10 @@ export interface PayoutRow {
   readonly recordedText: string;
 }
 
-/** FIX-COM-005 box 4: what Fixora decided about a job of the company that ended unfinished. Never a payout. */
+/**
+ * FIX-COM-005 box 4: what Fixora decided about a job of the company that ended unfinished. Never a payout, and
+ * never what the homeowner was charged or got back (OD-W6-20 option A).
+ */
 export const UNFINISHED_JOB_WORDS = Object.freeze({
   NOTHING_CHARGED: 'Nothing was charged to the homeowner',
   BEING_CHARGED: 'The homeowner is being charged',
@@ -94,11 +97,6 @@ type UnfinishedOutcome = keyof typeof UNFINISHED_JOB_WORDS;
 export interface UnfinishedJobRow {
   readonly workOrderId: string;
   readonly outcome: UnfinishedOutcome;
-  /** The exact decimal text of what the homeowner is charged; undefined when nothing is, or it is checked. */
-  readonly amount: string | undefined;
-  readonly currency: string | undefined;
-  /** What the homeowner has back of the charge, with its currency; undefined when nothing. */
-  readonly givenBack: string | undefined;
   readonly decidedAt: string;
   readonly decidedText: string;
 }
@@ -116,27 +114,11 @@ function readUnfinishedJobs(list: unknown): readonly UnfinishedJobRow[] | undefi
       return undefined;
     }
     const decidedText = readAtText(item.decided_at);
-    const amount = amountText(item.amount);
-    // an amount stands beside a charge, and only there
-    if (decidedText === undefined || (amount === undefined) !== (item.amount === null)) {
-      return undefined;
-    }
-    const none = outcome === 'NOTHING_CHARGED' || outcome === 'BEING_CHECKED';
-    if (none !== (amount === undefined)) return undefined;
-    // absent: an API older than this app
-    const back = item.given_back ?? null;
-    const backText = amountText(back);
-    if ((backText === undefined) !== (back === null)) return undefined;
+    if (decidedText === undefined) return undefined;
     rows.push(
       Object.freeze({
         workOrderId,
         outcome: outcome as UnfinishedOutcome,
-        amount,
-        currency: amount === undefined ? undefined : (item.amount as { currency: string }).currency,
-        givenBack:
-          backText === undefined
-            ? undefined
-            : moneyInWords(backText, (back as { currency: string }).currency),
         decidedAt: item.decided_at as string,
         decidedText,
       }),

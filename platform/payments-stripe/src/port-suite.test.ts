@@ -89,6 +89,31 @@ const refundList = (count: number): Reply =>
     ),
   });
 
+/** Stripe's list of an account's payouts: the first is Fixora's and paid, the next names no request. */
+const payoutList = (count: number): Reply =>
+  ok({
+    object: 'list',
+    has_more: false,
+    data: [
+      object('payout_pending', {
+        status: 'paid',
+        metadata: { fixora_operation_id: PORT_SUITE_OPERATION_ID },
+      }),
+      object('payout_pending', { id: 'po_Fx0000000002', metadata: {} }),
+    ].slice(0, count),
+  });
+
+/** Stripe's list of a customer's holds: the first is cancelled, the next still stands. */
+const holdList = (count: number): Reply =>
+  ok({
+    object: 'list',
+    has_more: false,
+    data: [
+      object('payment_intent_requires_capture', { status: 'canceled' }),
+      object('payment_intent_requires_capture', { id: 'pi_Fx0000000002' }),
+    ].slice(0, count),
+  });
+
 /** Stripe's card error, naming the same intent the good answers name. */
 const DECLINED_FOR_THE_HOLD = error('capture_card_declined');
 
@@ -178,6 +203,12 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     NOT_FOUND: refundList(0),
     PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
   },
+  listHolds: {
+    FOUND: holdList(1),
+    SEVERAL: holdList(2),
+    NOT_FOUND: holdList(0),
+    PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
+  },
   findCustomerReferences: searchReplies('customer', 'cus'),
   onboardPayee: {
     ANSWERED: ok(object('account_v2')),
@@ -215,6 +246,12 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     DECLINED: ok(object('payout_pending', { status: 'failed' })),
     NOT_FOUND: error('not_found'),
     PROVIDER_INVALID_RESPONSE: ok(object('payout_pending', { status: 'other' })),
+  },
+  listPayouts: {
+    FOUND: payoutList(1),
+    SEVERAL: payoutList(2),
+    NOT_FOUND: payoutList(0),
+    PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
   },
   findPayees: searchReplies('account', 'acct'),
 };

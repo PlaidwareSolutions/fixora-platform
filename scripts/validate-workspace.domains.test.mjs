@@ -49,6 +49,23 @@ const manifestPath = 'domains/commerce/manifest.yaml';
 const withManifest = (overrides) => (root) =>
   write(root, manifestPath, toYaml(domainManifest(commerce, overrides)));
 
+/**
+ * The whole specification. A long one may keep older amendments in a second file beside it
+ * (`07-commerce-amendments-1.md`): the first file then holds the heading and a link, and the
+ * amendment is read here at the place of its link, so the order of the amendments stays.
+ */
+function wholeSpecification(path) {
+  const text = readFileSync(join(repoRoot, path), 'utf8');
+  const moved =
+    /^# (Amendment .+)\n\nIn force, text unchanged, in \[[^\]]+\]\(([\w-]+\.md)#\S+\)\.\n/gm;
+  return text.replace(moved, (_stub, heading, file) => {
+    const parts = readFileSync(join(repoRoot, dirname(path), file), 'utf8').split(/^(?=# )/m);
+    const found = parts.filter((part) => part.startsWith(`# ${heading}\n`));
+    assert.equal(found.length, 1, `${file} holds "${heading}" once`);
+    return found[0];
+  });
+}
+
 /** First-column code cells of the Markdown table in the numbered section of a domain spec. */
 function specTable(text, number) {
   const start = text.search(new RegExp(`^# ${number}\\. `, 'm'));
@@ -138,7 +155,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
 
   test('every committed manifest transcribes its domain specification', () => {
     for (const domain of APPROVED_DOMAINS) {
-      const spec = readFileSync(join(repoRoot, domain.spec), 'utf8');
+      const spec = wholeSpecification(domain.spec);
       const manifest = parseYamlSubset(
         readFileSync(join(repoRoot, 'domains', domain.dir, 'manifest.yaml'), 'utf8'),
       );

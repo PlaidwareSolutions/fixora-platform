@@ -254,7 +254,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ],
     empty: { handler: queues([]), marker: '[data-testid="my-cases-empty"]' },
     noAction: 'it shows counts and links',
-    recordText: [{ sent: '2026-11-11', shown: '11 Nov 2026' }],
+    recordText: [{ sent: '2026-11-11', shown: 'Nov 11, 2026' }],
   },
   {
     page: '/ops/queues/[queueId]',
@@ -267,7 +267,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-case]',
     read: { match: /\/ops\/queues\/[^/]+\/cases$/, report: 'queue_load_failed' },
     empty: { handler: queues([]), marker: '[data-testid="queue-empty"]' },
-    recordText: ['00001101', { sent: '2026-11-11', shown: '11 Nov 2026' }],
+    recordText: ['00001101', { sent: '2026-11-11', shown: 'Nov 11, 2026' }],
   },
   {
     page: '/ops/cases/[caseId]',
@@ -316,7 +316,7 @@ export const SCREENS: readonly ScreenRow[] = [
     },
     otherReads: [{ match: /\/diagnostics\/held$/, report: 'review_load_failed' }],
     empty: { handler: reviews(false), marker: '[data-testid="queue-empty"]' },
-    recordText: ['00000209', { sent: '2026-11-20', shown: '20 Nov 2026' }],
+    recordText: ['00000209', { sent: '2026-11-20', shown: 'Nov 20, 2026' }],
   },
   {
     page: '/ops/ai-review/[reviewId]',
@@ -334,7 +334,7 @@ export const SCREENS: readonly ScreenRow[] = [
     },
     otherReads: [{ match: /\/safety-answers$/, report: 'review_load_failed' }],
     empty: { handler: reviews(false), marker: '[data-testid="not-in-queue"]' },
-    recordText: ['00000201', { sent: '2026-11-01', shown: '1 Nov 2026' }],
+    recordText: ['00000201', { sent: '2026-11-01', shown: 'Nov 1, 2026' }],
     // the read of the answers of this case (G-HO-004-1)
     recordLink: {
       text: '00000201',
@@ -357,7 +357,7 @@ export const SCREENS: readonly ScreenRow[] = [
     },
     checkedFields: ['open-technician', 'open-company'],
     fill: [{ field: '#company-name', text: 'FIXTURE NEW COMPANY' }],
-    recordText: ['00000601', { sent: '2026-11-12', shown: '12 Nov 2026' }],
+    recordText: ['00000601', { sent: '2026-11-12', shown: 'Nov 12, 2026' }],
     recordLink: { text: '00000601', path: `/ops/credentials/companies/${contractorId(1)}` },
   },
   {
@@ -390,7 +390,7 @@ export const SCREENS: readonly ScreenRow[] = [
       'FIXTURE_LICENCE_1',
       'FIXTURE_BLOCKED',
       'FIXTURE_SKILL_ONE',
-      { sent: '2026-12-28', shown: '28 Dec 2026' },
+      { sent: '2026-12-28', shown: 'Dec 28, 2026' },
     ],
   },
   {
@@ -412,7 +412,7 @@ export const SCREENS: readonly ScreenRow[] = [
       { match: /\/eligibility-blocks$/, report: 'credential_load_failed' },
       { match: /\/manual-overrides$/, report: 'credential_load_failed' },
     ],
-    recordText: ['FIXTURE COMPANY ONE', { sent: '2026-11-11', shown: '11 Nov 2026' }],
+    recordText: ['FIXTURE COMPANY ONE', { sent: '2026-11-11', shown: 'Nov 11, 2026' }],
   },
   {
     page: '/ops/dispatch',
@@ -473,7 +473,7 @@ export const SCREENS: readonly ScreenRow[] = [
       marker: '[data-testid="ended-assignments-empty"]',
     },
     noAction: 'it only reads: each record is resolved from its case',
-    recordText: ['OUTBOX_DISPATCH_FAILED'],
+    recordText: [{ sent: 'OUTBOX_DISPATCH_FAILED', shown: 'Outbox dispatch failed' }],
   },
   {
     page: '/ops/claims',
@@ -488,7 +488,7 @@ export const SCREENS: readonly ScreenRow[] = [
     empty: { handler: claims(false), marker: '[data-testid="claim-list-empty"]' },
     checkedFields: ['claim-incident', 'claim-work-order', 'open-claim-id'],
     fill: [{ field: '#claim-work-order', text: workOrderId(1) }],
-    recordText: ['00000601', { sent: '2026-11-21', shown: '21 Nov 2026' }],
+    recordText: ['00000601', { sent: '2026-11-21', shown: 'Nov 21, 2026' }],
   },
   {
     page: '/ops/claims/[claimId]',
@@ -516,19 +516,14 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/manage\/complaints$/, report: 'complaint_load_failed' },
     otherReads: [{ match: /\/customer-concerns$/, report: 'reported_problems_load_failed' }],
     empty: { handler: complaints(false), marker: '[data-testid="complaint-list-empty"]' },
-    checkedFields: [
-      'complaint-category',
-      'complaint-lookup',
-      'complaint-work-order',
-      'open-complaint-id',
-    ],
+    checkedFields: ['complaint-lookup', 'complaint-work-order', 'open-complaint-id'],
     fill: [
       { field: '#complaint-work-order', text: workOrderId(1) },
       { field: '#complaint-subject', text: 'WORK_ORDER' },
-      { field: '#complaint-category', text: 'FIXTURE_LATE' },
+      { field: '#complaint-category', text: 'LATE_OR_NO_SHOW' },
     ],
     recordText: [
-      { sent: 'FIXTURE_LATE', shown: 'Fixture late' },
+      { sent: 'LATE_OR_NO_SHOW', shown: 'Arrived late or did not come' },
       'The tap still drips after visit 1.',
     ],
   },
@@ -542,7 +537,7 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: complaints(true),
     ready: '[data-testid="complaint-status"]',
     read: { match: /\/manage\/complaints\/[^/]+$/, report: 'complaint_load_failed' },
-    recordText: [{ sent: 'FIXTURE_LATE', shown: 'Fixture late' }],
+    recordText: [{ sent: 'LATE_OR_NO_SHOW', shown: 'Arrived late or did not come' }],
   },
   {
     page: '/ops/incidents',
@@ -556,13 +551,13 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-section="incident-list"] tbody tr',
     read: { match: /\/manage\/incidents$/, report: 'incident_load_failed' },
     empty: { handler: complaints(false), marker: '[data-testid="incident-list-empty"]' },
-    checkedFields: ['incident-lookup', 'incident-reason', 'incident-work-order'],
+    checkedFields: ['incident-lookup', 'incident-work-order'],
     fill: [
       { field: '#incident-work-order', text: workOrderId(1) },
-      { field: '#incident-reason', text: 'FIXTURE_WATER' },
+      { field: '#incident-reason', text: 'WATER_DAMAGE' },
       { field: '#incident-occurred', text: '2026-11-21T09:00' },
     ],
-    recordText: [{ sent: 'FIXTURE_WATER', shown: 'Fixture water' }],
+    recordText: [{ sent: 'WATER_DAMAGE', shown: 'A leak or flooding during the service' }],
   },
   {
     page: '/ops/incidents/[incidentId]',
@@ -575,7 +570,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-testid="incident-status"]',
     read: { match: /\/manage\/incidents\/[^/]+$/, report: 'incident_load_failed' },
     noAction: 'an incident has no further step',
-    recordText: [{ sent: 'FIXTURE_WATER', shown: 'Fixture water' }],
+    recordText: [{ sent: 'WATER_DAMAGE', shown: 'A leak or flooding during the service' }],
   },
   {
     page: '/ops/payments',
@@ -597,7 +592,7 @@ export const SCREENS: readonly ScreenRow[] = [
       },
     ],
     // not the payment's identifier: its link names it, and the browser fetches that page ahead
-    recordText: ['2026-12-21'],
+    recordText: [{ sent: '2026-12-21', shown: 'Dec 21, 2026' }],
   },
   {
     page: '/ops/payments/[paymentId]',
@@ -614,7 +609,7 @@ export const SCREENS: readonly ScreenRow[] = [
       { field: '#payment-refund-amount', text: '50.00' },
       { field: '#payment-refund-reason', text: 'Checked the finished work' },
     ],
-    recordText: ['00009600', '2026-12-21'],
+    recordText: ['00009600', { sent: '2026-12-21', shown: 'Dec 21, 2026' }],
   },
   {
     page: '/ops/payments/payouts/[payoutId]',
@@ -628,6 +623,6 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/manage\/payouts\/[^/]+$/, report: 'payment_load_failed' },
     otherReads: [{ match: /\/manage\/payments\/[^/]+$/, report: 'payment_load_failed' }],
     fill: [{ field: '#payout-release-reason', text: 'Checked the finished work' }],
-    recordText: ['00009600', '2026-12-20'],
+    recordText: ['00009600', { sent: '2026-12-20', shown: 'Dec 20, 2026' }],
   },
 ];

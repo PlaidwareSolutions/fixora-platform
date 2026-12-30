@@ -133,12 +133,23 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
       {
         command: 'confirmRejectionPath',
         tx: TX,
-        input: { actor, operationId: 'op-1', workOrderId: 'target-1' },
+        input: {
+          actor,
+          operationId: 'op-1',
+          workOrderId: 'target-1',
+          alsoDecidedBy: ['user-2', 'user-3'],
+        },
       },
       {
         command: 'closeWorkOrderAfterAssignmentEnded',
         tx: TX,
-        input: { actor, operationId: 'op-1', workOrderId: 'target-1', reasonCode: 'REASON_1' },
+        input: {
+          actor,
+          operationId: 'op-1',
+          workOrderId: 'target-1',
+          reasonCode: 'REASON_1',
+          alsoDecidedBy: ['user-2', 'user-3'],
+        },
       },
       // FIX-OPS-006 D-3, D-4: exactly the recorded input, nothing read again
       {
@@ -160,6 +171,7 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
           operationId: 'op-1',
           credentialId: 'target-1',
           body: { expected_version: 4 },
+          alsoDecidedBy: ['user-2', 'user-3'],
         },
       },
       {
@@ -170,6 +182,7 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
           operationId: 'op-1',
           credentialId: 'target-1',
           body: { expected_version: 4, reason_code: 'REASON_1' },
+          alsoDecidedBy: ['user-2', 'user-3'],
         },
       },
     ]);

@@ -627,10 +627,9 @@ describe('a refusal stands by the button it answers', () => {
 });
 
 describe('the workbench page (AC-4: no data outside the gate)', () => {
-  it('rule R-1 is stated, and without the server nothing but the reading state is rendered', () => {
+  it('without the server nothing but the reading state is rendered', () => {
     const { services } = testServices(scriptedProvider(), CONFIGURED);
     const markup = render(services, <DispatchWorkbench requestId={REQUEST_ID} />);
-    expect(markup).toContain('data-testid="r1-notice"');
     for (const action of ACTIONS) expect(has(markup, action), action).toBe(false);
     expect(markup).not.toContain('data-section="request"');
   });

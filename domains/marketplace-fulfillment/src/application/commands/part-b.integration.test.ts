@@ -1008,6 +1008,39 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
     });
 
+    test('G-FUL-002-2: who asked for the job, or lives at its home, does not send it to manual dispatch; the matching job does', async () => {
+      const t = world.technician();
+      const seeded = await world.seedOffering([t.technicianId]);
+      const { propertyId, requesterUserId } = await world.loadRequest(seeded.requestId);
+      const neighbour = randomUUID();
+      world.parties.homesOf.set(neighbour, [propertyId]);
+      const escalate = (actor: unknown) =>
+        inTx((tx) =>
+          app.commands.escalateManualDispatch(tx, {
+            actor,
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+            reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
+          }),
+        );
+      for (const tied of [requesterUserId, neighbour]) {
+        expect((await appRejection(escalate(user(tied)))).code).toBe(
+          'FULFILLMENT_ACTOR_NOT_PERMITTED',
+        );
+      }
+      world.parties.down.add('propertyIdsOfUser');
+      try {
+        expect((await appRejection(escalate(user(randomUUID())))).code).toBe(
+          'FULFILLMENT_PORT_UNAVAILABLE',
+        );
+        expect((await world.loadRequest(seeded.requestId)).state).toBe('OFFERING');
+        await escalate(SYSTEM_MATCHING());
+      } finally {
+        world.parties.down.clear();
+      }
+      expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
+    });
+
     test.each([
       'technician',
       'organizationIdsOfUser',

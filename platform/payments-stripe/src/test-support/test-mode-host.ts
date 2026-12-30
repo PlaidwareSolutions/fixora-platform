@@ -14,7 +14,7 @@ import { isProviderFailure } from '@fixora/platform-adapters';
 import type { MutatingOperation } from '@fixora/platform-payments';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from '../adapter.js';
-import { composite, idempotencyKey, isAccountId } from '../references.js';
+import { OPERATION_METADATA_KEY, composite, idempotencyKey, isAccountId } from '../references.js';
 import { type StripeFetch, createStripeClient } from '../transport.js';
 
 /**
@@ -166,11 +166,13 @@ const LOST_ANSWER_ONLY: ReadonlySet<PortMethod> = new Set([
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
+  'listHolds',
   'findCustomerReferences',
   'onboardPayee',
   'createOnboardingAddress',
   'getPayeeStatus',
   'getPayoutStatus',
+  'listPayouts',
   'findPayees',
 ]);
 
@@ -186,10 +188,12 @@ const SPOILED_REFUSAL: ReadonlySet<PortMethod> = new Set([
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
+  'listHolds',
   'findCustomerReferences',
   'getPayeeStatus',
   'createPayout',
   'getPayoutStatus',
+  'listPayouts',
   'findPayees',
 ]);
 const UNKNOWN_FIELD = 'fixora_port_suite_unknown';
@@ -405,6 +409,25 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     ).id;
   const charge = (cents = CAPTURED, token?: string, fee = 0) => pay(cents, 'automatic', token, fee);
 
+  /** A hold of a customer who has no others: a list of every hold must not show those of other cases. */
+  const holdOf = async (owner: string) => {
+    const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: owner }, on);
+    const intent = await stripe.paymentIntents.create(
+      {
+        amount: HOLD,
+        currency: 'usd',
+        customer: owner,
+        payment_method: method.id,
+        allowed_payment_method_types: ['card'],
+        capture_method: 'manual',
+        confirm: true,
+        off_session: true,
+      },
+      on,
+    );
+    return intent.id;
+  };
+
   const available = async () => {
     const balance = await stripe.balance.retrieve({}, on);
     return balance.available.find(({ currency }) => currency === 'usd')?.amount ?? 0;
@@ -585,6 +608,14 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         }
         return { capture: at(intent), refund: at(paid) };
       }
+      case 'listHolds': {
+        const owner = (await stripe.customers.create({ metadata: {} }, on)).id;
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return { customer: at(owner) };
+        const gone = await holdOf(owner);
+        await stripe.paymentIntents.cancel(gone, {}, on);
+        if (outcome === 'SEVERAL') await holdOf(owner);
+        return { customer: at(owner), authorization: at(gone) };
+      }
       case 'findCustomerReferences': {
         if (refused) return base;
         await customer(); // a record of another call, next to the ones looked for
@@ -627,6 +658,26 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           return { payout: at(payout) };
         }
         return { payout: at(await payOut(PAID_OUT)) };
+      case 'listPayouts': {
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return base;
+        await fund(2 * PAID_OUT);
+        const named = await stripe.payouts.create(
+          {
+            amount: PAID_OUT,
+            currency: 'usd',
+            metadata: { [OPERATION_METADATA_KEY]: operationId },
+          },
+          on,
+        );
+        if (outcome === 'SEVERAL') await payOut(PAID_OUT);
+        await until(
+          async () =>
+            (await stripe.payouts.retrieve(named.id, {}, on)).status === 'paid' ? true : undefined,
+          300,
+          'Stripe has not marked the test payout paid yet: run again later',
+        );
+        return { ...base, payout: at(named.id) };
+      }
       case 'findPayees': {
         if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return {};
         const found = await make('onboardPayee', operationId);

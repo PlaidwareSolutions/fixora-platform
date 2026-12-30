@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
+import { expectLargeTextFits } from '../baseline-checks';
 import { DISCONNECTED, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import { STORAGE_ORIGIN } from '../playwright.config';
 import {
@@ -94,8 +95,11 @@ test('queue: what the server listed, paged, with the navigation entry, rule R-1 
   await enter(page, cs, '/ops/credentials');
   await expect(page.getByRole('heading', { name: 'Credential review', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Credential review');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   const rows = page.locator('[data-section="credential-queue"] tbody tr');
+  await expect(rows.first()).toBeVisible();
+  await expectLargeTextFits(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Identity check pending');
   await expect(rows.nth(0)).toContainText('1 of 1');
@@ -156,7 +160,8 @@ test('onboarding (AC-1): every review leg of the staff script from the screen, w
   await expect(page.getByTestId('technician-status')).toHaveText('Identity check pending');
   await expect(page.getByTestId('eligibility')).toContainText('Not eligible.');
   // rule R-1 on the workbench (review round item 4)
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   await axe(page);
 
   // verify each record: start, then verify, for the technician's and the company's credential

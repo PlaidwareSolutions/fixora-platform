@@ -156,7 +156,7 @@ test('the count is read with the queues, once for each read of them, and is as o
     await expect(count(page)).toHaveText(`${String(open)} open`);
     expect([home.asked, home.queueReads()]).toEqual([reads, reads]);
   }
-  await expect(page.getByTestId('last-read')).toContainText('11:29');
+  await expect(page.getByTestId('last-read')).toContainText('5:29');
   // the page's own "Last read" is true of the count too
   await expect(readTime(page)).toHaveCount(0);
 
@@ -172,7 +172,7 @@ test('while it cannot be read the count keeps its own time beside the newer one 
   home.answer = refused;
   await page.clock.runFor(MINUTE);
   await expect(count(page)).toHaveText('4 open when last read');
-  await expect(readTime(page)).toContainText('Read 28 Dec 2026, 11:27:');
+  await expect(readTime(page)).toContainText('Read Dec 28, 2026, 5:27:');
   await notice(page).evaluate((box) => {
     const said: string[] = [];
     Object.assign(window, { countSaid: said });
@@ -190,8 +190,8 @@ test('while it cannot be read the count keeps its own time beside the newer one 
     await page.clock.runFor(MINUTE);
     await expect.poll(() => home.asked).toBe(minute + 1);
   }
-  await expect(page.getByTestId('last-read')).toContainText('11:32');
-  await expect(readTime(page)).toContainText('11:27:');
+  await expect(page.getByTestId('last-read')).toContainText('5:32');
+  await expect(readTime(page)).toContainText('5:27:');
   await expect(notice(page).getByTestId('support-reference')).toHaveText(reference ?? '');
   expect(
     await page.evaluate(() => (window as unknown as { countSaid: string[] }).countSaid),
@@ -222,11 +222,11 @@ test('an answer without the list of reviews is a failed read, not an endless one
 
 test('without the queues the count is read again by itself and says when', async ({ page }) => {
   const home = await openHome(page, reviews(4), REVIEWER_ONLY);
-  await expect(readTime(page)).toContainText('11:27:');
+  await expect(readTime(page)).toContainText('5:27:');
   home.answer = reviews(5);
   await page.clock.runFor(MINUTE);
   await expect(count(page)).toHaveText('5 open');
-  await expect(readTime(page)).toContainText('11:28:');
+  await expect(readTime(page)).toContainText('5:28:');
   expect([home.asked, home.queueReads()]).toEqual([2, 0]);
 });
 

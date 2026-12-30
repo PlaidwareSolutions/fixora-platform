@@ -15,6 +15,7 @@ import {
   DIFFERENCE_COPY,
   type Offer,
   PAST_COPY,
+  OTHER_HOLD_AFTER_CHARGE,
   RAN_OUT_COPY,
   RECORDED_HOLD,
   STATUS_COPY,
@@ -399,6 +400,9 @@ export function StatusSection({
         </p>
       ) : null}
       {payment === null ? null : <Charged payment={payment} />}
+      {isNewHold && payment.capture !== null ? (
+        <p data-testid="payment-other-hold">{OTHER_HOLD_AFTER_CHARGE}</p>
+      ) : null}
       {payment === null ? null : <Refunds payment={payment} />}
       {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (
@@ -617,11 +621,14 @@ export function StepUp({
   onResend,
   busy,
   step = 'authorize',
+  priceChanged = false,
 }: {
   readonly onResend: () => void;
   readonly busy: boolean;
   /** `offline`: the card was taken but the device was offline before the send (review MINOR-5). */
   readonly step?: 'authorize' | 'entry' | 'offline' | 'raise';
+  /** Another price was approved since the kept card was entered (G-COM-005-33). */
+  readonly priceChanged?: boolean;
 }) {
   return (
     <section
@@ -642,6 +649,9 @@ export function StepUp({
               ? COMMAND_WORDS.raiseStepUp
               : COMMAND_WORDS.stepUp}
       </p>
+      {priceChanged ? (
+        <p data-testid="payment-price-changed">{COMMAND_WORDS.keptPriceChanged}</p>
+      ) : null}
       <button
         className="secondary"
         type="button"

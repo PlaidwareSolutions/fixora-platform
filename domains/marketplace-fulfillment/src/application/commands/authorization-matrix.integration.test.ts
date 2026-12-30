@@ -197,7 +197,8 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
             reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
           }),
         ),
-      expect: USERS_AND_MATCHING,
+      // G-FUL-002-2: it withdraws the offers of the person's own job
+      expect: { ...USERS_AND_MATCHING, requester: NOT_PERMITTED },
       otherwise: 'TypeError',
     },
     {

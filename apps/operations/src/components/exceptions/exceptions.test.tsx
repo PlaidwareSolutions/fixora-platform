@@ -87,8 +87,40 @@ describe('the tables (D-11)', () => {
     );
     expect(markup).toContain('The work order could not be created');
     expect(markup).toContain('SERVICE_OPEN_WORK_ORDER_EXISTS');
-    expect(markup).toContain('1 Dec 2026, 10:00 UTC');
+    expect(markup).toContain('Dec 1, 2026, 4:00 AM CST');
     expect(markup).toContain('>None<');
+  });
+
+  it('needs-person records: why in the contract\u2019s own meaning, a later code word by word', () => {
+    const why = (error_code: string): string =>
+      markupOf(
+        <NeedsPersonTable
+          data={{
+            records: [
+              {
+                record_id: REC,
+                kind: 'VISIT_NOT_REACHED',
+                error_code,
+                service_request_id: SR,
+                work_order_id: WO,
+                work_order_state: 'SCHEDULED',
+                source_event_id: REC,
+                recorded_at: AT,
+              },
+            ],
+            next_after: null,
+          }}
+        />,
+        {},
+      );
+    // the technician did arrive: "Visit not reached" would say the opposite
+    expect(why('VISIT_NOT_REACHED')).toContain('The visit was changed or replaced');
+    expect(why('VISIT_NOT_REACHED')).not.toContain('Visit not reached');
+    expect(why('SERVICE_OPEN_WORK_ORDER_EXISTS')).toContain(
+      'Another work order of this request is still open',
+    );
+    expect(why('SERVICE_ASSIGNMENT_NOT_FOUND')).toContain('The assignment could not be found');
+    expect(why('A_LATER_CODE')).toContain('A later code');
   });
 
   it('refused completions: why in words; a later basis is shown as the server sent it', () => {
@@ -239,5 +271,45 @@ describe('the tables (D-11)', () => {
     const plain = markupOf(<JobFailureTable data={data} casesLinked={false} />, {});
     expect(plain).not.toContain('/ops/cases/');
     expect(plain).toContain(CASE.slice(0, 8));
+
+    // every withheld field says so, in the row and in the details; "None" is only for no value
+    const all = ['job_type', 'job_id', 'entity_type', 'entity_id', 'last_error_code'] as const;
+    const held = markupOf(
+      <JobFailureTable
+        data={{
+          ...data,
+          job_failures: data.job_failures.map((row) => ({
+            ...row,
+            entity_type: null,
+            entity_id: null,
+            last_error_code: null,
+            ops_case_id: null,
+            withheld: [...all, 'correlation_id' as const, 'ops_case_id' as const],
+          })),
+        }}
+        casesLinked
+      />,
+      {},
+    );
+    expect(held).not.toContain('None');
+    // four cells of the row and seven details
+    expect(held.match(/Withheld/g)).toHaveLength(4 + 7);
+    const without = markupOf(
+      <JobFailureTable
+        data={{
+          ...data,
+          job_failures: data.job_failures.map((row) => ({
+            ...row,
+            entity_type: null,
+            entity_id: null,
+            withheld: [],
+          })),
+        }}
+        casesLinked
+      />,
+      {},
+    );
+    expect(without).not.toContain('Withheld');
+    expect(without).toContain('None');
   });
 });

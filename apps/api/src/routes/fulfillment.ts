@@ -880,7 +880,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       operationId: 'escalateManualDispatch',
       permission: DISPATCH_ESCALATE,
       staff: true,
-      errors: COMMAND_ERRORS,
+      // whether the staff member has a tie to the job is read from other domains (retryable)
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
       handle: async (request) => {
         const requestId = pathId(request, 'requestId', 'request_id');
         const body = readBody(request.body, ['reason_code']);

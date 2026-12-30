@@ -321,8 +321,8 @@ describe('actions are switched off while the lists may be out of date (minor 2)'
 describe('send-back shows the returns used', () => {
   it('names the count and does not claim the limit', () => {
     const markup = body({ evidence_returns_used: 1 });
-    expect(markup).toContain('Sent back 1 time(s) already');
-    expect(markup).toContain('The limit is Fixora');
+    expect(markup).toContain('It has been sent back once already.');
+    expect(markup).toContain('Fixora allows only so many returns');
   });
 });
 

@@ -31,7 +31,7 @@ const CONTRACT = JSON.parse(
   ),
 ) as { components: { schemas: Record<string, Schema> } };
 const STATUSES =
-  CONTRACT.components.schemas.ContractorPayoutsResponse?.properties?.payouts?.items?.properties
+  CONTRACT.components.schemas.ContractorPayoutsV2Response?.properties?.payouts?.items?.properties
     ?.status?.enum ?? [];
 
 const ORG = '33333333-3333-4333-8333-333333333333';
@@ -133,54 +133,40 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     expect(readPayouts(null, ORG)).toBeUndefined();
   });
 
-  it('FIX-COM-005 box 4: a decision about an unfinished job is read whole; an older answer has none', () => {
+  it('FIX-COM-005 box 4: a decision about an unfinished job, without any amount of the homeowner; an older answer has none', () => {
     const job = (over: Record<string, unknown> = {}) => ({
       work_order_id: W1,
       outcome: 'CHARGED',
-      amount: { amount_minor: 4_000, currency: 'USD' },
       decided_at: '2026-11-30T10:00:00.000Z',
       ...over,
     });
     const jobs = (...list: unknown[]) =>
       readPayouts(body({ unfinished_jobs: list }), ORG)?.unfinishedJobs;
     expect(readPayouts(body(), ORG)?.unfinishedJobs).toEqual([]);
-    expect(
-      jobs(
-        job(),
-        job({ outcome: 'NOTHING_CHARGED', amount: null }),
-        job({ outcome: 'BEING_CHECKED', amount: null }),
-      )?.map((row) => [row.outcome, row.amount, row.decidedText]),
-    ).toEqual([
-      ['CHARGED', '40.00', 'Nov 30, 2026, 10:00 AM UTC'],
-      ['NOTHING_CHARGED', undefined, 'Nov 30, 2026, 10:00 AM UTC'],
-      ['BEING_CHECKED', undefined, 'Nov 30, 2026, 10:00 AM UTC'],
+    const plain = {
+      workOrderId: W1,
+      outcome: 'CHARGED',
+      decidedAt: '2026-11-30T10:00:00.000Z',
+      decidedText: 'Nov 30, 2026, 10:00 AM UTC',
+    };
+    expect(jobs(job(), job({ outcome: 'BEING_CHECKED' }))).toEqual([
+      plain,
+      { ...plain, outcome: 'BEING_CHECKED' },
     ]);
+    // an API older than this app sends what the homeowner was charged and got back: it is not kept
+    const usd = { amount_minor: 4_000, currency: 'USD' };
+    expect(jobs(job({ amount: usd, given_back: usd }))).toEqual([plain]);
     for (const over of [
       { outcome: 'LATER' },
       { outcome: 'toString' },
-      { amount: null },
-      { outcome: 'NOTHING_CHARGED' },
-      { outcome: 'BEING_CHECKED' },
-      { amount: { amount_minor: 4_000, currency: 'EUR' } },
       { decided_at: 'yesterday' },
       { work_order_id: '=1+1' },
     ]) {
       expect(jobs(job(over)), JSON.stringify(over)).toBeUndefined();
     }
-    // what the homeowner has back of it; absent from an API older than this app
-    expect(
-      jobs(
-        job(),
-        job({ given_back: null }),
-        job({ given_back: { amount_minor: 1_250, currency: 'USD' } }),
-      )?.map((row) => row.givenBack),
-    ).toEqual([undefined, undefined, '$12.50']);
-    for (const given_back of [{ amount_minor: 1, currency: 'EUR' }, 'some', 0]) {
-      expect(jobs(job({ given_back })), JSON.stringify(given_back)).toBeUndefined();
-    }
     // the words are the contract's outcomes, and the export stays a list of payouts
     const outcomes =
-      CONTRACT.components.schemas.ContractorPayoutsResponse?.properties?.unfinished_jobs?.items
+      CONTRACT.components.schemas.ContractorPayoutsV2Response?.properties?.unfinished_jobs?.items
         ?.properties?.outcome?.enum ?? [];
     expect(Object.keys(UNFINISHED_JOB_WORDS).sort()).toEqual([...outcomes].sort());
     const report = readPayouts(body({ unfinished_jobs: [job()] }), ORG);

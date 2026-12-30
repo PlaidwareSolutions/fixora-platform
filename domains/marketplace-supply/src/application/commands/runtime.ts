@@ -23,7 +23,7 @@ import {
   SUPPLY_REQUEST_INVALID,
   SUPPLY_TECHNICIAN_NOT_FOUND,
 } from '../../domain/errors/supply-errors.js';
-import type { Decider, StepGate } from '../../domain/state-machines/guards.js';
+import type { Decider, DecidingPerson, StepGate } from '../../domain/state-machines/guards.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { ApplicationRepository } from '../../infrastructure/repositories/application-repository.js';
 import type { BackgroundCheckPort } from '../ports/background-check.js';
@@ -438,17 +438,33 @@ export const SUPPLY_PERMISSIONS: readonly SupplyPermission[] = Object.freeze([
 /**
  * The decider of invariant 4 for a person (decision D4): their active memberships from Identity. A
  * rejected read, or an answer that is not a list of ids, is `null`: an unknown scope, which G-3
- * refuses (ADR-0011 S6).
+ * refuses (ADR-0011 S6). The same for whoever proposed and approved the decision, when it is an approved
+ * manual action (G-OPS-006-4).
  */
-export async function deciderFor(runtime: SupplyRuntime, actor: UserActor): Promise<Decider> {
+export async function deciderFor(
+  runtime: SupplyRuntime,
+  actor: UserActor,
+  alsoDecidedBy: readonly string[] = [],
+): Promise<Decider> {
+  const decider = await decidingPerson(runtime, actor.userId);
+  const others: DecidingPerson[] = [];
+  for (const id of new Set(alsoDecidedBy.map((one) => readId(one, 'also_decided_by')))) {
+    if (id !== actor.userId) others.push(await decidingPerson(runtime, id));
+  }
+  return others.length === 0
+    ? decider
+    : Object.freeze({ ...decider, alsoDecidedBy: Object.freeze(others) });
+}
+
+async function decidingPerson(runtime: SupplyRuntime, userId: string): Promise<DecidingPerson> {
   let contractorIds: readonly string[] | null = null;
   try {
-    const answer = await runtime.deciderScope.contractorIdsOf(actor.userId);
+    const answer = await runtime.deciderScope.contractorIdsOf(userId);
     if (Array.isArray(answer) && answer.every(isUuid)) contractorIds = Object.freeze([...answer]);
   } catch {
     contractorIds = null;
   }
-  return Object.freeze({ userId: actor.userId, contractorIds });
+  return Object.freeze({ userId, contractorIds });
 }
 
 /** An `UNDETERMINED` gate for a step: what a failed or malformed port answer becomes (decision D5). */

@@ -23,6 +23,8 @@ Staff may correct both, from "paid" to "failed" and from "failed" to "paid". It 
 - After "failed" no new money goes out by itself. Another person than the one who confirmed starts it, by the existing retry.
 - Both steps are recorded, and the company sees the true state.
 
+**Added on 2026-12-29, the same standing instruction and limits:** the same two people may also settle a request for which nobody named a payout, or fewer than it was sent. The provider's complete list of the company's payouts then takes the place of the named ones. A list that shows no payout of the request settles nothing.
+
 ## Why this goes beyond 2026-12-02
 
 That decision let a report move a released payout. Here a payout that was already recorded as paid moves too. So a report is not enough: it needs two people and the provider's own record.

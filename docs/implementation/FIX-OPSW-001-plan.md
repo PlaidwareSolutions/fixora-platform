@@ -166,6 +166,8 @@ Positive controls go through the real reporter and the real session controller, 
 
 **Accessibility (axe) browser checks, Client & Experience Standard section 34 ("Accessibility checks", "Cross-browser checks appropriate to audience"):** waived for this requirement. Reason: the shell has no data screens; the markup checks (landmarks, labels, roles, state announcements) run in the component tests and the browser test asserts roles and names by accessible name. Not waived: they are required before FIX-OPSW-005 ships its first data screen and before the invited beta. Cross-browser: Chromium only (the audience is staff on a managed desktop browser; not decided by the founder). The waiver needs the lead's or the owner's acceptance; it is recorded here so it is not silent.
 
+**Closed 2026-12-29 for the axe checks** (FIX-OPSW-015): `apps/operations/e2e/specs/baseline.spec.ts` and `second-factor.spec.ts` run axe on every page in every state. A person's screen-reader pass is a separate, open box of FIX-OPSW-015, and Chromium only is still undecided by the founder.
+
 ### 4.4 Break by hand (after the commit `3d72466`)
 
 Each break was one edit, the named test file run, then `git checkout -- <file>`. Every break failed the test it names; the working tree was clean afterwards.
@@ -250,3 +252,7 @@ live proof are done.
 - **H-10:** the admission check reads the review queue after `GET /me` (FIX-SEC-004 D7).
 - **M-1:** the staff form uses the login-only email send (FIX-SEC-004 D14).
 - **H-3** stays barred by R-1.
+
+## Dated note (2026-12-30): where rule R-1 is said on the screen
+
+By `docs/01-business/founder-decisions/owner-decision-2026-12-26-placeholder-wording.md`, statement 4, "Test version: do not use with real data" stands once, small, on the sign-in page and under "About this app" at the end of every page, no longer at the top of the pages of work. Both apps take it from `packages/staff-shell/src/about-app.tsx`. Rule R-1 itself is unchanged.

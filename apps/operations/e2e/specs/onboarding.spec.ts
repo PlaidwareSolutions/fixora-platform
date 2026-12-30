@@ -189,13 +189,13 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
 
   // the times the technician can work, for a technician who cannot set them
   await expect(page.getByTestId('availability-none')).toContainText('offered no job');
-  await page.getByLabel('New time: start (UTC)').fill('2026-12-28T15:00');
-  await page.getByLabel('New time: end (UTC)').fill('2026-12-28T23:00');
+  await page.getByLabel('New time: start (your time)').fill('2026-12-28T09:00');
+  await page.getByLabel('New time: end (your time)').fill('2026-12-28T17:00');
   await page.getByRole('button', { name: 'Add the time to the list' }).click();
   await pickReason(page, 'TECHNICIAN_CANNOT_USE_APP');
   await confirm(page, 'availability');
   await done(page).toContainText('times are changed');
-  await expect(page.getByTestId('availability-now')).toContainText('28 Dec 2026, 15:00 UTC to');
+  await expect(page.getByTestId('availability-now')).toContainText('Dec 28, 2026, 9:00 AM CST to');
 
   // a staff block, then its clear
   await page.getByLabel(/^Your reason for blocking the technician/).fill(REASON);
@@ -569,26 +569,26 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   const form = panel(page, 'availability');
   const review = form.getByRole('button', { name: 'Review and confirm' });
   await expect(review).toBeDisabled();
-  await form.getByRole('checkbox', { name: /28 Dec 2026, 15:00/ }).uncheck();
+  await form.getByRole('checkbox', { name: /Dec 28, 2026, 9:00 AM/ }).uncheck();
   // changed, and still held back: the change needs a reason from the list
   await expect(review).toBeDisabled();
   await pickReason(page);
   await expect(review).toBeEnabled();
   // a time that is typed but not in the list holds the confirmation back
-  await page.getByLabel('New time: start (UTC)').fill('2026-12-30T15:00');
+  await page.getByLabel('New time: start (your time)').fill('2026-12-30T09:00');
   await expect(review).toBeDisabled();
-  await page.getByLabel('New time: end (UTC)').fill('2026-12-30T14:00');
+  await page.getByLabel('New time: end (your time)').fill('2026-12-30T08:00');
   await expect(form.getByText('The end must be after the start.')).toBeVisible();
   const add = form.getByRole('button', { name: 'Add the time to the list' });
   await expect(add).toBeDisabled();
-  await page.getByLabel('New time: end (UTC)').fill('2026-12-30T23:00');
+  await page.getByLabel('New time: end (your time)').fill('2026-12-30T17:00');
   await add.click();
   await review.click();
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Added: 30 Dec 2026, 15:00 UTC to 30 Dec 2026, 23:00 UTC. Taken away: 28 Dec 2026, 15:00 UTC',
+    'Added: Dec 30, 2026, 9:00 AM CST to Dec 30, 2026, 5:00 PM CST. Taken away: Dec 28, 2026, 9:00 AM CST',
   );
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Reason: Technician asked for it (TECHNICIAN_REQUEST). The change is recorded with your account, the times before and after, and the reason.',
+    'Reason: Technician asked for it. The change is recorded with your account, the times before and after, and the reason.',
   );
   await expectAccessible(page, 'the times to confirm');
   expect(cs.requestsTo(/^POST /)).toHaveLength(0);
@@ -599,7 +599,7 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   cs.availability.set(technicianId(1), [odd, stubWindow(28), stubWindow(29)]);
   await form.getByRole('button', { name: /^Confirm: / }).click();
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
-  await expect(form.getByRole('checkbox', { name: /29 Dec 2026, 15:00/ })).toBeChecked();
+  await expect(form.getByRole('checkbox', { name: /Dec 29, 2026, 9:00 AM/ })).toBeChecked();
   // the reason is kept with what was changed
   await expect(form.getByLabel('Reason')).toHaveValue('TECHNICIAN_REQUEST');
   expect(cs.requestsTo(/^POST /)).toHaveLength(1);
@@ -638,7 +638,7 @@ for (const [id, path, title] of [
         await page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE').check();
         await page.getByLabel('Reason code for the skills').fill('FIXTURE_REASON');
       } else {
-        await form.getByRole('checkbox', { name: /28 Dec 2026, 15:00/ }).uncheck();
+        await form.getByRole('checkbox', { name: /Dec 28, 2026, 9:00 AM/ }).uncheck();
         await pickReason(page);
       }
       await form.getByRole('button', { name: 'Review and confirm' }).click();
@@ -708,9 +708,9 @@ async function watchText(region: Locator): Promise<() => Promise<string[]>> {
 
 /** Fills both fields and leaves the last one: only then is the time judged. */
 async function typeTime(page: Page, start: string, end: string): Promise<void> {
-  await page.getByLabel('New time: start (UTC)').fill(start);
-  await page.getByLabel('New time: end (UTC)').fill(end);
-  await page.getByLabel('New time: end (UTC)').blur();
+  await page.getByLabel('New time: start (your time)').fill(start);
+  await page.getByLabel('New time: end (your time)').fill(end);
+  await page.getByLabel('New time: end (your time)').blur();
 }
 
 test('availability: adding a time moves the focus to it in the list, and taking it out again to the next field', async ({
@@ -722,16 +722,16 @@ test('availability: adding a time moves the focus to it in the list, and taking 
   await enter(page, cs, workbench(1));
   const form = panel(page, 'availability');
   const add = form.getByRole('button', { name: 'Add the time to the list' });
-  await typeTime(page, '2090-01-02T15:00', '2090-01-02T23:00');
+  await typeTime(page, '2090-01-02T09:00', '2090-01-02T17:00');
   await press(add);
-  const added = form.getByRole('checkbox', { name: /2 Jan 2090, 15:00/ });
+  const added = form.getByRole('checkbox', { name: /Jan 2, 2090, 9:00 AM/ });
   await expect(added).toBeChecked();
   await expect(added).toBeFocused();
   // a time the list already holds is not added twice: the focus shows where it is
-  await typeTime(page, '2026-12-28T15:00', '2026-12-28T23:00');
+  await typeTime(page, '2026-12-28T09:00', '2026-12-28T17:00');
   await press(add);
   await expect(form.getByRole('checkbox')).toHaveCount(2);
-  const held = form.getByRole('checkbox', { name: /28 Dec 2026, 15:00/ });
+  const held = form.getByRole('checkbox', { name: /Dec 28, 2026, 9:00 AM/ });
   await expect(held).toBeFocused();
   // a time the server holds stays in the list when it is taken away, and keeps the focus
   await held.press('Space');
@@ -741,7 +741,7 @@ test('availability: adding a time moves the focus to it in the list, and taking 
   await added.focus();
   await added.press('Space');
   await expect(added).toHaveCount(0);
-  await expect(page.getByLabel('New time: start (UTC)')).toBeFocused();
+  await expect(page.getByLabel('New time: start (your time)')).toBeFocused();
 });
 
 test('availability: a time that is past is named before it is added and before it is confirmed, and is not refused', async ({
@@ -754,24 +754,24 @@ test('availability: a time that is past is named before it is added and before i
   const warning = form.getByTestId('availability-past');
   const add = form.getByRole('button', { name: 'Add the time to the list' });
   await expect(warning).toBeEmpty();
-  await typeTime(page, '2090-01-02T15:00', '2090-01-02T23:00');
+  await typeTime(page, '2090-01-02T09:00', '2090-01-02T17:00');
   await expect(warning).toBeEmpty();
-  await typeTime(page, '2020-01-02T15:00', '2090-01-02T23:00');
+  await typeTime(page, '2020-01-02T09:00', '2090-01-02T17:00');
   await expect(warning).toHaveText('The start of this time is in the past.');
-  await typeTime(page, '2020-01-02T15:00', '2020-01-02T23:00');
+  await typeTime(page, '2020-01-02T09:00', '2020-01-02T17:00');
   await expect(warning).toHaveText('This time is already over.');
   await expectAccessible(page, 'a time that is over');
   await add.click();
   await expect(warning).toBeEmpty();
   await expect(
-    form.getByRole('checkbox', { name: /2 Jan 2020, 15:00.* \(already over\)/ }),
+    form.getByRole('checkbox', { name: /Jan 2, 2020, 9:00 AM.* \(already over\)/ }),
   ).toBeChecked();
-  await typeTime(page, '2090-01-02T15:00', '2090-01-02T23:00');
+  await typeTime(page, '2090-01-02T09:00', '2090-01-02T17:00');
   await add.click();
   await pickReason(page);
   await form.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Already over: 2 Jan 2020, 15:00 UTC to 2 Jan 2020, 23:00 UTC. The list then has 2.',
+    'Already over: Jan 2, 2020, 9:00 AM CST to Jan 2, 2020, 5:00 PM CST. The list then has 2.',
   );
   await form.getByRole('button', { name: /^Confirm: / }).click();
   await done(page).toContainText('times are changed');
@@ -784,21 +784,21 @@ test('availability: a time is not judged while it is being typed', async ({ page
   cs.technicians = [technician(1, { status: 'ACTIVE' })];
   await enter(page, cs, workbench(1));
   const warning = panel(page, 'availability').getByTestId('availability-past');
-  await typeTime(page, '2090-01-02T15:00', '2091-01-02T23:00');
+  await typeTime(page, '2090-01-02T09:00', '2091-01-02T17:00');
   const said = await watchText(warning);
   // the year of the start is typed again, key by key: the field gives 0002, 0020, 0208 and 2089
-  const start = page.getByLabel('New time: start (UTC)');
+  const start = page.getByLabel('New time: start (your time)');
   await start.focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.type('208');
-  await expect(start).toHaveValue('0208-01-02T15:00');
+  await expect(start).toHaveValue('0208-01-02T09:00');
   await page.keyboard.type('9');
-  await expect(start).toHaveValue('2089-01-02T15:00');
+  await expect(start).toHaveValue('2089-01-02T09:00');
   await start.blur();
   expect(await said()).toEqual([]);
   // a time that is past is still said once the field is left
-  await start.fill('2020-01-02T15:00');
+  await start.fill('2020-01-02T09:00');
   expect(await said()).toEqual([]);
   await start.blur();
   await expect(warning).toHaveText('The start of this time is in the past.');
@@ -816,15 +816,15 @@ test('availability: a warning that is gone while the time is typed again does no
   await enter(page, cs, workbench(1));
   const warning = panel(page, 'availability').getByTestId('availability-past');
   // the start is past; the month of the end, 01, is typed again as 01: "0" first, then the same date
-  await typeTime(page, '2020-01-02T15:00', '2090-01-02T23:00');
+  await typeTime(page, '2020-01-02T09:00', '2090-01-02T17:00');
   await expect(warning).toHaveText('The start of this time is in the past.');
   const said = await watchText(warning);
-  const end = page.getByLabel('New time: end (UTC)');
+  const end = page.getByLabel('New time: end (your time)');
   await end.focus();
-  await end.fill('2090-10-02T23:00');
+  await end.fill('2090-10-02T17:00');
   await expect(warning).toBeEmpty();
-  await end.fill('2090-01-02T23:00');
-  await expect(end).toHaveValue('2090-01-02T23:00');
+  await end.fill('2090-01-02T17:00');
+  await expect(end).toHaveValue('2090-01-02T17:00');
   await expect(warning).toBeEmpty();
   expect(await said()).toEqual([]);
   await end.blur();
@@ -839,9 +839,9 @@ test('availability: a time is not judged when the window loses the focus and the
   cs.technicians = [technician(1, { status: 'ACTIVE' })];
   await enter(page, cs, workbench(1));
   const warning = panel(page, 'availability').getByTestId('availability-past');
-  await page.getByLabel('New time: start (UTC)').fill('2020-01-02T15:00');
-  const end = page.getByLabel('New time: end (UTC)');
-  await end.fill('2090-01-02T23:00');
+  await page.getByLabel('New time: start (your time)').fill('2020-01-02T09:00');
+  const end = page.getByLabel('New time: end (your time)');
+  await end.fill('2090-01-02T17:00');
   await expect(end).toBeFocused();
   // what a browser does when the person goes to another window: the field is told that the focus is
   // gone and is still the active element. The test browser never loses its window, so it is sent here
@@ -868,7 +868,7 @@ test('availability: a time that ends while the page is open is named, once, and 
   await enter(page, cs, workbench(1));
   const form = panel(page, 'availability');
   const warning = form.getByTestId('availability-past');
-  await typeTime(page, '2090-01-02T15:30', '2090-01-02T15:40');
+  await typeTime(page, '2090-01-02T09:30', '2090-01-02T09:40');
   await expect(warning).toBeEmpty();
   const said = await watchText(warning);
   // the page stays open: the text follows the clock, and is written only when it changes
@@ -884,15 +884,15 @@ test('availability: a time that ends while the page is open is named, once, and 
   ]);
 
   // the clock moves and no timer has run yet: the press itself reads the clock
-  await typeTime(page, '2090-01-02T16:00', '2090-01-02T16:10');
+  await typeTime(page, '2090-01-02T10:00', '2090-01-02T10:10');
   await form.getByRole('button', { name: 'Add the time to the list' }).click();
   await page.clock.pauseAt(at('15:59'));
-  await expect(form.getByRole('checkbox', { name: /16:10 UTC$/ })).toBeChecked();
+  await expect(form.getByRole('checkbox', { name: /10:10 AM CST$/ })).toBeChecked();
   await pickReason(page);
   await page.clock.setSystemTime(at('18:00'));
   await form.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Already over: 2 Jan 2090, 16:00 UTC to 2 Jan 2090, 16:10 UTC.',
+    'Already over: Jan 2, 2090, 10:00 AM CST to Jan 2, 2090, 10:10 AM CST.',
   );
 });
 
@@ -925,7 +925,7 @@ test('availability: without the key the times are shown and cannot be changed', 
     (key) => key !== 'technician.availability.override',
   );
   await enter(page, cs, workbench(1), me as unknown as MeAnswer);
-  await expect(page.getByTestId('availability-now')).toContainText('28 Dec 2026, 15:00 UTC');
+  await expect(page.getByTestId('availability-now')).toContainText('Dec 28, 2026, 9:00 AM CST');
   await expect(panel(page, 'availability')).toHaveCount(0);
 });
 
