@@ -1673,7 +1673,7 @@ Area: refunds that somebody made at the provider, beside money given back anothe
 
 Area: requests for a hold whose answer was lost. **Now:** the regular check takes "cancelled" as no proof and goes on waiting, so the homeowner waits longer than needed. No money moves, and nothing is held on the card. When nothing else ever told of that hold, nobody can end the request, and no new card is taken for that job. **Remedy:** end it as "no hold", without counting it as a declined card. Owner of the preparation: the lead.
 
-### G-COM-005-47 Two holds were named for one request that Stripe answered with "pending", and staff can ask about neither (lead item; raised by the review of #1301, 2026-12-30)
+### G-COM-005-48 Two holds were named for one request that Stripe answered with "pending", and staff can ask about neither (lead item; raised by the review of #1301, 2026-12-30)
 
 Area: requests for a hold that are still open. **Now:** one hold says nothing about the other, so nothing is settled. No money moves and no second hold is asked for, but the homeowner stays blocked, and staff can only look at Stripe and tell the commerce lead. **Remedy:** offer the step that exists for a request whose answer was lost (each hold is asked about by itself, and two people settle it; ADR-0023 RH-16) for an open one that was answered with "pending" too. Owner of the preparation: the lead.
 
