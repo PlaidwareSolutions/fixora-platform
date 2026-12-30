@@ -435,6 +435,11 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
           expect(`${t.from}>${t.to}`).toBe('PARTIALLY_REFUNDED>CAPTURED');
           continue;
         }
+        // FIX-COM-005 box 4: no request of Fixora has a fact for it; two people take it from the provider's whole list
+        if (t.operation === 'recordFoundRefund') {
+          expect(`${t.from}>${t.to}`).toBe('PARTIALLY_REFUNDED>REFUNDED');
+          continue;
+        }
         expect(factOperations.has(t.operation), t.operation).toBe(true);
       }
     }

@@ -505,6 +505,46 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
     expect(html).not.toContain('still owes you this money');
   });
 
+  it.each([
+    // all of it, and a part of it while the rest is still owed
+    [{ notPaid: 'CLOSED', otherWay: 6000 }, '', false],
+    [{ notPaid: 'OWED', otherWay: 2000, stillOwed: 4000 }, ' Fixora still owes you $40.00.', false],
+    // staff closed the rest: the way to ask is beside it
+    [{ notPaid: 'CLOSED', otherWay: 2000 }, ' ', true],
+    // a new card refund is for the rest, so nothing is left to ask
+    [
+      { notPaid: 'CLOSED', otherWay: 2000, covered: true },
+      ' Another refund is for the rest',
+      false,
+    ],
+    [{ notPaid: 'CLOSED', otherWay: 6000, covered: true }, '', false],
+  ] as const)(
+    'money of a refund that came another way is said with its day: %j',
+    (one, rest, ask) => {
+      const html = renderToStaticMarkup(
+        <StatusSection
+          payment={view({
+            state: 'CAPTURED',
+            holds: [18550],
+            capture: 18550,
+            refunds: [{ minor: 6000, completed: false, ...one }],
+          })}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+      const line = /data-testid="payment-refund">(.*?)<\/li>/.exec(html)?.[1] ?? '';
+      const given = one.otherWay === 6000 ? '$60.00' : '$20.00';
+      expect(line).toContain(
+        `$60.00 refund did not go through. Fixora gave you ${given} back another way on Dec 22, 2026`,
+      );
+      if (rest.trim() !== '') expect(line).toContain(`Dec 22, 2026.${rest}`);
+      expect(line).not.toContain('Another refund gave');
+      expect(line.includes('Another refund')).toBe(rest.includes('Another refund'));
+      expect(line.includes('support')).toBe(ask);
+    },
+  );
+
   it('AC-3: an unclear answer is "a person is checking", with the contact, and never says authorized', () => {
     const html = renderToStaticMarkup(
       <StatusSection
