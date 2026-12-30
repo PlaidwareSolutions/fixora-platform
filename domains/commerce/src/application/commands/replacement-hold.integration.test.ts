@@ -1485,7 +1485,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         for (const item of (await staffView()).reconciliation_items) {
           if (item.status !== 'OPEN') continue;
           const act = inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(OTHER_STAFF),
               paymentId: id,
               reconciliationItemId: item.id,
