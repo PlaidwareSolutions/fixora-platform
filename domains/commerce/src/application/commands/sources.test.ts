@@ -287,6 +287,8 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
     expect(askers('wasRefundSaidPaid').sort()).toEqual([
       'commands/earlier-requests.ts',
       'commands/not-taken.ts',
+      // a refund that was pending and then shown as failed is owed again (G-COM-002-16)
+      'commands/reconcile.ts',
       'commands/refund-attempts.ts',
       'commands/refund-checks.ts',
       'commands/refund-unpaid.ts',

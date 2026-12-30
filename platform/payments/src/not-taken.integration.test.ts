@@ -268,8 +268,7 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
     const id = randomUUID();
     const raise = kindAt(3);
     await lost(fake, raise.call(id));
-    const names = (raisedBy: string) =>
-      nothing({ holdStands: true, heldAmount: HELD, raisedBy } as never);
+    const names = (raisedBy: string) => nothing({ holdStands: true, heldAmount: HELD, raisedBy });
     fake.scripts.getPaymentStatus.script(names(id), names(randomUUID()));
     const read = () => readNothingTaken(db(), fake.providers, id, CONTEXT, raise.scope);
     expect(await read()).toMatchObject({ nothingTaken: false, showsRequest: true });
