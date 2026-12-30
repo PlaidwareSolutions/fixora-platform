@@ -15,6 +15,7 @@ import {
   isValidInstant,
   readDisputeListAnswer,
   readPayeeStatusAnswer,
+  readPayoutListAnswer,
   readRefundListAnswer,
   readStatusAnswer,
 } from './answers.js';
@@ -29,6 +30,7 @@ import {
   FIXORA_INITIATED_SUBJECT_OPERATION,
   type PayeeStatusAnswer,
   type PaymentFactSubject,
+  type PayoutListAnswer,
   type RefundListAnswer,
   type StatusAnswer,
   type StatusQuery,
@@ -211,6 +213,32 @@ export async function readChargeRefunds(
     'listRefunds',
     () => providers.gateway.listRefunds({ captureReference: query.captureReference }, context),
     readRefundListAnswer,
+  );
+}
+
+/**
+ * Every payout of one payee account since `notBefore`, as the provider's record shows them now
+ * (G-COM-005-19). It moves no money and mints no fact. A provider failure throws, as any read.
+ */
+export async function readAccountPayouts(
+  providers: RegisteredPaymentProviders,
+  query: { readonly payeeReference: string; readonly notBefore: Date },
+  context: ProviderCallContext,
+): Promise<PayoutListAnswer> {
+  assertRegistered(providers, 'readAccountPayouts');
+  if (
+    !isRecord(query) ||
+    !isProviderReference(query.payeeReference) ||
+    !isValidInstant(query.notBefore)
+  ) {
+    throw new TypeError('readAccountPayouts: query needs the account and the start of the time');
+  }
+  const { payeeReference, notBefore } = query;
+  return await guarded(
+    providers.provider,
+    'listPayouts',
+    () => providers.payouts.listPayouts({ payeeReference, notBefore }, context),
+    readPayoutListAnswer,
   );
 }
 
