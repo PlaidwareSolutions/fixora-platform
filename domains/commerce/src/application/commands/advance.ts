@@ -62,6 +62,7 @@ import {
   isStrayHoldReported,
   judgeEveryHold,
   needsEveryHold,
+  showsOwnHoldGone,
 } from './every-hold.js';
 import {
   isNumberUsedForUnknownHold,
@@ -2243,7 +2244,9 @@ async function askIfNotTaken(
     }
     await keepNotTakenRead(runtime, tx, intent, actor, {
       nothingTaken,
-      holdGone: nothingTaken && read.holdGone,
+      // a new hold that is gone ends no payment: the earlier one counts (`showsOwnHoldGone`)
+      holdGone:
+        nothingTaken && read.holdGone && intent.providerOperation !== 'replaceAuthorization',
       startedAt: read.startedAt,
       // a later report about this very hold is old news (G-COM-005-46)
       shownHolds: nothingTaken && read.goneHold !== null ? [read.goneHold] : [],
@@ -2302,10 +2305,11 @@ async function askForEveryHold(
 async function keepNotTakenRead(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { paymentId, operationId }: ProviderCallIntent,
+  intent: ProviderCallIntent,
   actor: Extract<CommerceEventActor, { type: 'user' }>,
   shown: Pick<NotTakenCheck, 'nothingTaken' | 'holdGone' | 'startedAt' | 'shownHolds'>,
 ): Promise<void> {
+  const { paymentId, operationId } = intent;
   const id = runtime.newId();
   await runtime.intents.recordNotTakenCheck(tx, {
     id,
@@ -2322,7 +2326,7 @@ async function keepNotTakenRead(
       operation_id: operationId,
       provider_read_id: id,
       nothing_taken: shown.nothingTaken,
-      hold_gone: shown.holdGone,
+      hold_gone: showsOwnHoldGone(intent, shown),
     },
   });
 }

@@ -21,7 +21,7 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
+import { isHoldNewsSince, needsEveryHold, showsOwnHoldGone } from './every-hold.js';
 import { holdInDoubt, isHoldReportedCharged, isHoldUnnamed } from './provider-record.js';
 import { namedHolds } from './holds.js';
 import { paidRefundOf } from './refund-paid.js';
@@ -355,7 +355,7 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone' | 'shownHolds'>,
+  read: Pick<NotTakenCheck, 'startedAt' | 'nothingTaken' | 'holdGone' | 'shownHolds'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   // that a hold was told of is what the question was about: only what came since the read counts
@@ -392,7 +392,8 @@ export async function isSaidToHaveArrived(
   if (items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) return true;
   if (intent.providerOperation === 'authorize') return isHoldReportedCharged(runtime, tx, intent);
   // the hold of a raise is gone, and something says that it was charged before
-  if (read.holdGone && (await isEverSaidCharged(runtime, tx, payment))) return true;
+  if (showsOwnHoldGone(intent, read) && (await isEverSaidCharged(runtime, tx, payment)))
+    return true;
   if (intent.providerOperation !== 'capture') return false;
   const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
     isCaptureAttempt,

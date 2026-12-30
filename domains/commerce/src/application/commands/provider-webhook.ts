@@ -36,6 +36,7 @@ import {
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import { isReplacedHoldRelease, tookNothing } from './capture-attempts.js';
+import { isKnownGone } from './every-hold.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import { readReleaseStanding } from './hold-release.js';
@@ -432,6 +433,7 @@ export async function onIntentWithPerson(
   if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {
     return settled('KEPT', linked.id);
   }
+  if (await isKnownGone(runtime, tx, intent, fact)) return settled('ALREADY_APPLIED');
   // the same news once more, after two people settled that it took nothing: it agrees with them
   if (fact.outcome === 'DECLINED' && takenBack) return settled('KEPT', linked?.id ?? null);
   const itemId = await openUnlinkedItem(
@@ -525,6 +527,23 @@ export async function isSaidOfTakenOut(
   if (subject !== 'REFUND' || outcome !== 'DECLINED' || providerReference === null) return false;
   const named = { provider, providerReference };
   return (await runtime.providerEvents.findFoundRefundOfReference(tx, named))?.isTakenOut === true;
+}
+
+/** A report that a hold is gone, once two people settled its request with exactly that (G-COM-005-46): nothing is left. */
+export async function isSaidOfKnownGone(
+  runtime: Pick<CommerceRuntime, 'intents' | 'providerEvents'>,
+  tx: Transaction,
+  fact: PaymentProviderFact,
+  { provider }: { readonly provider: string },
+): Promise<boolean> {
+  const { providerReference } = fact;
+  if (providerReference === null) return false;
+  const operationId =
+    heldOperationIdOf(fact) ??
+    (await runtime.providerEvents.findHoldRequestOfReference(tx, { provider, providerReference }));
+  if (operationId === undefined) return false;
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  return isKnownGone(runtime, tx, intent, fact);
 }
 
 /**
@@ -690,6 +709,7 @@ async function tellOfHoldAfterTheEnd(
   if (intent?.providerOperation !== 'authorize' || intent.resolution !== 'RECONCILIATION') {
     return null;
   }
+  if (await isKnownGone(runtime, tx, intent, fact)) return null;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment?.state !== 'AUTH_FAILED') return null;
   const kind = 'PROVIDER_ANSWER_CONFLICT';

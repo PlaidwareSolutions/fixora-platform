@@ -620,22 +620,18 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
       cancellation_reason: 'automatic',
       amount_capturable: 0,
     });
-    // G-COM-005-46: a cancelled one is named as gone, which is no word about a decline. Not when money was received
-    // or nothing is said about it, and not after a raise
-    const gone = { found: false, holdGone: reference };
-    for (const [intent, answer] of [
-      [raised, { found: false }],
-      [capturedAfterRaise, { found: false }],
-      [{ ...lapsed, amount_received: 0 }, gone],
-      [{ ...lapsed, amount_received: 1 }, { found: false }],
-      [{ ...lapsed, amount_received: null }, { found: false }],
-      [{ ...raised, status: 'canceled', amount_received: 0 }, { found: false }],
-    ] as const) {
+    // G-COM-005-46: that a cancelled one is gone is told only from the customer's own list
+    for (const intent of [
+      raised,
+      capturedAfterRaise,
+      { ...lapsed, amount_received: 0 },
+      { ...raised, status: 'canceled', amount_received: 0 },
+    ]) {
       for (const subject of ['AUTHORIZATION', 'AUTHORIZATION_REPLACEMENT'] as const) {
         const p = ports([ok(intent, DATE)]);
         expect(
           await p.gateway.getPaymentStatus({ subject, providerReference: reference }, CONTEXT),
-        ).toEqual(answer);
+        ).toEqual({ found: false });
       }
     }
     // an intent that never held (still waiting for a payment method) is a provable decline
@@ -1484,6 +1480,22 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       found: false,
       holdGone: `${ACCOUNT}/pi_Fx0000000001`,
     });
+    // not when money was received or nothing is said about it, and not after a raise
+    for (const other of [
+      { amount_received: 1 },
+      { amount_received: null },
+      { metadata: { ...gone.metadata, fixora_adjustment_operation_id: OP } },
+    ]) {
+      expect(await look({ ...gone, ...other })).toEqual({ found: false });
+    }
+    // a search of the whole account may be behind, so it proves nothing
+    const searched = ports([ok({ object: 'search_result', data: [gone], has_more: false })]);
+    expect(
+      await searched.gateway.getPaymentStatus(
+        { subject: 'AUTHORIZATION', operationId: OP, accountReference: ACCOUNT },
+        CONTEXT,
+      ),
+    ).toEqual({ found: false });
     // beside a second one under the same number nobody can say what the request keeps, whatever that one is
     for (const status of ['requires_capture', 'canceled']) {
       expect(await failureCode(look(gone, one('pi_Fx0000000002', status)))).toBe(

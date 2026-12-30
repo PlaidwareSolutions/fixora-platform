@@ -179,6 +179,7 @@ const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}
 const arrived = (kind: Kind, holdGone = false) =>
   isSaidToHaveArrived(runtime(), tx, payment, request(kind), {
     startedAt: READ_AT,
+    nothingTaken: true,
     holdGone,
     shownHolds: [],
   });

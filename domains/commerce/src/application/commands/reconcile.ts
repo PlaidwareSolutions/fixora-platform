@@ -99,7 +99,7 @@ import {
 } from './false-charge.js';
 import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
-import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
+import { isClosedBeforeNews, isStrayHoldReported, showsOwnHoldGone } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 import { reasonText } from './reason-text.js';
@@ -1781,7 +1781,7 @@ async function confirmNeverArrived(
       provider_read_at: check.startedAt.toISOString(),
       read_by_user_id: check.readByUserId,
       confirmed_by_user_id: actor.userId,
-      hold_gone: check.holdGone,
+      hold_gone: showsOwnHoldGone(intent, check),
       closed_reconciliation_item_ids: closed.map((i) => i.id).join(' '),
     },
   });
