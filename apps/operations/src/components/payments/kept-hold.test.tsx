@@ -58,10 +58,10 @@ const options = (overrides: Partial<KeptHoldOptionsResponse> = {}): KeptHoldOpti
   proposal: null,
   ...overrides,
 });
-const proposal = (confirm_refusal: string | null) => ({
+const proposal = (confirm_refusal: string | null, mine = confirm_refusal !== null) => ({
   decision: DECISION,
   reason: 'The old trap was removed',
-  proposed_by_you: confirm_refusal !== null,
+  proposed_by_you: mine,
   confirm_refusal,
 });
 
@@ -143,12 +143,20 @@ describe('the decision about a kept hold', () => {
   it('D-9: the person who proposed it sees the same button; any other refusal is said in its place', () => {
     const mine = forms(options({ proposal: proposal('SECOND_PERSON_NEEDED') }));
     expect(actions(mine)).toEqual(['kept-hold-confirm', 'kept-hold-withdraw']);
-    for (const markup of [mine, forms(options({ proposal: proposal(null) }))]) {
-      expect(markup).toContain('Whoever proposed this charge cannot confirm it');
-    }
+    expect(mine).toContain('Whoever proposed this charge cannot confirm it');
+    const another = forms(options({ proposal: proposal(null) }));
+    expect(another).not.toContain('cannot confirm it');
     const completed = forms(options({ proposal: proposal('WORK_COMPLETED') }));
     expect(actions(completed)).toEqual(['kept-hold-withdraw']);
     expect(completed).toContain('The work was completed');
+  });
+
+  it('outside Production one person may do both: the proposer has the button, and no sentence says otherwise', () => {
+    const markup = forms(options({ proposal: proposal(null, true) }));
+    expect(actions(markup)).toEqual(['kept-hold-confirm', 'kept-hold-withdraw']);
+    expect(markup).toContain('you,');
+    expect(markup).not.toContain('needs-another-person');
+    expect(markup).not.toContain('cannot confirm it');
   });
 
   it('a hold that has ended is decided without a word about freeing it', () => {

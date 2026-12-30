@@ -3,6 +3,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import {
+  ME_ID,
   OTHER_STAFF_ID,
   PAYMENTS_ME,
   PaymentStub,
@@ -200,6 +201,26 @@ test('the second person sees amount, limit, record and reason, and confirms that
       { expected_version: 3, decision_id: operationId(70), reason: REASON },
     ],
   ]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('where one person may do both, the proposer confirms, and no sentence says that the server refuses it', async ({
+  page,
+}) => {
+  const ps = proposed();
+  ps.onePersonMayDecide = true;
+  const stored = ps.payment(1);
+  stored.kept_hold_decisions = stored.kept_hold_decisions.map((d) => ({
+    ...d,
+    proposed_by_user_id: ME_ID,
+  }));
+  await open(page, ps);
+  await expect(page.getByTestId('kept-hold-proposal')).toContainText('you,');
+  await expect(panel(page, 'kept-hold-confirm')).toBeVisible();
+  await expect(page.getByTestId('needs-another-person')).toHaveCount(0);
+  await review(page, 'kept-hold-confirm');
+  await press(page, 'kept-hold-confirm');
+  await expect(page.getByTestId('done')).toContainText('The outcome is not known yet');
   expect(ps.violations).toEqual([]);
 });
 

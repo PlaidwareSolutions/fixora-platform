@@ -223,8 +223,11 @@ function ConfirmForm({
   payment,
   decisionId,
   charge,
+  refusesYou,
 }: Omit<FormProps, 'options'> & {
   readonly decisionId: string;
+  /** The server says that it would refuse this person. Outside Production one person may be allowed to do both. */
+  readonly refusesYou: boolean;
   readonly charge: NonNullable<Proposal['decision']['charge']>;
 }) {
   const id = 'kept-hold-confirm';
@@ -246,7 +249,7 @@ function ConfirmForm({
         return ASKED;
       }}
     >
-      <NeedsAnotherPerson who="Whoever proposed this charge" />
+      {refusesYou ? <NeedsAnotherPerson who="Whoever proposed this charge" /> : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
@@ -315,6 +318,7 @@ export function KeptHoldForms(props: FormProps) {
             payment={payment}
             decisionId={decisionId}
             charge={charge}
+            refusesYou={proposal.confirm_refusal !== null}
           />
         ) : (
           <NotNow
