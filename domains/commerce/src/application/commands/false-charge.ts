@@ -138,13 +138,14 @@ export async function readNeedsTwo(
     if (payment.state !== 'CAPTURE_PENDING') return false;
     if (read.finding === 'DECLINED') return isEverSaidCharged(runtime, tx, payment);
     if (read.ofHold === 'CHARGED') return true;
-    const { fact, readAt } = read;
+    const { fact, readOrder } = read;
     if (fact === null) return false;
     const { provider } = payment;
     if (isOtherCharge(intent, fact)) return true;
     // its number had carried another request, so this one was never sent: whatever was charged, it was not by it
     if (await isNumberOfOtherCharge(runtime, tx, intent)) return fact.outcome === 'CONFIRMED';
-    if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt })) return true;
+    if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readOrder }))
+      return true;
     return (
       fact.outcome === 'CONFIRMED' &&
       (await chargedFeeRule(runtime, tx, intent, read.platformFee)) === undefined
@@ -239,7 +240,7 @@ async function releaseReadNeedsTwo(
       !(await readReleaseStanding(runtime, tx, payment)).chargeRuledOut
     );
   }
-  const { fact, readAt } = read;
+  const { fact, readOrder } = read;
   if (fact === null) return false;
   return (
     (await listOwnAnswers(tx, release.operationId)).some((own) => own.state === 'SUCCEEDED') ||
@@ -247,7 +248,7 @@ async function releaseReadNeedsTwo(
       provider: payment.provider,
       intent: release,
       fact,
-      readAt,
+      readOrder,
     })
   );
 }

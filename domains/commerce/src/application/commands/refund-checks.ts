@@ -1,6 +1,7 @@
 import { equals } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
+  type EventOrder,
   type KeptClosedCallRead,
   type RefundListAnswer,
   type RefundListItem,
@@ -41,6 +42,8 @@ import type { CommerceRuntime } from './runtime.js';
 export interface RefundCheckInput {
   /** The database's clock, before the provider was asked for either. */
   readonly startedAt: Date;
+  /** The order of that moment (G-COM-005-39). */
+  readonly startedOrder: EventOrder;
   readonly listed: RefundListAnswer;
 }
 
@@ -60,7 +63,7 @@ const isSame = (refund: Refund, shown: RefundListItem): boolean =>
  * while the provider was being asked: then the list says nothing about it.
  */
 export function refundsShown(
-  { startedAt, listed }: RefundCheckInput,
+  { startedAt, listed }: Pick<RefundCheckInput, 'startedAt' | 'listed'>,
   refunds: readonly Refund[],
   own: string | null,
 ): RefundsShown {
@@ -129,6 +132,7 @@ export async function keepRefundCheck(
         ? refunds.filter((r) => r.isTakenOut && isListedUnfailed(r, input.listed)).map((r) => r.id)
         : [],
       startedAt: input.startedAt,
+      startedOrder: input.startedOrder,
       platformFee: input.listed.complete ? (input.listed.platformFee ?? null) : null,
     });
   }
@@ -167,16 +171,17 @@ async function foundNotShownPaid(
   );
 }
 
-/** The latest moment one of these checks was kept, or `null`. */
-const lastKept = (checks: readonly RefundCheck[]): Date | null =>
-  checks.reduce<Date | null>(
-    (last, { keptAt }) => (last === null || keptAt > last ? keptAt : last),
-    null,
-  );
+/** The latest order in which one of these checks was kept, or `null`. */
+const lastKept = (checks: readonly RefundCheck[]): EventOrder | null =>
+  checks.length === 0 ? null : Math.max(...checks.map((check) => check.keptOrder));
 
-/** Whether the provider was asked only after all of this. */
-const beganAfter = (check: RefundCheck, moments: readonly (Date | null)[]): boolean =>
-  moments.every((moment) => moment === null || check.startedAt > moment);
+/**
+ * Whether the provider was asked only after all of this became known: by the database's counter and not by its
+ * clock, which can be set back (G-COM-005-39). A tie does not count.
+ */
+const beganAfter = (check: RefundCheck, known: readonly (EventOrder | null)[]): boolean =>
+  check.startedOrder !== null &&
+  known.every((order) => order === null || Number(check.startedOrder) > order);
 
 /**
  * Who saw the provider's list agree with Fixora's records since it last did not; `undefined` when it never
@@ -184,7 +189,7 @@ const beganAfter = (check: RefundCheck, moments: readonly (Date | null)[]): bool
  */
 function listSeenRightBy(
   checks: readonly RefundCheck[],
-  reported: Date | null,
+  reported: EventOrder | null,
 ): readonly string[] | undefined {
   const different = checks.filter((check) => check.refundsShown === 'DIFFERENT');
   if (different.length === 0) return undefined;
@@ -192,7 +197,7 @@ function listSeenRightBy(
 }
 
 /** Who saw the provider's list agree with Fixora's records, asked after all of this. */
-const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (Date | null)[]) =>
+const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (EventOrder | null)[]) =>
   checks
     .filter((check) => check.refundsShown === 'AS_RECORDED' && beganAfter(check, since))
     .map((check) => check.readByUserId);
@@ -201,15 +206,15 @@ const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (Date | nu
  * The newest news after which the list has to be seen again: a report of a refund that no request is known for, or
  * anything that says that one recorded without a request is not paid. The provider's whole list is all that can answer for such a refund.
  */
-async function listNewsAt(
+async function listNews(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
-): Promise<Date | null> {
+): Promise<EventOrder | null> {
   const failed = await foundRefundsEverFailed(runtime, tx, payment);
-  return failed.reduce<Date | null>(
-    (last, { failedAt }) => (last === null || failedAt > last ? failedAt : last),
-    await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider),
+  return failed.reduce<EventOrder | null>(
+    (last, { failedOrder }) => (last === null ? failedOrder : Math.max(last, failedOrder)),
+    await runtime.providerEvents.latestUnplacedRefundReport(tx, payment.provider),
   );
 }
 
@@ -220,7 +225,7 @@ export async function isRefundListInDoubt(
   payment: Pick<Payment, 'id' | 'provider'>,
 ): Promise<boolean> {
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
-  const reported = await listNewsAt(runtime, tx, payment);
+  const reported = await listNews(runtime, tx, payment);
   return listSeenRightBy(checks, reported)?.length === 0;
 }
 
@@ -236,16 +241,17 @@ export async function refundListToCheck(
   payment: Pick<Payment, 'id' | 'provider'>,
 ): Promise<string | undefined> {
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
-  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  const reported = await runtime.providerEvents.latestUnplacedRefundReport(tx, payment.provider);
   const isSeen = (seenBy: readonly string[]) => new Set(seenBy).size >= 2;
-  const seenBy = listSeenRightBy(checks, await listNewsAt(runtime, tx, payment));
+  const seenBy = listSeenRightBy(checks, await listNews(runtime, tx, payment));
   if (seenBy !== undefined && !isSeen(seenBy)) {
     return checks.filter((check) => check.refundsShown === 'DIFFERENT').at(-1)?.operationId;
   }
   if (reported === null || isSeen(listAgreedBy(checks, [reported]))) return undefined;
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   return intents.find(
-    (i) => i.providerOperation === 'refund' && i.notTakenAt !== null && i.notTakenAt <= reported,
+    (i) =>
+      i.providerOperation === 'refund' && i.notTakenOrder !== null && i.notTakenOrder <= reported,
   )?.operationId;
 }
 
@@ -262,7 +268,7 @@ export async function requestOfUnknownRefund(
 ): Promise<string | undefined> {
   if (!(await runtime.providerEvents.hasUnplacedRefundReport(tx, payment.provider)))
     return undefined;
-  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  const reported = await runtime.providerEvents.latestUnplacedRefundReport(tx, payment.provider);
   if (reported === null) return undefined;
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   if (listAgreedBy(checks, [reported]).length > 0) return undefined;
@@ -276,7 +282,7 @@ export async function requestOfUnknownRefund(
   const charge =
     asked.length > 0 || captures.length === 0 ? undefined : intents.findLast(isCaptureAttempt);
   const request = paid ?? charge;
-  return request !== undefined && request.createdAt <= reported ? request.operationId : undefined;
+  return request !== undefined && request.askedOrder <= reported ? request.operationId : undefined;
 }
 
 /**
@@ -341,12 +347,12 @@ async function wasPlainlyRefused(
   tx: Transaction,
   intent: ProviderCallIntent,
   checks: readonly RefundCheck[],
-  reported: Date | null,
+  reported: EventOrder | null,
 ): Promise<boolean> {
   return (
     (await tookNothing(tx, intent)) !== null &&
     checks.every((check) => check.clear) &&
-    (reported === null || reported < intent.createdAt) &&
+    (reported === null || reported < intent.askedOrder) &&
     !(await wasRefundSaidPaid(runtime, tx, intent.operationId))
   );
 }
@@ -369,7 +375,7 @@ async function refundCheckInTheWay(
   isPaidInstead: boolean,
   intent: ProviderCallIntent,
   ofPayment: readonly RefundCheck[],
-  reported: Date | null,
+  reported: EventOrder | null,
   askedBy: string | null,
 ): Promise<InTheWay | undefined> {
   if (refund.status === 'COMPLETED') return undefined;
@@ -382,15 +388,18 @@ async function refundCheckInTheWay(
     return 'SECOND_PERSON_NEEDED';
   }
   // two people saw at the provider that it never arrived (G-COM-002-16), and nothing was said since
-  const { notTakenAt } = intent;
-  if (notTakenAt !== null && !(await wasRefundSaidPaid(runtime, tx, intent.operationId))) {
-    if (reported === null || reported < notTakenAt) return undefined;
+  const { notTakenOrder } = intent;
+  if (notTakenOrder !== null && !(await wasRefundSaidPaid(runtime, tx, intent.operationId))) {
+    if (reported === null || reported < notTakenOrder) return undefined;
     // nothing is left to ask about it, so the provider's list answers for it
     return seenByAnother(listAgreedBy(ofPayment, [reported]), askedBy);
   }
   const checks = ofPayment.filter((check) => check.operationId === intent.operationId);
-  const since = [call.answerPossibleUntil, lastKept(checks.filter((c) => !c.clear)), reported];
-  const clearBy = checks.filter((c) => c.clear && beganAfter(c, since)).map((c) => c.readByUserId);
+  const since = [lastKept(checks.filter((c) => !c.clear)), reported];
+  // until when an answer could come is a time window, so the clock measures it
+  const clearBy = checks
+    .filter((c) => c.clear && beganAfter(c, since) && c.startedAt > call.answerPossibleUntil)
+    .map((c) => c.readByUserId);
   if (clearBy.length > 0 && (await wasPlainlyRefused(runtime, tx, intent, checks, reported))) {
     return undefined;
   }
@@ -418,7 +427,7 @@ export async function uncheckedRefundInTheWay(
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
-  const reported = await listNewsAt(runtime, tx, payment);
+  const reported = await listNews(runtime, tx, payment);
   for (const intent of intents) {
     if (intent.providerOperation !== 'refund' || intent.operationId === by.except) continue;
     const refund = refunds.find((r) => r.id === intent.refundId);

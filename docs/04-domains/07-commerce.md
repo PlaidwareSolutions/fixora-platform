@@ -1330,3 +1330,11 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Section 8, Query contract.** `GetOwnPayeeSetup` (new query, contractor): how far the setup of the company in the path is at the payment provider. Permission `contractor.payout-report.read`, which only the company's administrator holds. Staff are refused: theirs is `GetPayeeSetup`. Route `GET /api/v1/contractors/{contractorId}/payment-setup`.
 - **What it answers.** The company, one state and `provider_answered_at`; never the account, an address, a staff member, an item or a reason. `NOT_AVAILABLE` and `NOT_STARTED`: as in `GetPayeeSetup`. `BEING_PREPARED`: a request without its final answer, an open item about the account, or an account whose payouts are not held for release by a person; the company can do nothing and is not told which. `DETAILS_NEEDED`: the account exists, and the provider's newest answer is not that it is active, or there is none yet. `READY`: the newest answer is that it is active.
 - **The newest stored answer, however old, with its time.** It asks no provider and decides nothing: a hold and a payout still need an answer of the last 15 minutes (G-COM-002-7).
+
+# Amendment 2026-12-30: the order of reports and checks is counted (G-COM-005-39; sections 5 and 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part.
+
+- **The rule.** Wherever this document says that a check must have begun after a report, an answer, another check or a confirmation, one counter of the database decides it and not the clock. When it is not certain, the check does not count and is asked for again.
+- **Rows from before the counter** are older than every numbered one. A check that the version before it keeps while a new one is being deployed proves nothing and has to be made again, but it can end or contradict an earlier one.
+- **What does not change.** The time windows, every state, command, event and permission, and who may do what. Where a payout is sent again (G-COM-005-23), "after" still means the database's clock.
