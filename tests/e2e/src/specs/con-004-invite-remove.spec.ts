@@ -305,7 +305,7 @@ test('somebody who was here before: a link and no new entry, also after a failed
   const before = page.getByRole('radio', { name: 'Yes, they were here before' });
   await expect(page.getByRole('radio', { name: 'No, they are new' })).toBeChecked();
   await before.check();
-  await expect(page.getByTestId('came-back-help')).toContainText('no new entry on your list');
+  await expect(page.getByTestId('came-back-help')).toContainText('they take the oldest open entry');
   await checkAccessibility();
   await page.getByRole('button', { name: 'Create invitation' }).click();
   await expect(page.locator('main [data-state="unexpected"]')).toBeVisible();
@@ -313,11 +313,13 @@ test('somebody who was here before: a link and no new entry, also after a failed
   await expect(page.getByText('already on your list')).toHaveCount(0);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('invitation-link')).toBeVisible();
+  // the button that had the focus is gone: the focus is on the heading, not lost
+  await expect(page.getByRole('heading', { name: 'Your one-time invitation link' })).toBeFocused();
   expect(world.slots).toHaveLength(0);
   // the same invitation as for anybody: the role does not follow from the answer
   expect(world.invitations.at(-1)?.body).toEqual({ role_keys: ['technician'] });
   await page.getByRole('button', { name: 'Done, I have copied the link' }).click();
-  await expect(page.getByTestId('invitation-done')).toContainText('the entry they already have');
+  await expect(page.getByTestId('invitation-done')).toContainText('No new entry was made.');
   await page.getByRole('button', { name: 'Invite another technician' }).click();
   await expect(page.getByRole('radio', { name: 'No, they are new' })).toBeChecked();
   await page.getByRole('button', { name: 'Create invitation' }).click();

@@ -364,6 +364,9 @@ main:has(> .front) {
 legend:has(~ .choice) {
   padding-inline: 0;
 }
+.choice + .help {
+  margin: 0 0 0.5rem 2.125rem;
+}
 .choice > input {
   flex: none;
   width: 1.375rem;

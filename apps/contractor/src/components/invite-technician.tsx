@@ -7,7 +7,7 @@ import type {
   TechnicianResponse,
 } from '@fixora/api-client';
 import Link from 'next/link';
-import { useReducer, useState } from 'react';
+import { Fragment, useReducer, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { stateToSay } from '../lib/commands';
@@ -27,7 +27,7 @@ import { ROUTES } from '../lib/routes';
 import { minuteText } from '../lib/dates';
 import { useCommand } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
-import { PageHead, RefusedPage } from './page';
+import { PageHead, RefusedPage, focusOnMount } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -47,8 +47,16 @@ import { StateView } from './state-view';
  */
 
 const CAME_BACK_CHOICES = [
-  { value: false, label: 'No, they are new' },
-  { value: true, label: 'Yes, they were here before' },
+  {
+    value: false,
+    label: 'No, they are new',
+    gets: 'You get a link and a new entry on your list.',
+  },
+  {
+    value: true,
+    label: 'Yes, they were here before',
+    gets: 'You get a link and no new entry on your list.',
+  },
 ] as const;
 
 /** Before anything is created: what the link is, who sends it and what the technician does with it. */
@@ -74,45 +82,51 @@ export function CreatePanel({
       </p>
       <fieldset disabled={working} aria-describedby="came-back-help">
         <legend>Was this person a technician of your company in Fixora before?</legend>
-        {CAME_BACK_CHOICES.map(({ value, label }) => (
-          <label key={label} className="choice">
-            <input
-              id={`came-back-${String(value)}`}
-              type="radio"
-              name="came-back"
-              checked={cameBack === value}
-              onChange={() => {
-                onCameBack(value);
-              }}
-            />
-            {label}
-          </label>
-        ))}
+        {CAME_BACK_CHOICES.map(({ value, label, gets }) => {
+          const id = `came-back-${String(value)}`;
+          return (
+            <Fragment key={id}>
+              <label className="choice">
+                <input
+                  id={id}
+                  type="radio"
+                  name="came-back"
+                  checked={cameBack === value}
+                  aria-describedby={`${id}-gets`}
+                  onChange={() => {
+                    onCameBack(value);
+                  }}
+                />
+                {label}
+              </label>
+              <p id={`${id}-gets`} className="help">
+                {gets}
+              </p>
+            </Fragment>
+          );
+        })}
       </fieldset>
       <div id="came-back-help" className="help" data-testid="came-back-help">
         {cameBack ? (
           <>
             <p>
-              You get a link and no new entry on your list. They continue with the entry they have
-              under Technicians. If it says Inactive or Not approved, they cannot continue with it:
-              ask Fixora support before you send a link.
+              They continue with the entry they have. If it says Inactive or Not approved, they
+              cannot start again yet: ask Fixora support before you send a link. If you are not sure
+              which entry is theirs, ask Fixora support.
             </p>
             <p>
-              Fixora cannot check your answer. If the person is new after all, they join your
-              company and have no profile to start. Then create another invitation here and answer
-              No. You do not need to send that link: the new entry is offered to them on their
-              profile page.
+              Fixora cannot check your answer. If the person is new after all, they take the oldest
+              open entry, even if you made it for somebody else. If none is open, they have no
+              profile to start: create another invitation here and answer No. You do not need to
+              send that link.
             </p>
           </>
         ) : (
-          <>
-            <p>You get a link and a new entry on your list. They start a new profile with it.</p>
-            <p>
-              Fixora cannot check your answer. If the person still has an entry they can use, they
-              continue with that one. The new entry then stays as Invited, and the next new
-              technician takes it.
-            </p>
-          </>
+          <p>
+            Fixora cannot check your answer. If the person already has an entry they can use, they
+            continue with that one, and the next new technician takes the new entry. If their entry
+            says Inactive or Not approved, they cannot start again yet: ask Fixora support first.
+          </p>
         )}
       </div>
       <p className="actions">
@@ -146,7 +160,9 @@ export function LinkPanel({
       aria-labelledby="link-heading"
       data-testid="invitation-link-panel"
     >
-      <h2 id="link-heading">Your one-time invitation link</h2>
+      <h2 id="link-heading" tabIndex={-1} ref={focusOnMount}>
+        Your one-time invitation link
+      </h2>
       <p className="caution" role="alert">
         This link is shown <strong>only once</strong>. Copy it now and send it to your technician
         yourself. Anyone who has it can join your company as a technician until it expires on{' '}
@@ -414,7 +430,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
           <h2>Invitation created</h2>
           <p>
             {cameBack
-              ? 'The link is no longer shown. They keep the entry they already have on your list.'
+              ? 'The link is no longer shown. No new entry was made.'
               : 'The link is no longer shown. The technician is on your list as Invited.'}
           </p>
           <p className="actions">

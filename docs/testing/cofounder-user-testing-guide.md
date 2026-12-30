@@ -243,7 +243,7 @@ The administrator gets a one-time invitation link from staff. **Never paste the 
 | C-18 | Technician areas | Use "Service areas of" a technician. | Same behaviour per technician. | |
 | C-19 | Invite a technician | `/technicians/invite`, leave "No, they are new", "Create invitation". "Yes, they were here before" makes a link and no new row. | One-time link shown once with "Copy link". New row "Invited" appears on the roster. | |
 | C-20 | Link shown once | Press "Done, I have copied the link", then reload. | "The link is no longer shown." | |
-| C-21 | Roster | `/technicians`. | Rows "Technician <id8>", status and date. "Show more" paging. Empty state when none. | |
+| C-21 | Roster | `/technicians`. | Rows "Profile started ...", or "Open place, made ..." while nobody has started, with the code; status and date. "Show more" paging. Empty state when none. | |
 | C-22 | Technician detail | Open one. | Status, "Eligible"/"Not eligible" with reason codes, credentials panel (add and upload), skills. Each part loads separately. | |
 | C-23 | Eligibility changes | After staff verify, approve and activate. | Records show Verified, status Approved/Active, Eligible. | |
 | C-24 | Availability | `/availability`. | Read-only list of technician windows in UTC, or "No availability windows set." | |

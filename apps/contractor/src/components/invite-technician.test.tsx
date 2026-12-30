@@ -27,14 +27,18 @@ describe('the invitation panels (FIX-CON-004)', () => {
 
   it('asks whether the person was here before, and says what each answer and a wrong one does', () => {
     const fresh = create(false);
-    expect(fresh).toContain('a new entry on your list');
-    expect(fresh).toContain('the next new technician takes it');
+    expect(fresh).toContain('the next new technician takes the new entry');
     const back = create(true);
-    expect(back).toContain('no new entry on your list');
-    expect(back).toContain('If it says Inactive or Not approved, they cannot continue with it');
+    expect(back).toContain('they take the oldest open entry, even if you made it for somebody');
+    expect(back).toContain('If you are not sure which entry is theirs, ask Fixora support.');
     expect(back).toContain('create another invitation here and answer No');
-    for (const markup of [fresh, back])
+    for (const markup of [fresh, back]) {
       expect(markup).toContain('Fixora cannot check your answer.');
+      expect(markup).toContain('says Inactive or Not approved, they cannot start again yet: ask');
+      // one sentence for each answer, whichever is chosen
+      expect(markup).toContain('You get a link and a new entry on your list.');
+      expect(markup).toContain('You get a link and no new entry on your list.');
+    }
   });
 
   it('shows the link in a read-only field with the server expiry and says it is shown once', () => {
