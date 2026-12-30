@@ -42,6 +42,7 @@ function runtimeWith(count: number, asked: number[]): StaffPaymentRuntime {
     keptHolds: {
       listDecisions: none,
       recordedChargeJob: () => Promise.resolve(null),
+      chargedDecision: () => Promise.resolve(null),
     },
     reconciliation: {
       listReconciliationItemsForPayment: none,
