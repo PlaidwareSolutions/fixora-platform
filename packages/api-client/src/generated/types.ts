@@ -3868,6 +3868,12 @@ export type StaffPaymentResponse = {
     readonly read_by_user_id: string;
     readonly recorded_by_user_id: string;
   }>;
+  readonly provider_platform_fee?: {
+    readonly taken_amount: Money;
+    readonly returned_amount: Money;
+    readonly kept_amount: Money;
+    readonly read_at: string;
+  };
   readonly payouts: ReadonlyArray<{
     readonly id: string;
     readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";

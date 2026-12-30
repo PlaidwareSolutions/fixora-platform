@@ -763,9 +763,28 @@ Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; th
 | RO-15 | The customer reads that another refund is for the rest, once one is; only a refund that staff closed with a part left names the way to ask | Nothing is left to ask then |
 | RO-16 | A refund that Fixora never asked for is not recorded while a record waits (`OUTSIDE_RECORD_WAITING`), and what was given back another way counts in its limit | Both can be the same money, and together never more than was charged. **Known limit:** one above what is left stays refused for good, and the order of the two records matters (G-COM-005-45, G-COM-005-40; before live keys) |
 
-**Open, by area.** Which way is allowed and who does it. A confirmed record that turns out to be wrong has no command yet; the commerce lead settles it. A refund of which a part was given back another way still counts as a whole against the charge when a further one is asked for: too strict, never too loose (register G-COM-005-40). What becomes of Fixora's fee is G-COM-005-41.
+**Open, by area.** Which way is allowed and who does it. A confirmed record that turns out to be wrong has no command yet; the commerce lead settles it. A refund of which a part was given back another way still counts as a whole against the charge when a further one is asked for: too strict, never too loose (register G-COM-005-40). What becomes of Fixora's fee is G-COM-005-41, next part.
 
 Tests: RO = `refund-outside.integration.test.ts`, `refund-cover.test.ts`, `machines.test.ts`; the pages `refund-offer.test.ts`, `refunds.test.tsx`, `payment-view.test.tsx`; in the browser `refunds.spec.ts`.
+
+## Fixora's fee after a refund that failed (2026-12-30, G-COM-005-41, its own pull request)
+
+**Test money only.** Recommended option under the part-owner's standing instruction.
+
+**The rule in one line.** Staff see what Fixora really kept of its fee, in the provider's own numbers.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| FE-1 | The fee is read from the provider, never worked out | A share that was returned does not come back by itself when the refund fails |
+| FE-2 | It is read only with the provider's list of refunds, when a staff member checks a refund | That is when somebody looks, and it adds no new request to press |
+| FE-3 | If it cannot be read, the list of refunds counts all the same, and the page shows the last fee it knows, with its time | The checks before a further refund must not depend on it |
+| FE-4 | A reading is kept beside its check and never changed. The one that was asked for last counts | Two readings can overlap |
+| FE-5 | Only staff read it. The payer and the company do not | It is about Fixora and the company, and the rule for the company is open |
+| FE-6 | No payout, limit or refund uses it | Whether the company gives the share back is an owner's question |
+
+**Open, by area.** Whether and how the company gives that share back: an owner's question, before live keys. The run against the provider's test mode is done by whoever holds that access.
+
+Tests: `refund-failed.integration.test.ts`, `adapter.test.ts`, `testing.test.ts`, `refund-offer.test.ts`; in test mode the case "Fixora's fee of the charge beside its refunds".
 
 ## Whoever sets up a company's account does not pay it (2026-12-29, its own pull request)
 

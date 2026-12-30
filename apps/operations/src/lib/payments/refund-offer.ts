@@ -330,3 +330,30 @@ function cardRefundInWords(
   }
   return 'asked for, not known to be refunded';
 }
+
+/**
+ * Fixora's fee of the charge, in the provider's own numbers (G-COM-005-41): a refund that failed later does not
+ * have to bring its share back, and nothing here works it out.
+ */
+export function feeAtProviderInWords(
+  payment: StaffPaymentResponse,
+  at: (iso: string) => string,
+): string | undefined {
+  const fee = payment.provider_platform_fee;
+  if (fee === undefined) return undefined;
+  const taken = `${amountText(fee.taken_amount)} taken`;
+  const words = isNoAmount(fee.returned_amount)
+    ? `${taken}, and nothing of it went back to the company`
+    : `${taken}. ${amountText(fee.returned_amount)} of it went back to the company with refunds, so Fixora keeps ${amountText(fee.kept_amount)}`;
+  const failed = payment.refunds.some((refund) => refund.not_paid !== undefined);
+  const stays =
+    failed && !isNoAmount(fee.returned_amount)
+      ? ' When a refund does not go through after all, the part of the fee it sent back can stay with the company.'
+      : '';
+  const paidSince = payment.refunds.some(
+    (refund) =>
+      refund.completed_at !== null && Date.parse(refund.completed_at) > Date.parse(fee.read_at),
+  );
+  const again = paidSince ? ' A refund was paid since; check again.' : '';
+  return `${words}. As the provider showed it ${at(fee.read_at)}.${again}${stays}`;
+}

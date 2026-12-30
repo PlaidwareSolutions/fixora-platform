@@ -1645,7 +1645,7 @@ Area: refunds, one that the provider does not pay out in the end. The amount sta
 
 ### G-COM-005-41 Fixora's fee stays returned when a refund fails later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
-Area: Fixora's fee, in the record of a refund. A payout is not too high by it. **Remedy:** record the fee that each refund returned, also after it failed, and show staff what Fixora really kept. Whether the company gives it back is a question for an owner. **Deadline:** before live keys. Owner: the lead.
+Area: Fixora's fee, in the record of a refund. A payout is not too high by it. **Remedy:** record the fee that each refund returned, also after it failed, and show staff what Fixora really kept. **Built 2026-12-30 for test money only** (`docs/implementation/FIX-COM-005-plan.md`, FE-1 to FE-6): staff read the provider's own numbers. The run in the provider's test mode of 2026-12-30 showed them as expected, with a full test key. **Still open:** the same read with a restricted key, and one question for an owner: whether the company gives it back. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-005-42 A refund that Fixora never asked for, recorded and then really failed, stays in the record (lead item; raised by the review of #1225, 2026-12-29). **Blocks live keys.**
 

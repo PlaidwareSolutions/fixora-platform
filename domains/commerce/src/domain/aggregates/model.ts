@@ -476,6 +476,19 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
   }[];
   /** Those whose record was taken back since and that this list shows as paid, or on its way, once more. */
   readonly paidOnceMore: readonly string[];
+  /** What the provider said about Fixora's fee beside the list; `null`: it did not say it. */
+  readonly platformFee: { readonly taken: Money; readonly returned: Money } | null;
+}
+
+/**
+ * Fixora's fee of one charge as the provider last showed it to a staff member (G-COM-005-41). A refund that
+ * fails later does not have to bring back the share it returned. Fixora only shows it, and never works it out.
+ */
+export interface PlatformFeeReading {
+  readonly taken: Money;
+  readonly returned: Money;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly readAt: Date;
 }
 
 /**
@@ -1465,6 +1478,8 @@ export interface ProviderEventRepository {
     as: 'FAILED' | 'OTHERWISE',
     input: { readonly provider: string; readonly providerReference: string; readonly since: Date },
   ): Promise<boolean>;
+  /** The newest check of this payment that brought Fixora's fee; `undefined` when none did. */
+  latestPlatformFee(tx: Transaction, paymentId: string): Promise<PlatformFeeReading | undefined>;
   /** The refund request that a report names together with this provider refund, the earliest. */
   findRefundRequestOfReference(
     tx: Transaction,

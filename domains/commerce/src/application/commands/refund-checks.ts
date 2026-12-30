@@ -129,6 +129,7 @@ export async function keepRefundCheck(
         ? refunds.filter((r) => r.isTakenOut && isListedUnfailed(r, input.listed)).map((r) => r.id)
         : [],
       startedAt: input.startedAt,
+      platformFee: input.listed.complete ? (input.listed.platformFee ?? null) : null,
     });
   }
   return shown;
