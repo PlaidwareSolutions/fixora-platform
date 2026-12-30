@@ -480,3 +480,4 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-11 | A sample minimum job price sets no minimum in Production | Protection |
 | PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
 | PR-13 | A sample support contact is neither approved, used nor shown in Production; the real contact is not decided (RG-20) | Protection |
+| PR-14 | The draft wording of the voice input consent can open nothing; nobody can give that consent until counsel's wording exists (OD-W12-06) | Protection |

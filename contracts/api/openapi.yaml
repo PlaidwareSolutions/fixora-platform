@@ -4072,7 +4072,7 @@ paths:
     get:
       operationId: getEffectiveConsent
       summary: Own effective consents
-      description: 'GetEffectiveConsent: the effective status of each of the five FD-14 consent types on the account scope; NOT_GRANTED where no record exists. Permission consent.read.'
+      description: 'GetEffectiveConsent: the effective status of each FD-14 consent type on the account scope; NOT_GRANTED where no record exists. Permission consent.read.'
       security:
         - bearerAuth: []
       responses:
@@ -4116,18 +4116,66 @@ paths:
         - DATABASE_UNAVAILABLE
         - IDENTITY_STATE_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/me/voice-input-consent:
+    get:
+      operationId: getVoiceInputConsent
+      summary: Own voice input consent
+      description: 'GetVoiceInputConsent (FIX-ID-010): whether the consent to voice input is offered, the wording version a grant has to name, and the own state. An app offers voice input only when it is offered. Permission consent.read.'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The voice input consent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/VoiceInputConsentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_STATE_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/me/consents/{consentType}/grant:
     post:
       operationId: grantConsent
       summary: Grant one consent
-      description: GrantConsent on the account scope, with an optional policy or terms version recorded as data. A repeat returns the current state and writes nothing. Permission consent.grant.
+      description: 'GrantConsent on the account scope, with an optional policy or terms version recorded as data. A repeat returns the current state and writes nothing. voice_input needs the version of the current wording: without a current wording it answers IDENTITY_CONSENT_NOT_OFFERED, with another or no version IDENTITY_CONSENT_WORDING_NOT_CURRENT, and a grant of a newer wording is recorded as a new grant (FIX-ID-010). Permission consent.grant.'
       security:
         - bearerAuth: []
       parameters:
         - name: consentType
           in: path
           required: true
-          description: 'One of the five FD-14 consent types: media_capture, audio_narration, ai_training_evaluation, marketing, waitlist.'
+          description: 'One of the FD-14 consent types: media_capture, audio_narration, ai_training_evaluation, marketing, waitlist, voice_input.'
           schema:
             type: string
         - name: Idempotency-Key
@@ -4197,6 +4245,8 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_CONSENT_NOT_OFFERED
+        - IDENTITY_CONSENT_WORDING_NOT_CURRENT
         - IDENTITY_REQUEST_INVALID
         - IDENTITY_STATE_INVALID
         - IDENTITY_TRANSITION_NOT_ALLOWED
@@ -4208,14 +4258,14 @@ paths:
     post:
       operationId: withdrawConsent
       summary: Withdraw one consent
-      description: WithdrawConsent on the account scope; withdrawing marketing disables every marketing preference in the same transaction. Open to a suspended account (R18 mark). Permission consent.withdraw.
+      description: WithdrawConsent on the account scope; withdrawing marketing disables every marketing preference in the same transaction. Open to a suspended account (R18 mark) and to a person who no longer holds a role (FIX-ID-010). For voice_input a version in the body is ignored and the record names the wording that was granted. Permission consent.withdraw.
       security:
         - bearerAuth: []
       parameters:
         - name: consentType
           in: path
           required: true
-          description: 'One of the five FD-14 consent types: media_capture, audio_narration, ai_training_evaluation, marketing, waitlist.'
+          description: 'One of the FD-14 consent types: media_capture, audio_narration, ai_training_evaluation, marketing, waitlist, voice_input.'
           schema:
             type: string
         - name: Idempotency-Key
@@ -35661,6 +35711,29 @@ components:
                   - GRANTED
                   - WITHDRAWN
                   - NOT_GRANTED
+    VoiceInputConsentResponse:
+      description: The consent to voice input of the acting user (FIX-ID-010).
+      type: object
+      required:
+        - offered
+        - current_version
+        - status
+      additionalProperties: false
+      properties:
+        offered:
+          description: Whether it can be granted. False while no wording is current; then voice input is not offered.
+          type: boolean
+        current_version:
+          description: The wording version a grant has to name, or null while it is not offered.
+          type: [string, 'null']
+        status:
+          description: OUTDATED is a grant of another wording than the current one; it opens nothing.
+          type: string
+          enum:
+            - NOT_GRANTED
+            - GRANTED
+            - WITHDRAWN
+            - OUTDATED
     ConsentHistoryResponse:
       description: Every consent record of the acting user, oldest first.
       type: object
