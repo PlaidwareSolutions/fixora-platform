@@ -27,6 +27,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   type World,
@@ -42,6 +43,7 @@ import {
   usd,
   type TestApplication,
 } from './application.test-support.js';
+import { whileWaiting } from './waiting-request.test-support.js';
 
 /**
  * An alert that money may be in the wrong place, which one person cannot click away (FIX-COM-005 box 4;
@@ -312,6 +314,18 @@ describe('an alert about money needs two people', () => {
     ((await appRejection(work)).details as { readonly reason?: string } | undefined)?.reason;
   const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
     inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+  const sweep = () =>
+    app.jobs.reconcileProviderFacts({
+      now: new Date(world.now.getTime() + 11 * 60_000),
+      factBatch: 1000,
+    });
+  /** The open item, as listed, about a record at the provider that no payment has. */
+  const looseItem = async (providerReference: string) => {
+    const { items } = await app.queries.listReconciliationItems('OPEN');
+    const found = items.find((i) => i.provider_record?.reference === providerReference);
+    if (found === undefined) throw new Error('not listed');
+    return found;
+  };
   const statusesOf = async (item: Item) =>
     (
       await rows<{ status: string }>(
@@ -415,6 +429,18 @@ describe('an alert about money needs two people', () => {
       const of = await listDiffered();
       const item = await openItem(of.paymentId);
       expect(await why(confirm(item, await state(item), OTHER_STAFF))).toBe('OWN_ACT');
+    });
+
+    test('whoever confirmed what the provider showed of a hold does not confirm an alert about its charge', async () => {
+      const paymentId = await captured();
+      const hold = await operationOf(paymentId, 'AuthorizePayment');
+      const confirmed = await itemAbout(paymentId, 'CONFIRMATION_REQUIRED', hold);
+      await closeAlone(paymentId, confirmed, FOURTH);
+      const charge = await operationOf(paymentId, 'CapturePayment');
+      const item = await itemAbout(paymentId, 'PROVIDER_ANSWER_CONFLICT', charge);
+      const statement = await state(item);
+      expect(await why(confirm(item, statement, FOURTH))).toBe('OWN_ACT');
+      await confirm(item, statement, randomUUID());
     });
 
     test('a statement that was taken back or replaced is not confirmed, and somebody states it anew', async () => {
@@ -690,24 +716,8 @@ describe('an alert about money needs two people', () => {
         occurredAt: AT,
       };
       await report(data);
-      const sweep = () =>
-        app.jobs.reconcileProviderFacts({
-          now: new Date(world.now.getTime() + 11 * 60_000),
-          factBatch: 1000,
-        });
       await sweep();
-      const shownItem = async () => {
-        const { items } = await app.queries.listReconciliationItems('OPEN');
-        const [own] = await rows<{ id: string }>(
-          `SELECT i.id FROM commerce.reconciliation_items i
-             JOIN commerce.provider_events e ON e.id = i.provider_event_id
-            WHERE e.provider_object_reference = $1`,
-          [providerReference],
-        );
-        const found = items.find((i) => i.id === own?.id);
-        if (found === undefined) throw new Error('not listed');
-        return found;
-      };
+      const shownItem = () => looseItem(providerReference);
       const item = await shownItem();
       expect(item.kind).toBe(kind);
       const alone = () =>
@@ -740,6 +750,79 @@ describe('an alert about money needs two people', () => {
       expect(await why(confirm(await shownItem(), first))).toBe('STATEMENT_VOID');
       const now = await shownItem();
       await confirm(now, await state(now));
+    });
+
+    const strangeCharge = (providerReference: string, amount: Money) =>
+      report({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference,
+        amount,
+        occurredAt: AT,
+      });
+
+    test('a report that was kept, but not on the page yet, voids what was stated without it', async () => {
+      const reference = `obj_${randomUUID().slice(0, 12)}`;
+      await strangeCharge(reference, FIFTY);
+      await sweep();
+      const read = await looseItem(reference);
+      expect(read.provider_record).not.toHaveProperty('later');
+      await strangeCharge(reference, SIXTY);
+      const unseen = await state(read, THIRD, 'REPORT_WAS_WRONG');
+      await sweep();
+      const now = await looseItem(reference);
+      expect(now).toMatchObject({
+        version: read.version + 1,
+        outside: { statement: { id: unseen, stands: false } },
+        provider_record: {
+          amount: { amount_minor: 5_000 },
+          later: { count: 1, outcome: 'CONFIRMED', amount: { amount_minor: 6_000 } },
+        },
+      });
+      expect(await why(confirm(now, unseen))).toBe('STATEMENT_VOID');
+      await confirm(now, await state(now));
+    });
+
+    test('a report that joins the item while a person states it: that person reads it first', async () => {
+      const reference = `obj_${randomUUID().slice(0, 12)}`;
+      await strangeCharge(reference, FIFTY);
+      await sweep();
+      const read = await looseItem(reference);
+      await strangeCharge(reference, SIXTY);
+      const [second] = await rows<{ id: string }>(
+        `SELECT e.id FROM commerce.provider_events e JOIN commerce.provider_event_fact_amounts a
+             ON a.provider_event_id = e.id
+          WHERE e.provider_object_reference = $1 AND a.amount_minor = 6000`,
+        [reference],
+      );
+      const { late } = await whileWaiting(inTx, {
+        lock: (tx) =>
+          reconciliationRepository.lockProviderObject(tx, fake.providers.provider, reference),
+        late: () => state(read),
+        waitsIn: "query LIKE '%advisory%'",
+        write: (tx) => reconciliationRepository.reportJoinedItem(tx, read.id, String(second?.id)),
+      });
+      expect((await appRejection(late)).code).toBe('VERSION_CONFLICT');
+      expect((await looseItem(reference)).outside).toEqual({ statement: null });
+    });
+
+    test('an item of a payment that is closed while a person states it: nothing is stated', async () => {
+      const { paymentId } = await paidOtherwise();
+      const read = await openItem(paymentId);
+      const { late } = await whileWaiting(inTx, {
+        lock: (tx) => paymentRepository.lockPayment(tx, paymentId),
+        late: () => state(read),
+        waitsIn: "query LIKE '%commerce.payments%'",
+        write: (tx) =>
+          reconciliationRepository.resolveReconciliationItem(tx, {
+            id: read.id,
+            version: read.version,
+            resolvedByUserId: FOURTH,
+            resolvedAt: world.now,
+          }),
+      });
+      expect((await appRejection(late)).code).toBe('VERSION_CONFLICT');
+      expect(await statusesOf(read)).toEqual([]);
     });
   });
 

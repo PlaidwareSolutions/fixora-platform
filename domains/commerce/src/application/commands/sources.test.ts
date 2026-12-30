@@ -124,8 +124,8 @@ const TIMES_THAT_STAY: readonly string[] = [
   'infrastructure/repositories/records-repositories.ts: ORDER BY f.created_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY f.recorded_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY i.detected_at',
-  'infrastructure/repositories/records-repositories.ts: ORDER BY i.detected_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY known.created_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY o.detected_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY r.created_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY r.recorded_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY r.recorded_at',
@@ -216,6 +216,14 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     for (const { name, text } of sources) {
       expect(/\.(gateway|payouts)\./.test(text), name).toBe(false);
     }
+  });
+
+  // G-COM-005-44: the key of a hold never reaches Commerce; the one key that it hands on is that of a card entry
+  test('only the card entry names a key for the browser', () => {
+    const named = sources
+      .filter(({ text }) => /clientToken|client_secret|clientSecret/.test(text))
+      .map(({ name }) => name);
+    expect(named).toEqual(['commands/payment-entry.ts']);
   });
 
   test('no cross-domain port is handed a transaction', () => {

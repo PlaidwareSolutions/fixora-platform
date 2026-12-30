@@ -488,6 +488,7 @@ export async function keepTestClosedCallRead(
     showed,
     showed === null ? null : 're_shown',
     startedOrder,
+    null,
   ]);
 }
 

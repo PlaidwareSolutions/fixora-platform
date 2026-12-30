@@ -98,6 +98,12 @@ function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean):
     : `${tied} Your account can see it, but not close it.`;
 }
 
+const LATER_SAYS = {
+  CONFIRMED: 'says that it went through',
+  DECLINED: 'says that it did not go through',
+  UNKNOWN: 'does not say how it ended',
+} as const;
+
 /**
  * Which record at the provider an item's report is about, and the reported amount, so staff can find it
  * there (G-COM-004-9). A reference may name the company's account at the provider before the record.
@@ -106,7 +112,7 @@ export function ProviderRecord({ item }: { readonly item: OpenItem }) {
   // an API of the version before this one does not send the field
   const record = item.provider_record as OpenItem['provider_record'] | undefined;
   if (record === null || record === undefined) return null;
-  const { reference, amount, occurred_at: at } = record;
+  const { reference, amount, occurred_at: at, later } = record;
   const cut = reference?.indexOf('/') ?? -1;
   return (
     <span className="hint" data-provider-record={item.id}>
@@ -127,6 +133,15 @@ export function ProviderRecord({ item }: { readonly item: OpenItem }) {
       {reference === null
         ? ` Search at the provider by ${amount === null ? 'the time' : 'the amount and the time'}.`
         : ''}
+      {later === undefined ? null : (
+        <strong data-later-reports={later.count}>
+          {' '}
+          {later.count === 1 ? 'Another report' : `${String(later.count)} more reports`} about it
+          came since. {later.count === 1 ? 'It' : 'The newest one'} {LATER_SAYS[later.outcome]}
+          {later.amount === null ? ', and names no amount' : `: ${amountText(later.amount)}`}.
+          Reported for {when(later.occurred_at)}.
+        </strong>
+      )}
     </span>
   );
 }

@@ -3874,6 +3874,7 @@ export type StaffPaymentResponse = {
       readonly id: string;
       readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
       readonly read_at: string;
+      readonly hold_shown?: "MADE" | "CANCELED" | "UNFINISHED";
     } | null;
     readonly not_taken: {
       readonly possible_from: string;
@@ -3992,6 +3993,15 @@ export type ReconciliationItemListResponse = {
         readonly currency: string;
       } | null;
       readonly occurred_at: string;
+      readonly later?: {
+        readonly count: number;
+        readonly outcome: "CONFIRMED" | "DECLINED" | "UNKNOWN";
+        readonly amount: {
+          readonly amount_minor: number;
+          readonly currency: string;
+        } | null;
+        readonly occurred_at: string;
+      };
     } | null;
   }>;
   readonly truncated: boolean;

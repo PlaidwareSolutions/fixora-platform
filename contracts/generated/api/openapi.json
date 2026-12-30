@@ -65782,7 +65782,7 @@
                   "format": "uuid"
                 },
                 "provider_read": {
-                  "description": "What the latest staff-asked read found about a refund whose request was closed, or about the hold of a charge that reads declined or unknown, or about a hold of another amount than asked, where DECLINED says that it is gone (G-COM-005-13, G-COM-005-12, G-COM-005-15), or about a refund or a raise that the provider answered with pending, or a raise whose answer was lost (G-COM-002-16; SUCCEEDED for a raise: the hold keeps the asked amount); null when none was made. It is not a result until a person confirms it by its id.",
+                  "description": "What the latest staff-asked read found about a refund whose request was closed, or about the hold of a charge that reads declined or unknown, or about a hold of another amount than asked, where DECLINED says that it is gone (G-COM-005-13, G-COM-005-12, G-COM-005-15), or about a refund or a raise that the provider answered with pending, or a raise whose answer was lost (G-COM-002-16; SUCCEEDED for a raise: the hold names it and keeps the asked amount), or about a hold or a charge that it answered with pending (G-COM-005-44); null when none was made. It is not a result until a person confirms it by its id.",
                   "type": [
                     "object",
                     "null"
@@ -65809,6 +65809,15 @@
                     "read_at": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "hold_shown": {
+                      "description": "G-COM-005-44: only of a hold that the provider answered with pending, and only when the read says what became of it. MADE: it stands with exactly the asked amount (found is then NOTHING, because SUCCEEDED of a hold would say that it was charged). CANCELED, and UNFINISHED (never completed at the provider): there is no hold (found is DECLINED). An older server leaves it out.",
+                      "type": "string",
+                      "enum": [
+                        "MADE",
+                        "CANCELED",
+                        "UNFINISHED"
+                      ]
                     }
                   }
                 },
@@ -66472,6 +66481,57 @@
                     "occurred_at": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "later": {
+                      "description": "Present when more reports of the same kind about the same record came after the first one: how many, and what the newest one says. A statement that was made before one of them was added to the item does not stand any more.",
+                      "type": "object",
+                      "required": [
+                        "count",
+                        "outcome",
+                        "amount",
+                        "occurred_at"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "DECLINED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "amount": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "required": [
+                            "amount_minor",
+                            "currency"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "amount_minor": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "currency": {
+                              "type": "string",
+                              "pattern": "^[A-Z]{3}$"
+                            }
+                          }
+                        },
+                        "occurred_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
                     }
                   }
                 }
