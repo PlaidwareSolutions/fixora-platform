@@ -2,10 +2,10 @@ import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
 import {
-  type PaymentCommand,
   type PaymentItem,
   type PaymentState,
   type PayoutState,
+  type RequestKind,
   isAboutPayout,
 } from './offer';
 
@@ -37,12 +37,14 @@ export const PAYOUT_STATE: Readonly<Record<PayoutState, string>> = Object.freeze
 });
 
 /** Each completes "asked to ..." and "the request to ...". */
-export const COMMAND_LABEL: Readonly<Record<PaymentCommand, string>> = Object.freeze({
+export const COMMAND_LABEL: Readonly<Record<RequestKind, string>> = Object.freeze({
   AuthorizePayment: 'hold on the card',
   AdjustAuthorization: 'raise the hold on the card to',
   CapturePayment: 'charge the card',
   RefundPayment: 'refund',
   ReleaseAuthorization: 'free the card hold of',
+  NewHold: 'make a new hold on the card of',
+  ReleaseReplacedHold: 'free the earlier card hold of',
 });
 
 export const ANSWERED_AS: Readonly<Record<'APPLIED' | 'RECONCILIATION', string>> = Object.freeze({
@@ -187,6 +189,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'A refund was reported that matches no payment',
     'First find out at the provider which charge the refund is about. If it is one of our own payments, do not close this item: tell the commerce lead. Closing it can let a company’s payout go, and whoever closes it cannot send that payout.',
   ),
+  PAYEE_NOT_READY: kind('A company’s account at the provider stopped a payment', LOOKED),
   UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',

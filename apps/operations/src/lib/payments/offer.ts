@@ -15,13 +15,21 @@ import { isNoAmount, isSomeLeft } from './money';
 export type PaymentState = StaffPaymentResponse['state'] | 'VOID_PENDING' | 'VOIDED';
 export type PayoutState = StaffPayoutResponse['state'];
 export type PaymentCommand =
-  StaffPaymentResponse['intents'][number]['command'] | 'ReleaseAuthorization';
+  | StaffPaymentResponse['intents'][number]['command']
+  | 'ReleaseAuthorization'
+  | 'ReleaseReplacedHold';
 /** A request a person asked for. */
 export type PaymentIntent = StaffPaymentResponse['intents'][number];
 /** One request to the provider, whoever asked for it: also the one to free the hold. */
 export type ProviderRequest = Omit<PaymentIntent, 'command' | 'asked_by_user_id'> & {
   readonly command: PaymentCommand;
 };
+/** What a request is called: an `AdjustAuthorization` raises the hold, or makes a new one (ADR-0023 RH-11). */
+export type RequestKind = PaymentCommand | 'NewHold';
+export const kindOf = <C extends PaymentCommand>(request: {
+  readonly command: C;
+  readonly replaces_hold?: true | undefined;
+}): C | 'NewHold' => (request.replaces_hold === true ? 'NewHold' : request.command);
 export type PaymentItem = StaffPaymentResponse['reconciliation_items'][number];
 export type ReleaseRequest = StaffPayoutResponse['release_requests'][number];
 
@@ -37,21 +45,31 @@ export const stateOf = (payment: StaffPaymentResponse): PaymentState =>
       ? 'VOIDED'
       : payment.state;
 
-/** Every request of the payment, with the one to free the hold, which Fixora asks by itself. */
-export const requestsOf = (payment: StaffPaymentResponse): readonly ProviderRequest[] =>
-  payment.hold_release_request
-    ? [
-        ...payment.intents,
-        {
-          ...payment.hold_release_request,
-          command: 'ReleaseAuthorization',
-          refund_id: null,
-          // freeing a hold twice moves nothing, so it is simply sent again
-          not_taken: null,
-          not_taken_at: null,
-        },
-      ]
-    : payment.intents;
+/** The requests to free a hold that a new one took the place of; an API older than this screen has none. */
+const replacedHoldsOf = (
+  payment: Partial<Pick<StaffPaymentResponse, 'replaced_hold_releases'>>,
+): StaffPaymentResponse['replaced_hold_releases'] => payment.replaced_hold_releases ?? [];
+
+const freeing = (
+  request: NonNullable<StaffPaymentResponse['hold_release_request']>,
+  command: 'ReleaseAuthorization' | 'ReleaseReplacedHold',
+): ProviderRequest => ({
+  ...request,
+  command,
+  refund_id: null,
+  // freeing a hold twice moves nothing, so it is simply sent again
+  not_taken: null,
+  not_taken_at: null,
+});
+
+/** Every request of the payment, with the ones to free a hold, which Fixora asks by itself. */
+export const requestsOf = (payment: StaffPaymentResponse): readonly ProviderRequest[] => [
+  ...payment.intents,
+  ...replacedHoldsOf(payment).map((request) => freeing(request, 'ReleaseReplacedHold')),
+  ...(payment.hold_release_request
+    ? [freeing(payment.hold_release_request, 'ReleaseAuthorization')]
+    : []),
+];
 
 const PAYMENT_OFFER: Readonly<Partial<Record<PaymentState, PaymentAction>>> = Object.freeze({
   AUTHORIZED: 'capture',

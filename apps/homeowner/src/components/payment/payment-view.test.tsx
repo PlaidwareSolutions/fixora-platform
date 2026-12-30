@@ -5,8 +5,20 @@ import { describe, expect, it } from 'vitest';
 import { PAY, WO, paymentBody, scopeBody } from '../../lib/payment/fixtures.test-support';
 import { COMMAND_WORDS } from '../../lib/payment/commands';
 import type { EntryResult } from '../../lib/payment/entry';
-import { parseAuthorizedScope, parsePayment, type PaymentView } from '../../lib/payment/read';
-import { BEING_PREPARED, RAISE_COPY, STATUS_COPY, UNFINISHED_COPY } from '../../lib/payment/status';
+import {
+  type NewHoldView,
+  type PaymentView,
+  parseAuthorizedScope,
+  parsePayment,
+} from '../../lib/payment/read';
+import {
+  BEING_PREPARED,
+  NEW_HOLD_WORDS,
+  RAISE_COPY,
+  RAN_OUT_COPY,
+  STATUS_COPY,
+  UNFINISHED_COPY,
+} from '../../lib/payment/status';
 import { render, testServices } from '../../lib/test-services';
 import { EntryUnavailable, PROVIDER_ENTRY_WORDS, PaymentEntry } from './payment-entry';
 import { PaymentLink } from './payment-link';
@@ -17,6 +29,8 @@ import {
   OfferSection,
   RETURN_WORDS,
   ScopeSection,
+  PaymentUnreadable,
+  StaleNote,
   StatusSection,
   StepUp,
   ChargeDifferenceSection,
@@ -312,7 +326,19 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
         onRetry={noop}
       />,
     );
+    // a raise is the same hold, so nothing is said about a second one
     expect(raised).toContain('the hold was raised');
+    expect(raised).not.toContain('never charges both');
+    const replaced = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'AUTHORIZED', holds: [12500, 18550], newHolds: true })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(replaced).toContain('the newest hold');
+    expect(replaced).toContain('Your bank may still show an earlier one');
+    expect(one).not.toContain('never charges both');
     expect(raised).toContain('data-testid="payment-earlier-hold">$125.00');
     expect(raised).toContain('data-testid="payment-hold-amount">$185.50');
   });
@@ -495,6 +521,14 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     }
   });
 
+  it('every "Try again" of the page is the shared one, which answers a press', () => {
+    for (const view of [
+      <StaleNote key="stale" onRetry={noop} />,
+      <PaymentUnreadable key="unreadable" onRetry={noop} />,
+    ])
+      expect(renderToStaticMarkup(view)).toContain('data-testid="try-again-said"');
+  });
+
   it('Part 2, P2-2, P2-6: the entry notices never say a payment happened; the entry step-up asks to open card entry again', () => {
     const unavailable = renderToStaticMarkup(<NoticeView notice={{ kind: 'entry_unavailable' }} />);
     expect(unavailable).toContain(COMMAND_WORDS.entryUnavailable);
@@ -553,6 +587,11 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     const refused = renderToStaticMarkup(<NoticeView notice={{ kind: 'not_available' }} />);
     expect(refused).toContain('Nothing was charged');
     expect(refused).toContain('data-testid="payment-support"');
+    const company = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'not_available', about: 'company' }} />,
+    );
+    expect(company).toContain('A person at Fixora has been told');
+    expect(company).not.toContain(COMMAND_WORDS.notAvailable);
   });
 
   it("ADR-0014: the step-up is an alert and resends with the kept reference on the person's tap only", () => {
@@ -589,10 +628,53 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
 });
 
 describe('FIX-HO-013 H-5: raising the hold', () => {
-  const section = (standing: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING', offered = true) =>
+  const section = (
+    standing: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING',
+    offered = true,
+    newHold?: NewHoldView,
+  ) =>
     renderToStaticMarkup(
-      <HoldRaiseSection standing={standing} offered={offered} busy={false} onAsk={noop} />,
+      <HoldRaiseSection
+        raise={{
+          standing,
+          paymentId: PAY,
+          version: 2,
+          ...(newHold === undefined ? {} : { newHold }),
+        }}
+        offered={offered}
+        busy={false}
+        onAsk={noop}
+        onOtherCard={noop}
+      />,
     );
+
+  it('G-HO-013-H5-1: two holds may show is read before the buttons, and another card can be used', () => {
+    const newHold = { reason: 'NEW_TOTAL', bothMayShow: true } as const;
+    const html = section('NEEDED', true, newHold);
+    const said = html.indexOf(NEW_HOLD_WORDS.twoHolds);
+    expect(said).toBeGreaterThan(0);
+    expect(said).toBeLessThan(html.indexOf('payment-raise-ask'));
+    expect(said).toBeLessThan(html.indexOf('payment-raise-other-card'));
+    expect(section('WAITING', true, newHold)).not.toContain('<button');
+    expect(section('NEEDED', false, newHold)).not.toContain('<button');
+    expect(section('NEEDED')).not.toContain('payment-raise-other-card');
+  });
+
+  it('G-HO-013-H5-1: a hold that ran out is not shown as held', () => {
+    const newHold = { reason: 'HOLD_RAN_OUT', bothMayShow: false } as const;
+    expect(section('NEEDED', true, newHold)).toContain('A new hold on your card');
+    const html = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'AUTHORIZED', holds: [18550] })}
+        ranOut
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(html).toContain(RAN_OUT_COPY.title);
+    expect(html).toContain('Held until it ran out');
+    expect(html).not.toContain(STATUS_COPY.AUTHORIZED.title);
+  });
 
   it('each word of the server, announced, with a button only where a request is allowed', () => {
     for (const standing of ['NEEDED', 'WAITING', 'NOT_RAISED', 'CHECKING'] as const) {

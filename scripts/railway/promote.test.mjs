@@ -246,6 +246,11 @@ describe('promote.mjs check (FIX-DEP-008 D-1, AC-1)', () => {
       /not a passing staging SUMMARY/,
     ],
     [
+      'the smoke of a Staging that was rolled back on purpose',
+      { body: record({ staging_smoke: SMOKE.replace(' at=', ' rolled_back=true at=') }) },
+      /not a passing staging SUMMARY/,
+    ],
+    [
       'the Staging smoke at another commit',
       { body: record({ staging_smoke: SMOKE.replace(SHA, 'f'.repeat(40)) }) },
       /another commit/,

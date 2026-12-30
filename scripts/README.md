@@ -229,7 +229,8 @@ names, unbound names not resolving), the workers (the deployment of the commit s
 SUCCESS), the migration gate line and the start line of every backend deployed at the commit
 (`railway deployment list --json`, `railway logs <deploymentId> --lines N --json`, after the link
 guard of `apply.mjs`; its guard admits no other Railway call). A service a newer `main` commit
-deployed is superseded. Exit 0 pass, 1 a check failed, 2 refused or ambiguous.
+deployed is superseded, unless `--rolled-back` with `--sha` says that Staging was put back to that older
+commit on purpose; then it is judged by what serves, as Production is. Exit 0 pass, 1 a check failed, 2 refused or ambiguous.
 `railway/smoke.test.mjs` proves each refusal and failure with a deliberate case against fakes of
 GitHub, Railway, the hosts, TLS and DNS. See "scripts/railway/smoke.mjs" in `deploy/railway/README.md`.
 

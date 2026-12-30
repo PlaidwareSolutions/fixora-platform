@@ -77,8 +77,9 @@ export const SUPPORT_CONTACT_TTL_MS = 30_000;
 
 /**
  * The support contact in use, for everybody: the four parts and nothing about who wrote or approved
- * it. `null` when there is none. A placeholder is never given where placeholders are not permitted,
- * and a stored value the rules no longer accept counts as none. A failed read is thrown, never kept.
+ * it. `null` when there is none, and for a placeholder where placeholders are not permitted. A stored
+ * value the rules no longer accept is a failed read, not "none": the support pages would say that the
+ * line is not open. A failed read is thrown, never kept.
  */
 export function createSupportContactSource(options: {
   readonly database: Database;
@@ -95,9 +96,14 @@ export function createSupportContactSource(options: {
 
   async function load(): Promise<SupportContact | null> {
     const [current] = await database.transaction((tx) => settingStore.latest(tx, SUPPORT_CONTACT));
-    const reading = readSupportContact(current?.value);
-    if (!reading.ok || (reading.value.placeholder && !placeholdersPermitted)) return null;
-    return reading.value;
+    if (current === undefined) return null;
+    const reading = readSupportContact(current.value);
+    if (!reading.ok) {
+      throw new Error(
+        `version ${String(current.version)} of the support contact is not valid: ${reading.fields.join(', ')}`,
+      );
+    }
+    return reading.value.placeholder && !placeholdersPermitted ? null : reading.value;
   }
 
   return Object.freeze({

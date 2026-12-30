@@ -75,11 +75,12 @@ describe('composePayments', () => {
     expect(payments).toBeDefined();
     expect(payments?.providers.provider).toBe('stripe');
     expect(payments?.publishableKey).toBe(key('pk', 'test'));
+    const payeeChanged = () => Promise.resolve();
     const recorder = { record: () => Promise.resolve('RECORDED' as const) };
     const database = {
       transaction: () => Promise.reject(new Error('unused')),
     } as unknown as Database;
-    const routes = paymentWebhookRoutes(payments?.webhook(recorder, database));
+    const routes = paymentWebhookRoutes(payments?.webhook(recorder, database, payeeChanged));
     expect(routes.map((r) => [r.method, r.path, r.auth, r.body, r.operationId])).toEqual([
       ['POST', '/webhooks/payments/stripe', 'signature', 'raw', 'receivePaymentWebhook'],
     ]);
@@ -145,12 +146,15 @@ describe('the composed /webhooks/payments/stripe route (ADR-0019 PC-8)', () => {
         return Promise.reject(new Error('stop after the signature'));
       },
     } as unknown as Database;
+    const payeeChanged = () => Promise.resolve();
     const recorder = { record: () => Promise.resolve('RECORDED' as const) };
     const server = createApiServer({
       router: createRouter(
         apiRoutes(identity, HEALTH, {
           ...stubApiDomains(),
-          ...(payments === undefined ? {} : { payments: payments.webhook(recorder, database) }),
+          ...(payments === undefined
+            ? {}
+            : { payments: payments.webhook(recorder, database, payeeChanged) }),
         }),
       ),
       logger: createLogger({ identity, sink: createMemorySink() }),

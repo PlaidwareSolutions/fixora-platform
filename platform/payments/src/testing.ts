@@ -82,6 +82,8 @@ export const PAYMENT_PORT_METHODS: readonly PaymentPortMethod[] = Object.freeze(
 /** The provider label of the scripted fake; never a real provider's. */
 export const SCRIPTED_PROVIDER = 'scripted';
 
+const SCRIPTED_PAYEE_READ_AT = new Date('2026-11-27T09:00:00.000Z');
+
 export interface ScriptedPaymentProvider {
   /** The ports, registered as a composition root would register them. */
   readonly providers: RegisteredPaymentProviders;
@@ -96,7 +98,11 @@ export interface ScriptedPaymentProvider {
 }
 
 export function createScriptedPaymentProvider(
-  options: { readonly provider?: string } = {},
+  options: {
+    readonly provider?: string;
+    /** `false`: an account that cannot raise a hold, as every deployable has today. */
+    readonly raisesHolds?: boolean;
+  } = {},
 ): ScriptedPaymentProvider {
   const provider = options.provider ?? SCRIPTED_PROVIDER;
   const scripts = Object.fromEntries(
@@ -107,11 +113,17 @@ export function createScriptedPaymentProvider(
     (name: PaymentPortMethod) =>
     (input: unknown, context: Parameters<ScriptedFake<unknown, unknown>['invoke']>[1]) => {
       sent.get(name)?.push(input);
+      // G-COM-002-7: Commerce asks about the company before each hold and payout, so an account is active
+      // unless the test scripts another answer; every other method still fails without a script
+      if (name === 'getPayeeStatus' && scripts[name].remaining === 0) {
+        scripts[name].script(succeed({ status: 'ACTIVE', occurredAt: SCRIPTED_PAYEE_READ_AT }));
+      }
       return scripts[name].invoke(input, context);
     };
   const gateway = Object.freeze(
     Object.fromEntries([
       ['provider', provider],
+      ['raisesHolds', options.raisesHolds ?? true],
       ...PAYMENT_GATEWAY_METHODS.map((name) => [name, method(name)]),
     ]),
   ) as unknown as PaymentGateway;

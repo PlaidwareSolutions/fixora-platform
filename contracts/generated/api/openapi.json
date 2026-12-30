@@ -1502,7 +1502,7 @@
       "post": {
         "operationId": "reconcilePayment",
         "summary": "Reconcile a payment call (staff)",
-        "description": "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A READ never sends anything (FIX-COM-005). SEND_AGAIN (202) sends an open request that the provider did not take once more under the same id (NOTHING_TO_SEND otherwise, and always for a first hold): a raise, a charge or a refund for 23 hours after its first try only, after which nothing is sent and the request is closed (G-COM-005-25), and a request to free a hold without such a limit. A refund is never sent again while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). A first hold, a raise, a charge or a refund whose outcome nobody knows and that never arrived (G-COM-002-16, test money): once it cannot arrive any more, READ also keeps whether the provider record shows that nothing was taken, and CONFIRM_NOT_TAKEN (200) by another person (SECOND_PERSON_NEEDED) closes the request as one that took nothing, so another card can be entered, or the raise, the charge or the refund can be asked for again. It moves no money, and is refused while the request may still arrive (TOO_EARLY), when the read did not show it (NOTHING_TO_CONFIRM) or was replaced (READ_REPLACED), and when anything says that it did arrive (REPORT_DISAGREES). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile.",
+        "description": "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A READ never sends anything (FIX-COM-005). SEND_AGAIN (202) sends an open request that the provider did not take once more under the same id (NOTHING_TO_SEND otherwise, and always for a first hold): a raise, a charge or a refund for 23 hours after its first try only, after which nothing is sent and the request is closed (G-COM-005-25), and a request to free a hold without such a limit. A refund is never sent again while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). A first hold, a raise, a charge or a refund whose outcome nobody knows and that never arrived (G-COM-002-16, test money): once it cannot arrive any more, READ also keeps whether the provider record shows that nothing was taken, and CONFIRM_NOT_TAKEN (200) by another person (SECOND_PERSON_NEEDED) closes the request as one that took nothing, so another card can be entered, or the raise, the charge or the refund can be asked for again. It moves no money, and is refused while the request may still arrive (TOO_EARLY), when the read did not show it (NOTHING_TO_CONFIRM) or was replaced (READ_REPLACED), and when anything says that it did arrive (REPORT_DISAGREES). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. The same for the hold of a payment whose job goes on (G-COM-005-24, test money): a hold that still stands leaves the payment as it is, and a charge that was already asked for stays owed with an open item; a hold that is gone ends the payment. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -3740,7 +3740,8 @@
       "post": {
         "operationId": "adjustAuthorization",
         "summary": "Raise the hold to the approved price",
-        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. The payment stays AUTHORIZED; the provider is asked after the commit. The payer only, with a recent sign-in. Permission payment.authorize.",
+        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize. RETIRED IN PLACE by G-COM-005-33: this body cannot name the scope version that the payer saw, so it is always refused (COMMERCE_REQUEST_INVALID, scope_version_id, when nothing else refuses it first) and holds nothing; the successor is adjustAuthorizationV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -3861,11 +3862,137 @@
         ]
       }
     },
+    "/api/v1/payments/{paymentId}/adjust-authorization/v2": {
+      "post": {
+        "operationId": "adjustAuthorizationV2",
+        "summary": "Hold the approved price again: raise the hold, or make a new one",
+        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. Where the hold cannot be raised, was declined to be raised or ran out, and always with payment_method_reference (another card), a new hold is asked for in its place, and the earlier one is freed by itself once the new one stands (ADR-0023 RH-11, RH-12): the bank may show both for a short time, and only the new one is ever charged. A new hold of the same total, once the earlier one ran out, needs a company whose account the provider calls active (COMMERCE_PAYEE_NOT_READY); a higher total never waits for that (G-COM-002-7). The status read says before the request which of the two it will be (hold_replacement). The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize. The body names the approved scope version the payer read with its price; when another one stands, the answer is VERSION_CONFLICT and nothing is asked (G-COM-005-33).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustAuthorizationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYEE_NOT_READY",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/payments/{paymentId}/payment-entry": {
       "post": {
         "operationId": "preparePaymentEntry",
         "summary": "Prepare the card entry of my payment",
-        "description": "PreparePaymentEntry (G-COM-002-1; ADR-0021 SC-2 option A, direct charges): the payer of a CREATED payment asks for the payment provider's own card entry. The server reuses, or creates once on the payee's provider account, the payer's customer reference at the provider (never answered) and makes a fresh, short-lived entry for every request. The answer carries only what card entry needs: provider-hosted fields (the provider's client handle, never a secret key, and the provider account the entry belongs to) or a provider-hosted page address, with its validity. No card data is sent or answered. Not idempotent and no Idempotency-Key: the provider is called outside any transaction, a repeated request never creates a second customer, and every entry is new. The payer only, with a recent sign-in; anyone else, and an unknown payment, is refused 403 alike. Permission payment.authorize.",
+        "description": "PreparePaymentEntry (G-COM-002-1; ADR-0021 SC-2 option A, direct charges): the payer of a CREATED payment, or of an AUTHORIZED one that needs a new hold (hold_replacement or hold_raise of the status read; the refusals of adjustAuthorization apply), asks for the payment provider's own card entry. The server reuses, or creates once on the payee's provider account, the payer's customer reference at the provider (never answered) and makes a fresh, short-lived entry for every request. The answer carries only what card entry needs: provider-hosted fields (the provider's client handle, never a secret key, and the provider account the entry belongs to) or a provider-hosted page address, with its validity. No card data is sent or answered. Not idempotent and no Idempotency-Key: the provider is called outside any transaction, a repeated request never creates a second customer, and every entry is new. The payer only, with a recent sign-in; anyone else, and an unknown payment, is refused 403 alike. Permission payment.authorize.",
         "security": [
           {
             "bearerAuth": []
@@ -3951,13 +4078,16 @@
           "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
           "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
           "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
           "COMMERCE_PARTIES_UNAVAILABLE",
+          "COMMERCE_PAYEE_NOT_READY",
           "COMMERCE_PAYMENT_ENTRY_HELD",
           "COMMERCE_PAYMENT_ENTRY_UNAVAILABLE",
           "COMMERCE_PAYMENT_METHOD_NOT_READY",
           "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
           "COMMERCE_PROVIDER_NOT_CONFIGURED",
           "COMMERCE_REQUEST_INVALID",
           "COMMERCE_WRITE_CONFLICT",
@@ -3974,7 +4104,8 @@
       "post": {
         "operationId": "authorizePayment",
         "summary": "Authorize my payment",
-        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize.",
+        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize. RETIRED IN PLACE by G-COM-005-33: this body cannot name the scope version that the payer saw, so it is always refused (COMMERCE_REQUEST_INVALID, scope_version_id, when nothing else refuses it first) and holds nothing; the successor is authorizePaymentV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -4074,6 +4205,133 @@
           "COMMERCE_IDEMPOTENCY_MISMATCH",
           "COMMERCE_INVALID_STATE_TRANSITION",
           "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYMENT_METHOD_NOT_READY",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/payments/{paymentId}/authorize/v2": {
+      "post": {
+        "operationId": "authorizePaymentV2",
+        "summary": "Authorize my payment",
+        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize. The body names the approved scope version the payer read with its price; when another one stands, the answer is VERSION_CONFLICT and nothing is asked (G-COM-005-33).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizePaymentV2Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYEE_NOT_READY",
           "COMMERCE_PAYMENT_METHOD_NOT_READY",
           "COMMERCE_PORT_UNAVAILABLE",
           "COMMERCE_PRECONDITION_NOT_MET",
@@ -30613,7 +30871,7 @@
       "post": {
         "operationId": "assignTechnician",
         "summary": "Assign a technician (manual dispatch)",
-        "description": "AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member who is not independent of the technician is refused (OD-SEC-H-S1-01, G-FUL-002-2). Permission dispatch.assign.",
+        "description": "AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member who is not independent of the job or of the technician is refused, as for endVisitUnderWay (OD-SEC-H-S1-01, G-FUL-002-2, G-FUL-002-3). Permission dispatch.assign.",
         "security": [
           {
             "bearerAuth": []
@@ -30750,7 +31008,7 @@
       "post": {
         "operationId": "takeOverServiceRequest",
         "summary": "Take over an assigned or scheduled request (staff)",
-        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the approved list (founder round 34 item 4): ASSIGNED_TECHNICIAN_SUSPENDED, TECHNICIAN_UNAVAILABLE, TECHNICIAN_DECLINED_LATE, CUSTOMER_REQUEST, SCHEDULE_AT_RISK, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
+        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. A person who is not independent of the job is refused, as for endVisitUnderWay: 403 FULFILLMENT_ACTOR_NOT_PERMITTED; when that cannot be read, 503 FULFILLMENT_PORT_UNAVAILABLE (G-FUL-002-3). Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the approved list (founder round 34 item 4): ASSIGNED_TECHNICIAN_SUSPENDED, TECHNICIAN_UNAVAILABLE, TECHNICIAN_DECLINED_LATE, CUSTOMER_REQUEST, SCHEDULE_AT_RISK, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -30858,6 +31116,7 @@
           "FULFILLMENT_IDEMPOTENCY_MISMATCH",
           "FULFILLMENT_INVALID_STATE_TRANSITION",
           "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
@@ -60912,6 +61171,30 @@
           }
         }
       },
+      "AdjustAuthorizationRequest": {
+        "description": "The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, the approved scope version the payer read with it, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "scope_version_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "scope_version_id": {
+            "description": "As in AuthorizePaymentV2Request.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_method_reference": {
+            "type": "string",
+            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+          }
+        }
+      },
       "AuthorizePaymentRequest": {
         "description": "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount.",
         "type": "object",
@@ -60924,6 +61207,31 @@
           "expected_version": {
             "type": "integer",
             "minimum": 1
+          },
+          "payment_method_reference": {
+            "type": "string",
+            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+          }
+        }
+      },
+      "AuthorizePaymentV2Request": {
+        "description": "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "scope_version_id",
+          "payment_method_reference"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "scope_version_id": {
+            "description": "The approved scope version the payer read, with its price (`current.id` of the scope read). When another one stands now, the answer is VERSION_CONFLICT and nothing is held: read the scope again.",
+            "type": "string",
+            "format": "uuid"
           },
           "payment_method_reference": {
             "type": "string",
@@ -61928,7 +62236,7 @@
         }
       },
       "PaymentAuthorization": {
-        "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number.",
+        "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one.",
         "type": "object",
         "required": [
           "id",
@@ -61957,6 +62265,13 @@
           "authorized_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "replaces_hold": {
+            "description": "Present on a new hold that took the place of the one before it (ADR-0023 RH-11): the bank may show both for a short time. Absent on a raise, which is the same hold.",
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         }
       },
@@ -62072,6 +62387,7 @@
           "hold_release",
           "unfinished_work_charge",
           "charge_difference",
+          "charge_in_doubt",
           "dispute_return"
         ],
         "additionalProperties": false,
@@ -62176,6 +62492,10 @@
           },
           "charge_difference": {
             "$ref": "#/components/schemas/ChargeDifference"
+          },
+          "charge_in_doubt": {
+            "description": "True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.",
+            "type": "boolean"
           },
           "dispute_return": {
             "$ref": "#/components/schemas/DisputeReturn"
@@ -62682,6 +63002,7 @@
               "version",
               "state_changed_at",
               "hold_raise",
+              "hold_replacement",
               "hold_release"
             ],
             "additionalProperties": false,
@@ -62725,6 +63046,40 @@
                   "CHECKING",
                   null
                 ]
+              },
+              "hold_replacement": {
+                "description": "G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. Null: no new hold is needed, or it cannot be asked now.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "reason",
+                  "standing",
+                  "both_holds_may_show"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "NEW_TOTAL",
+                      "HOLD_RAN_OUT"
+                    ]
+                  },
+                  "standing": {
+                    "type": "string",
+                    "enum": [
+                      "NEEDED",
+                      "WAITING",
+                      "NOT_RAISED",
+                      "CHECKING"
+                    ]
+                  },
+                  "both_holds_may_show": {
+                    "type": "boolean"
+                  }
+                }
               },
               "hold_release": {
                 "description": "G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.",
@@ -63020,8 +63375,10 @@
           "requests",
           "hold_release",
           "hold_release_request",
+          "replaced_hold_releases",
           "unfinished_work_charge",
           "charge_difference",
+          "charge_in_doubt",
           "dispute_return",
           "kept_hold_decisions",
           "reported_charge",
@@ -63138,6 +63495,10 @@
           "charge_difference": {
             "$ref": "#/components/schemas/ChargeDifference"
           },
+          "charge_in_doubt": {
+            "description": "True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.",
+            "type": "boolean"
+          },
           "dispute_return": {
             "$ref": "#/components/schemas/DisputeReturn"
           },
@@ -63146,7 +63507,7 @@
             "type": "boolean"
           },
           "reported_charge": {
-            "description": "FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.",
+            "description": "FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.",
             "type": [
               "object",
               "null"
@@ -63306,6 +63667,101 @@
               }
             }
           },
+          "replaced_hold_releases": {
+            "description": "Each hold that a new one took the place of, oldest first, and what became of freeing it (ADR-0023 RH-12). Fixora asks by itself, so it names no person. It is not among `requests` or `intents`.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "operation_id",
+                "amount",
+                "asked_at",
+                "resolution",
+                "resolved_at",
+                "reconciliation_item_id",
+                "provider_read",
+                "provider_answer",
+                "freed"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "operation_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/PositiveMoney"
+                },
+                "asked_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "resolution": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "APPLIED",
+                    "RECONCILIATION",
+                    null
+                  ]
+                },
+                "resolved_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "reconciliation_item_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "provider_read": {
+                  "description": "What the latest staff-asked read found once the provider had refused the request: DECLINED says that the hold is gone; null when none was made. It is not a result until a person confirms it by its id.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "id",
+                    "found",
+                    "read_at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "found": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCEEDED",
+                        "DECLINED",
+                        "NOTHING"
+                      ]
+                    },
+                    "read_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "provider_answer": {
+                  "$ref": "#/components/schemas/ProviderAnswer"
+                },
+                "freed": {
+                  "description": "The provider confirmed that this hold is gone, in its answer or in a report after it had refused the request. Never while it also says that the hold was charged.",
+                  "type": "boolean"
+                }
+              }
+            }
+          },
           "payer_user_id": {
             "type": "string",
             "format": "uuid"
@@ -63394,6 +63850,13 @@
                     "AdjustAuthorization",
                     "CapturePayment",
                     "RefundPayment"
+                  ]
+                },
+                "replaces_hold": {
+                  "description": "Present on an AdjustAuthorization that asked for a new hold in place of the earlier one, not for a raise (ADR-0023 RH-11).",
+                  "type": "boolean",
+                  "enum": [
+                    true
                   ]
                 },
                 "amount": {

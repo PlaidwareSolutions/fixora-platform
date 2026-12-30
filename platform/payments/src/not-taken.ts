@@ -9,7 +9,12 @@ import {
   assertTransaction,
   isPaymentCallInLease,
 } from './calls.js';
-import type { ProviderReference, StatusAnswer, StatusReadScope } from './ports.js';
+import {
+  MONEY_OPERATION_SUBJECT,
+  type ProviderReference,
+  type StatusAnswer,
+  type StatusReadScope,
+} from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
 import { readBoundStatus } from './reads.js';
 import { type CallRow, amountsOf, sameMoney } from './record.js';
@@ -78,8 +83,13 @@ function proofOf(
     }
   | undefined {
   const { holdReference, heldAmount, ...byId } = scope;
-  if (row.operation === 'authorize' || row.operation === 'refund') {
-    const subject = row.operation === 'refund' ? ('REFUND' as const) : ('AUTHORIZATION' as const);
+  if (
+    row.operation === 'authorize' ||
+    row.operation === 'replaceAuthorization' ||
+    row.operation === 'refund'
+  ) {
+    const subject = MONEY_OPERATION_SUBJECT[row.operation] as
+      'AUTHORIZATION' | 'AUTHORIZATION_REPLACEMENT' | 'REFUND';
     const query = { operationId: row.operation_id, ...byId, notBefore: row.claimed_at };
     return {
       ask: (providers, context) => readBoundStatus(providers, subject, query, context),

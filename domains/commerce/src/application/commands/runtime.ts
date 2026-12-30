@@ -11,6 +11,7 @@ import type {
   KeptHoldRepository,
   OperationRepository,
   PayeeReferenceRepository,
+  PayeeStatusRepository,
   Payment,
   PaymentRepository,
   ProviderEventRepository,
@@ -80,6 +81,8 @@ export interface CommerceRuntime {
   readonly profiles: CustomerPaymentProfileRepository;
   /** FIX-COM-006 P2-D3: the payee's recorded account at the provider, for a bound status read. */
   readonly payeeReferences: PayeeReferenceRepository;
+  /** G-COM-002-7: what the provider last answered about a company's account. */
+  readonly payeeStatuses: PayeeStatusRepository;
   /** FIX-COM-005 box 4: what staff decided about a kept hold, and a false report of a charge. */
   readonly keptHolds: KeptHoldRepository;
   /** The request pool, on which the advance and the queries open their own transactions. */
@@ -181,6 +184,22 @@ export function requireExpectedVersion(current: number, expected: unknown): void
   }
   if (expected !== current) {
     throw new AppError(VERSION_CONFLICT, { details: { current_version: current } });
+  }
+}
+
+/**
+ * G-COM-005-33: the approved scope version whose words and price the person had in front of them. Approving extra
+ * work does not change the payment, so its version does not tell. Another one than now stands: the read is out of
+ * date, nothing is asked, and the person looks again. The route always passes it.
+ */
+export function requireSeenScope(
+  payment: Pick<Payment, 'version'>,
+  approved: Pick<ApprovedPrice, 'scopeVersionId'>,
+  seen: unknown,
+): void {
+  if (seen === undefined) return;
+  if (readId(seen, 'scope_version_id') !== approved.scopeVersionId) {
+    throw new AppError(VERSION_CONFLICT, { details: { current_version: payment.version } });
   }
 }
 

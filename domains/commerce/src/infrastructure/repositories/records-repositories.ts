@@ -302,10 +302,14 @@ export function createReconciliationRepository(): ReconciliationRepository {
       );
       const { rows } = await tx.query<ItemRow & { readonly payee_organization_id: string | null }>(
         `SELECT ${ITEM_COLUMNS},
-                (SELECT n.payee_organization_id
-                   FROM commerce.reconciliation_item_operations o
-                   JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
-                  WHERE o.reconciliation_item_id = reconciliation_items.id) AS payee_organization_id
+                COALESCE(
+                  (SELECT n.payee_organization_id
+                     FROM commerce.reconciliation_item_operations o
+                     JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
+                    WHERE o.reconciliation_item_id = reconciliation_items.id),
+                  (SELECT s.payee_organization_id FROM commerce.payee_status_items s
+                    WHERE s.reconciliation_item_id = reconciliation_items.id)
+                ) AS payee_organization_id
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
           ORDER BY detected_at, id LIMIT $1`,
         [limit],
@@ -512,6 +516,7 @@ const toEvent = (row: EventRow): ProviderEvent =>
 const FACT_SUBJECTS: readonly string[] = Object.freeze([
   'AUTHORIZATION',
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_REPLACEMENT',
   'AUTHORIZATION_RELEASE',
   'CAPTURE',
   'REFUND',
@@ -1345,7 +1350,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
            JOIN commerce.provider_call_intents i
              ON i.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
           WHERE e.provider = $1 AND e.provider_object_reference = $2
-            AND f.subject = 'AUTHORIZATION' AND i.command = 'AuthorizePayment'
+            AND f.subject = 'AUTHORIZATION'
+            AND i.provider_operation IN ('authorize', 'replaceAuthorization')
           ORDER BY f.created_at, f.provider_event_id LIMIT 1`,
         [input.provider, input.providerReference],
       );

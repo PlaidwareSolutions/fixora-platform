@@ -25,6 +25,7 @@ export type {
   AdjustAuthorizationInput,
   ReleaseAuthorizationAnswer,
   ReleaseAuthorizationInput,
+  ReplaceAuthorizationInput,
   AuthorizeInput,
   CaptureInput,
   CreateCustomerReferenceInput,
@@ -70,6 +71,8 @@ export {
   PAYMENT_WEBHOOK_ACKNOWLEDGED_ONLY,
   acknowledgedOnlyPayload,
   acknowledgedOnlyReason,
+  payeeChangedPayload,
+  payeeChangedReference,
 } from './acknowledged.js';
 export { PROVIDER_REFERENCE_PATTERN, isProviderReference } from './answers.js';
 export { FIXORA_INITIATED_SUBJECT_OPERATION, isFixoraInitiatedSubject } from './ports.js';

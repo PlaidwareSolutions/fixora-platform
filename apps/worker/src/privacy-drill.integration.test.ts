@@ -959,7 +959,7 @@ describe('FIX-PROD-005: the privacy drill', () => {
     // without the account there is no copy at all, and a price without its lines cannot be read
     await expect(copyOf(me, 'identity.users')).rejects.toThrow('The user account was not found');
     await expect(copyOf(me, 'service.scope_version_price_lines')).rejects.toThrow(TypeError);
-  });
+  }, 240_000); // two copies for every table: 17 s in CI, past 60 s on a slow machine
 
   test('export: the bundle holds the person’s data, nothing of the other person, and expires', async () => {
     const app = createCustomerIdentityApplication({ ...shared(), privacyExport: exportRuntime });

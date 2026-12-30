@@ -47,7 +47,7 @@
 4. How the scripted partner is selected in the API composition (configuration key or test option) and whether the harness needs an opt-in like FIX-VS-004's `fulfillmentReal`; if so, it is test-support only, absent by default.
 5. The items-needing-a-person query and its resolve command.
 
-## 5. Part 2 checklist (not started)
+## 5. Part 2 checklist (built up to the Staging run: Part 2a in section 6, Part 2b in section 7; the run itself is open)
 
 Management browser behind ADR-0015 and the staff factor; the same journey through FIX-MGMT-009 against Staging with no mocked server; the scripted partner forced down while a homeowner journey already proven on Staging runs; failed deliveries end in a recorded manual resolution; run record with actor, time, correlation id and outcome per step; no secret visible after creation; test data only.
 

@@ -257,14 +257,28 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
         }),
       );
     async function created(): Promise<string> {
-      await inTx((tx) =>
-        tx.query(
+      await inTx(async (tx) => {
+        await tx.query(
           `INSERT INTO commerce.customer_payment_profile_references
              (id, payer_user_id, provider, payee_organization_id, provider_customer_reference)
            VALUES ($1, $2, $3, $4, $5)`,
           [randomUUID(), job.payerUserId, provider, job.payeeOrganizationId, `cus_${tag}`],
-        ),
-      );
+        );
+        await tx.query(
+          `INSERT INTO commerce.payee_provider_references
+             (id, payee_organization_id, provider, provider_payee_reference, recorded_at)
+           VALUES ($1, $2, $3, $4, now())`,
+          [randomUUID(), job.payeeOrganizationId, provider, `acct_${tag}`],
+        );
+        // G-COM-002-7: the provider said a moment ago that the company's account is active
+        await tx.query(
+          `INSERT INTO commerce.payee_status_readings
+             (id, payee_provider_reference_id, status, asked_at)
+           SELECT $1, id, 'ACTIVE', now() FROM commerce.payee_provider_references
+            WHERE payee_organization_id = $2`,
+          [randomUUID(), job.payeeOrganizationId],
+        );
+      });
       return (await create()).data.payment.id;
     }
     async function holdAsked() {
@@ -275,6 +289,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
           actor: user(job.payerUserId),
           paymentId,
           expectedVersion,
+          scopeVersionId: job.serviceRequestId,
           paymentMethodReference: 'pm_test_1',
         }),
       );
@@ -365,12 +380,6 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
     async function payable() {
       const paymentId = await captured();
       await inTx(async (tx) => {
-        await tx.query(
-          `INSERT INTO commerce.payee_provider_references
-             (id, payee_organization_id, provider, provider_payee_reference, recorded_at)
-           VALUES ($1, $2, $3, $4, now())`,
-          [randomUUID(), job.payeeOrganizationId, provider, `acct_${tag}`],
-        );
         await tx.query(
           `INSERT INTO commerce.work_order_service_facts
              (kind, subject_id, work_order_id, event_id, occurred_at)

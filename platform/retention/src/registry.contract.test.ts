@@ -514,6 +514,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-payee-status-reading',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_status_readings',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payee-status-item',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_status_items',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-aggregate-operation',
         'active', // FIX-COM-004 Part 4
         '@fixora/domain-commerce',
@@ -1531,6 +1545,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-not-taken-read',
         'commerce-not-taken-confirmation',
         'commerce-payout-outcome-review',
+        'commerce-payee-status-reading',
+        'commerce-payee-status-item',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
       ...[
