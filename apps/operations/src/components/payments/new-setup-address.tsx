@@ -8,6 +8,7 @@ import { useShell } from '../../lib/shell-context';
 import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NO_RELEASE_AFTER,
   PAYMENT_REPORTS,
   PaymentCommand,
   ReasonField,
@@ -56,7 +57,7 @@ export function NewSetupAddress({ companyId }: { readonly companyId: string }) {
             reportAs="new_setup_address"
             reports={REPORTS}
             title="Make a new setup address"
-            statement={`This asks the payment provider for a new address where the company finishes its setup. It is shown once, on this page: have a direct way to the company ready, and stay on this page until the answer is here. If you leave the page or sign out before you copy it, it is lost, and you must ask for another one. An earlier address may still work until its own end. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+            statement={`This asks the payment provider for a new address where the company finishes its setup. It is shown once, on this page: have a direct way to the company ready, and stay on this page until the answer is here. If you leave the page or sign out before you copy it, it is lost, and you must ask for another one. An earlier address may still work until its own end. ${NO_RELEASE_AFTER} ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
             valid={reason.valid}
             send={() => renewSetupAddress(deps, companyId, reason.toSend)}
             onOk={(answer) => {

@@ -273,6 +273,33 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
     expect(await read()).not.toMatchObject({ nothingTaken: true });
   });
 
+  test('a refund that is there and gave nothing back itself proves it too; a hold never does (RS-8, RS-9)', async () => {
+    const fake = createScriptedPaymentProvider();
+    const asked = async (at: number, answer: ReturnType<typeof hold>, known: string[] = []) => {
+      const id = randomUUID();
+      const { call, scope } = kindAt(at);
+      await lost(fake, call(id));
+      fake.scripts.getPaymentStatus.script(answer);
+      return readNothingTaken(db(), fake.providers, id, CONTEXT, {
+        ...scope,
+        recordedElsewhere: known,
+      });
+    };
+    const refund = (over: object) => hold(USD(500n), { subject: 'REFUND', ...over });
+    const paid = refund({ providerReference: 're_1' });
+    const proven = { nothingTaken: true, showsRequest: false };
+    const shows = { nothingTaken: false, showsRequest: true };
+    expect(await asked(1, refund({ status: 'DECLINED', amount: null }))).toMatchObject(proven);
+    expect(await asked(1, paid, ['re_1'])).toMatchObject(proven);
+    expect(await asked(1, paid, ['re_2'])).toMatchObject(shows);
+    expect(
+      await asked(1, refund({ providerReference: 're_1', status: 'PENDING', amount: null }), [
+        're_1',
+      ]),
+    ).toMatchObject(shows);
+    expect(await asked(0, hold(HELD, { status: 'DECLINED', amount: null }))).toMatchObject(shows);
+  });
+
   test('no call, one that is still out, and one of another kind are not asked about', async () => {
     const fake = createScriptedPaymentProvider();
     const read = (id: string) => readNothingTaken(db(), fake.providers, id, CONTEXT, {});

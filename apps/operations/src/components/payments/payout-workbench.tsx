@@ -599,6 +599,13 @@ export function PayoutBody({
     ...(confirm === undefined ? [] : (['confirm'] as const)),
     ...(undecided.length > 0 ? (['ask', 'confirm'] as const) : []),
   ];
+  // OD-COM-002-06: the server refuses each of these from whoever helped to set up the company's account
+  const sends = sameAgain || (!again && (action === 'release' || action === 'retry' || startNew));
+  const setUpByMe =
+    sends &&
+    holds('release') &&
+    userId !== undefined &&
+    (payout.set_up_by_user_ids ?? []).includes(userId);
   const versioned = String(payout.version);
   return (
     <Bench facts={<Record payout={payout} />}>
@@ -650,6 +657,15 @@ export function PayoutBody({
         {allowed.length === 0 && !waiting && !handedOver ? (
           <p data-testid="no-action">There is nothing to do on this payout now.</p>
         ) : null}
+        {setUpByMe ? (
+          <p data-testid="set-up-by-you">
+            This payout waits for another staff member. You helped to set up this company’s bank
+            account with the payment provider, and nobody may both do that and send money to it.
+            Give a colleague who may send payouts the address of this page. If nobody else can, tell
+            the commerce lead: a second person needs the right to send payouts. The payout is not
+            lost.
+          </p>
+        ) : null}
         {again && asker !== undefined && holds('release') ? (
           <AskAgainForm
             key={`again:${versioned}`}
@@ -659,7 +675,7 @@ export function PayoutBody({
             held={held}
           />
         ) : null}
-        {sameAgain && holds('release') ? (
+        {sameAgain && holds('release') && !setUpByMe ? (
           <SendSameForm
             key={`same:${versioned}:${request.resolved_at ?? ''}`}
             context={context}
@@ -701,6 +717,7 @@ export function PayoutBody({
         ) : null}
         {(action === 'release' || action === 'retry') &&
         !again &&
+        !setUpByMe &&
         asker !== undefined &&
         holds(action) ? (
           <ReleaseForm
@@ -711,7 +728,7 @@ export function PayoutBody({
             kind={action}
           />
         ) : null}
-        {startNew && !again && asker !== undefined && holds('start') ? (
+        {startNew && !again && !setUpByMe && asker !== undefined && holds('start') ? (
           <ReleaseForm
             key={`start:${versioned}`}
             context={context}

@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 
 import { money } from '@fixora/money';
-import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, isAccessRefused, isProviderFailure } from '@fixora/platform-adapters';
 import {
   type CaptureInput,
   type CreateCustomerReferenceInput,
@@ -1270,6 +1270,40 @@ describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', 
     },
   );
 
+  /** What a failure says besides its code: that the key or the account was refused (G-COM-002-5). */
+  const refusalOf = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'answered',
+      (caught: unknown) => [isProviderFailure(caught) && caught.code, isAccessRefused(caught)],
+    );
+  const wrongAccount = { error: { type: 'invalid_request_error', code: 'account_invalid' } };
+  const reads: typeof calls = [
+    [
+      'getPaymentStatus',
+      (p) =>
+        p.gateway.getPaymentStatus(
+          { subject: 'CAPTURE', providerReference: CAPTURE.authorizationReference },
+          CONTEXT,
+        ),
+    ],
+    ['getPayeeStatus', (p) => p.payouts.getPayeeStatus({ payeeReference: 'acct_1' }, CONTEXT)],
+  ];
+  test.each([...reads, ...calls])(
+    '%s: a wrong key and a wrong account stay unclear, and are marked as refused; nothing else is',
+    async (_call, run) => {
+      const answered = (status: number, body: unknown, requestId: string | null = null) =>
+        refusalOf(run(ports([{ status, body, requestId }])));
+      expect(await answered(401, stripes)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', true]);
+      expect(await answered(403, wrongAccount)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', true]);
+      for (const status of [400, 402, 404, 429, 500, 503]) {
+        expect(await answered(status, stripes)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', false]);
+      }
+      for (const body of [{ error: { type: 'forbidden' } }, { error: 'blocked' }, undefined]) {
+        expect(await answered(403, body)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', false]);
+      }
+    },
+  );
+
   test('a card decline that Stripe did not sign is not a decline', async () => {
     const declined = error('card_declined');
     if ('throws' in declined) throw new Error('no fixture');
@@ -2062,6 +2096,22 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       const p = ports([HELD, ok(object('account_link', changes))], { payeeOnboarding: ONBOARDING });
       expect(
         await failureCode(p.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT)),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+    }
+  });
+
+  test('payee status: only an answer that names the account asked for counts', async () => {
+    for (const body of [
+      {},
+      { message: 'fixture message' },
+      { object: 'list', data: [], has_more: false },
+      object('account', { id: undefined }),
+      object('account', { id: 'acct_Fx0000000002' }),
+    ]) {
+      const p = ports([ok(body, DATE)]);
+      expect(
+        await failureCode(p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT)),
+        JSON.stringify(body),
       ).toBe('PROVIDER_INVALID_RESPONSE');
     }
   });

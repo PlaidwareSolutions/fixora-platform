@@ -17,15 +17,11 @@ import {
   type StaffPaymentDto,
   publishedStateOf,
   toPaymentDto,
-  toRefundDto,
+  toPayerRefundDto,
+  toStaffRefundDto,
   toStaffPaymentDto,
 } from './dto.js';
-import {
-  type StaffPaymentRuntime,
-  readPaymentFacts,
-  readStaffPaymentFacts,
-  refundsNotPaidOf,
-} from './facts.js';
+import { type StaffPaymentRuntime, readPaymentFacts, readStaffPaymentFacts } from './facts.js';
 
 /**
  * The Part 1 queries of specification section 8 (FIX-COM-002 plan section 3): each runs in its own
@@ -143,7 +139,8 @@ export async function getRefund(
     if (viewer.kind === 'payer' && payment.payerUserId !== viewer.userId) throw notParticipant();
     const found = (await runtime.payments.listRefunds(tx, id)).find((r) => r.id === refund);
     if (found === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
-    const intents = await runtime.intents.listIntentsForPayment(tx, id);
-    return toRefundDto(found, (await refundsNotPaidOf(runtime, tx, intents)).get(found.id));
+    const facts = await readPaymentFacts(runtime, tx, id);
+    if (viewer.kind === 'staff') return toStaffRefundDto(found, facts);
+    return toPayerRefundDto(found, facts);
   });
 }

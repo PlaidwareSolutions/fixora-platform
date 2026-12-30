@@ -40,7 +40,11 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
       (at) => at,
     );
     expect(words.ask).toContain(`until ${FROM}`);
-    expect(words.found).toContain('never arrived');
+    // a refund may have arrived and paid nothing: it was declined, or recorded for another refund
+    expect(words.found).toContain(command === 'RefundPayment' ? 'paid nothing' : 'never arrived');
+    expect(words.title).toContain(
+      command === 'RefundPayment' ? 'nothing was paid' : 'never reached the provider',
+    );
     expect(words.effect).toContain(next);
     expect(words.applied).toContain(next);
     expect(words.noProof).toContain('did not prove');

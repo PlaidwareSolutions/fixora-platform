@@ -26,6 +26,8 @@ export type {
   PaymentWorkerSettings,
   PaymentsConfig,
 } from './config.js';
+export { UNPROVEN_PAYMENT_CASES } from './unproven-cases.js';
+export type { UnprovenCase } from './unproven-cases.js';
 export { IDEMPOTENCY_KEY_PREFIX, OPERATION_METADATA_KEY, idempotencyKey } from './references.js';
 export {
   CLAIM_TO_SEND_MARGIN_MS,
