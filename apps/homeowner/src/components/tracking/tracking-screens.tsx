@@ -222,11 +222,14 @@ function ServiceWork({
   requestId,
   tick,
   onWork,
+  steps,
   children,
 }: {
   readonly requestId: string;
   readonly tick: number;
   readonly onWork: (work: WorkRead) => void;
+  /** The usual steps: after the work, so that what waits for the household comes first. */
+  readonly steps: ReactNode;
   readonly children: (started: boolean) => ReactNode;
 }) {
   const { api, session } = useServices();
@@ -286,6 +289,7 @@ function ServiceWork({
           completeHref={ROUTES.serviceComplete(requestId)}
         />
       ) : null}
+      {steps}
       {work?.kind === 'work' ? <PaymentLink requestId={requestId} /> : null}
     </>
   );
@@ -454,7 +458,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         }
       />
       {isActive(state.data.outcome) ? (
-        <ServiceWork requestId={requestId} tick={tick} onWork={setWork}>
+        <ServiceWork requestId={requestId} tick={tick} onWork={setWork} steps={steps}>
           {(workStarted) => (
             <>
               {appointmentId === undefined || workStarted ? null : (
@@ -470,7 +474,6 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
                   onOutcome={onVisit}
                 />
               )}
-              {steps}
             </>
           )}
         </ServiceWork>

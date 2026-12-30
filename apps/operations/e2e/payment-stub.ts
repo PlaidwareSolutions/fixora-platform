@@ -357,6 +357,8 @@ export class PaymentStub {
   startRefused: string | undefined;
   /** What the provider shows when a person asks about a payout. */
   readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
+  /** How many payouts that name no request the same list shows (G-COM-005-19). */
+  unnamedPayouts = 0;
   /** A report arrives before the finding is confirmed. */
   reportSinceRead = false;
   /** Another request of the payout may have paid too. */
@@ -1557,7 +1559,13 @@ export class PaymentStub {
     if (fields.action === 'READ') {
       const found = this.readFinds;
       change({
-        provider_read: { id: uuid(9901), found, read_at: AT, read_by_user_id: ME_ID },
+        provider_read: {
+          id: uuid(9901),
+          found,
+          read_at: AT,
+          read_by_user_id: ME_ID,
+          ...(this.unnamedPayouts > 0 && { unnamed_payouts: this.unnamedPayouts }),
+        },
         outcome_step: found === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
       });
       return this.waiting({ payout });

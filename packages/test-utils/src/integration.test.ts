@@ -17,7 +17,7 @@ import {
   packageNameAt,
   packageSlot,
 } from './integration.js';
-import { defineFixoraIntegrationConfig } from './vitest.js';
+import { TIMEOUT_SETUP_FILE, WORKER_SETUP_FILE, defineFixoraIntegrationConfig } from './vitest.js';
 
 describe('per-package integration isolation', () => {
   it('derives a slot from the workspace package name', () => {
@@ -173,6 +173,7 @@ describe('several workers only with Redis isolation', () => {
       const off = defineFixoraIntegrationConfig(options).test;
       expect(off?.fileParallelism).toBe(false);
       expect(off?.maxWorkers).toBeUndefined();
+      expect(off?.setupFiles).toEqual([TIMEOUT_SETUP_FILE]);
       expect(off?.env?.REDIS_URL).toBeUndefined();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0]?.[0])).toMatch(/^@fixora\/api: .*running on 1 worker/);
@@ -181,6 +182,7 @@ describe('several workers only with Redis isolation', () => {
       const on = defineFixoraIntegrationConfig(options).test;
       expect(on?.fileParallelism).toBe(true);
       expect(on?.maxWorkers).toBe(2);
+      expect(on?.setupFiles).toEqual([WORKER_SETUP_FILE, TIMEOUT_SETUP_FILE]);
       const perWorker = JSON.parse(String(on?.env?.[WORKER_ENV_VARIABLE])) as {
         REDIS_URL: string;
       }[];

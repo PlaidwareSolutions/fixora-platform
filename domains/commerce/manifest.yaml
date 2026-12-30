@@ -1,5 +1,6 @@
 # Domain manifest: Commerce (FIX-REPO-004).
-# Transcribed from docs/04-domains/07-commerce.md; the comments name the specification section each field comes from.
+# Transcribed from docs/04-domains/07-commerce.md and docs/04-domains/07-commerce-amendments-1.md
+# (one document in two files); the comments name the specification section each field comes from.
 # This manifest declares the boundary the domain specification defines. It is not a source of
 # business truth: change the specification first, then this file. Validated by
 # scripts/validate-workspace.mjs (REPO_DOMAIN_* rules) against the approved domain table and

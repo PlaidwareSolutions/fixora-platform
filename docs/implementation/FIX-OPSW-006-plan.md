@@ -337,3 +337,23 @@ FIX-OPSW-006 stays IN PROGRESS. OD-OPSW-006-01 in the Wave 8 register asks wheth
 - The screen cannot show who is assigned or whether they are on the way (G-OPSW-006-3), nor find a case by its request (G-OPSW-006-4). A technician whose visit is under way cannot be replaced (OD-FUL-008-01, undecided).
 - **No screen-reader pass by a person is recorded** (OD-W8-26 A). It is due before the screens go live, with Part 3 and FIX-OPSW-015 Part 2. It is not an acceptance box.
 - Part 3, live use, waits for FIX-SEC-005. Until then the staff script stays the current path for every leg (OD-W8-27 A).
+
+## 15. Reaching the customer, and closing because they asked (G-FUL-002-1, Q7a, on the screen; 2026-12-29)
+
+**Example.** Nobody can take a job. A staff member calls the customer, who says: "Please close it, I found somebody." The server could record both and close the request, but only through the staff script, so staff at the screen were stuck. Now they record the call and close the request on its page.
+
+**Review tier HIGH:** the screen offers a power action that already exists. No route, permission, contract, event, table or server rule is added or changed.
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P5-1 | Where | The request's page, only while the request waits for a person (`MANUAL_DISPATCH`), as the server allows | The case page: a second place for the same step |
+| P5-2 | Recording a try | Two lists, the way and what came of it. No field to type in, nothing chosen beforehand, and both are emptied after an answer. Whether a try was answered or not, it is shown in a list on the page | A note field: the server keeps no number, address or text |
+| P5-3 | Closing because the customer asked | Switched on only while the last recorded talk is a wish to close. Otherwise the panel says what to do first. The server checks its own record again | Always on, with the server's refusal as the only help |
+| P5-4 | "Not reached" | Not offered. The panel says that the owner has not approved how many tries it needs or how long to wait. The tries can be recorded all the same | A number made up here |
+| P5-5 | What is said before the close | The reason; no visit and no technician are on it; nothing is charged; this step does not touch a hold on the card, which is freed afterwards by itself when no work had started, and a person at Fixora is told if that fails; an old work order stays open; the customer's page says that Fixora closed it, and why; it cannot be undone. **No notice is promised:** it needs an active template and the customer's settings | "The customer is told": not always true |
+| P5-6 | Refusals | Own words and a next step for "did not ask", "work started" and "work finished"; the others have theirs already. A changed request is read again and nothing is sent again by itself. A try whose answer was lost is asked for under the same key, so it is not written twice. Once the page read again shows it, the choices and the key are dropped, so a second real try of the same kind is recorded as one | |
+| P5-7 | Words | "Customer", as on every page of Operations. The server's codes keep their names | |
+
+**Not here:** the customer's phone number or address. No staff read gives it, so this page does not say where to find it.
+
+**Proof.** `contact.contract.test.ts` (the codes against the domain's source; which record allows the close), `offer.test.ts` (the state against the transition table), `dispatch-api.test.ts` (paths, bodies, keys), `refusals.test.ts`, `dispatch-workbench.test.tsx`; in the browser `dispatch.spec.ts` (five journeys, with the accessibility scan) and, with the real server, `tests/e2e/src/specs/ful-002-close-asked.spec.ts`.
