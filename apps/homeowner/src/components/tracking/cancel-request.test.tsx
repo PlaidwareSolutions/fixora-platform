@@ -76,7 +76,7 @@ describe('one "Cancel" for both', () => {
   });
   it('with neither says what to do instead, and nothing where that is not known', () => {
     expect(view({ reasons: [] })).toBe('');
-    for (const none of ['under_way', 'not_here'] as const) {
+    for (const none of ['under_way', 'work_started', 'not_here'] as const) {
       const html = view({ reasons: [], none });
       expect(html).toContain('href="/support"');
       expect(html).not.toContain('<button');

@@ -54,10 +54,11 @@ const TERMS: Readonly<Record<Ends, string>> = Object.freeze({
 export type CancelStep = 'closed' | 'ask' | 'form';
 
 /** Why nothing can be cancelled on this page, as far as the server's answers show. */
-export type CancelNone = 'under_way' | 'not_here';
+export type CancelNone = 'under_way' | 'work_started' | 'not_here';
 const NONE: Readonly<Record<CancelNone, string>> = Object.freeze({
   under_way:
     'Your technician is on the way or has arrived, so only a person at Fixora can stop this visit now.',
+  work_started: 'The work has started, so only a person at Fixora can stop it now.',
   not_here: 'You cannot cancel this here. Ask Fixora if it needs to be cancelled.',
 });
 

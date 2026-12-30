@@ -935,6 +935,10 @@ test('nothing to cancel here: the page says what to do instead, and nothing once
   await page.reload();
   await expect(page.getByTestId('cancel-open')).toHaveText('Cancel this appointment');
   await expect(none).toHaveCount(0);
+  stub.workState = 'IN_PROGRESS';
+  await page.reload();
+  await expect(none).toHaveAttribute('data-kind', 'work_started');
+  await expect(none).not.toContainText(/on the way|has arrived/);
   stub.workState = 'COMPLETED';
   await page.reload();
   await expect(page.getByTestId('request-title')).toHaveText("Your technician's visit is over");

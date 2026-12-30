@@ -476,7 +476,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     (isActive(state.data.outcome) && work.outcome === undefined)
       ? undefined
       : underWay
-        ? 'under_way'
+        ? work.stage === 'in_progress'
+          ? 'work_started'
+          : 'under_way'
         : (visitStage === 'planned' || visitStage === 'cancelled') &&
             ['matching', 'manual', 'assigned', 'scheduled'].includes(state.data.outcome) &&
             (appointmentId === undefined || (visitCurrent && visitOffer === 'no'))
