@@ -38,6 +38,8 @@ The audit record of each read says which of these was shown (`provider_showed`).
 
 RN-1 holds because an item can be closed only by somebody who saw it, so by a transaction that began after the one that opened it. News that the asking did not see was therefore closed later than the asking began. When the two overlap in the other direction, the refund is not sent although staff saw the item closed: they ask again.
 
+**Open item G-COM-002-34 (low).** That last case stops a refund without need, and staff must ask for it again. No money goes out wrongly and nothing stays stuck. The moment of closing kept since G-COM-005-23 (`closed_at`) does not cure it: it is later than the start of the closing, so it would stop more refunds. The cure is to keep the moment at which the second refund was asked for as well, and to compare the two moments.
+
 ### 1.2 Which newer answer ends a doubt (G-COM-002-33)
 
 Every read that proves nothing is kept with what it showed and which refund of the provider's it was about (`closedCallDoubts`). A newer read ends it as follows:

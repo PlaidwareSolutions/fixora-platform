@@ -128,6 +128,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   created_at: AT,
   release_requests: [],
   way_out: null,
+  way_out_refused: null,
   stuck_step: null,
   unmatched_dispute_open: false,
   set_up_by_user_ids: [],

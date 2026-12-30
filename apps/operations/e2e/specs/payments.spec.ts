@@ -1293,6 +1293,7 @@ for (const [code, title] of [
   ['REPEAT_WINDOW_OVER', 'It is too late to send this payout again'],
   ['REPEAT_NOT_APPLICABLE', 'This payout cannot be sent again'],
   ['PROVIDER_REPORTED', 'The provider reported something about this payout'],
+  ['JUDGED_AT_UNKNOWN_TIME', 'Nobody can send this payout again here'],
   ['SECOND_PERSON_NEEDED', 'Another staff member must do this'],
 ] as const) {
   test(`sending the same payout again is refused in words (${code}), and what was typed stays`, async ({
