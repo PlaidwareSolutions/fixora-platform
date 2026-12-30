@@ -33,7 +33,7 @@ const data = (payment: PaymentView | null, priced = true, workMoves = true): Ser
   kind: 'payment',
   workOrderId: WO,
   workMoves,
-  scope: { text: 'x', price: priced && price !== undefined ? price : null },
+  scope: { id: WO, text: 'x', price: priced && price !== undefined ? price : null },
   payment,
   raise: null,
   earlier: [],

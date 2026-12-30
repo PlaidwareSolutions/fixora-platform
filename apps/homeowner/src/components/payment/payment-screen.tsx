@@ -41,6 +41,7 @@ import {
   HoldRaiseSection,
   type Notice,
   NoticeView,
+  RereadingNote,
   OfferSection,
   PaymentInactive,
   PastPaymentSection,
@@ -66,11 +67,12 @@ import {
 function PaymentScreen({ requestId }: { readonly requestId: string }) {
   const { api, settings } = useServices();
   const status = useSessionStatus();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reread } = useRevalidatingLoad(
     (correlationId, signal) => loadServicePayment(api, requestId, correlationId, signal),
     `service-payment:${requestId}`,
   );
-  const commands = useCommandBook(retry);
+  // after a refusal as out of date the buttons stay off until the new read is in (G-COM-005-33)
+  const commands = useCommandBook(reread);
   const opened = usePaymentFunnel();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -94,6 +96,8 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     | {
         readonly target: Target;
         readonly reference: string;
+        /** The approved scope whose price the person saw when the card was entered (G-COM-005-33). */
+        readonly seen: string;
         /** Why the send waits: a stale sign-in, or the device was offline before it (MINOR-5). */
         readonly reason: 'sign_in' | 'offline';
       }
@@ -205,7 +209,9 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     );
   }
   const data = state.data;
-  const deps = { api, online: () => navigator.onLine, run: commands.run };
+  const deps = { api, online: () => navigator.onLine, run: commands.run, reread };
+  /** What the page shows now of the approved scope: a hold is asked for exactly that. */
+  const seen = data.kind === 'payment' ? data.scope?.id : undefined;
 
   /** Every answer but the 202/201 is shown here; none of them is ever a payment result. */
   function settle(result: CommandResult, sent: Unsettled): void {
@@ -264,8 +270,6 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       return;
     }
     setNotice({ kind: result.kind });
-    // the payment changed meanwhile: show what Fixora holds
-    if (result.kind === 'conflict') retry();
   }
 
   async function start(): Promise<void> {
@@ -310,21 +314,29 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
 
   async function send(target: Target, reference: string): Promise<void> {
     if (sending.current) return;
+    if (seen === undefined) {
+      // no approved scope is shown any more, so there is no price to agree to
+      setEntering(undefined);
+      setNotice({ kind: 'not_available' });
+      return;
+    }
+    // the same card waiting once more: the price that was seen first still counts
+    const seenFirst = stepUp?.reference === reference ? stepUp.seen : seen;
     sending.current = true;
     setBusy(true);
     setNotice(undefined);
-    const result = await attemptAuthorize(deps, target, reference);
+    const result = await attemptAuthorize(deps, target, seen, reference);
     sending.current = false;
     setBusy(false);
     if (result.kind === 'step_up') {
       setEntering(undefined);
-      setStepUp({ target, reference, reason: 'sign_in' });
+      setStepUp({ target, reference, seen: seenFirst, reason: 'sign_in' });
       return;
     }
     if (result.kind === 'offline') {
       // review MINOR-5: nothing was sent; the entered reference is kept for the person's own send
       setEntering(undefined);
-      setStepUp({ target, reference, reason: 'offline' });
+      setStepUp({ target, reference, seen: seenFirst, reason: 'offline' });
       return;
     }
     setStepUp(undefined);
@@ -341,11 +353,11 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
 
   /** H-5: asks for the raise the server states, at the version it states; no amount is sent. */
   async function askRaise(target: Target): Promise<void> {
-    if (sending.current || entryOffer === 'unavailable') return;
+    if (sending.current || entryOffer === 'unavailable' || seen === undefined) return;
     sending.current = true;
     setBusy(true);
     setNotice(undefined);
-    const result = await attemptRaise(deps, target);
+    const result = await attemptRaise(deps, target, seen);
     sending.current = false;
     setBusy(false);
     if (result.kind === 'step_up') {
@@ -364,8 +376,6 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       return;
     }
     settle(result, { step: 'raise', target });
-    // what Fixora offers changed meanwhile: show what it holds
-    if (result.kind === 'conflict') retry();
   }
 
   function entered(result: EntryResult): void {
@@ -384,6 +394,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       {waiting === undefined ? null : (
         <StepUp
           step={waiting.reason === 'offline' ? 'offline' : 'authorize'}
+          priceChanged={seen !== undefined && seen !== waiting.seen}
           busy={busy || status === 'session_expired'}
           onResend={() => {
             void send(waiting.target, waiting.reference);
@@ -408,6 +419,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
       )}
+      <RereadingNote on={commands.rereading !== undefined} />
       <NoticeView notice={shownNotice} />
       {data.kind === 'inactive' ? <PaymentInactive requestId={requestId} /> : null}
       {data.kind === 'ended' ? (

@@ -87,7 +87,7 @@ describe('what a check of the disputes found', () => {
     expect(aside.found).toBe(DISPUTE_FINDING.MISSING_DISPUTE.found);
     expect(aside.next).toContain('the part of the charge that is in no dispute');
     expect(aside.next).toContain('neither who asked for this check');
-    expect(aside.next).toContain('No payout goes');
+    expect(aside.next).toContain('The disputed part still waits');
     expect(disputeCheckText(check('LOST'), back(true)).next).toContain('It does not count yet');
     expect(disputeCheckText(check('OPEN'), back(true))).toEqual(DISPUTE_FINDING.OPEN);
   });

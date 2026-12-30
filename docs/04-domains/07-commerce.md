@@ -1318,3 +1318,11 @@ FAILED -> PAID
 - **What does not change.** An ordinary payment that reads `DISPUTED` has no refund, and its payout rule is the same. Who bears a lost dispute is not decided (G-COM-005-6).
 - **The payout.** Once staff asked for a check of such a payment, its payout is refused with `DISPUTE_RECORDED` unless the latest check says that nothing was given back. Without a check, closing the item lets it go as before (G-COM-005-4). While no item about the dispute is open, one item (`SWEEP_ADVANCE_FAILED`) names the payout that waits; it cannot be closed (`PAYOUT_STUCK`) until a check lets the payout go.
 - **Section 8.** Staff see `dispute_return` for such a payment, `dispute_left_aside` (what a refund leaves aside while the provider does not show a reported dispute), and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer is told nothing of the dispute; while it leaves open what is owed, or gave money back, a refund that did not go through is shown without the words that Fixora still owes it.
+
+# Amendment 2026-12-29: a hold names what the payer saw (G-COM-005-33; sections 7, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- `AuthorizePayment` and `AdjustAuthorization` carry the approved scope version that the payer read with its price (`scope_version_id`). When another one stands, the answer is `VERSION_CONFLICT` and nothing is asked. The payment's own version does not tell, because approving extra work does not change the payment.
+- **The API.** `authorizePaymentV2` and `adjustAuthorizationV2` require it. The first versions are retired in place and hold nothing.
+- The amount is still read by the server and never sent. `CreatePayment` holds nothing and names no scope.

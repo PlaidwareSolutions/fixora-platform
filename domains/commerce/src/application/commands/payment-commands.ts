@@ -61,6 +61,7 @@ import {
   readId,
   requestInvalid,
   requireExpectedVersion,
+  requireSeenScope,
   requireProviders,
   userActor,
 } from './runtime.js';
@@ -207,7 +208,12 @@ export interface PaymentCommandInput {
   readonly expectedVersion?: unknown;
 }
 
-export interface AuthorizePaymentInput extends PaymentCommandInput {
+/** A hold is asked for by a person who saw what they approve: the body's `scope_version_id`. */
+export interface HoldCommandInput extends PaymentCommandInput {
+  readonly scopeVersionId?: unknown;
+}
+
+export interface AuthorizePaymentInput extends HoldCommandInput {
   /** The provider's opaque reference of the method entered on its own page (never card data). */
   readonly paymentMethodReference: unknown;
 }
@@ -250,6 +256,7 @@ export async function authorizePaymentCommand(
     );
     if (profile === undefined) throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
     requireExpectedVersion(payment.version, input.expectedVersion);
+    requireSeenScope(payment, price, input.scopeVersionId);
     // the card entry is refused before this; a card entered earlier is refused here
     if (await untakenHoldsNeedReview(runtime, tx, payment)) {
       throw precondition('EARLIER_HOLDS_NEED_REVIEW');
@@ -286,7 +293,7 @@ export async function authorizePaymentCommand(
 export async function adjustAuthorizationCommand(
   runtime: CommerceRuntime,
   tx: Transaction,
-  input: PaymentCommandInput,
+  input: HoldCommandInput,
 ): Promise<CommandResult<PaymentCommandData>> {
   const name = 'AdjustAuthorization';
   const actor = userActor(input.actor, name);
@@ -299,6 +306,7 @@ export async function adjustAuthorizationCommand(
       payment,
       actor,
       expectedVersion: input.expectedVersion,
+      seenScopeVersionId: input.scopeVersionId,
     });
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {

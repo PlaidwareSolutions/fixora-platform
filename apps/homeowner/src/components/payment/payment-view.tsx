@@ -499,6 +499,15 @@ export type Notice =
   | { readonly kind: 'entry_try_again'; readonly reference?: string }
   | undefined;
 
+/** Why the buttons wait after a refusal as out of date; announced, and gone with the new read. */
+export function RereadingNote({ on }: { readonly on: boolean }) {
+  return (
+    <div role="status" data-testid="payment-rereading">
+      {on ? <p className="notice">{COMMAND_WORDS.rereading}</p> : null}
+    </div>
+  );
+}
+
 /** What the page says after an action, in its own polite region (never a payment result). */
 export function NoticeView({ notice }: { readonly notice: Notice }) {
   const words =
@@ -564,11 +573,14 @@ export function StepUp({
   onResend,
   busy,
   step = 'authorize',
+  priceChanged = false,
 }: {
   readonly onResend: () => void;
   readonly busy: boolean;
   /** `offline`: the card was taken but the device was offline before the send (review MINOR-5). */
   readonly step?: 'authorize' | 'entry' | 'offline' | 'raise';
+  /** Another price was approved since the kept card was entered (G-COM-005-33). */
+  readonly priceChanged?: boolean;
 }) {
   return (
     <section
@@ -589,6 +601,9 @@ export function StepUp({
               ? COMMAND_WORDS.raiseStepUp
               : COMMAND_WORDS.stepUp}
       </p>
+      {priceChanged ? (
+        <p data-testid="payment-price-changed">{COMMAND_WORDS.keptPriceChanged}</p>
+      ) : null}
       <button
         className="secondary"
         type="button"

@@ -7,7 +7,11 @@ import { ageTestPaymentCall, lapseTestPaymentCall } from '@fixora/platform-payme
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
-import { activatePolicyVersion, createPayoutOf } from './test-support/commerce-payouts.js';
+import {
+  activatePolicyVersion,
+  createPayoutOf,
+  scopeSeenFor,
+} from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
   type CallResult,
@@ -249,8 +253,9 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     job.paymentId = made.payment.id;
   }
   const hold = async (job: Job) =>
-    post('authorizePayment', `/payments/${job.paymentId}/authorize`, owner.principal, {
+    post('authorizePaymentV2', `/payments/${job.paymentId}/authorize/v2`, owner.principal, {
       expected_version: (await view(job)).version,
+      scope_version_id: await scopeSeenFor(a(), job.paymentId),
       payment_method_reference: 'pm_Drill',
     });
   const byStaff = async (

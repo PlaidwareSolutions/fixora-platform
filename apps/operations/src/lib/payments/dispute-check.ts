@@ -65,7 +65,7 @@ const NO_DISPUTE = text(
 );
 const REST_IS_FREE = text(
   DISPUTE_FINDING.MISSING_DISPUTE.found,
-  `Another staff member can ask for a refund of the part of the charge that is in no dispute: ${ANOTHER_PERSON} No payout goes. For the part that was disputed, tell the commerce lead.`,
+  `Another staff member can ask for a refund of the part of the charge that is in no dispute: ${ANOTHER_PERSON} The disputed part still waits, and so does the payout: tell the commerce lead.`,
 );
 const MAYBE_NO_DISPUTE =
   'If the provider shows no dispute of this charge at all, close the open items about it: another staff member can then ask for a refund. That counts only if no report and no earlier check said that the bank took the money: if one did, or if a refund still waits after that, tell the commerce lead. If the provider shows another dispute, check again later.';

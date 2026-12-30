@@ -5,7 +5,7 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { createMemorySink, runWithContext } from '@fixora/platform-observability';
-import { PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import {
   type PaymentDisputeStage,
   readPaymentWebhook,
@@ -1703,6 +1703,33 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           await closeDisputes(paymentId);
           await waitsForCheck(paymentId);
           expect(fake.scripts.refund.callCount).toBe(1);
+        });
+
+        test('a newer check that was not read to its end: nothing is refunded until the next one', async () => {
+          const { paymentId, rest } = await closedReports('CLOSED_LOST', 700n);
+          await checkList(paymentId, []);
+          expect(await checkList(paymentId, null)).toBe('NOT_READ');
+          expect(await leftAside(paymentId)).toBeNull();
+          await waitsForCheck(paymentId);
+          await checkList(paymentId, []);
+          await refund(paymentId, rest - 700n);
+        });
+
+        test('the provider refuses the refund: a person has it, and it is not sent again by itself', async () => {
+          const { paymentId, rest } = await closedReports('CLOSED_LOST', 700n);
+          await checkList(paymentId, []);
+          const asked = followUpOf(await askRefund(paymentId, rest - 700n));
+          fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+          await app.providerCalls.advance(asked);
+          expect(await app.providerCalls.advance(asked)).toMatchObject({ kind: 'RESOLVED' });
+          await sweepAfter(120);
+          expect(fake.scripts.refund.callCount).toBe(2);
+          const open = (await itemsOf(paymentId)).filter((item) => item.status === 'OPEN');
+          expect(open.map((item) => item.kind)).toEqual(['PROVIDER_NOT_APPLIED']);
+          // no further refund is asked for before somebody looked at this one at the provider
+          expect((await appRejection(askRefund(paymentId, 1n))).details).toEqual({
+            precondition: 'EARLIER_REFUND_NOT_CHECKED',
+          });
         });
 
         test('an open item about a dispute holds everything back', async () => {

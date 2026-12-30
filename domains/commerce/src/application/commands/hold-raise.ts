@@ -20,6 +20,7 @@ import {
   approvedPriceOf,
   personOf,
   requireExpectedVersion,
+  requireSeenScope,
 } from './runtime.js';
 
 /**
@@ -36,6 +37,7 @@ export async function prepareHoldRaise(
     readonly payment: Payment;
     readonly actor: UserActor;
     readonly expectedVersion?: unknown;
+    readonly seenScopeVersionId?: unknown;
   },
 ): Promise<
   ReturnType<typeof prepareAuthorizationAdjustment> & { readonly held: PaymentAuthorization }
@@ -44,6 +46,7 @@ export async function prepareHoldRaise(
   const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   requireExpectedVersion(payment.version, expectedVersion);
+  requireSeenScope(payment, price, input.seenScopeVersionId);
   const asked = prepareAuthorizationAdjustment(payment, {
     actor: personOf(actor),
     authorizations,

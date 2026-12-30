@@ -355,6 +355,12 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
   });
 
+  /** What the person saw when they asked for a hold (G-COM-005-33): never left out. */
+  const seenScope = (body: Readonly<Record<string, unknown>>): unknown => {
+    if (body.scope_version_id === undefined) throw requestInvalid(['scope_version_id']);
+    return body.scope_version_id;
+  };
+
   /** The body and the item of a recovery (G-COM-002-9). */
   const recovery = (request: ApiRequest) => {
     const body = readBody(request.body, [
@@ -513,10 +519,36 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       recent: true,
       errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
       handle: async (request) => {
-        // no amount: the hold is the approved price the server reads (plan D-7)
         const body = readBody(request.body, ['expected_version', 'payment_method_reference']);
+        // retired in place (G-COM-005-33): this body cannot say what the person saw, so the command refuses it
         const result = await commands.authorizePayment(transactionOf(request), {
           ...onPayment(request),
+          scopeVersionId: null,
+          paymentMethodReference: body.payment_method_reference,
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/authorize/v2',
+      operationId: 'authorizePaymentV2',
+      replay: 'advance',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      versioned: true,
+      recent: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
+      handle: async (request) => {
+        // no amount: the hold is the approved price the server reads (plan D-7)
+        const body = readBody(request.body, [
+          'expected_version',
+          'scope_version_id',
+          'payment_method_reference',
+        ]);
+        const result = await commands.authorizePayment(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: seenScope(body),
           paymentMethodReference: body.payment_method_reference,
         });
         afterCommit(request, result.followUp);
@@ -535,10 +567,30 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       errors: COMMAND_ERRORS,
       handle: async (request) => {
         readBody(request.body, ['expected_version']);
-        const result = await commands.adjustAuthorization(
-          transactionOf(request),
-          onPayment(request),
-        );
+        // retired in place (G-COM-005-33), as authorizePayment
+        const result = await commands.adjustAuthorization(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: null,
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/adjust-authorization/v2',
+      operationId: 'adjustAuthorizationV2',
+      replay: 'advance',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      versioned: true,
+      recent: true,
+      errors: COMMAND_ERRORS,
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'scope_version_id']);
+        const result = await commands.adjustAuthorization(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: seenScope(body),
+        });
         afterCommit(request, result.followUp);
         return accepted(result.data);
       },
