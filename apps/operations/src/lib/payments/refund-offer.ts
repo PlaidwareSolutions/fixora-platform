@@ -121,11 +121,17 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
 
 export type OutsideRecord = NonNullable<Refund['outside_records']>[number];
 
+/** G-COM-005-47: refunds that Fixora never asked for cover some of a refund, or all. The customer may have got both. */
+export interface MadeByHand {
+  readonly covered: Refund['amount'];
+  /** What the customer still has to get beside that; `undefined` when it is nothing. */
+  readonly stillOwed: Refund['amount'] | undefined;
+}
+
 export interface OutsideOffer {
   /** The most that can be written down or confirmed; `undefined` when nobody can say that it is owed now. */
   readonly owed: Refund['amount'] | undefined;
-  /** A refund that Fixora never asked for covers some of it, or all: the customer may have got both (G-COM-005-47). */
-  readonly madeByHand?: true;
+  readonly madeByHand?: MadeByHand;
   /** Written down by one staff member, and confirmed or withdrawn by nobody yet. */
   readonly waiting: OutsideRecord | undefined;
 }
@@ -154,8 +160,9 @@ export function settleFirst({ refunds }: StaffPaymentResponse): string | undefin
 
 /**
  * G-COM-005-40: the provider did not pay a refund out, so staff may have given the money back another way. Only for
- * one that is still owed, or that a refund made by hand covers, and that was really sent; whether the provider can still pay it is the server's answer. A record
- * that waits stays here whatever became of the refund: people must settle it.
+ * one that is still owed, or that a refund made by hand covers, and that was really sent; whether the provider can
+ * still pay it is the server's answer. A record that waits stays here whatever became of the refund: people must
+ * settle it.
  */
 export function outsideOffer(
   payment: StaffPaymentResponse,
@@ -168,9 +175,13 @@ export function outsideOffer(
     request?.resolution === 'RECONCILIATION' &&
     !['NOT_ASKED', 'IN_PROGRESS'].includes(request.provider_answer.status);
   if (isOpen) {
-    return refund.outside_limit_amount === undefined
+    const { outside_limit_amount: limit, covered_by_hand_amount: covered } = refund;
+    const stillOwed = isOwed(refund, false)
+      ? (refund.still_owed_amount ?? refund.amount)
+      : undefined;
+    return limit === undefined || covered === undefined
       ? { owed: refund.still_owed_amount ?? refund.amount, waiting }
-      : { owed: refund.outside_limit_amount, waiting, madeByHand: true };
+      : { owed: limit, waiting, madeByHand: { covered, stillOwed } };
   }
   return waiting === undefined ? undefined : { owed: undefined, waiting };
 }

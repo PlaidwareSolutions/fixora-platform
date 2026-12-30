@@ -352,6 +352,7 @@ describe('the buttons on the page', () => {
             covered: true,
             given_back: true,
             outside_limit_amount: usd(4000),
+            covered_by_hand_amount: usd(4000),
             ...(waiting
               ? {
                   outside_records: [
@@ -379,13 +380,31 @@ describe('the buttons on the page', () => {
     expect(actions(none)).toContain(FORM);
     expect(actions(waits)).toContain(`refund-given-back-confirm-${REFUND_ID}`);
     for (const markup of [none, waits]) {
-      expect(markup).toContain('Go on only if the customer got both');
+      expect(markup).toContain(
+        'A refund made by hand at the card provider already counts for $40.00 of it. Go on only if the customer got both',
+      );
       expect(markup).toContain('At most $40.00 for this refund.');
       expect(markup).not.toContain('still has to get');
       expect(markup).not.toContain('Fixora owes $');
       expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
     }
     expect(waits).toContain('Whoever wrote this record down cannot confirm it');
+    // a part is still owed: the page names both parts, and only more than that part needs both payments
+    const partly = page({
+      ...closed('UNKNOWN'),
+      refunds: [
+        refund({
+          not_paid: 'OWED',
+          still_owed_amount: usd(1000),
+          outside_limit_amount: usd(5000),
+          covered_by_hand_amount: usd(4000),
+        }),
+      ],
+    });
+    expect(partly).toContain(
+      'The customer still has to get $10.00 of it. A refund made by hand at the card provider already counts for $40.00 of it. Write down more than $10.00 only if the customer got both',
+    );
+    expect(partly).not.toContain('Go on only');
   });
 
   it('while a record waits, both refund forms name it instead, also once its refund is not owed', () => {

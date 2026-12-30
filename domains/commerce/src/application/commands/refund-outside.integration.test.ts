@@ -1080,6 +1080,46 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
         expect(await recordsOf(of)).toEqual([]);
       });
 
+      test('RO-17: one that a person closed as not owed before stays closed, also when one made by hand covers it since', async () => {
+        const of = await declined();
+        await closeItems(of.paymentId, THIRD_STAFF, ['PROVIDER_DECLINED']);
+        expect(await refused(propose(of, 5_000, OTHER_STAFF))).toEqual({
+          precondition: 'REFUND_NOT_OWED',
+        });
+        const hand = byHand(5_000);
+        later();
+        await look(of, 'DECLINED', { others: [hand] });
+        await recordFound(of);
+        await closeItems(of.paymentId, THIRD_STAFF, ['PROVIDER_ANSWER_CONFLICT']);
+        later();
+        await look(of, 'DECLINED', { others: [hand] });
+        expect(await openKinds(of.paymentId)).toEqual([]);
+        expect(await refundOf(of)).not.toHaveProperty('outside_limit_amount');
+        expect(await refundOf(of)).not.toHaveProperty('covered_by_hand_amount');
+        expect(await refused(propose(of, 5_000, OTHER_STAFF))).toEqual({
+          precondition: 'REFUND_NOT_OWED',
+        });
+        expect(await backOf(of)).toEqual(FIFTY);
+      });
+
+      test('a part is covered: what is still owed and what is covered are told apart', async () => {
+        const { of } = await covered(4_000);
+        expect(await refundOf(of)).toMatchObject({
+          not_paid: 'OWED',
+          still_owed_amount: wire(1_000),
+          outside_limit_amount: wire(5_000),
+          covered_by_hand_amount: wire(4_000),
+        });
+        await propose(of, 1_000, OTHER_STAFF);
+        await confirmOutside(of, THIRD_STAFF);
+        // it came off what was owed; the one made by hand covers as much as before
+        expect(await refundOf(of)).toMatchObject({
+          covered: true,
+          outside_limit_amount: wire(4_000),
+          covered_by_hand_amount: wire(4_000),
+        });
+      });
+
       test('what a refund that Fixora asked for covers can not be written down', async () => {
         const of = await declined();
         await paid(5_000, of.paymentId, THIRD_STAFF);

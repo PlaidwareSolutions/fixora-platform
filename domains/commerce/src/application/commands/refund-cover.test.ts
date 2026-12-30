@@ -413,14 +413,22 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
           ...(until === undefined ? { paid: recorded } : { ...failed(until), isTakenOut: true }),
         });
       const both = { a: 'OWED', b: 'OWED' } as const;
-      const room = (refunds: readonly Refund[], notPaid: Readonly<Record<string, NotPaid>>) =>
+      /** `closed`: the minute at which the last item of a refund was closed. */
+      const room = (
+        refunds: readonly Refund[],
+        notPaid: Readonly<Record<string, NotPaid>>,
+        closed: Readonly<Record<string, number>> = {},
+      ) =>
         Object.fromEntries(
-          [...outsideRoom({ refunds, notPaid: new Map(Object.entries(notPaid)) })].map(
-            ([id, { owed: left, byHand }]) => [
-              id,
-              [Number(left.amountMinor), Number(byHand.amountMinor)],
-            ],
-          ),
+          [
+            ...outsideRoom(
+              { refunds, notPaid: new Map(Object.entries(notPaid)) },
+              new Map(Object.entries(closed).map(([id, minute]) => [id, at(minute)])),
+            ),
+          ].map(([id, { owed: left, byHand }]) => [
+            id,
+            [Number(left.amountMinor), Number(byHand.amountMinor)],
+          ]),
         );
 
       test.each([
@@ -444,35 +452,59 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         expect(owed([a(minor, 8), ...beside, ...by(5)], states)).toEqual(want);
       });
 
-      // which of the two owed refunds an amount stands at can differ, never how much is owed in all
-      test('nor when made by hand ones fail later, or the other record is taken back, before or after it: the same is owed in all', () => {
-        const total = (refunds: readonly Refund[]) =>
-          Object.values(owed(refunds, both)).reduce((all, one) => all + one, 0);
-        const amounts = [1_000, 1_500, 2_500, 4_500, 6_000];
-        const ends = [undefined, 7, 9, 11];
-        const others = [b, ...[4, 7, 10].map((minute) => ({ ...b, takenBackAt: at(minute) }))];
-        const differ: unknown[] = [];
-        let compared = 0;
+      // `a` is written down at minute 3 or 12, before or after two made by hand ones that stand, fail or are taken back
+      const compare = (rest: readonly Refund[], states: Readonly<Record<string, NotPaid>>) => {
+        const amounts = [1_000, 2_500, 4_500, 6_000];
+        const ends = [undefined, 8, 14];
+        const results: { first: number; last: number; given: number; which: unknown }[] = [];
         for (const minor of [1_000, 3_000, 4_500]) {
           for (const [f, g] of amounts.flatMap((x) => amounts.map((y) => [x, y] as const))) {
             for (const [x, y] of ends.flatMap((m) => ends.map((n) => [m, n] as const))) {
-              for (const other of others) {
-                const rest = [other, hand('f', 5, f, x), hand('g', 6, g, y)];
-                const [first, last] = [
-                  total([a(minor, 3), ...rest]),
-                  total([a(minor, 8), ...rest]),
-                ];
-                if (first !== last) {
-                  differ.push([minor, f, g, x, y, other.takenBackAt?.getUTCMinutes(), first, last]);
-                }
-                compared += 1;
-              }
+              const total = (on: number) =>
+                Object.values(
+                  owed([a(minor, on), ...rest, hand('f', 5, f, x), hand('g', 6, g, y)], states),
+                ).reduce((all, one) => all + one, 0);
+              results.push({
+                first: total(3),
+                last: total(12),
+                given: minor + (x === undefined ? f : 0) + (y === undefined ? g : 0),
+                which: [minor, f, g, x, y],
+              });
             }
           }
         }
-        expect(differ.slice(0, 5)).toEqual([]);
-        expect(compared).toBe(4_800);
+        return results;
+      };
+      const c = refund('c', 3, 2_000);
+      const secondAt = (on: number) => refund('b', 2, 2_500, outside([1_500, on]));
+      const back = { ...b, takenBackAt: at(7) };
+
+      test.each([
+        ['one other is owed', [b], both],
+        ['the other is owed again since', [back], both],
+        ['three are owed', [b, c], { ...both, c: 'OWED' }],
+        ['a second one was written down before', [secondAt(4), c], { ...both, c: 'OWED' }],
+        ['a second one was written down since', [secondAt(13), c], { ...both, c: 'OWED' }],
+        ['a person closed one', [b, c], { a: 'OWED', b: 'CLOSED', c: 'OWED' }],
+      ] as const)('nor for how much is owed in all: %s', (_name, rest, states) => {
+        const results = compare(rest, states);
+        expect(results.filter(({ first, last }) => first !== last).slice(0, 5)).toEqual([]);
+        expect(results).toHaveLength(432);
       });
+
+      // then the order can matter: which refund the paid one was sent instead of depends on what was known when
+      test.each([1_000, 2_000, 4_500])(
+        'a refund that Fixora asked for was paid in between: nothing that is owed is lost in either order (%i)',
+        (minor) => {
+          const paid = refund('d', 7, minor, { paid: 9 });
+          const three = compare([b, c, paid], { ...both, c: 'OWED' });
+          expect(three).toHaveLength(432);
+          const lost = three.filter(
+            ({ first, last, given }) => Math.min(first, last) < 9_000 - given - minor,
+          );
+          expect(lost).toEqual([]);
+        },
+      );
 
       test('failed after that: nothing comes back for money that the customer has another way', () => {
         expect(owed([a(4_500, 5), hand('h', 3, 4_500, 7)], { a: 'OWED' })).toEqual({ a: 0 });
@@ -512,6 +544,22 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         ).toEqual({ a: [0, 1_000] });
         expect(room([a(0), hand('h', 3, 3_000)], { a: 'CLOSED' })).toEqual({});
         expect(room([a(0), hand('h', 3, 4_500, 5)], { a: 'OWED' })).toEqual({ a: [4_500, 0] });
+      });
+
+      test('RO-17: one that a person closed as not owed stays closed, also when made by hand ones cover it since', () => {
+        const closed = { a: 'CLOSED' } as const;
+        const whole = hand('h', 5, 4_500);
+        expect(room([a(0), whole], closed, { a: 4 })).toEqual({});
+        // its items were closed because it was covered
+        expect(room([a(0), whole], closed, { a: 6 })).toEqual({ a: [0, 4_500] });
+        // a part was covered, a person closed the rest, and that is covered since
+        const rest = [hand('h', 3, 3_000), hand('i', 7, 1_500)];
+        expect(room([a(0), ...rest], closed, { a: 5 })).toEqual({});
+        expect(room([a(0), ...rest], closed, { a: 8 })).toEqual({ a: [0, 4_500] });
+        // covered as a whole and closed; that one was taken back since, and another one covers it again
+        expect(room([a(0), hand('h', 3, 4_500, 6), hand('i', 8, 4_500)], closed, { a: 4 })).toEqual(
+          { a: [0, 4_500] },
+        );
       });
     });
 

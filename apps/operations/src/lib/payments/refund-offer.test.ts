@@ -296,14 +296,24 @@ describe('money given back another way (G-COM-005-40)', () => {
       not_paid: 'CLOSED',
       covered: true,
       outside_limit_amount: usd(4000),
+      covered_by_hand_amount: usd(4000),
     });
-    expect(offerFor(covered)).toEqual({ owed: usd(4000), waiting: undefined, madeByHand: true });
+    expect(offerFor(covered)).toEqual({
+      owed: usd(4000),
+      waiting: undefined,
+      madeByHand: { covered: usd(4000), stillOwed: undefined },
+    });
     const partly = refund({
       ...owed,
       still_owed_amount: usd(1000),
       outside_limit_amount: usd(5000),
+      covered_by_hand_amount: usd(4000),
     });
-    expect(offerFor(partly)?.owed).toEqual(usd(5000));
+    expect(offerFor(partly)).toEqual({
+      owed: usd(5000),
+      waiting: undefined,
+      madeByHand: { covered: usd(4000), stillOwed: usd(1000) },
+    });
     expect(offerFor(covered, 'NOT_ASKED')).toBeUndefined();
     expect(
       offerFor(covered, 'UNKNOWN', { dispute_return: { undecided: true, amount: usd(0) } }),

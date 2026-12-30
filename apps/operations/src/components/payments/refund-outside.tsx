@@ -1,8 +1,15 @@
 'use client';
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
+import type { Money } from '@fixora/money';
 
-import { amountText, formatAmount, isWithin, readTypedAmount } from '../../lib/payments/money';
+import {
+  amountText,
+  formatAmount,
+  isWithin,
+  readAmount,
+  readTypedAmount,
+} from '../../lib/payments/money';
 import {
   confirmRefundOutside,
   paymentScope,
@@ -11,6 +18,7 @@ import {
   withdrawRefundOutside,
 } from '../../lib/payments/payment-api';
 import {
+  type MadeByHand,
   NOT_COUNTED,
   type OutsideOffer,
   type OutsideRecord,
@@ -50,9 +58,23 @@ const REFERENCE_MAX_LENGTH = 100;
 /** Which ways are allowed, and who allows one, is an owner's rule that is still open. */
 export const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';
 
-/** G-COM-005-47: of a refund that one made by hand covers. */
-const BOTH_ONLY =
-  'A refund made by hand at the card provider already counts for this money. Go on only if the customer got both: that refund, and this payment another way.';
+const GOT_BOTH = 'if the customer got both: that refund, and this payment another way';
+
+/** G-COM-005-47: what of the refund is still owed, and what one made by hand covers. */
+const partsInWords = ({ covered, stillOwed }: MadeByHand): string =>
+  stillOwed === undefined
+    ? `A refund made by hand at the card provider already counts for ${amountText(covered)} of it`
+    : `The customer still has to get ${amountText(stillOwed)} of it. A refund made by hand at the card provider already counts for ${amountText(covered)} of it`;
+
+/** Whether this amount is more than what is still owed, so that it stands beside a refund made by hand. */
+const isBeside = (
+  amount: Money | undefined,
+  madeByHand: MadeByHand | undefined,
+): madeByHand is MadeByHand =>
+  madeByHand !== undefined &&
+  (madeByHand.stillOwed === undefined ||
+    amount === undefined ||
+    !isWithin(amount, madeByHand.stillOwed));
 
 function ProposeForm({
   context,
@@ -63,7 +85,7 @@ function ProposeForm({
   madeByHand,
 }: OutsideProps & {
   readonly owed: Refund['amount'];
-  readonly madeByHand: boolean;
+  readonly madeByHand: MadeByHand | undefined;
   readonly waiting: OutsideRecord | undefined;
 }) {
   const id = `refund-given-back-${refund.id}`;
@@ -80,9 +102,15 @@ function ProposeForm({
   const isReference = sentReference !== '' && sentReference.length <= REFERENCE_MAX_LENGTH;
   const shown = amount === undefined ? 'nothing' : formatAmount(amount);
   const left = amountText(owed);
-  const until = madeByHand
-    ? `${BOTH_ONLY} It counts once another staff member has confirmed it: until then no refund of this payment is sent.`
-    : `It counts once another staff member has confirmed it: until then the customer still reads that Fixora owes ${left}, and no refund of this payment is sent.`;
+  const stillOwed = madeByHand === undefined ? owed : madeByHand.stillOwed;
+  const reads =
+    stillOwed === undefined
+      ? ''
+      : `the customer still reads that Fixora owes ${amountText(stillOwed)}, and `;
+  const beside = isBeside(amount, madeByHand)
+    ? `This is for the refund of ${amountText(refund.amount)}. ${partsInWords(madeByHand)}. Go on only ${GOT_BOTH}. `
+    : '';
+  const until = `${beside}It counts once another staff member has confirmed it: until then ${reads}no refund of this payment is sent.`;
   return (
     <PaymentCommand
       context={context}
@@ -124,12 +152,12 @@ function ProposeForm({
         error={
           amount === undefined
             ? 'Write an amount above zero with digits and one point, for example 50.00. No comma and no currency sign.'
-            : madeByHand
+            : madeByHand !== undefined
               ? `That is more than can be written down for this refund. Write ${left} or less.`
               : `That is more than the customer still has to get. Write ${left} or less.`
         }
         hint={
-          madeByHand
+          madeByHand !== undefined
             ? `At most ${left} for this refund.`
             : `At most ${left}: the customer still has to get that for this refund.`
         }
@@ -165,17 +193,28 @@ function ConfirmForm({
   refund,
   record,
   madeByHand,
-}: OutsideProps & { readonly record: OutsideRecord; readonly madeByHand: boolean }) {
+}: OutsideProps & { readonly record: OutsideRecord; readonly madeByHand: MadeByHand | undefined }) {
   const id = `refund-given-back-confirm-${refund.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}:${record.id}`);
   const shown = amountText(record.amount);
+  const beside = isBeside(readAmount(record.amount), madeByHand);
+  const both = beside
+    ? `This is for the refund of ${amountText(refund.amount)}. ${partsInWords(madeByHand)}. Go on only ${GOT_BOTH}. `
+    : '';
+  const byHand =
+    'the refund made by hand then counts for other money that Fixora owes on this payment, if there is any';
+  const effect = !beside
+    ? 'Fixora owes that much less'
+    : madeByHand.stillOwed === undefined
+      ? byHand
+      : `Fixora owes nothing more for this refund, and for what is above ${amountText(madeByHand.stillOwed)} ${byHand}`;
   return (
     <PaymentCommand
       context={context}
       id={id}
       reportAs="confirm_refund_given_back"
       title={`Confirm that the customer got ${shown} another way`}
-      statement={`Confirm this only when you have found this payment yourself: ${shown} on ${record.given_back_on}, reference ${record.reference}. ${madeByHand ? `${BOTH_ONLY} ` : ''}The customer then reads that Fixora gave back ${shown} on that day, ${madeByHand ? 'the refund made by hand then counts for other money that Fixora owes on this payment, if there is any' : 'Fixora owes that much less'}, and that much less can still be refunded. It cannot be undone. ${MOVES_NO_MONEY} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      statement={`Confirm this only when you have found this payment yourself: ${shown} on ${record.given_back_on}, reference ${record.reference}. ${both}The customer then reads that Fixora gave back ${shown} on that day, ${effect}, and that much less can still be refunded. It cannot be undone. ${MOVES_NO_MONEY} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() =>
         confirmRefundOutside(
@@ -275,16 +314,18 @@ function RecordFacts({
 }
 
 export function RefundOutsideActions({
-  offer: { waiting, owed, madeByHand: byHand },
+  offer: { waiting, owed, madeByHand },
   ...props
 }: OutsideProps & { readonly offer: OutsideOffer }) {
   const isOwed = owed !== undefined;
-  const madeByHand = byHand === true;
   return (
     <>
-      {isOwed && madeByHand ? (
+      {isOwed && madeByHand !== undefined ? (
         <p data-testid={`refund-given-back-both-${props.refund.id}`}>
-          About the refund of {amountText(props.refund.amount)}. {BOTH_ONLY}
+          About the refund of {amountText(props.refund.amount)}. {partsInWords(madeByHand)}.{' '}
+          {madeByHand.stillOwed === undefined
+            ? `Go on only ${GOT_BOTH}.`
+            : `Write down more than ${amountText(madeByHand.stillOwed)} only ${GOT_BOTH}.`}
         </p>
       ) : null}
       {waiting === undefined ? null : (

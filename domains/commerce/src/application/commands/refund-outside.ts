@@ -29,7 +29,7 @@ import { requireEarlierRefundsChecked } from './refund-checks.js';
 import {
   amountsStillOwed,
   isRefundCovered,
-  outsideRoom,
+  readOutsideRoom,
   refundsNotPaidOf,
 } from './refund-cover.js';
 import { coverOwedRefunds } from './refund-owed-again.js';
@@ -181,7 +181,7 @@ async function requireOwed(
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
   // one that a staff member closed as not owed is not owed
-  const room = outsideRoom({ refunds, notPaid }).get(refund.id);
+  const room = (await readOutsideRoom(runtime, tx, intents, { refunds, notPaid })).get(refund.id);
   const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, payment.id, refunds);
   giveBackOutside(payment, {
     actor: personOf(actor),
