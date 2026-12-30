@@ -385,6 +385,8 @@ export async function onIntentWithPerson(
 ): Promise<Settled> {
   const freed = await freedAfterRefusal(runtime, tx, intent, fact, providerEventId, run);
   if (freed !== undefined) return freed;
+  const joined = async (itemId: string): Promise<Settled> =>
+    settled('KEPT', await joinOpenItem(runtime, tx, intent.paymentId, itemId, providerEventId));
   const linked =
     intent.reconciliationItemId === null
       ? undefined
@@ -411,7 +413,7 @@ export async function onIntentWithPerson(
       intent.operationId,
       'PROVIDER_ANSWER_CONFLICT',
     );
-    if (shown !== undefined) return settled('KEPT', shown);
+    if (shown !== undefined) return joined(shown);
   }
   if (
     linked?.status === 'OPEN' &&
@@ -419,7 +421,7 @@ export async function onIntentWithPerson(
     !chargeAfterDecline &&
     !(refundAfterDecline && UNPAID_REFUND_ITEM_KINDS.has(linked.kind))
   ) {
-    return settled('KEPT', linked.id);
+    return joined(linked.id);
   }
   // re-review MINOR: the same decline again (a later or retried event) disagrees with nothing; it is
   // kept with the resolved item rather than opened as a conflict
@@ -436,6 +438,23 @@ export async function onIntentWithPerson(
     { actor: run.actor, fact, providerEventId },
   );
   return settled('RECONCILIATION', itemId);
+}
+
+/**
+ * One more report shares this open item (G-COM-005-15). Whoever loaded the page before it has not seen it, so
+ * their closing is refused (`VERSION_CONFLICT`) and they look again. The caller holds the request's lock; the
+ * payment comes before the item, as in every command that closes one.
+ */
+async function joinOpenItem(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  itemId: string,
+  providerEventId: string,
+): Promise<string> {
+  await runtime.payments.lockPayment(tx, paymentId);
+  await runtime.reconciliation.reportJoinedItem(tx, itemId, providerEventId);
+  return itemId;
 }
 
 /**
@@ -479,14 +498,13 @@ async function tellOfChargedHold(
     payment !== undefined && (await isHoldBeside(runtime, tx, payment, intent, providerReference));
   if (goesOn && !beside && (disputed || intent.resolution === 'APPLIED')) return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
-  return (
-    (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
-    (await openUnlinkedItem(runtime, tx, intent, kind, {
-      actor: run.actor,
-      fact,
-      providerEventId: event.id,
-    }))
-  );
+  const open = await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind);
+  if (open !== undefined) return joinOpenItem(runtime, tx, intent.paymentId, open, event.id);
+  return openUnlinkedItem(runtime, tx, intent, kind, {
+    actor: run.actor,
+    fact,
+    providerEventId: event.id,
+  });
 }
 
 /** A report that a refund failed whose record was taken back for exactly that (G-COM-005-42): nothing is left to do. */
@@ -532,14 +550,14 @@ async function tellOfFoundRefund(
   // asked under the locks: its record may just have been taken back, and that it failed is no news then
   if (outcome === 'DECLINED' && (await load())?.isTakenOut === true) return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
-  return (
-    (await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind)) ??
-    // no amount to compare: the request is not the one that was reported
-    (await openUnlinkedItem(runtime, tx, intent, kind, {
-      actor: run.actor,
-      providerEventId: event.id,
-    }))
-  );
+  const { reconciliation } = runtime;
+  const open = await reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind);
+  if (open !== undefined) return joinOpenItem(runtime, tx, intent.paymentId, open, event.id);
+  // no amount to compare: the request is not the one that was reported
+  return openUnlinkedItem(runtime, tx, intent, kind, {
+    actor: run.actor,
+    providerEventId: event.id,
+  });
 }
 
 /** The item of a report that joins no request, when its payment is known all the same. */
@@ -642,10 +660,9 @@ async function tellOfHoldAfterTheEnd(
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment?.state !== 'AUTH_FAILED') return null;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
-  return (
-    (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
-    (await openUnlinkedItem(runtime, tx, intent, kind, { actor: RUN.actor, fact, providerEventId }))
-  );
+  const open = await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind);
+  if (open !== undefined) return joinOpenItem(runtime, tx, intent.paymentId, open, providerEventId);
+  return openUnlinkedItem(runtime, tx, intent, kind, { actor: RUN.actor, fact, providerEventId });
 }
 
 /**

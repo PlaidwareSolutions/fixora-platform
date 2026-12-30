@@ -623,7 +623,7 @@ const BY_DETAIL: Readonly<
       FEES_DIFFER: entry(
         'keep',
         'Fixora cannot tell which fee was taken',
-        `The provider shows that the customer was charged. It shows a fee that fits none of Fixora’s requests for this amount, or shows none although they differed. Ask the provider again first. Tell the commerce lead if it still does not fit. ${NOTHING}`,
+        `The provider shows that the customer was charged. It shows a fee that fits none of Fixora’s requests for this amount, or shows none although they differed. Ask the provider again. If it still does not fit, another staff member can confirm the charge: it is then recorded without a fee, and the company’s pay waits. Tell the commerce lead if the server says this again. ${NOTHING}`,
       ),
       JOB_UNKNOWN: entry(
         'keep',
