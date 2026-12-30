@@ -346,7 +346,7 @@ export interface PaidOnceMore {
   readonly providerReference: string;
 }
 
-/** The newest look at the provider's list shows a refund recorded that way as failed (migration `0192`). */
+/** The newest look at the provider's list shows a refund recorded that way as failed (migration `0193`). */
 export interface FailedFoundLook {
   readonly id: string;
   readonly refundId: string;
