@@ -45422,6 +45422,11 @@ components:
               properties:
                 amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
                 currency: { type: string, pattern: '^[A-Z]{3}$' }
+            holds_to_settle:
+              description: 'ADR-0023 RH-16: one request made more than one hold, and this many of them are not settled yet. reconcilePayment asks about one of them at a time, the one that something says was charged first, and two people confirm each. shown is what the latest read showed of the one it was about. Left out when the request made one hold.'
+              type: integer
+              minimum: 0
+              maximum: 1000
         kept_hold_decisions:
           description: 'What staff decided about a kept hold, oldest first (FIX-COM-005).'
           type: array

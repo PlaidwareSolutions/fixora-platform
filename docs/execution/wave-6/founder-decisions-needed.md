@@ -1382,7 +1382,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 
 **Built 2026-12-29 for test money, a second pull request:** a request sent more often than payouts are named for it, and a request for which nobody named a payout. One person asks Stripe for the complete list of the company's payouts since the request, another one confirms what it shows (the next amendment of that day in `docs/04-domains/07-commerce.md`). When the list shows no payout of the request, nothing is settled and the payout stays blocked.
 
-**Still without a command:** a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid; a payout that a report names for this request and its own data for another; and a payout of the same amount that somebody made by hand in Stripe's dashboard, which blocks the request for good unless it failed. Each needs a rule of the owner. In each the payout stays blocked and in sight. The same holds while Stripe's list shows no payout of the request. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
+**Still without a command:** a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid; a payout that a report names for this request and its own data for another; and a payout of the same amount that somebody made by hand in Stripe's dashboard, which blocks the request for good unless it failed. Each needs a rule of the owner. While the payout is still being released it stays blocked and in sight. **Corrected 2026-12-30:** for a payout that is already recorded as released this text promised too much: that its alert stays in sight is not true in every case yet. That area gets a change of its own; the detail goes to the team privately. The same holds while Stripe's list shows no payout of the request. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
 
 **What Fixora cannot see (a way to pay twice):**
 
@@ -1426,6 +1426,8 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 - **A late report about a new hold that was declined:** it is kept with the request, and nobody is told of it by itself.
 - **Freeing the earlier hold is asked for once by itself.** After a refusal a person looks (RH-13); one more try by itself is not built. The items that such a case leaves say when nothing is left to do, and a person closes them (OD-W6-25 A).
 - **Not seen in the sandbox:** the same card after a hold that the provider ended by itself (seven days). When no card can be read, nothing is sent and a card is entered. The rest is proven on a connected test account.
+- **A request for a new hold that was ended as "it never arrived", and several holds reported for it afterwards, one said to be charged:** no command settles it. A person keeps the item, and nothing is charged. Before live keys.
+- **Card holds, several for one payment:** pull request #1275 must be on `main` before live keys.
 - **The new sentences** wait for approval like the other payment sentences.
 
 **Two states got a way out, 2026-12-29 (test money only):** a replaced hold that is said to be charged, and a new hold that the provider made for another amount than asked. One staff member asks the provider, another confirms (domain document 07, amendment "one of two card holds").
