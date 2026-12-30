@@ -268,6 +268,24 @@ function FindByEmail() {
           </button>
         </div>
       </form>
+      <details className="more" data-testid="add-colleague">
+        <summary>How to add a colleague</summary>
+        <ol>
+          <li>Find their account here by the work email they sign in with.</li>
+          <li>
+            Open the account and, under “Give a role”, choose the role. An Ops agent works in Fixora
+            operations. A Platform admin also opens this application. Give a reason. The button then
+            reads “Propose giving a staff role”: press it.
+          </li>
+          <li>
+            Ask another administrator to approve it on this page, under “Staff role changes waiting
+            for a second person”. You cannot approve your own.
+          </li>
+          <li>
+            The colleague signs in with that email and sets up an authenticator app on their phone.
+          </li>
+        </ol>
+      </details>
       <details className="more">
         <summary>How the address is used</summary>
         <p>
@@ -276,7 +294,15 @@ function FindByEmail() {
         </p>
       </details>
       {answer === undefined ? null : answer.ok ? (
-        <UserRows users={answer.users} caption="Accounts with this exact address" />
+        <>
+          <UserRows users={answer.users} caption="Accounts with this exact address" />
+          {answer.users.length > 0 ? null : (
+            <p className="help" data-testid="no-account-help">
+              Check that it is exactly the address the person signs in with. Without a match they
+              have no Fixora account yet, and one cannot be made on this page: ask an engineer.
+            </p>
+          )}
+        </>
       ) : (
         <RefusalNotice
           id={answer.refusal.id}
