@@ -83,6 +83,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-13: a staff check of a refund kept, the checks of one, the newest report nobody could place (three)
     // G-COM-002-16: a read of a request that never arrived kept, the newest one, and its confirmation (three)
     // FIX-COM-005 box 4: the reads of a payout with contradicting reports, and who confirmed them (three)
+    // G-COM-005-15: whether a report of a hold names nothing that Fixora knows, and the holds a list showed (two)
     // G-COM-005-34: whether a check found more disputed than the reports say (one)
     // G-COM-002-7: the answers about a company's account and the item about one (seven)
     // G-COM-006-3: the events nobody could read and the item that holds them (six)
@@ -90,7 +91,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // (three)
     // G-COM-005-37: a refund's record taken back, the newest report that it failed, and the items about another
     // refund of the same request (three)
-    expect(entries).toHaveLength(160);
+    expect(entries).toHaveLength(162);
   });
 
   test.each(entries)('$name', async ({ call }) => {

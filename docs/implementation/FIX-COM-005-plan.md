@@ -1494,8 +1494,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 **Without a command, by case.** Each keeps its last item (`REQUEST_STUCK`), and no new card is taken:
 
-- two different holds are named;
-- a conflict that names no hold, also beside a named one;
+- (two different holds, and a conflict that names no hold: built later the same day, the next part;)
 - the number was used for a request of another kind;
 - the named hold is a valid one of another homeowner. It must not be cancelled, so it never reads as gone. What is owed here needs the engineering lead;
 - the other request's hold was charged (HD-5): who gets the money back is a rule for the owner;
@@ -1506,3 +1505,35 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 These stay blocking before live keys (register G-COM-005-29).
 
 Tests: HD = `hold-in-doubt.integration.test.ts`; the page in `read-offer.test.ts`, `not-taken.test.ts` and `kept-hold.test.tsx`.
+
+# Box 4: every hold of a request is gone (G-COM-005-15; 2026-12-29)
+
+Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction; looked at again before live keys.** The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. One table is new (`commerce.not_taken_read_holds`); no state, event, permission or route is. The staff view has one new field.
+
+**The cases.** Two different holds were named for one request. Or one was told of without its name. Or beside the one known hold another one was reported that names nothing that Fixora knows.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| EH-1 | The homeowner's whole list of holds since the request is read, not one hold | One hold that is gone says nothing about another |
+| EH-2 | The list must show at least one hold of the request, and every hold that was named | Something told of a hold. A list without it is of another customer, or not whole |
+| EH-3 | An entry that names no request of Fixora stops it, also when it is gone | Nobody can say what it was for. The safe option; its way out stays open |
+| EH-4 | Only "cancelled, and nothing received" is gone. Every other status, also an unknown one, still stands | The homeowner must not have two holds, or pay twice |
+| EH-5 | The rules NT-4 to NT-7 apply: 23 hours, a newer read replaces an older one, two people, the payment's lock | The request may still arrive until then |
+| EH-6 | What was told of before the read does not refuse it; what came since does | The doubt is what the question answers. Newer news is not in the list |
+| EH-7 | A request whose number had carried another one is never served | That one may have been for another homeowner, whose list this is not |
+| EH-8 | One person's end of a wrong hold is refused while a stray hold is reported; two people then decide on the list | The payment could end beside a hold that still stands |
+| EH-9 | The existing tables and command (`CONFIRM_NOT_TAKEN`, `hold_gone`) are used | The two people and the append-only record are held by the database there already |
+| EH-10 | News after the end opens an item, and closing that one lets a new card through. The item that the confirmation closed does not count | The confirmation looked at older news. Without an item the homeowner would be stuck and nobody told |
+| EH-11 | After the end a hold that was not seen gone stands in the way by its name, not by the time of its report. The same for the confirmation: every named hold must have been in the list | A report's time is the start of its transaction, which can be before the read. A late report of a hold that was seen gone gets an item as before, and closing it is enough |
+| EH-12 | The references of the request's holds in the list are kept with the read, gone or not | A charge or a dispute may name a hold that nothing else named |
+| EH-13 | A lost answer and a reported hold that names nothing: "it never arrived" also needs the homeowner's list, with holds of other requests of Fixora only | The hold may be this request's. Somebody else's must not stop the homeowner for good |
+| EH-14 | None of this ends a request for a new hold in place of an earlier one; EH-13 applies to it | The hold that counts stays, so no payment ends |
+| EH-15 | Closing an item is refused (`VERSION_CONFLICT`) when a report about a hold came after that closing began. The regular check's own item counts too when it is closed | The person has not seen that report. Otherwise no item would be open, every new card would be refused, and staff would have no way out |
+
+**Known limits.** A report that names no request, or tells of a hold without its name, is found by its time only. When its transaction began before the read and is saved after it, the confirmation does not see it. A reported hold that names nothing, told of after the payment ended, does not stop the next card: it can be anybody's, and staff have the item for it. A second hold of a request whose first one was recorded (`APPLIED`), told of after the payment ended, gets only an unmatched item from the regular check; that was so before. A report of a hold that joins an item which is already open, after a person loaded the page and before they close the item, does not change the item's version, so it counts as seen. All four are in the register.
+
+**Without a command:** a hold in this homeowner's own list that names no request of Fixora (EH-3). The last item stays, and no new card is taken. It blocks live keys (register G-COM-005-15), as does the rest of the sandbox proof. The provider's test mode has shown the list with a cancelled hold and one that stands (2026-12-29, `docs/implementation/FIX-COM-006-plan.md`, fourth run); a list of more than one page and a hold that ended by itself were not shown.
+
+**A raise to another amount than asked** has a way on already: the earlier hold stays the recorded one, a person closes the item after a look, and the raise can be asked for again.
+
+Tests: `every-hold.integration.test.ts`; `not-taken.test.ts` (Commerce and Operations); `hold-raise.integration.test.ts` "raised to %s"; the list in the adapter's own tests and the port suite; the page in `never-arrived.spec.ts`.
