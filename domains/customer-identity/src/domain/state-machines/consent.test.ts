@@ -61,8 +61,8 @@ describe('FIX-ID-003 Consent state machine', () => {
     }
   });
 
-  test('AC-03: each of the five consents changes on its own; the others keep their effective status', () => {
-    expect(CONSENT_TYPES).toHaveLength(5);
+  test('AC-03: each of the six consents changes on its own; the others keep their effective status', () => {
+    expect(CONSENT_TYPES).toHaveLength(6);
     expect(CONSENT_TYPES).toContain('waitlist');
     for (const changedType of CONSENT_TYPES) {
       const records: ConsentRecord[] = CONSENT_TYPES.map((type, index) => ({
@@ -109,5 +109,59 @@ describe('FIX-ID-003 Consent state machine', () => {
     expect(() =>
       grantConsent('MAYBE' as EffectiveConsentStatus, { key: keyOf('marketing') }),
     ).toThrow(/unknown state/);
+  });
+
+  describe('a consent bound to its wording (FIX-ID-010 D-5, D-6)', () => {
+    const granted = (policyOrTermsVersion: string | null) =>
+      ({ status: 'GRANTED', policyOrTermsVersion }) as const;
+    const voice = keyOf('voice_input');
+
+    test('a grant of a newer wording is a change that appends a record and names both wordings', () => {
+      const result = grantConsent(granted('v1'), { key: voice, policyOrTermsVersion: 'v2' });
+      expect(result.outcome).toBe('changed');
+      if (result.outcome !== 'changed') return;
+      expect(result.state).toEqual({ ...voice, status: 'GRANTED', policyOrTermsVersion: 'v2' });
+      expect(result.audit.before).toMatchObject({
+        status: 'GRANTED',
+        policy_or_terms_version: 'v1',
+      });
+      expect(result.audit.after).toMatchObject({
+        status: 'GRANTED',
+        policy_or_terms_version: 'v2',
+      });
+      // an older grant that names no wording is renewed too
+      expect(grantConsent(granted(null), { key: voice, policyOrTermsVersion: 'v1' }).outcome).toBe(
+        'changed',
+      );
+    });
+
+    test('the same wording is a repeat, and a grant that names none replaces nothing', () => {
+      for (const change of [{ key: voice, policyOrTermsVersion: 'v1' }, { key: voice }]) {
+        const result = grantConsent(granted('v1'), change);
+        expect(result.outcome === 'refused' && result.alreadyInState).toBe(true);
+      }
+    });
+
+    test('a withdrawal names the wording that is withdrawn, never the one that is sent', () => {
+      const result = withdrawConsent(granted('v1'), { key: voice, policyOrTermsVersion: 'v9' });
+      expect(result.outcome === 'changed' && result.state).toEqual({
+        ...voice,
+        status: 'WITHDRAWN',
+        policyOrTermsVersion: 'v1',
+      });
+    });
+
+    test('the other five types behave as before', () => {
+      for (const type of CONSENT_TYPES.filter((candidate) => candidate !== 'voice_input')) {
+        const key = keyOf(type);
+        const again = grantConsent(granted('v1'), { key, policyOrTermsVersion: 'v2' });
+        expect(again.outcome === 'refused' && again.alreadyInState, type).toBe(true);
+        const withdrawn = withdrawConsent(granted('v1'), { key, policyOrTermsVersion: 'v9' });
+        expect(withdrawn.outcome === 'changed' && withdrawn.state.policyOrTermsVersion).toBe('v9');
+        expect(withdrawn.outcome === 'changed' && withdrawn.audit.after).not.toHaveProperty(
+          'policy_or_terms_version',
+        );
+      }
+    });
   });
 });
