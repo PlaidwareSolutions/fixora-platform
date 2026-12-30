@@ -1402,7 +1402,7 @@ describe('a second refund of a payment', () => {
       for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
         if (item.status !== 'OPEN') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(OTHER_STAFF),
             paymentId: of.paymentId,
             reconciliationItemId: item.id,
