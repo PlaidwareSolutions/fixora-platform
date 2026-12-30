@@ -13,6 +13,8 @@ import {
   paymentCopy,
   paymentRefusalOf,
   recoveryRefusalOf,
+  companySetupReadRefusalOf,
+  companySetupRefusalOf,
   setupAddressRefusalOf,
   refusalCopy,
 } from './refusals';
@@ -64,8 +66,6 @@ describe('payment refusals (D-8)', () => {
     'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
     'COMMERCE_PAYMENT_ENTRY_HELD',
     'COMMERCE_PAYEE_NOT_READY',
-    'COMMERCE_PAYEE_ALREADY_ONBOARDED',
-    'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
     'COMMERCE_LIVE_PAYMENT_EXISTS',
     'COMMERCE_REFUND_NOT_FOUND',
     'COMMERCE_DISPUTE_NOT_FOUND',
@@ -396,6 +396,42 @@ describe('a refusal of a new setup address (G-COM-002-11 a)', () => {
   it('the sign-in, the second factor and the rate keep their own words', () => {
     expect(of('AUTH_RECENT_SIGN_IN_REQUIRED', 401).effect).toBe('step_up');
     expect(of('RATE_LIMITED', 429).id).toBe('rate_limited');
+  });
+});
+
+describe('the start of a company’s payment setup (FIX-OPSW-008)', () => {
+  const words = (refusal: PaymentRefusal): string => {
+    const { title, body } = paymentCopy(refusal.id);
+    return `${title} ${body}`;
+  };
+  it.each([
+    ['COMMERCE_PAYEE_ALREADY_ONBOARDED', 409, /has its account already.*No second account/],
+    ['COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE', 503, /did not start.*no second account is made/],
+    ['COMMERCE_PAYEE_ONBOARDING_HELD', 409, /open item.*payments page/],
+  ])('%s: said in words, and the page reads again what can be done now', (code, status, text) => {
+    const refusal = companySetupRefusalOf(api(code, {}, status));
+    expect(refusal.effect).toBe('refetch');
+    expect(words(refusal)).toMatch(text);
+  });
+
+  it.each([
+    ['no connection', { kind: 'network', correlationId: 'corr-1' } as unknown as ApiFailure],
+    ['a server that failed', api('SERVICE_UNAVAILABLE', {}, 503)],
+    ['a row that was not saved', api('COMMERCE_WRITE_REJECTED', {}, 500)],
+  ])('%s: it may have started, and the page is read again', (_, failure) => {
+    const refusal = companySetupRefusalOf(failure);
+    expect(refusal.effect).toBe('refetch');
+    expect(words(refusal)).toMatch(/may have been made.*makes no second account/);
+    expect(words(refusal)).not.toContain('Nothing was changed');
+  });
+
+  it('a member of the company is told so, on the read as on the start', () => {
+    for (const of of [companySetupRefusalOf, companySetupReadRefusalOf]) {
+      expect(words(of(api('AUTH_FORBIDDEN', {}, 403)))).toMatch(/you belong to this company/);
+    }
+    expect(companySetupReadRefusalOf(api('COMMERCE_PAYEE_NOT_FOUND', {}, 404)).id).toBe(
+      'payee_not_found',
+    );
   });
 });
 
