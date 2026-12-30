@@ -97,7 +97,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 - Where nobody can know, or a person must first agree a rule, three things must hold: the money stays blocked; the alert stays in sight and cannot be closed while nothing moves the payment; and the way out is owed before live keys.
 - The lost customer record and the lost contractor account are not named by the requirement and are not money, so the box does not need them. Their commands exist all the same.
 
-**Every kind that exists** (`RECONCILIATION_KINDS`, 27 since 2026-12-30), read from the code. "Close" is `ResolveReconciliationItem`.
+**Every kind that exists** (`RECONCILIATION_KINDS`, 28 since 2026-12-30), read from the code. "Close" is `ResolveReconciliationItem`.
 
 | Kind | What happened | The command that ends it | Proof |
 | --- | --- | --- | --- |
@@ -138,6 +138,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | `PAYEE_NOT_READY` | The provider does not say that a company's account is active, so a payment or a payout was stopped (G-COM-002-7) | None moves money: only the provider's own later answer opens the way. Staff close the item with `ResolveUnmatchedReconciliationItem`; the next stop opens a new one | `payee-status.integration` "the list names the company; staff close it, its own members may not; the next stop opens another" |
 | `UNREADABLE_PROVIDER_EVENT` | A genuine report of the provider that Fixora cannot read (G-COM-006-3) | A person looks it up at the provider and closes with `ResolveUnmatchedReconciliationItem`; nothing is concluded from it | `unreadable-events.integration` "staff close it with a reason; an old event stays known and a new one opens a new item" |
 | `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_UNFINISHED_JOB`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED`, `PAY_WAITS_REFUND_PAID` | A company's pay waits because an owner's rule is missing (G-COM-005-16, G-COM-004-1, G-COM-005-6, OD-W6-06) | None yet: the rule comes first. The item cannot be closed while its cause holds (`PAY_UNDECIDED`) | EC, KH and DF "FIX-COM-005 box 4" (last part of this file) |
+| `PAY_WAITS_REFUND_UNCLEAR` | A refund that may have been paid holds the pay, and its own items are closed | `ReconcilePayment` (`READ`) on that refund, and what follows from it. Without a clear answer the item stays (`PAY_UNDECIDED`) | DF "a refund that may have been paid" |
 | `WORK_ORDER_NOT_CHARGEABLE` | The job ended before the hold was sent | Close: nothing was held | `commands.integration` "FIX-COM-004 review MAJOR-1: a cancelled work order is never charged (G-COM-004-1 a)" |
 
 A refund request is no alert: a person asks for it, and it is audited (PF "a refund request").
@@ -994,14 +995,12 @@ Tier HIGH, test money only. No migration. **Before:** a company's pay could wait
 | --- | --- | --- |
 | No approved payout rule is in force (`RELEASE_RULE_UNCONFIGURED`). It holds every payout alike, not one | The payout with its amount, "Not ready for payout yet"; not why | The reason, on the payout's page after "Check whether this payout can be sent". An item for each payout would only repeat one missing setting |
 | The rule asks for the customer's sign-off, and there is none (`SIGNOFF_MISSING`) | The same; not why | The reason, in the same place. The customer can still sign off, so nothing is stuck for good. The recommended rule asks for none |
-| A refund whose outcome is unclear, with its items closed (`REFUND_RECORDED`) | The same, or "Waiting for Fixora to release it"; not that a refund is the reason | The refund as asked for and not paid, on the payment's page, and the reason on the payout's page. **No open item says that the pay waits for it** |
-| A refund that was tried more than once, with its items closed (`REFUND_RECORDED`) | The same | The same, with each try. **No open item either** |
 
-The last two are left open here on purpose: the question is what became of the refund, not a rule of the owners. Whether such pay should have an item of its own is for the lead.
+**Two more cases have an item since the lead's answer of 2026-12-30 (`PAY_WAITS_REFUND_UNCLEAR`):** a refund whose outcome is unclear, and one that was tried more than once, both with their own items closed. No owner's rule is missing there, but the pay waited and no alert was left. The payout's own rule decides (`refundsThatMayTakeMoney`): while such a refund counts and no open item tells of it, one item stands. Once the refund is shown as not paid the pay goes on, and the item can be closed; once it is recorded as paid, `PAY_WAITS_REFUND_PAID` follows.
 
-**Deployment.** The worker that knows the five kinds must run before anything publishes them.
+**Deployment.** The worker that knows the six kinds must run before anything publishes them.
 
-**For the lead:** the staff words of the five items and of one refusal (`PAY_UNDECIDED`) wait for approval. **Question for an owner, with counsel (G-COM-005-6):** the bank's inquiry ended without a decision and no money was taken. May the company then be paid as after a win? Until that is answered the payout stays refused. **One case left:** two people recorded a charge for unfinished work that others had decided before, only its fee is not known, and all of it was given back. Its item can then be closed, although a refund's part in the company's pay is not decided (OD-W6-06).
+**For the lead:** the staff words of the six items and of one refusal (`PAY_UNDECIDED`) wait for approval. **Question for an owner, with counsel (G-COM-005-6):** the bank's inquiry ended without a decision and no money was taken. May the company then be paid as after a win? Until that is answered the payout stays refused. **One case left:** two people recorded a charge for unfinished work that others had decided before, only its fee is not known, and all of it was given back. Its item can then be closed, although a refund's part in the company's pay is not decided (OD-W6-06).
 
 EC = `ended-charge.integration.test.ts`, DF = `dispute-facts.integration.test.ts`, KH = `kept-holds.integration.test.ts`.
 

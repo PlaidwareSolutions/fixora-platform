@@ -422,6 +422,15 @@ describe('an item', () => {
     );
   });
 
+  it('pay that waits for an unclear refund: says what to press first, and claims no missing rule', () => {
+    const { label, before } = itemKind('PAY_WAITS_REFUND_UNCLEAR');
+    expect(label).toContain('not certain whether a refund was paid');
+    expect(before).toContain('First press “Check with the provider” at that refund');
+    expect(before).toContain('tell the commerce lead');
+    expect(before).toContain('Never pay the company outside Fixora');
+    expect(before).not.toContain('a rule of the owners is missing');
+  });
+
   it('the five kinds of the dispute runbook are treated as about a dispute', () => {
     expect(
       Object.entries(ITEM_KIND)

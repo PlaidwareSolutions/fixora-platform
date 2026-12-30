@@ -16,8 +16,10 @@ import type { ReconciliationKind } from './advance.js';
  *   win lets the payout go, so nothing else would show it once the items of the dispute are closed.
  * - `PAY_WAITS_REFUND_PAID` (OD-W6-06): money was given back before the company was paid, to the card or another way (G-COM-005-40). What that takes from the
  *   company's share is not decided.
+ * - `PAY_WAITS_REFUND_UNCLEAR`: no rule is missing here, but the alert would be gone. A refund that may have been paid
+ *   holds the payout: its outcome is unclear, or it was tried more than once, and its own items are closed.
  *
- * The last three only when the work is on record as completed, or two people charged the work of an unfinished job.
+ * The last four only when the work is on record as completed, or two people charged the work of an unfinished job.
  * Without either the question is another one: whether the company gets anything for a job that ended before its
  * work was completed. That is another item (G-COM-002-27), which asks for a charge that nobody decided, so one
  * payment never has it beside `PAY_WAITS_UNFINISHED_JOB`.
@@ -28,6 +30,7 @@ export const UNDECIDED_PAY_KINDS = Object.freeze([
   'PAY_WAITS_DISPUTE_LOST',
   'PAY_WAITS_DISPUTE_UNSETTLED',
   'PAY_WAITS_REFUND_PAID',
+  'PAY_WAITS_REFUND_UNCLEAR',
 ] as const satisfies readonly ReconciliationKind[]);
 export type UndecidedPayKind = (typeof UNDECIDED_PAY_KINDS)[number];
 

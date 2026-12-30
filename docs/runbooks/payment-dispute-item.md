@@ -170,6 +170,8 @@ The owners have not decided a rule, so no button can pay the company. Nothing we
 | `PAY_WAITS_DISPUTE_UNSETTLED` | Whether the company is paid when the bank's inquiry ended without a decision. It does **not** say that the customer won. Check the disputes at the provider first: the reports may not agree, or the dispute may still be open |
 | `PAY_WAITS_REFUND_PAID` | How much of a refund comes out of the company's pay |
 
+**`PAY_WAITS_REFUND_UNCLEAR` is different: no rule is missing.** A refund may have been paid, and its own items are closed. Press "Check with the provider" at that refund and settle what it shows. If the item still cannot be closed, tell the commerce lead.
+
 Tell the commerce lead that the payment waits for that rule. **Never pay the company outside Fixora:** it could be paid twice. The item cannot be closed (`PAY_UNDECIDED`) while its reason holds, and Fixora does not close it by itself: once the reason is gone, a person closes it. If the reason is gone, for example because a check shows that the dispute was won after all, close it. A charge recorded for a job that ended can be closed once the customer has all of it back. If another reason holds as well, a new item follows by itself.
 
 ## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)

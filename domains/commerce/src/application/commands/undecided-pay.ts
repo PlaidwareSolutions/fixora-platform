@@ -12,6 +12,7 @@ import { disputeReturnOf, isGivenBack } from './given-back.js';
 import { WAITING, heldPayouts } from './held-payouts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { refundsSaidFailed } from './refund-failed.js';
+import { refundsThatMayTakeMoney } from './refund-unpaid.js';
 import { handOver, requireDatabase } from './runtime.js';
 import {
   UNDECIDED_PAY_KINDS,
@@ -90,6 +91,8 @@ async function undecidedPayOf(
     outside.some((o) => o.confirmedAt !== null);
   if (refunds.some(isBack)) {
     causes.push('PAY_WAITS_REFUND_PAID');
+  } else if (await isRefundUnclear(runtime, tx, payment)) {
+    causes.push('PAY_WAITS_REFUND_UNCLEAR');
   }
   return { causes, payout };
 }
@@ -106,6 +109,33 @@ async function isDisputeUnsettled(
   const disputes = await runtime.payments.listDisputes(tx, payment.id);
   const check = await runtime.providerEvents.latestDisputeCheck(tx, payment.id);
   return !disputeStands(payment, disputes, reports, check);
+}
+
+/**
+ * Whether a refund that may have been paid holds the payout (`refundsThatMayTakeMoney`) and no open item tells of
+ * that refund. A request that is still open is under way: its item cannot be closed, or the regular check opens one.
+ */
+async function isRefundUnclear(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
+  const holding = await refundsThatMayTakeMoney(runtime, tx, payment, { butUnplaced: true });
+  if (holding.length === 0) return false;
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  for (const refund of holding) {
+    const request = intents.find((intent) => intent.refundId === refund.id);
+    if (request?.resolution === null) continue;
+    const items =
+      request === undefined
+        ? // a refund that Fixora never asked for: its alerts name the payment only
+          (await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id)).filter(
+            (item) => !isUndecidedPayItem(item),
+          )
+        : await runtime.reconciliation.listItemsOfOperation(tx, request.operationId);
+    if (!items.some((item) => item.status === 'OPEN')) return true;
+  }
+  return false;
 }
 
 async function isWorkCompleted(

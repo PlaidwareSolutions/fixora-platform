@@ -221,6 +221,10 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'The customer got a refund, and Fixora does not know how much the company gets',
     `Money was given back before the company was paid. How much of it comes out of the company’s pay is not decided. ${RULE_MISSING}`,
   ),
+  PAY_WAITS_REFUND_UNCLEAR: kind(
+    'The company’s pay waits because it is not certain whether a refund was paid',
+    'A refund of this payment was sent, and Fixora cannot tell for certain whether the customer got the money: the outcome is unclear, or it was tried more than once. First press “Check with the provider” at that refund on this page. If the page then asks somebody to confirm what the provider shows, do that. If this item still cannot be closed afterwards, tell the commerce lead: it stays while the refund holds the pay. Fixora does not close it by itself: once the reason is gone, a person closes it. Never pay the company outside Fixora because of it: it could be paid twice.',
+  ),
   // G-COM-002-20 part 3; this wording waits for approval
   UNMATCHED_PAYOUT: kind(
     'A payout was reported that matches none of ours',

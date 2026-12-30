@@ -379,6 +379,9 @@ export function createPayoutRepository(): PayoutRepository {
             WHERE o.state = ANY($1::text[]) AND (
               EXISTS (SELECT 1 FROM commerce.refunds f
                        WHERE f.payment_id = o.payment_id AND f.status = 'COMPLETED')
+              OR EXISTS (SELECT 1 FROM commerce.provider_call_intents q
+                          WHERE q.payment_id = o.payment_id AND q.refund_id IS NOT NULL
+                            AND q.resolution IS NOT NULL)
               OR EXISTS (SELECT 1 FROM commerce.refund_outside_records b
                            JOIN commerce.refund_outside_decisions c ON c.record_id = b.id
                           WHERE b.payment_id = o.payment_id AND c.outcome = 'CONFIRMED')

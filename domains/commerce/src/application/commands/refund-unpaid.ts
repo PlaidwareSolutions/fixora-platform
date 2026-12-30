@@ -41,12 +41,14 @@ type Records = Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents' |
  *   paid, for whatever amount.
  *
  * And, unless it was never sent, no report of a paid refund is waiting that Fixora cannot join to any
- * request: it may be this one.
+ * request: it may be this one. That report has an open item of its own, so with `butUnplaced` it does not count: the
+ * question then is which refunds hold the payout for what became of themselves.
  */
 export async function refundsThatMayTakeMoney(
   runtime: Records,
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
+  { butUnplaced = false }: { readonly butUnplaced?: boolean } = {},
 ): Promise<readonly Refund[]> {
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const counted: Refund[] = [];
@@ -57,7 +59,7 @@ export async function refundsThatMayTakeMoney(
       // given back another way: it took money all the same (G-COM-005-40)
       !(refund.outside ?? []).some((o) => o.confirmedAt !== null) &&
       intent !== undefined &&
-      (await provablyUnpaid(runtime, tx, payment.provider, intent));
+      (await provablyUnpaid(runtime, tx, payment.provider, intent, butUnplaced));
     if (!unpaid) counted.push(refund);
   }
   return Object.freeze(counted);
@@ -68,6 +70,7 @@ async function provablyUnpaid(
   tx: Transaction,
   provider: string,
   intent: ProviderCallIntent,
+  butUnplaced: boolean,
 ): Promise<boolean> {
   const { operationId } = intent;
   if (intent.resolution !== 'RECONCILIATION') return false;
@@ -79,7 +82,7 @@ async function provablyUnpaid(
   // a read that showed it as still pending, or in an answer nobody could read: an item told a person,
   // and only a newer read of the same refund says otherwise
   if ((await readRefundRecord(runtime, tx, operationId)).unclear) return false;
-  return !(await runtime.providerEvents.hasUnplacedRefundReport(tx, provider));
+  return butUnplaced || !(await runtime.providerEvents.hasUnplacedRefundReport(tx, provider));
 }
 
 /**

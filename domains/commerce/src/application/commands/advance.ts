@@ -191,6 +191,7 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'PAY_WAITS_DISPUTE_LOST',
   'PAY_WAITS_DISPUTE_UNSETTLED',
   'PAY_WAITS_REFUND_PAID',
+  'PAY_WAITS_REFUND_UNCLEAR',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
