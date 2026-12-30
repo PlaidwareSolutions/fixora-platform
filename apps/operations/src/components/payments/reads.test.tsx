@@ -253,7 +253,7 @@ describe('reading a charge and a hold at the provider', () => {
     describe('one request made several holds (ADR-0023 RH-16)', () => {
       const request = { ...newer, resolution: 'RECONCILIATION', provider_read: read } as const;
       const of = (
-        shown: 'GONE' | 'CHARGED',
+        shown: 'GONE' | 'CHARGED' | 'HELD',
         left: number,
         overrides: Partial<StaffPaymentResponse> = {},
       ) =>
