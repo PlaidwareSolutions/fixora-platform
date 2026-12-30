@@ -1,4 +1,4 @@
--- 0188_platform-payment-payout-list-read.sql (G-COM-005-19; a provisional number until landing)
+-- 0189_platform-payment-payout-list-read.sql (G-COM-005-19)
 -- owner: platform
 --
 -- A staff member asks the provider about a payout request that was sent more often than payouts are named
