@@ -130,7 +130,7 @@ describe('the buttons on the page', () => {
     );
   });
 
-  it('another amount than asked: not for whoever asked the provider, and a colleague confirms that amount', () => {
+  it('D-9: another amount than asked: everybody sees the button, and who cannot confirm that amount is said', () => {
     const other = (reader: string) =>
       page(
         closed('DECLINED', {
@@ -144,12 +144,12 @@ describe('the buttons on the page', () => {
       );
     const check = `refund-check-${REFUND_ID}`;
     const mine = other(PERSON_ID);
-    expect(actions(mine)).toEqual([check]);
-    expect(mine).toMatch(/refund-second-person-[^>]+>[^<]*with \$30\.00 and not the \$50\.00/);
-    const theirs = other(READ_ID);
-    expect(actions(theirs)).toEqual([`refund-confirm-${REFUND_ID}`, check]);
-    expect(theirs).toContain('Confirm that the refund was paid: $30.00');
-    expect(theirs).not.toContain('refund-second-person');
+    expect(actions(mine)).toEqual([`refund-confirm-${REFUND_ID}`, check]);
+    expect(mine).toContain('Confirm that the refund was paid: $30.00');
+    expect(mine).toContain('Whoever asked the provider cannot confirm it');
+    expect(mine).toBe(other(READ_ID));
+    // paid as asked: one person is enough, and nothing else is said
+    expect(page(closed('DECLINED', PAID))).not.toContain('needs-another-person');
   });
 
   it('once asked again, the older read is named as older and is not confirmed', () => {
@@ -213,7 +213,7 @@ describe('the buttons on the page', () => {
     expect(actions(covered({}))).toContain(`refund-send-again-${REFUND_ID}`);
   });
 
-  it('a refund recorded as paid that may have failed: checked first, and a colleague confirms (G-COM-005-37)', () => {
+  it('a refund recorded as paid that may have failed: checked first, and the step to confirm is shown to everybody (G-COM-005-37, D-9)', () => {
     const at = '2026-12-21T10:00:00.000Z';
     const said = (overrides: Partial<PaymentIntent> = {}, asked?: string) =>
       page(
@@ -244,10 +244,10 @@ describe('the buttons on the page', () => {
       refund_failed: { read_by_user_id: reader },
     });
     const mine = said(failed(PERSON_ID));
-    expect(actions(mine)).not.toContain(`refund-failed-${REFUND_ID}`);
-    expect(mine).toMatch(/refund-second-person-[^>]+>[^<]*Another staff member must/);
+    expect(mine).toContain('Whoever asked the provider cannot confirm it');
     const theirs = said(failed(READ_ID));
     expect(actions(theirs)).toContain(`refund-failed-${REFUND_ID}`);
+    expect(mine).toBe(theirs);
     expect(theirs).toContain('Confirm that the refund failed: $50.00');
     expect(theirs).toContain('this refund failed after it was recorded as paid');
     // a newer answer was asked for
@@ -308,10 +308,12 @@ describe('the buttons on the page', () => {
     expect(actions(owed())).toEqual([`refund-check-${REFUND_ID}`, FORM]);
     expect(owed()).toContain('At most $50.00');
     const mine = owed(PERSON_ID);
-    expect(actions(mine)).toEqual([`refund-check-${REFUND_ID}`, WITHDRAW, FORM]);
-    expect(mine).toContain('another staff member must confirm it');
     const theirs = owed(READ_ID);
-    expect(actions(theirs)).toEqual([`refund-check-${REFUND_ID}`, CONFIRM, WITHDRAW, FORM]);
+    // everybody sees the same: the page compares nobody with whoever wrote it down (D-9)
+    for (const one of [mine, theirs]) {
+      expect(actions(one)).toEqual([`refund-check-${REFUND_ID}`, CONFIRM, WITHDRAW, FORM]);
+      expect(one).toContain('Whoever wrote this record down cannot confirm it');
+    }
     expect(theirs).toContain('BOOK-17');
     expect(theirs).toContain('Confirm that the customer got $20.00 another way');
     // only for whoever may refund, and never beside a refund that is still unanswered
@@ -320,12 +322,6 @@ describe('the buttons on the page', () => {
     const held = actions(owed(READ_ID, BOTH, true));
     expect(held).toContain(WITHDRAW);
     for (const id of [CONFIRM, FORM]) expect(held).not.toContain(id);
-    // whoever confirmed that it paid nothing may confirm the record, and may not write one down
-    const judged = page({
-      ...closed('UNKNOWN', { not_taken_by_user_id: PERSON_ID }),
-      refunds: [refund({ not_paid: 'OWED' })],
-    });
-    expect(judged).not.toContain('refund-given-back');
   });
 
   it('while a record waits, both refund forms name it instead, also once its refund is not owed', () => {
@@ -378,8 +374,9 @@ describe('the buttons on the page', () => {
     expect(about(null)).not.toContain(said);
   });
 
-  it('whoever confirmed that a refund paid nothing reads that a colleague must ask for the next one', () => {
-    const NOTE = 'data-testid="refund-judged-by-you"';
+  it('D-9: once somebody confirmed that a refund paid nothing, everybody reads who cannot send the next one', () => {
+    const NOTE =
+      'Whoever confirmed that an earlier refund of this payment paid nothing cannot send';
     const ended = (by: string | null, refunds = [refund({ not_paid: 'OWED' })]) =>
       page({
         ...closed('UNKNOWN', {
@@ -397,10 +394,10 @@ describe('the buttons on the page', () => {
       'payment-refund',
     ];
     expect(ended(PERSON_ID)).toContain(NOTE);
-    expect(actions(ended(PERSON_ID))).toEqual([`refund-check-${REFUND_ID}`]);
-    expect(ended(OTHER_REFUND)).not.toContain(NOTE);
-    expect(actions(ended(OTHER_REFUND)).sort()).toEqual(again.sort());
-    // it was given back since: this person may ask for another one
+    expect(actions(ended(PERSON_ID)).sort()).toEqual(again.sort());
+    expect(ended(PERSON_ID)).toBe(ended(OTHER_REFUND));
+    expect(ended(null)).not.toContain(NOTE);
+    // it was given back since: everybody may ask for another one
     const paid = refund({
       id: OTHER_REFUND,
       status: 'COMPLETED',

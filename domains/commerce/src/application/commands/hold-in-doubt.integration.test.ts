@@ -620,16 +620,22 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
         'PROVIDER_NOT_APPLIED:OPEN',
       ]);
       const { version } = await paymentOf(of.id);
-      const again = followUpOf(
-        await inTx((tx) =>
+      const retry = (staff: string) => () =>
+        inTx((tx) =>
           app.commands.retryDeclinedCapture(tx, {
-            actor: person(THIRD_STAFF),
+            actor: person(staff),
             paymentId: of.id,
             expectedVersion: version,
             reason: 'the card was not charged',
           }),
-        ),
-      );
+        );
+      // whoever confirmed that nothing was charged does not also charge again, and nothing is sent
+      expect((await appRejection(retry(OTHER_STAFF)())).details).toEqual({
+        precondition: 'SECOND_PERSON_NEEDED',
+      });
+      expect((await paymentOf(of.id)).version).toBe(version);
+      expect(sends()).toBe(sent);
+      const again = followUpOf(await retry(THIRD_STAFF)());
       fake.scripts.capture.script(answer('SUCCEEDED', of.hold, of.job.price));
       await app.providerCalls.advance(again);
       expect((await paymentOf(of.id)).state).toBe('CAPTURED');

@@ -705,6 +705,27 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     await sendAgain(of);
   });
 
+  test.each(['withdrawn', 'replaced'] as const)(
+    'the clock runs behind and the earlier record is %s: the new one is the newest, and it waits',
+    async (before) => {
+      const of = await declined();
+      await propose(of, 2_000);
+      const [first] = await recordsOf(of);
+      if (before === 'withdrawn') await withdraw(of);
+      world.now = new Date(world.now.getTime() - 10 * 60_000);
+      await propose(of, 1_000);
+      const records = await recordsOf(of);
+      expect(records.map((r) => [r.id === first?.id, r.standing])).toEqual([
+        [true, before === 'withdrawn' ? 'WITHDRAWN' : 'REPLACED'],
+        [false, 'WAITING'],
+      ]);
+      expect(await refusal(of.paymentId, THIRD_STAFF, 5_000)).toEqual(WAITS);
+      expect(await refused(sendAgain(of))).toEqual(WAITS);
+      await confirmOutside(of);
+      expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(4_000) });
+    },
+  );
+
   test('the provider paid after all while a record waits: it stays shown, holds every refund, and only withdrawing settles it', async () => {
     const of = await declined();
     await propose(of);
@@ -923,6 +944,56 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect((await appRejection(confirmOutside(of))).details).toEqual(REPORTED);
     expect(await refundOf(of)).not.toHaveProperty('given_back_outside');
   });
+
+  test.each([
+    ['something of the charge is left', 6_000, { amount_minor: 6_000 }],
+    ['nothing is left', 7_000, null],
+  ] as const)(
+    'beside an amount left aside for a dispute, %s: money given back another way counts there as well',
+    async (_name, disputed, aside) => {
+      const paidPart = await paid(2_000);
+      const { paymentId } = paidPart;
+      const of = await declined(5_000, paymentId, [
+        shown(paidPart.reference, 'SUCCEEDED', usd(2_000n)),
+      ]);
+      await propose(of, 4_000);
+      await confirmOutside(of);
+      await report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID().slice(0, 12)}`,
+        amount: usd(BigInt(disputed)),
+        occurredAt: AT,
+        dispute: { stage: 'CLOSED_LOST', disputedReference: await chargeOf(paymentId) },
+      });
+      const checker = randomUUID();
+      await closeItems(paymentId, checker, ['PROVIDER_FACT_REFUSED']);
+      // the provider's whole list does not show that dispute
+      fake.scripts.listDisputes.script(succeed({ complete: true, disputes: [] }));
+      const { version } = await paymentOf(paymentId);
+      const { checkFollowUp } = await inTx((tx) =>
+        app.commands.checkPaymentDisputes(tx, {
+          actor: person(checker),
+          paymentId,
+          expectedVersion: version,
+          reason: 'the report was refused',
+        }),
+      );
+      expect(await app.disputeChecks.run(checkFollowUp)).toBe('MISSING_DISPUTE');
+      // the charge is $125.50; $20 and $40 are back already
+      expect(await paymentOf(paymentId)).toMatchObject({ dispute_left_aside: aside });
+      if (aside === null) {
+        expect(await refused(propose(of, 1))).toEqual({ precondition: 'DISPUTE_REPORTED' });
+        return;
+      }
+      expect((await appRejection(propose(of, 551))).details).toMatchObject({
+        rule: 'REFUND_EXCEEDS_REFUNDABLE',
+      });
+      await propose(of, 550);
+      await confirmOutside(of);
+      expect(await paymentOf(paymentId)).toMatchObject({ dispute_left_aside: null });
+    },
+  );
 
   test.each([
     ['tomorrow', { givenBackOn: '2999-01-01' }, 'given_back_on'],

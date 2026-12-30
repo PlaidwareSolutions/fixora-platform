@@ -37,6 +37,7 @@ import {
 import { precondition } from '../../domain/state-machines/common.js';
 import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
+import { paymentFactsNow } from '../queries/one-moment.js';
 import {
   applyFact,
   applyResult,
@@ -1338,7 +1339,7 @@ export async function reconcilePaymentCommand(
         reason,
         extra: { operation_id: operationId },
       });
-      const facts = await readPaymentFacts(runtime, tx, paymentId);
+      const facts = await paymentFactsNow(runtime, tx, paymentId);
       return Object.freeze({
         outcome: 'unchanged' as const,
         aggregateId: paymentId,

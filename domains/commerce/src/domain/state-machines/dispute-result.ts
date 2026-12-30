@@ -1,4 +1,4 @@
-import { type Money, isZero, sum, zero } from '@fixora/money';
+import { type Money, compare, isZero, sum, zero } from '@fixora/money';
 
 import type { Dispute, DisputeCheck, DisputeReport, Payment } from '../aggregates/model.js';
 import type { DisputeCheckFinding } from '../value-objects/vocabulary.js';
@@ -58,7 +58,7 @@ export const receivedBefore = (
  * seen, so the check no longer stands.
  */
 export function checkStands(
-  check: Omit<DisputeCheck, 'returned'>,
+  check: Pick<DisputeCheck, 'finding' | 'startedAt' | 'knownReports'>,
   reports: readonly DisputeReport[],
 ): boolean {
   if (check.finding !== 'ALL_WON') return false;
@@ -136,11 +136,28 @@ function returnedByCheck(
   reports: readonly DisputeReport[],
 ): Money | null {
   if (checkStands(check, reports)) return zero(payment.currency);
-  const allSeen =
-    reports.length === check.knownReports &&
-    reports.every((r) => receivedBefore(r, check.startedAt));
-  return allSeen ? check.returned : null;
+  return hasSeenAll(check, reports) ? check.returned : null;
 }
+
+/** Whether no report came, or was saved, after the check. */
+const hasSeenAll = (
+  check: Pick<DisputeCheck, 'startedAt' | 'knownReports'>,
+  reports: readonly DisputeReport[],
+): boolean =>
+  reports.length === check.knownReports && reports.every((r) => receivedBefore(r, check.startedAt));
+
+/**
+ * G-COM-005-34 (b): the most that the disputes of a charge can have given back, when a check settles nothing because
+ * the provider's list lacks one that Fixora knows (`mostOfList`). A bound only, never what the homeowner has
+ * back. `null` while a person has an item about a dispute, or when a report came after the check.
+ */
+export const mostReturned = (
+  check: DisputeCheck | null,
+  reports: readonly DisputeReport[],
+): Money | null =>
+  check !== null && hasSeenAll(check, reports) && !reports.some((r) => r.itemOpen)
+    ? check.most
+    : null;
 
 /** The provider's words for: the bank took the money of the charge. */
 const TAKEN: readonly DisputeReport['stage'][] = ['CLOSED_LOST', 'FUNDS_WITHDRAWN'];
@@ -233,4 +250,30 @@ export function returnedByList(
   return lost.every((amount) => amount.currency === payment.currency)
     ? sum(payment.currency, lost)
     : null;
+}
+
+/**
+ * The most that the disputes of a charge can have given back in all, by a list read to its end that lacks one
+ * Fixora knows (G-COM-005-34 (b)): the highest amount that the reports name for each dispute, together. `null` for
+ * every other finding, when a report names no dispute, no amount or another currency, and when the list shows a
+ * dispute with more than was reported.
+ */
+export function mostOfList(
+  payment: Pick<Payment, 'currency'>,
+  reports: readonly Pick<DisputeReport, 'providerReference' | 'amount'>[],
+  listed: readonly ListedDispute[] | null,
+  finding: DisputeCheckFinding,
+): Money | null {
+  if (finding !== 'MISSING_DISPUTE' || listed === null || reports.length === 0) return null;
+  const most = new Map<string, Money>();
+  for (const { providerReference, amount } of reports) {
+    if (providerReference === null || amount?.currency !== payment.currency) return null;
+    const before = most.get(providerReference);
+    if (before === undefined || compare(amount, before) > 0) most.set(providerReference, amount);
+  }
+  const isReported = ({ providerReference, amount }: ListedDispute): boolean => {
+    const reported = most.get(providerReference);
+    return reported?.currency === amount.currency && compare(amount, reported) <= 0;
+  };
+  return listed.every(isReported) ? sum(payment.currency, [...most.values()]) : null;
 }
