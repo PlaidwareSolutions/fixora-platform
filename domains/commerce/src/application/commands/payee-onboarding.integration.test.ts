@@ -19,6 +19,7 @@ import {
   createScriptedPaymentProvider,
   fail,
   lapseTestPaymentCall,
+  saveUncomparedReference,
   scriptedFailure,
   succeed,
   setTestPaymentCall,
@@ -855,5 +856,116 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     ).rejects.toBeInstanceOf(TypeError);
     await nothing(id);
     expect(fake.scripts.onboardPayee.callCount).toBe(0);
+  });
+
+  describe('how far the setup is, for the staff page (FIX-OPSW-008)', () => {
+    const read = (id: unknown, options: { as?: string; on?: CommerceApplication } = {}) =>
+      inContext(() =>
+        (options.on ?? app).payeeOnboarding.read({
+          actor: person(options.as ?? staff),
+          payeeOrganizationId: id,
+        }),
+      );
+    const stateOf = async (id: string, on?: CommerceApplication) => {
+      const answer = await read(id, on === undefined ? {} : { on });
+      // the company and the state, never the account
+      expect(Object.keys(answer).sort()).toEqual([
+        'addresses_available',
+        'payee_organization_id',
+        'state',
+      ]);
+      expect(answer.payee_organization_id).toBe(id);
+      return answer.state;
+    };
+
+    test('from no request to the account: an open request is repeated, and one account is made', async () => {
+      const id = company();
+      expect(await stateOf(id)).toBe('NOT_STARTED');
+      // the read writes nothing and asks nobody
+      expect(await asks(id)).toEqual([]);
+      expect(await audit(id)).toEqual([]);
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+      await appRejection(start(id));
+      expect(await stateOf(id)).toBe('STARTED');
+      fake.scripts.onboardPayee.script(account('acct_state'));
+      await start(id);
+      expect(await stateOf(id)).toBe('HAS_ACCOUNT');
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
+      expect(new Set(fake.sentOperationIds('onboardPayee')).size).toBe(1);
+      expect(await references(id)).toHaveLength(1);
+      // no provider was asked for it
+      expect(fake.scripts.getPayeeStatus.callCount).toBe(0);
+    });
+
+    test('a request the provider refused for good is over: it can be started anew', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_REJECTED, 'onboardPayee'));
+      await appRejection(start(id));
+      expect(await stateOf(id)).toBe('NOT_STARTED');
+    });
+
+    test('an unclear request needs a person first, as the start says', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+      await appRejection(start(id));
+      expect(await stateOf(id)).toBe('NEEDS_PERSON');
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+    });
+
+    test('a second account that is saved and nobody was told of yet needs a person too (G-COM-002-28)', async () => {
+      const id = company();
+      const other = `acct_${randomUUID()}`;
+      const operation = async () => String((await asks(id))[0]?.operation_id);
+      duringCall = async () => {
+        const operationId = await operation();
+        await inTx((tx) => setTestPaymentCall(tx, operationId, { ANSWERED_BY_A_READ: other }));
+        await start(id);
+      };
+      fake.scripts.onboardPayee.script(account('acct_told_late'));
+      await appRejection(start(id));
+      expect(await stateOf(id)).toBe('NEEDS_PERSON');
+      // the item is closed: the account that is recorded is the one that counts
+      await rows(
+        `UPDATE commerce.reconciliation_items 
+              SET status = 'RESOLVED', resolved_at = detected_at, resolved_by_user_id = $2
+            WHERE id IN
+           (SELECT reconciliation_item_id FROM commerce.reconciliation_item_operations WHERE operation_id = $1)`,
+        [await operation(), randomUUID()],
+      );
+      expect(await stateOf(id)).toBe('HAS_ACCOUNT');
+      const operationId = await operation();
+      await inTx((tx) => saveUncomparedReference(tx, operationId, 'acct_a_third'));
+      expect(await stateOf(id)).toBe('NEEDS_PERSON');
+    });
+
+    test('where no account can be made: NOT_AVAILABLE, unless the company has its account', async () => {
+      const [without, withAccount] = [company(), company()];
+      fake.scripts.onboardPayee.script(account('acct_before'));
+      await start(withAccount);
+      fake = createScriptedPaymentProvider({ onboardsPayees: false });
+      const withheld = compose();
+      expect(await stateOf(without, withheld)).toBe('NOT_AVAILABLE');
+      expect(await stateOf(withAccount, withheld)).toBe('HAS_ACCOUNT');
+      // and no new address either, so the page does not offer what can only be refused
+      expect((await read(withAccount, { on: withheld })).addresses_available).toBe(false);
+      expect((await read(withAccount)).addresses_available).toBe(true);
+      expect(await stateOf(without, compose({ noProvider: true }))).toBe('NOT_AVAILABLE');
+    });
+
+    test('refused as the start is: an unknown company, a member of it, and a company that cannot be looked up', async () => {
+      const id = company();
+      const member = randomUUID();
+      world.memberships.set(member, [id]);
+      expect((await appRejection(read(id, { as: member }))).code).toBe(
+        'COMMERCE_ACTOR_NOT_PERMITTED',
+      );
+      expect((await appRejection(read(randomUUID()))).code).toBe('COMMERCE_PAYEE_NOT_FOUND');
+      expect(await appRejection(read('not-a-uuid'))).toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: ['organization_id'] },
+      });
+      supplyDown = true;
+      expect((await appRejection(read(id))).code).toBe('COMMERCE_PORT_UNAVAILABLE');
+    });
   });
 });

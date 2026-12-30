@@ -9,7 +9,7 @@ import {
   useCompany,
   useCompanyTechnicians,
 } from '../../lib/credentials/use-credential-data';
-import { NewSetupAddress } from '../payments/new-setup-address';
+import { CompanyPaymentSetup } from '../payments/company-payment-setup';
 import { shortRef } from '../review/labels';
 import { BlockList, OverrideHistory, PlaceBlock } from './block-panel';
 import { CaseLinkSection } from './case-link-section';
@@ -21,8 +21,8 @@ import { type RecordBody, RecordScreen } from './record-screen';
 import { Cell, Fact, Loading, Records, RowHead, When } from '../blocks';
 
 /**
- * One company (FIX-OPSW-007 Part 2, P2-5): the company, its administrator's invitation, a new
- * setup address for its account at the payment provider (G-COM-002-11 a), its
+ * One company (FIX-OPSW-007 Part 2, P2-5): the company, its administrator's invitation, its
+ * setup at the payment provider (FIX-OPSW-008; G-COM-002-11 a), its
  * technicians in every status, its own credentials, its blocks with their history, and its case.
  */
 
@@ -114,7 +114,7 @@ export function CompanyBody({ data, context, userId, onBlock, notice }: RecordBo
           <InvitationPanel context={context} contractorId={contractorId} />
         </div>
         <div className="bench-main">
-          <NewSetupAddress companyId={contractorId} />
+          <CompanyPaymentSetup companyId={contractorId} page={data} />
           <Technicians company={data} />
           <section
             className="card deeds"
