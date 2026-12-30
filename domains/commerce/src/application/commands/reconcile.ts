@@ -146,6 +146,7 @@ import {
   unsettledHoldsOf,
 } from './several-holds.js';
 import { isSignOfHeldPayout, tellOfHeldPayouts } from './held-payouts.js';
+import { isSignOfUndecidedPay } from './undecided-pay.js';
 import { type JobEnd, chargeTookNothing, jobEndOf, readReleaseStanding } from './hold-release.js';
 import { type CustomerReferenceRuntime, endSpareCustomerAsk, mayEndUntaken } from './held-asks.js';
 import {
@@ -2211,7 +2212,7 @@ export async function reconcilePaymentCommand(
  * for a customer record ends with its item, but not while it may still be answered (`ANSWER_EXPECTED`). An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
  * finding 2): the release call may still be on its way. So is an item about the last release of a
- * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one that shows another captured
+ * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one of pay that waits for an owner's rule (`PAY_UNDECIDED`), one that shows another captured
  * amount while no payout is set up (`AMOUNT_DIFFERS`; `CheckCaptureAgain` settles it), and the last
  * item that tells of a refund or charge the provider shows as made and nobody recorded
  * (`CONFIRMATION_WAITING`, G-COM-005-13), or of a refund it shows as still pending, or shows a hold or a charge whose payment did not move, or a
@@ -2469,6 +2470,8 @@ export async function closeItemOfPayment(
   if (await isUndecidedCharge(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
   // G-COM-005-34: a dispute check holds this payout back, and this item is all that shows it
   if (await isSignOfHeldPayout(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
+  // FIX-COM-005 box 4: the company's pay still waits for an owner's rule, and this item is all that says so
+  if (await isSignOfUndecidedPay(runtime, tx, payment, item)) throw notApplicable('PAY_UNDECIDED');
   let ended: PaymentResult | undefined;
   if (
     request !== undefined &&

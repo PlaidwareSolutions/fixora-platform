@@ -17,6 +17,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
+import type { ReconciliationKind } from './advance.js';
 import { isRefundListAgreedSince } from './refund-checks.js';
 import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { type CommerceRuntime, requireExpectedVersion } from './runtime.js';
@@ -44,6 +45,37 @@ export type AlertMeaning =
   | 'CHARGE_SAID_OTHERWISE'
   /** Money moved at the provider that no payment has. */
   | 'MONEY_OF_NO_PAYMENT';
+
+/**
+ * The kinds that one person closes, whatever they are about: nobody says that money is in the wrong place. The six
+ * `PAY_WAITS_*` are among them. They say that the company's pay waits, five for a rule of the owners and one for a
+ * refund that is not certain. Nobody can click such an item away: it cannot be closed while its reason holds
+ * (`PAY_UNDECIDED`), and the regular check opens it again when the reason comes back. Every kind is either here or
+ * needs two people for something that it can be about; a new one that is neither fails `alert-settlement.test.ts`.
+ */
+export const ONE_PERSON_KINDS: ReadonlySet<string> = new Set([
+  'PROVIDER_NOT_APPLIED',
+  'PROVIDER_CALL_NOT_SENT',
+  'CONFIRMATION_REQUIRED',
+  'SWEEP_ADVANCE_FAILED',
+  'WORK_ORDER_NOT_CHARGEABLE',
+  'HOLD_NOT_RELEASED',
+  'CHARGED_JOB_ENDED',
+  'PAYOUT_NOT_CREATED',
+  'DISPUTE_OPENED',
+  'DISPUTE_CLOSED',
+  'DISPUTE_NOT_RECORDED',
+  'UNMATCHED_AUTHORIZATION',
+  'UNMATCHED_DISPUTE',
+  'PAYEE_NOT_READY',
+  'UNREADABLE_PROVIDER_EVENT',
+  'PAY_WAITS_CHARGE_DIFFERS',
+  'PAY_WAITS_UNFINISHED_JOB',
+  'PAY_WAITS_DISPUTE_LOST',
+  'PAY_WAITS_DISPUTE_UNSETTLED',
+  'PAY_WAITS_REFUND_PAID',
+  'PAY_WAITS_REFUND_UNCLEAR',
+] as const satisfies readonly ReconciliationKind[]);
 
 const PAYOUT_KINDS: ReadonlySet<string> = new Set([
   'PROVIDER_ANSWER_CONFLICT',
@@ -99,6 +131,7 @@ export function meaningOfItem(
   { payment, request, release, payout }: ItemRequest,
 ): AlertMeaning | null {
   const { kind } = item;
+  if (ONE_PERSON_KINDS.has(kind)) return null;
   if (payout !== undefined || item.payoutId !== null) {
     if (kind === 'PROVIDER_DECLINED') {
       return payout?.state === 'PAID' ? 'PAYOUT_SAID_OTHERWISE' : null;

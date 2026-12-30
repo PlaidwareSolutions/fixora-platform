@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { type ItemRequest, meaningOfItem, meaningOfUnmatched } from './alert-settlement.js';
+import { RECONCILIATION_KINDS } from './advance.js';
+import {
+  type ItemRequest,
+  ONE_PERSON_KINDS,
+  meaningOfItem,
+  meaningOfUnmatched,
+} from './alert-settlement.js';
+import { UNDECIDED_PAY_KINDS } from './undecided-pay-item.js';
 
 /**
  * Which alerts one person cannot close (FIX-COM-005 box 4): the table of
@@ -72,6 +79,32 @@ describe('the alerts that need two people', () => {
   ] as const)('%s about %j is one person’s', (kind, about) => {
     expect(meaning(kind, about)).toBeNull();
   });
+
+  /** Everything an item can be about, in every state that matters. */
+  const ABOUT: readonly About[] = [
+    ...['authorize', 'replaceAuthorization', 'releaseAuthorization', 'refund', 'capture'].map(
+      (operation) => ({ operation }),
+    ),
+    ...['HOLD', 'RELEASED', 'PAID', 'FAILED'].map((payout) => ({ payout })),
+    {},
+  ];
+  const canNeedTwo = (kind: string): boolean =>
+    meaningOfUnmatched(kind) !== null || ABOUT.some((about) => meaning(kind, about) !== null);
+
+  it('every kind of item was decided on: none is one person’s only because nobody thought of it', () => {
+    const undecided = RECONCILIATION_KINDS.filter(
+      (kind) => ONE_PERSON_KINDS.has(kind) === canNeedTwo(kind),
+    );
+    expect(undecided).toEqual([]);
+  });
+
+  it.each(UNDECIDED_PAY_KINDS)(
+    '%s is one person’s, also about a payout: it waits for its reason',
+    (kind) => {
+      expect(ONE_PERSON_KINDS.has(kind)).toBe(true);
+      expect(canNeedTwo(kind)).toBe(false);
+    },
+  );
 
   it('of the reports that no payment has, money that moved; a hold and a dispute keep their own rules', () => {
     expect(
