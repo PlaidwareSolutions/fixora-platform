@@ -20,6 +20,7 @@ import {
   COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE,
 } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
+import { precondition } from '../../domain/state-machines/common.js';
 import type { PayeeCompanyPort } from '../ports/ports.js';
 import { type HeldKind, conflictWasClosed, heldItemOf, openHeldItem } from './held-asks.js';
 import { reasonText } from './reason-text.js';
@@ -151,6 +152,49 @@ export async function requireOutsider(
 }
 
 /**
+ * OD-COM-002-06, the other order: whoever released or repeated a payout of this company asks for no address of its
+ * account. Another staff member does. The lock is the one of a release (`requireNotSetUpBy`).
+ */
+export async function requireNoPayoutSentBy(
+  runtime: PayeeOnboardingRuntime,
+  tx: Transaction,
+  { userId }: UserActor,
+  {
+    payeeOrganizationId,
+    provider,
+  }: Pick<PayeeOnboardingIntent, 'payeeOrganizationId' | 'provider'>,
+): Promise<void> {
+  await runtime.payeeReferences.lockPayeePeople(tx, { payeeOrganizationId, provider });
+  if (
+    await runtime.payeeReferences.hasSentPayoutTo(tx, { payeeOrganizationId, provider, userId })
+  ) {
+    throw precondition('PAYOUT_SENT_BY_YOU');
+  }
+}
+
+/**
+ * OD-COM-002-06: written before the provider is asked, because this person may read the setup address from the
+ * answer. They never release a payout of this company from then on, and one who did already is refused.
+ */
+export async function recordSetupPerson(
+  runtime: PayeeOnboardingRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  {
+    payeeOrganizationId,
+    provider,
+  }: Pick<PayeeOnboardingIntent, 'payeeOrganizationId' | 'provider'>,
+): Promise<void> {
+  await requireNoPayoutSentBy(runtime, tx, actor, { payeeOrganizationId, provider });
+  await runtime.payeeReferences.recordPayeeSetupPerson(tx, {
+    payeeOrganizationId,
+    provider,
+    userId: actor.userId,
+    at: runtime.clock(),
+  });
+}
+
+/**
  * The open ask of the company at this provider, recorded now if none is open, committed before any
  * call (ADR-0019 PC-4). A company whose reference is recorded is refused before anything is written.
  */
@@ -174,6 +218,7 @@ async function openAsk(
     // a person already has this ask (P15-D2): nothing is sent; only the call's own late answer is
     // recorded meanwhile
     if ((await heldItemOf(runtime, tx, open.operationId)) !== undefined) throw held();
+    await recordSetupPerson(runtime, tx, actor, open);
     return open;
   }
   const recorded = await runtime.payeeReferences.loadPayeeReference(
@@ -191,6 +236,7 @@ async function openAsk(
   if (last !== undefined && (await heldItemOf(runtime, tx, last.operationId)) !== undefined) {
     throw held();
   }
+  await recordSetupPerson(runtime, tx, actor, { payeeOrganizationId, provider });
   const intent = await runtime.onboardingIntents.recordOnboardingIntent(tx, {
     operationId: runtime.newId(),
     payeeOrganizationId,

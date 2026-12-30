@@ -127,6 +127,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'openIncident',
   // FIX-OPSW-008: the payment screens (Commerce staff routes; the server decides every command)
   'listReconciliationItems',
+  'listUnreadableProviderEvents',
   'getPaymentAsStaff',
   'getPayoutAsStaff',
   'capturePaymentV2',

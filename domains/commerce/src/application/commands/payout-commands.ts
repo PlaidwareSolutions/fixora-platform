@@ -37,6 +37,7 @@ import { moveTarget, precondition } from '../../domain/state-machines/common.js'
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { CommercePolicyDecision, CommercePolicyPort, PayoutRiskPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
+import { isPayeeActive } from './payee-status.js';
 import { answerDisagrees } from './payout-advance.js';
 import { outcomeStep, requestOutcome } from './payout-outcome.js';
 import { mayRepeat } from './payout-repeat.js';
@@ -157,6 +158,8 @@ export interface StaffPayoutDto extends PayoutDto {
    * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
    */
   readonly unmatched_dispute_open: boolean;
+  /** OD-COM-002-06: who had a hand in setting up the company's account. None of them sends this payout. */
+  readonly set_up_by_user_ids: readonly string[];
 }
 
 /** Ids, amounts, states and Fixora times: never a provider or payee reference. */
@@ -261,6 +264,7 @@ export async function getPayoutAsStaff(
       release_requests: Object.freeze(requests),
       ...(await waysOut(runtime, tx, payout, intents.at(-1))),
       unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
+      set_up_by_user_ids: await runtime.payeeReferences.listPayeeSetupPeople(tx, payout),
     });
   });
 }
@@ -413,11 +417,7 @@ export async function eligibilityFactsOf(
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
   const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
   const claimOpen = await claimOpenOf(runtime, tx, payment.workOrderId);
-  const reference = await runtime.payeeReferences.loadPayeeReference(
-    tx,
-    payout.payeeOrganizationId,
-    payout.provider,
-  );
+  const payeeActive = await isPayeeActive(runtime, tx, payout);
   return Object.freeze({
     paymentRecords: Object.freeze({
       payment,
@@ -431,8 +431,8 @@ export async function eligibilityFactsOf(
     customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },
     claimOpen,
     riskHold,
-    // P3-D4: the payee is active exactly when its provider reference is recorded
-    payeeActive: reference !== undefined,
+    // G-COM-002-7: only a recent answer of the provider itself says that the company can be paid
+    payeeActive,
   });
 }
 
@@ -701,6 +701,40 @@ const START_AGAIN: ReleaseAsk = Object.freeze({
   action: 'payout.release.start-again',
 });
 
+/**
+ * OD-COM-002-06 (test money; the safe answer): whoever had a hand in setting up the company's account may have
+ * entered its bank account, so another person sends the money. The schema refuses it too. The lock is the one of
+ * `recordSetupPerson`, so a setup by the same person is seen here or refused there.
+ */
+export async function requireNotSetUpBy(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  { payeeOrganizationId, provider }: Payout,
+  { userId }: UserActor,
+): Promise<void> {
+  await runtime.payeeReferences.lockPayeePeople(tx, { payeeOrganizationId, provider });
+  if (
+    await runtime.payeeReferences.isPayeeSetupPerson(tx, { payeeOrganizationId, provider, userId })
+  ) {
+    throw precondition('PAYEE_SET_UP_BY_YOU');
+  }
+}
+
+/** The same just before the send, for the one who released and the one who repeated: `true` sends nothing. */
+export async function wasSetUpBySender(
+  runtime: Pick<PayoutRuntime, 'payeeReferences'>,
+  tx: Transaction,
+  { payeeOrganizationId, provider, askedByUserId, repeat }: PayoutReleaseIntent,
+): Promise<boolean> {
+  const people = await runtime.payeeReferences.listPayeeSetupPeople(tx, {
+    payeeOrganizationId,
+    provider,
+  });
+  return [askedByUserId, repeat?.askedByUserId].some(
+    (userId) => userId !== undefined && people.includes(userId),
+  );
+}
+
 /** The ask of a release, a retry and a start again: the same checks, the same record before any call. */
 async function askRelease(
   runtime: PayoutRuntime,
@@ -719,13 +753,11 @@ async function askRelease(
     if ((await organizationsOf(runtime, actor.userId)).includes(payout.payeeOrganizationId)) {
       throw notParticipant();
     }
-    // the homeowner who pays for the job does not send its payout again, as in ReconcilePayout
-    if (
-      ask === START_AGAIN &&
-      (await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId
-    ) {
+    // nor the homeowner who pays for the job, as in ReconcilePayout
+    if ((await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId) {
       throw notParticipant();
     }
+    await requireNotSetUpBy(runtime, tx, payout, actor);
     if (payout.provider !== providers.provider) {
       throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }
@@ -763,7 +795,7 @@ async function askRelease(
     }
     const refused = await newRequestRefusal(runtime, tx, payout, retried, actor.userId);
     if (refused !== undefined) throw precondition(refused);
-    // eligible means the rule is configured and the payee reference recorded (P3-D4)
+    // eligible means the rule is configured and the company's account answered as active
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(
       tx,

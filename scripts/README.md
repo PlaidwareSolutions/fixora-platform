@@ -229,7 +229,8 @@ names, unbound names not resolving), the workers (the deployment of the commit s
 SUCCESS), the migration gate line and the start line of every backend deployed at the commit
 (`railway deployment list --json`, `railway logs <deploymentId> --lines N --json`, after the link
 guard of `apply.mjs`; its guard admits no other Railway call). A service a newer `main` commit
-deployed is superseded. Exit 0 pass, 1 a check failed, 2 refused or ambiguous.
+deployed is superseded, unless `--rolled-back` with `--sha` says that Staging was put back to that older
+commit on purpose; then it is judged by what serves, as Production is. Exit 0 pass, 1 a check failed, 2 refused or ambiguous.
 `railway/smoke.test.mjs` proves each refusal and failure with a deliberate case against fakes of
 GitHub, Railway, the hosts, TLS and DNS. See "scripts/railway/smoke.mjs" in `deploy/railway/README.md`.
 
@@ -377,12 +378,15 @@ node scripts/release-gates/check.mjs [--json] [--root <dir>]   # 0 nothing block
 ```
 
 Lists every gate that still refuses Production and every placeholder still unset. It searches the
-source, `deploy/`, the edge baseline and the tools' environment lists (`detect.mjs`), and compares
+source, `deploy/`, the edge baseline, the unproven payment cases
+(`platform/payments-stripe/src/unproven-cases.json`) and the tools' environment lists (`detect.mjs`), and compares
 each find with `register.json` and with the paid-pilot checklist
 (`docs/execution/wave-11/paid-pilot-readiness-checklist.md`). A find nobody registered, a register
 entry that matches nothing and a checklist row that disagrees all block. It is read only, contacts
-nothing, needs no secret and prints no code line or value. It is not a CI check; its tests use their
-own small trees.
+nothing, needs no secret and prints no code line or value. Its exit code is not a CI check, because open
+gates block it. `register-current.test.mjs` is (`pnpm workspace:test`): it runs the same check over this
+repository and fails on a line nobody registered, a stale entry or a checklist row that disagrees, never
+on an open gate. The other tests use their own small trees.
 
 **When it reports a line that is not in the register:** add a site (file and exact line without
 comments, or a setting name) to an entry, or a new entry. The class decides what it means:

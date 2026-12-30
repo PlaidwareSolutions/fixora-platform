@@ -18,7 +18,7 @@ import {
   requestInvalid,
   technicianIdsOf,
 } from '../commands/runtime.js';
-import { independenceOfTechnician } from '../commands/staff-independence.js';
+import { type StaffTies, tiesOf } from '../commands/staff-independence.js';
 import type { AreaTechnician } from '../ports/area-technicians.js';
 
 /**
@@ -49,7 +49,7 @@ export interface TechnicianForRequestDto {
   readonly eligible_now: EligibleNow;
   /**
    * Why not, for `NO` only. A tie to the household reads as `POLICY`, as a technician is told it, and so
-   * does the reader's own tie to the technician's company (G-FUL-002-2).
+   * does the reader's own tie to the job or to the technician's company (G-FUL-002-2).
    */
   readonly reason_codes: readonly EligibilityBlock[];
 }
@@ -123,18 +123,14 @@ const NOT_FOR_THIS_READER: Standing = Object.freeze({
 async function eligibleNow(
   runtime: FulfillmentRuntime,
   request: ServiceRequest,
-  userId: string,
+  reader: StaffTies,
   technicianId: string,
 ): Promise<Standing> {
   try {
-    // `AssignTechnician` refuses this reader for a technician of their own company
-    const company = await independenceOfTechnician(
-      { parties: runtime.jobParties, logger: runtime.logger },
-      userId,
-      technicianId,
-    );
-    if (company === 'TIED') return NOT_FOR_THIS_READER;
-    if (company === 'NOT_KNOWN') return NOT_KNOWN;
+    // `AssignTechnician` refuses this reader for a job or a technician they are not independent of
+    const ties = [await reader.household(request), await reader.company(technicianId)] as const;
+    if (ties.includes('TIED')) return NOT_FOR_THIS_READER;
+    if (ties.includes('NOT_KNOWN')) return NOT_KNOWN;
     const assessment = await runtime.pool?.assessOne(
       { ...poolRequestOf(request), rejectUnavailable: true },
       technicianId,
@@ -163,6 +159,8 @@ async function rowsOf(
   userId: string,
   page: readonly AreaTechnician[],
 ): Promise<readonly TechnicianForRequestDto[]> {
+  // their homes and companies are read once for the page
+  const reader = tiesOf({ parties: runtime.jobParties, logger: runtime.logger }, userId);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const time = { up: false };
   const timeUp = new Promise<Standing>((resolve) => {
@@ -176,7 +174,7 @@ async function rowsOf(
     for (const { technicianId, companyName } of page) {
       const standing = time.up
         ? NOT_KNOWN
-        : await Promise.race([eligibleNow(runtime, request, userId, technicianId), timeUp]);
+        : await Promise.race([eligibleNow(runtime, request, reader, technicianId), timeUp]);
       rows.push(
         Object.freeze({ technician_id: technicianId, company_name: companyName, ...standing }),
       );

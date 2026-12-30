@@ -40,13 +40,29 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
       (at) => at,
     );
     expect(words.ask).toContain(`until ${FROM}`);
-    expect(words.found).toContain('never arrived');
+    // a refund may have arrived and paid nothing: it was declined, or recorded for another refund
+    expect(words.found).toContain(command === 'RefundPayment' ? 'paid nothing' : 'never arrived');
+    expect(words.title).toContain(
+      command === 'RefundPayment' ? 'nothing was paid' : 'never reached the provider',
+    );
     expect(words.effect).toContain(next);
     expect(words.applied).toContain(next);
     expect(words.noProof).toContain('did not prove');
     expect(words.noProof.includes('already shows the higher hold')).toBe(
       command === 'AdjustAuthorization',
     );
+  });
+
+  it('a new hold that never arrived: the earlier one stays, and the customer can ask again', () => {
+    const words = notTakenWords(
+      intent({ command: 'AdjustAuthorization', replaces_hold: true }),
+      { possible_from: FROM, read: read(true) },
+      (at) => at,
+    );
+    expect(words.what).toBe('make a new hold on the card of $300.00');
+    expect(words.found).toContain('no hold of this request on any card');
+    expect(words.effect).toContain('The earlier hold stays as it is');
+    expect(words.noProof).not.toContain('higher hold');
   });
 
   it('a raise whose hold is gone: nothing is held or charged, and a card is entered again', () => {

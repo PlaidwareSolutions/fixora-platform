@@ -2,10 +2,10 @@ import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
 import {
-  type PaymentCommand,
   type PaymentItem,
   type PaymentState,
   type PayoutState,
+  type RequestKind,
   isAboutPayout,
 } from './offer';
 
@@ -37,12 +37,14 @@ export const PAYOUT_STATE: Readonly<Record<PayoutState, string>> = Object.freeze
 });
 
 /** Each completes "asked to ..." and "the request to ...". */
-export const COMMAND_LABEL: Readonly<Record<PaymentCommand, string>> = Object.freeze({
+export const COMMAND_LABEL: Readonly<Record<RequestKind, string>> = Object.freeze({
   AuthorizePayment: 'hold on the card',
   AdjustAuthorization: 'raise the hold on the card to',
   CapturePayment: 'charge the card',
   RefundPayment: 'refund',
   ReleaseAuthorization: 'free the card hold of',
+  NewHold: 'make a new hold on the card of',
+  ReleaseReplacedHold: 'free the earlier card hold of',
 });
 
 export const ANSWERED_AS: Readonly<Record<'APPLIED' | 'RECONCILIATION', string>> = Object.freeze({
@@ -187,6 +189,12 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'A refund was reported that matches no payment',
     'First find out at the provider which charge the refund is about. If it is one of our own payments, do not close this item: tell the commerce lead. Closing it can let a company’s payout go, and whoever closes it cannot send that payout.',
   ),
+  PAYEE_NOT_READY: kind('A company’s account at the provider stopped a payment', LOOKED),
+  // G-COM-006-3; this wording waits for approval
+  UNREADABLE_PROVIDER_EVENT: kind(
+    'The provider sent reports that Fixora could not read',
+    'Nothing was changed because of them, so what they say is missing in Fixora. Look up each report listed here at the provider, by its number. If one is about a dispute, a refund or a payout, tell the commerce lead before that company is paid: Fixora does not stop a payout for it. If more reports came than are shown, press “Show every report”. Close the item when somebody has dealt with every one of them; a report that comes later opens a new item. If Fixora can read such reports later, the provider can send them again.',
+  ),
   UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
@@ -208,6 +216,24 @@ const PAYOUT_STEP_FAILED = kind(
 export const OWED_REFUND_ITEM: ItemKindText = kind(
   'A refund did not go through and is still owed to the customer',
   'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. Otherwise send the refund again on this page, which also closes this item.',
+);
+
+/** G-COM-005-37: the last such item cannot be closed before the read and its confirmation settled it. */
+export const REFUND_IN_QUESTION_ITEM: ItemKindText = kind(
+  'A refund that was recorded as paid may have failed',
+  'Do not close it yet. Check this refund with the provider on this page. If the provider shows that it failed, another staff member confirms that: the refund then counts as not paid, and it can be asked for again. If the provider shows it as paid, this item can be closed.',
+);
+
+/** The same, once a newer refund counts in its place: that one is on its way, or owed itself (G-COM-005-38). */
+export const REPLACED_REFUND_ITEM: ItemKindText = kind(
+  'A refund did not go through, and a newer refund counts in its place',
+  'See the newer refund on this page: it tells whether the customer got the money. If the customer should get both, finish the newer one first, and then ask for a new refund of this amount. This item can be closed.',
+);
+
+/** The same, once another refund gave the money back: nothing is left to send. */
+export const COVERED_REFUND_ITEM: ItemKindText = kind(
+  'A refund did not go through, and another refund gave the money back',
+  'Nothing is owed for this refund any more. Close the item.',
 );
 
 /** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */

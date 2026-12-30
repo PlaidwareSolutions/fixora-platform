@@ -320,6 +320,58 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     expect(posts(gs)).toEqual([]);
   });
 
+  test('after a change the focus stays in the form, and a person who moved on is not moved', async ({
+    page,
+  }) => {
+    const gs = new GeographyStub();
+    await enter(page, gs);
+    await ready(page);
+    const region = page.locator(`[data-region="${REGION_ID}"]`);
+    const form = panel(page, `region-name-${REGION_ID}`);
+    gs.listDelayMs = 700;
+
+    // the name is saved, so the button has nothing to change: the line of the form has the focus
+    await region.getByLabel('Name of region "Fixture region"').fill('Renamed region');
+    await review(page, `region-name-${REGION_ID}`);
+    await form.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await expect(page.getByTestId('outcome')).toContainText('It is now "Renamed region"');
+    await expect(region.getByRole('heading', { level: 3, name: 'Renamed region' })).toBeVisible();
+    await expect(form.locator('summary').first()).toBeFocused();
+    await expect(page.getByTestId('outcome')).toBeInViewport();
+
+    // the button of the next form can be used again: it has the focus
+    const state = panel(page, `region-state-${REGION_ID}`);
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await expect(region.getByTestId('region-status')).toHaveText('Open');
+    await expect(state.getByRole('button', { name: 'Review and confirm' })).toBeFocused();
+
+    // typed on in another form, which is a new one once the region is read again
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    const name = region.getByLabel('Name of region "Renamed region"');
+    await name.fill('Next name');
+    await expect(region.getByTestId('region-status')).toHaveText('Closed');
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('Next name');
+
+    // lower on the page the answer at the top does not pull the person away from their field
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await name.focus();
+    const top = () => name.evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    await expect(region.getByTestId('region-status')).toHaveText('Open');
+    await expect(page.getByTestId('outcome')).toContainText('The region is open');
+    await expect(name).toBeFocused();
+    // longer than a smooth scroll takes
+    await page.waitForTimeout(600);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+    await expect(page.getByTestId('outcome')).not.toBeInViewport();
+    expect(gs.violations).toEqual([]);
+  });
+
   test('a person admitted to the shell without geography.read sees the refusal and no read is sent', async ({
     page,
   }) => {

@@ -196,6 +196,7 @@ p > a:only-child:where(:not(.in-text)),
 li > a:only-child:where(:not(.in-text)),
 th > a:only-child:where(:not(.in-text)),
 td > a:only-child:where(:not(.in-text)),
+dd > a:only-child:where(:not(.in-text)),
 .foot-links > a,
 .actions > a:where(:not(.button, .in-text)) {
   display: inline-flex;
