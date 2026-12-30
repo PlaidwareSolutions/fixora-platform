@@ -58881,6 +58881,8 @@
           "contractor_id",
           "status",
           "status_changed_at",
+          "created_at",
+          "profile_started_at",
           "version",
           "service_profile_approved"
         ],
@@ -58914,6 +58916,19 @@
           },
           "status_changed_at": {
             "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "description": "When the company made this place by inviting. The person who starts first takes the oldest open place, so it is not the day a certain person was invited.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "profile_started_at": {
+            "description": "When the person started the profile; null while nobody has.",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "version": {
@@ -59152,6 +59167,8 @@
                 "contractor_id",
                 "status",
                 "status_changed_at",
+                "created_at",
+                "profile_started_at",
                 "version",
                 "service_profile_approved",
                 "background_check_recorded",
@@ -59181,6 +59198,19 @@
                 },
                 "status_changed_at": {
                   "type": "string",
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "description": "When the company made this place by inviting. The person who starts first takes the oldest open place, so it is not the day a certain person was invited.",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "profile_started_at": {
+                  "description": "When the person started the profile; null while nobody has.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "format": "date-time"
                 },
                 "version": {

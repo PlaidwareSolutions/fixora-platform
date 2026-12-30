@@ -116,6 +116,8 @@ async function mockServer(page: Page, world: World): Promise<void> {
           id: SLOT,
           contractor_id: ORG,
           status: 'INVITED',
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: null,
           status_changed_at: '2026-11-09T10:00:00.000Z',
           version: 1,
           service_profile_approved: false,
