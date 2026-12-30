@@ -3,6 +3,7 @@
 import Link from 'next/link';
 
 import { PageHead } from '../../components/page';
+import { SupportContact } from '../../components/support-contact';
 import { offersSection } from '../../lib/org-context';
 import { useOrganization } from '../../lib/organization';
 import { ROUTES } from '../../lib/routes';
@@ -32,8 +33,8 @@ const SELF_HELP = [
 
 /**
  * `/support`: where every "contact Fixora support" of the app leads. As on the homeowner app's page,
- * the contact ways and hours are drafts (FD-15, OD-W11-09): the number is one reserved for fiction and
- * the address one that no mail can reach, neither is a link, and the page says that they are not open.
+ * the contact is the one staff activated (FIX-MGMT-008 Part 2); the real one is not decided (FD-15,
+ * OD-W11-09). The rest of the page does not wait for it.
  */
 export default function SupportPage() {
   const { view } = useOrganization();
@@ -48,22 +49,7 @@ export default function SupportPage() {
         lead="If a page showed you a support reference, keep it: it lets us find what happened."
       />
       <div className="split">
-        <section className="card" aria-labelledby="contact">
-          <span className="icon-chip" data-icon="message" aria-hidden="true" />
-          <h2 id="contact">Contact us</h2>
-          <dl>
-            <dt>Phone</dt>
-            <dd>(512) 555-0142</dd>
-            <dt>Email</dt>
-            <dd>support@fixora.example</dd>
-            <dt>Hours</dt>
-            <dd>Monday to Friday, 8 am to 6 pm</dd>
-          </dl>
-          <p className="help">
-            These are examples. The support line is not open yet.{' '}
-            <small data-status="not-for-release">(Placeholder)</small>
-          </p>
-        </section>
+        <SupportContact />
         {offered.length === 0 ? null : (
           <section className="card" aria-labelledby="self-help">
             <h2 id="self-help">What you can do now</h2>
