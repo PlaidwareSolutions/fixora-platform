@@ -96,7 +96,7 @@ describe('the eligibility answer (D-6)', () => {
 });
 
 describe('the credential list', () => {
-  it('each credential with its kind, code, status words and the expiry date in UTC; no document', () => {
+  it('each credential with its kind, code, status words and the expiry as its day, the same in every zone; no document', () => {
     const out = list(
       view({
         credentials: [
@@ -108,7 +108,7 @@ describe('the credential list', () => {
     expect(out.match(/data-testid="credential-row"/g)).toHaveLength(2);
     expect(out).toContain('Licence');
     expect(out).toContain('>Not accepted<');
-    expect(out).toContain('expiry date Sat, Jan 5, 12:00 AM UTC');
+    expect(out).toContain('(expiry date Jan 5, 2030)');
     expect(out.match(/credential-expiry/g)).toHaveLength(1);
     expect(out).not.toMatch(/href|<a |<img/);
   });
