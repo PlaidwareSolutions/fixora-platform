@@ -18,6 +18,7 @@ import {
   actorNotPermitted,
   claimOf,
   claimOperation,
+  handOver,
   observed,
   readId,
   requestInvalid,
@@ -168,6 +169,16 @@ export async function askHomeowner(
       action: 'service_request.ask_homeowner',
       authority: 'dispatch.assign',
     });
+    // part 2: no state moves; the record is what tells Engagement that a question waits
+    const asking = {
+      aggregate: 'ServiceRequest',
+      operation: 'askHomeowner',
+      aggregateId: requestId,
+      versionRead: request.version,
+      from: request.state,
+      to: request.state,
+    };
+    await handOver(runtime, tx, operation, [asking], actor);
     return {
       outcome: 'changed',
       aggregateId: requestId,

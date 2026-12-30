@@ -49,7 +49,7 @@ Unit: the meaning of each answer, one attempt, the person read again, what is fi
 | Acceptance criterion | Test |
 | --- | --- |
 | 1. A part recorded with three identifiers from a photo, without typing them | Browser: "AC-1, AC-2" |
-| 2. The fact holds the values as saved, not as read | Three links. Browser: a corrected serial number is what the server recorded. `label-read.integration.test.ts`: a read writes only its audit row and its cost. `vs-008-twin-learning.integration.test.ts`, test 6: each fact equals what the job recorded. **No single test runs all three together** |
+| 2. The fact holds the values as saved, not as read | Browser: "AC-2 from the photo to the home" (read, corrected, saved, and the home's own record of the furnace holds the saved values and none of those that were read). Beside it, `label-read.integration.test.ts`: a read writes only its audit row and its cost; `vs-008-twin-learning.integration.test.ts`, test 6: each fact equals what the job recorded |
 | 3. Offline, refused, failed and "not available" leave a working form | Browser: "AC-3" (three tests) and "offline" |
 | 4. A technician not assigned is refused | `label-read.integration.test.ts`: "only the assigned technician the work order", "a technician whose assignment has ended is refused" |
 

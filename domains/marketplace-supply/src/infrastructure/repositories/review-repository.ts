@@ -21,6 +21,8 @@ export interface ReviewQueueTechnician {
   readonly contractorId: string;
   readonly status: TechnicianStatus;
   readonly statusChangedAt: Date;
+  readonly createdAt: Date;
+  readonly profileStartedAt: Date | null;
   readonly version: number;
   readonly serviceProfileApproved: boolean;
   readonly backgroundCheckRecorded: boolean;
@@ -67,6 +69,8 @@ interface TechnicianRow extends QueryRow {
   readonly contractor_id: string;
   readonly status: TechnicianStatus;
   readonly status_changed_at: Date;
+  readonly created_at: Date;
+  readonly profile_started_at: Date | null;
   readonly version: number;
   readonly service_profile_approved: boolean;
   readonly background_check_recorded: boolean;
@@ -90,7 +94,9 @@ interface CountRow extends QueryRow {
   readonly n: number;
 }
 
-const QUEUE_COLUMNS = `t.id, t.contractor_id, t.status, t.status_changed_at, t.version,
+const QUEUE_COLUMNS = `t.id, t.contractor_id, t.status, t.status_changed_at, t.created_at, t.version,
+  (SELECT p.created_at FROM supply.service_profiles p
+    WHERE p.technician_id = t.id) AS profile_started_at,
   EXISTS (SELECT 1 FROM supply.service_profiles p
           WHERE p.technician_id = t.id AND p.approved_at IS NOT NULL) AS service_profile_approved,
   EXISTS (SELECT 1 FROM supply.background_checks b
@@ -136,6 +142,8 @@ export function createReviewRepository(): ReviewRepository {
             contractorId: row.contractor_id,
             status: row.status,
             statusChangedAt: row.status_changed_at,
+            createdAt: row.created_at,
+            profileStartedAt: row.profile_started_at,
             version: row.version,
             serviceProfileApproved: row.service_profile_approved,
             backgroundCheckRecorded: row.background_check_recorded,
