@@ -80,7 +80,7 @@ const COMPANIES = 'Company accounts that need a person';
 /** What to do with an item that names neither a payment nor a payout. */
 function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean): string {
   const companyId = companyOf(item);
-  if (companyId !== undefined) {
+  if (companyId !== undefined && isAboutCompany(item)) {
     const company = `About company ${shortRef(companyId)}, not about a payment.`;
     return mayClose || (mayOnboard && isLostCompanyAccount(item))
       ? `${company} Handle it below, under “${COMPANIES}”.`
@@ -88,9 +88,13 @@ function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean):
   }
   if (!isUnmatched(item))
     return `${NO_PAYMENT} It cannot be handled here yet: tell the commerce lead.`;
+  const tied =
+    companyId === undefined
+      ? NO_PAYMENT
+      : `${NO_PAYMENT} From the account of company ${shortRef(companyId)}.`;
   return mayClose
-    ? `${NO_PAYMENT} Close it below, under “Reports that match no payment”.`
-    : `${NO_PAYMENT} Your account can see it, but not close it.`;
+    ? `${tied} Close it below, under “Reports that match no payment”.`
+    : `${tied} Your account can see it, but not close it.`;
 }
 
 /**
@@ -314,11 +318,19 @@ function UnmatchedItem({
   readonly context: PaymentContext;
 }) {
   const [open] = useState(only);
+  const companyId = companyOf(item);
   return (
     <details className="fold" open={open} data-unmatched={item.id}>
       <summary>
         {itemKind(item.kind).label}, opened {when(item.detected_at)}
       </summary>
+      {companyId === undefined ? null : (
+        <p>
+          It came from the account of{' '}
+          <Link href={companyHref(companyId)}>company {shortRef(companyId)}</Link>. A member of that
+          company cannot close this item.
+        </p>
+      )}
       <CloseUnmatchedForm context={context} item={item} />
     </details>
   );
@@ -486,7 +498,9 @@ export function PaymentList() {
     state.phase === 'ready' && (mayClose || mayOnboard)
       ? state.data.items.flatMap((item) => {
           const companyId = companyOf(item);
-          return companyId !== undefined && (mayClose || isLostCompanyAccount(item))
+          return companyId !== undefined &&
+            isAboutCompany(item) &&
+            (mayClose || isLostCompanyAccount(item))
             ? [{ item, companyId }]
             : [];
         })

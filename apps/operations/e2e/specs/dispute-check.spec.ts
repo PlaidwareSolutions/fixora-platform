@@ -34,6 +34,8 @@ async function enter(page: Page): Promise<PaymentStub> {
   stubs.handler = ps.handler;
   await page.goto(`/ops/payments/${paymentId(1)}`);
   await signInWithEmailCode(page);
+  // a test that reloads at once would otherwise cut the sign-in off
+  await expect(page.locator(`[data-action="${ID}"]`)).toHaveCount(1);
   return ps;
 }
 
@@ -148,6 +150,28 @@ test('a dispute that Fixora could not record, of a charge that staff recorded: n
   await expect(result(page)).toContainText('What the bank gave back counts as given back');
   await expect(refund).toHaveCount(1);
   await expect(panel(page)).toHaveCount(0);
+  await axe(page);
+  expect(ps.violations).toEqual([]);
+});
+
+test('the provider never shows a dispute that was reported: its amount stays aside, and the rest can be refunded', async ({
+  page,
+}) => {
+  const ps = await enter(page);
+  const payment = ps.payment(1);
+  payment.state = 'PARTIALLY_REFUNDED';
+  payment.dispute_return = { undecided: true, amount: usd(0) };
+  payment.reconciliation_items = [];
+  ps.disputesShown = 'MISSING_DISPUTE';
+  ps.leftAside = usd(700);
+  await page.reload();
+  const refund = page.locator('[data-action="payment-refund"]');
+  await expect(refund).toHaveCount(0);
+  await review(page);
+  await confirm(page);
+  await expect(page.getByTestId('bank-return')).toContainText('$7.00 stays aside for it');
+  await expect(result(page)).toContainText('the part of the charge that is in no dispute');
+  await expect(refund).toHaveCount(1);
   await axe(page);
   expect(ps.violations).toEqual([]);
 });

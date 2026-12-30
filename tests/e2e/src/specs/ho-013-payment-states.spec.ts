@@ -1623,6 +1623,33 @@ test('Part 2 review MINOR-5: a card taken while the device went offline is kept;
   await expect(page.getByTestId('payment-entry')).toHaveCount(0);
 });
 
+test('G-COM-005-33: another price was approved while a card waits offline: the page says so beside the button, and the new price is the one that is agreed to', async ({
+  page,
+  context,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { payment: created(PAY) });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-start').click();
+  await context.setOffline(true);
+  await page.getByTestId('payment-entry-fixture').click();
+  await expect(page.getByTestId('payment-step-up')).toHaveAttribute('data-step', 'offline');
+  await expect(page.getByTestId('payment-price-changed')).toHaveCount(0);
+  stub.newScope = { id: V2, total: 24000 };
+  await context.setOffline(false);
+  await expect(page.getByTestId('payment-price-total')).toHaveText('$240.00');
+  await expect(page.getByTestId('payment-price-changed')).toContainText(
+    'The price has changed since you entered your card',
+  );
+  await checkAccessibility();
+  expect(posts(stub, '/authorize/v2')).toEqual([]);
+  await page.getByTestId('payment-resend').click();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
+  expect(posts(stub, '/authorize/v2').map((s) => s.body)).toMatchObject([{ scope_version_id: V2 }]);
+});
+
 test('G-COM-004-1: while the hold of an ended job is freed, and after, the card is never offered again', async ({
   page,
   signInAs,

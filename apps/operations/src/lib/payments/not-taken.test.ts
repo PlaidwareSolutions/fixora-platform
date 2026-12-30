@@ -15,13 +15,12 @@ const read = (nothing_taken: boolean) => ({
 });
 
 describe('a request that may never have arrived (G-COM-002-16)', () => {
-  it('is ended by another person than the one who asked, and only on proof', () => {
-    const step = (of: ReturnType<typeof read> | null, userId?: string) =>
-      notTakenStep({ possible_from: FROM, every_hold: false, read: of }, userId);
-    expect(step(null, 'other')).toBe('ASK');
-    expect(step(read(false), 'other')).toBe('NO_PROOF');
-    expect(step(read(true), 'reader')).toBe('ANOTHER_PERSON');
-    expect(step(read(true), 'other')).toBe('CONFIRM');
+  it('is ended only on proof; who may do it is the server’s to say (D-9)', () => {
+    const step = (of: ReturnType<typeof read> | null) =>
+      notTakenStep({ possible_from: FROM, every_hold: false, read: of });
+    expect(step(null)).toBe('ASK');
+    expect(step(read(false))).toBe('NO_PROOF');
+    expect(step(read(true))).toBe('CONFIRM');
   });
 
   it('an older API that leaves the fields out offers nothing', () => {
@@ -48,6 +47,10 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     );
     expect(words.effect).toContain(next);
     expect(words.applied).toContain(next);
+    // the server refuses whoever confirmed: the page says so before the click
+    expect(words.effect.includes('Whoever confirms this cannot')).toBe(
+      command === 'CapturePayment' || command === 'RefundPayment',
+    );
     expect(words.noProof).toContain('did not prove');
     expect(words.noProof.includes('already shows the higher hold')).toBe(
       command === 'AdjustAuthorization',

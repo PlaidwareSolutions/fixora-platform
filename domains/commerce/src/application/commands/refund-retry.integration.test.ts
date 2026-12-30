@@ -755,6 +755,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
               amount: FIFTY,
               echoedOperationId: null,
               namedRequest: null,
+              payeeProviderReferenceId: null,
               ask: { kind: 'HELD' },
               dispute: null,
               needsConfirmation: false,

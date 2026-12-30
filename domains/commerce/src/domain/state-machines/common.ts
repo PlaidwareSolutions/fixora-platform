@@ -223,11 +223,16 @@ export const PRECONDITIONS = Object.freeze([
   'REPEAT_NOT_APPLICABLE',
   // G-COM-005-9: the provider may have forgotten the first request, so the same id proves nothing
   'REPEAT_WINDOW_OVER',
+  // G-COM-005-23: whoever released the payout closed an item about it before closings kept their moment, so
+  // nobody can show that a repeat was asked for after that
+  'JUDGED_AT_UNKNOWN_TIME',
   // G-COM-005-9: the provider reported on a request of this payout, so a person looks first
   'PROVIDER_REPORTED',
   // G-COM-002-14, G-COM-005-9 (C, D): an earlier hold, raise, refund or payout request may still have
   // moved money
   'EARLIER_REQUEST_UNDECIDED',
+  // G-COM-002-20: the company was reported as paid by a report that names no request and no known payout
+  'PAYOUT_REPORT_UNMATCHED',
   // FIX-COM-005 box 2 (G-COM-005-13): nobody saw at the provider that an earlier refund paid nothing
   'EARLIER_REFUND_NOT_CHECKED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first

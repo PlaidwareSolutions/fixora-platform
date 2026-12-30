@@ -150,6 +150,28 @@ export function PaymentCommand<T>({
   );
 }
 
+/**
+ * Said to everybody, above the button of a step that needs a second person (FIX-OPSW-008 D-9). The page never works
+ * out whether that is this person: the button is there for all, and the server refuses whoever may not press it.
+ */
+export function NeedsAnotherPerson({
+  who,
+  act = 'confirm it',
+  more = '',
+}: {
+  readonly who: string;
+  /** What that person cannot do. */
+  readonly act?: string;
+  readonly more?: string;
+}) {
+  return (
+    <p className="hint" data-testid="needs-another-person">
+      {who} cannot {act}: the server refuses that. If that was you, give another staff member the
+      address of this page.{more === '' ? '' : ` ${more}`}
+    </p>
+  );
+}
+
 /** A typed reason in the in-memory draft store, and what is sent for it. */
 export function useReason(scope: string): {
   readonly typed: string;

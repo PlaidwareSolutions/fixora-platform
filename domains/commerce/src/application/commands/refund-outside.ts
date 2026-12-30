@@ -89,6 +89,10 @@ function dayGivenBack(value: unknown, refund: Refund, now: Date): string {
   return day;
 }
 
+/** The newest record is the one that waits, so it is later than the earlier ones, also when a clock runs behind. */
+const afterNewest = ({ outside }: Refund, now: Date): Date =>
+  new Date(Math.max(now.getTime(), (outside?.at(-1)?.proposedAt.getTime() ?? 0) + 1));
+
 /** What staff find that payment by. The rules of a reason, shorter; also never a card number. */
 function referenceText(value: unknown): string {
   const text = typeof value === 'string' ? value.trim() : '';
@@ -219,7 +223,7 @@ export async function proposeRefundOutsideCommand(
       givenBackOn,
       reference,
       proposedByUserId: actor.userId,
-      proposedAt: now,
+      proposedAt: afterNewest(asked.refund, now),
     });
     await auditPayment(runtime, tx, {
       actor,

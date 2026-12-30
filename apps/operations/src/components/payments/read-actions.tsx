@@ -10,7 +10,6 @@ import {
   readInWords,
   reportedInWords,
 } from '../../lib/payments/read-offer';
-import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
 import type { PaymentContext } from './payment-forms';
 import { CheckAtProviderForm, ConfirmReadForm } from './provider-read-forms';
@@ -214,7 +213,6 @@ export function reportedWords(
     const charged = amountText(amount);
     if (command === 'CapturePayment' && !isSameAmount(amount, asked)) {
       return {
-        shown: `the card was charged: ${charged}`,
         title: `Confirm that the card was charged: ${charged}`,
         found: `showed that ${charged} was charged, although Fixora had asked for ${hold}.`,
         effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again, and it does not give money back: refund the customer after that whatever is above ${hold}. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
@@ -223,7 +221,6 @@ export function reportedWords(
     }
     if (command === 'CapturePayment' && isNumberUsed(payment, request)) {
       return {
-        shown: `the card was charged: ${charged}`,
         title: `Confirm that the card was charged: ${charged}`,
         found: `showed that ${charged} was charged. Fixora’s own request for ${hold} was never sent, because its number had already carried another one. ${PAY_WAITS}`,
         effect: `Confirming records the charge of ${charged}, under your name. Nothing is charged again. An item about the other request can stay open: look at that one at the provider. The server refuses it when a newer report says something else.`,
@@ -232,7 +229,6 @@ export function reportedWords(
     }
     if (command === 'CapturePayment') {
       return {
-        shown: `the card was charged: ${charged}`,
         title: `Confirm that the card was charged: ${charged}`,
         found: `showed that ${charged} was charged. That does not fit what Fixora had asked for, or what the provider had said before.`,
         effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again. The server refuses it when a newer report says something else.`,
@@ -240,7 +236,6 @@ export function reportedWords(
       };
     }
     return {
-      shown: `this hold was charged: ${charged}`,
       title: `Confirm that the hold was charged: ${charged}`,
       found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.`,
       effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. It does not give the money back. After that, refund the customer what they do not owe: what is above ${hold}, or all of it if the job has another payment by now or nothing should have been charged, a part first and then the rest. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
@@ -250,7 +245,6 @@ export function reportedWords(
   const where = shown === 'HELD' ? 'still on the card' : 'gone';
   if (toFree) {
     return {
-      shown: `the hold of ${hold} is gone and was not charged`,
       title: `Confirm that the hold is gone: ${hold}`,
       found: `showed that the hold of ${hold} is gone and was not charged, although something had said that it was charged.`,
       effect:
@@ -273,7 +267,6 @@ export function reportedWords(
           : `Nothing can be charged on this hold any more, so the payment ends without a charge, unless the job itself has ended: staff then decide about it. ${NEW_CARD}`;
   if (isHoldInDoubt(payment)) {
     return {
-      shown: 'the hold is gone and was not charged',
       title: `Confirm that the hold is gone: asked for as ${hold}`,
       found: `showed that the hold is gone and was not charged. Fixora had asked for ${hold}, and what was known about that hold did not fit together.`,
       effect: `Confirming ends this payment without a charge, under your name, and closes the open items about it. The server refuses it when a newer report came. ${NEW_CARD}`,
@@ -281,7 +274,6 @@ export function reportedWords(
     };
   }
   return {
-    shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,
     found: `showed that the hold of ${hold} is ${where} and was not charged, although a charge of it had been reported.`,
     effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it.${isNumberUsed(payment, request) ? ' The one about the other request can stay open: look at that one at the provider.' : ''} The server refuses it when a newer report came or the charge was disputed. ${next}`,
@@ -293,24 +285,17 @@ export function reportedWords(
  * A charge that only a report tells of (FIX-COM-005): of a payment that had ended, so no card can be entered for
  * the job, or of a hold that stands: nobody can charge it, nor decide about it once the job ended. The same while a payment
  * waits, when what the provider showed does not fit what it said before. One person asks the provider,
- * another one confirms what it showed.
+ * another one confirms what it showed: the step is offered to everybody, and the server refuses whoever asked.
  */
 function ReportedActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
-  const { userId } = useShell();
   const hold = amountText(request.amount);
   const same = { context, payment, request };
   const id = request.operation_id;
-  const mine = userId !== undefined && payment.reported_charge?.read_by_user_id === userId;
   const words = reportedWords(payment, request, hold);
   const charged = payment.reported_charge?.shown === 'CHARGED';
   return (
     <>
-      {confirm === undefined ? null : mine ? (
-        <p data-testid={`reported-second-person-${id}`}>
-          You asked the provider, and it showed that {words.shown}. Another staff member must
-          confirm that.
-        </p>
-      ) : (
+      {confirm === undefined ? null : (
         <ConfirmReadForm
           key={confirm.id}
           {...same}
@@ -322,6 +307,7 @@ function ReportedActions({ context, payment, offer: { request, check, confirm } 
           found={`Asked ${when(confirm.read_at)}, the provider ${words.found}`}
           effect={words.effect}
           applied={words.applied}
+          byAnotherPerson
         />
       )}
       {check ? (

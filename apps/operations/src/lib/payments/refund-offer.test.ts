@@ -2,7 +2,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { OPERATION_ID, READ_ID, intent, payment, refund, usd } from './fixtures';
-import type { PaymentIntent } from './offer';
+import { type PaymentIntent, moneyOffer } from './offer';
 import {
   type Refund,
   alreadyListed,
@@ -143,7 +143,7 @@ describe('a refund whose request was closed with a person', () => {
     const shown = { amount: usd(3000), needs_second_person: true, read_by_user_id: 'reader' };
     expect(offerOf(refund(), { ...closed, refund_shown: shown })).toMatchObject({
       again: false,
-      confirm: { amount: usd(3000), needsTwo: true, readByUserId: 'reader' },
+      confirm: { amount: usd(3000), needsTwo: true },
     });
     // shown as paid, but nobody can confirm it now: ask again, and never send it again
     expect(offered(refund(), { ...closed, refund_shown: null })).toEqual(['check']);
@@ -308,6 +308,26 @@ describe('money given back another way (G-COM-005-40)', () => {
         dispute_return: { undecided: true, amount: usd(0) },
       }),
     ).toBeUndefined();
+  });
+
+  it('beside an amount left aside for a dispute it leaves nothing for a second time', () => {
+    const offer = (minor: number) =>
+      moneyOffer(
+        payment({
+          state: 'PARTIALLY_REFUNDED',
+          capture: { id: READ_ID, amount: usd(30000), captured_at: AT },
+          dispute_return: { undecided: true, amount: usd(0) },
+          dispute_left_aside: usd(20000),
+          refunds: [
+            refund({
+              ...owed,
+              given_back_outside: [{ amount: usd(minor), given_back_on: '2026-12-22' }],
+            }),
+          ],
+        }),
+      );
+    expect(offer(9999)).toBe('refund');
+    expect(offer(10000)).toBeUndefined();
   });
 
   it('names only the record that waits for a second person', () => {

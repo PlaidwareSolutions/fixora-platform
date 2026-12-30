@@ -18,7 +18,7 @@ import {
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
-import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
+import { customerRecordItem, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
@@ -41,7 +41,7 @@ import { newHoldItem } from '../../lib/payments/new-hold';
 import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
   feeAtProviderInWords,
-  isRefundJudgedBy,
+  isRefundJudged,
   isWithBank,
   outsideOffer,
   refundInWords,
@@ -66,7 +66,7 @@ import {
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
-import type { PaymentContext } from './payment-forms';
+import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 import { ReadActions } from './read-actions';
 import { RefundActions } from './refund-actions';
@@ -89,13 +89,14 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul className="plain-rows">
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {isLostCustomerRecord(item)
-            ? CUSTOMER_ITEM.label
-            : (
-                refundItemText(payment, item) ??
-                newHoldItem(payment, item) ??
-                itemText(payment, item)
-              ).label}{' '}
+          {
+            (
+              customerRecordItem(item) ??
+              refundItemText(payment, item) ??
+              newHoldItem(payment, item) ??
+              itemText(payment, item)
+            ).label
+          }{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -169,11 +170,13 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
           <>
             <dt>Given back by the bank</dt>
             <dd data-testid="bank-return">
-              {payment.dispute_return.undecided
-                ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
-                : isNoAmount(payment.dispute_return.amount)
-                  ? 'Nothing'
-                  : amountText(payment.dispute_return.amount)}
+              {payment.dispute_left_aside !== null
+                ? `Not known. The provider does not show a dispute that was reported. ${amountText(payment.dispute_left_aside)} stays aside for it. Only the rest of the charge can be refunded.`
+                : payment.dispute_return.undecided
+                  ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
+                  : isNoAmount(payment.dispute_return.amount)
+                    ? 'Nothing'
+                    : amountText(payment.dispute_return.amount)}
             </dd>
           </>
         )}
@@ -215,6 +218,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
               check={payment.dispute_check}
               byBank={payment.dispute_return}
               recorded={payment.recorded_charge}
+              aside={payment.dispute_left_aside}
             />
           )}
         </dd>
@@ -384,7 +388,6 @@ export function PaymentBody({
       ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
-  const judged = isRefundJudgedBy(payment, userId);
   return (
     <Bench facts={<Money payment={payment} />}>
       <section className="card" aria-labelledby="items-title" data-section="items">
@@ -449,6 +452,13 @@ export function PaymentBody({
             offer={toRead}
           />
         ) : null}
+        {isRefundJudged(payment) && holds('refund') ? (
+          <NeedsAnotherPerson
+            who="Whoever confirmed that an earlier refund of this payment paid nothing"
+            act="send the next one"
+            more="The colleague who asked the provider about it can do it."
+          />
+        ) : null}
         {refunds.map(({ refund, offer }) => (
           <RefundActions
             key={`${refund.id}:${String(payment.version)}`}
@@ -457,7 +467,6 @@ export function PaymentBody({
             refund={refund}
             offer={offer}
             mayRefund={holds('refundAgain')}
-            judged={judged}
             mayReconcile={holds('ask')}
           />
         ))}
@@ -469,7 +478,6 @@ export function PaymentBody({
                 payment={payment}
                 refund={refund}
                 offer={offer}
-                judged={judged}
               />
             ))
           : null}
@@ -533,17 +541,9 @@ export function PaymentBody({
             held={held}
           />
         ) : null}
-        {judged && holds('refund') ? (
-          <p data-testid="refund-judged-by-you">
-            Another staff member must ask for the next refund of this payment. You confirmed that an
-            earlier one paid nothing, and whoever confirms that does not also send the money. The
-            colleague who asked the provider about it can do it. Give them the address of this page.
-          </p>
-        ) : null}
         {held === undefined &&
         asker !== undefined &&
         moneyAction === 'refund' &&
-        !judged &&
         holds('refund') ? (
           <RefundForm key={payment.version} context={context} payment={payment} asker={asker} />
         ) : null}

@@ -63,19 +63,26 @@ const NO_DISPUTE = text(
   'The provider shows no dispute of this charge.',
   `The bank gave nothing back. ${REST_NEXT}`,
 );
+const REST_IS_FREE = text(
+  DISPUTE_FINDING.MISSING_DISPUTE.found,
+  `Another staff member can ask for a refund of the part of the charge that is in no dispute: ${ANOTHER_PERSON} The disputed part still waits, and so does the payout: tell the commerce lead. An earlier refund that is larger than that part cannot be sent: withdraw it, or let a second person confirm on this page that it never arrived, once that is offered.`,
+);
 const MAYBE_NO_DISPUTE =
   'If the provider shows no dispute of this charge at all, close the open items about it: another staff member can then ask for a refund. That counts only if no report and no earlier check said that the bank took the money: if one did, or if a refund still waits after that, tell the commerce lead. If the provider shows another dispute, check again later.';
 
 /**
  * A win that a report took away, also one that agrees but was saved after it, is never shown as one that still
  * counts. `byBank`: what the disputes gave back where that counts for a refund, `null` for every other payment.
- * `recorded`: two staff members recorded the charge, so it has no payout.
+ * `recorded`: two staff members recorded the charge, so it has no payout. `restIsFree`: a refund of the part that
+ * is in no dispute can go (`dispute_left_aside`).
  */
 export function disputeCheckText(
   check: DisputeCheck,
   byBank: StaffPaymentResponse['dispute_return'] = null,
   recorded = false,
+  restIsFree = false,
 ): DisputeCheckText {
+  if (restIsFree) return REST_IS_FREE;
   const next =
     byBank === null ? undefined : (recorded ? NEXT_OF_RECORDED : NEXT_OF_ORDINARY)[check.finding];
   if (byBank !== null && !recorded && check.finding === 'MISSING_DISPUTE') {

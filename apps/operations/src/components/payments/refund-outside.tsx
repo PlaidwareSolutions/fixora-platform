@@ -18,7 +18,6 @@ import {
   isDayGivenBack,
 } from '../../lib/payments/refund-offer';
 import { useDraft } from '../../lib/review/use-draft';
-import { useShell } from '../../lib/shell-context';
 import { useNow } from '../../lib/use-now';
 import { CheckedField } from '../checked-field';
 import { shortRef, when } from '../review/labels';
@@ -26,6 +25,7 @@ import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
   NOT_FOR_PARTIES,
+  NeedsAnotherPerson,
   PaymentCommand,
   type PaymentContext,
   ReasonField,
@@ -226,12 +226,10 @@ function WithdrawRecordForm({
 function RecordFacts({
   refund,
   record,
-  mine,
   owed,
 }: {
   readonly refund: Refund;
   readonly record: OutsideRecord;
-  readonly mine: boolean;
   readonly owed: boolean;
 }) {
   return (
@@ -245,58 +243,41 @@ function RecordFacts({
         <dd>{record.reference}</dd>
         <dt>Written down by</dt>
         <dd>
-          {mine ? 'you' : `staff member ${shortRef(record.proposed_by_user_id)}`},{' '}
-          {when(record.proposed_at)}
+          staff member {shortRef(record.proposed_by_user_id)}, {when(record.proposed_at)}
         </dd>
       </dl>
-      {owed ? null : (
+      {owed ? (
+        <NeedsAnotherPerson who="Whoever wrote this record down" />
+      ) : (
         <p data-testid={`refund-given-back-not-counted-${refund.id}`}>
           {NOT_COUNTED}. This refund is not owed now, so nobody can confirm the record. Withdraw it
           once you know: until then no refund of this payment can be sent.
         </p>
       )}
-      {owed && mine ? (
-        <p data-testid={`refund-given-back-second-person-${refund.id}`}>
-          You wrote this down, so another staff member must confirm it. Ask a colleague to open this
-          page.
-        </p>
-      ) : null}
     </>
   );
 }
 
 export function RefundOutsideActions({
-  offer,
-  judged,
+  offer: { waiting, owed },
   ...props
-}: OutsideProps & {
-  readonly offer: OutsideOffer;
-  /** This person confirmed that a refund paid nothing, so another one writes it down (OD-COM-002-05). */
-  readonly judged: boolean;
-}) {
-  const { userId } = useShell();
-  const { waiting, owed } = offer;
+}: OutsideProps & { readonly offer: OutsideOffer }) {
   const isOwed = owed !== undefined;
-  const mine = waiting !== undefined && waiting.proposed_by_user_id === userId;
   return (
     <>
       {waiting === undefined ? null : (
-        <RecordFacts refund={props.refund} record={waiting} mine={mine} owed={isOwed} />
+        <>
+          <RecordFacts refund={props.refund} record={waiting} owed={isOwed} />
+          {isOwed ? <ConfirmForm key={waiting.id} {...props} record={waiting} /> : null}
+          <WithdrawRecordForm
+            key={`withdraw:${waiting.id}`}
+            {...props}
+            record={waiting}
+            owed={isOwed}
+          />
+        </>
       )}
-      {waiting === undefined || mine || !isOwed ? null : (
-        <ConfirmForm key={waiting.id} {...props} record={waiting} />
-      )}
-      {waiting === undefined ? null : (
-        <WithdrawRecordForm
-          key={`withdraw:${waiting.id}`}
-          {...props}
-          record={waiting}
-          owed={isOwed}
-        />
-      )}
-      {judged || owed === undefined ? null : (
-        <ProposeForm {...props} owed={owed} waiting={waiting} />
-      )}
+      {owed === undefined ? null : <ProposeForm {...props} owed={owed} waiting={waiting} />}
     </>
   );
 }
