@@ -467,6 +467,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'platform.payment_closed_call_charges_append_only()',
   'platform.payment_closed_call_fees_append_only()',
   'platform.payment_closed_call_reads_append_only()',
+  'platform.payment_closed_call_reads_hold_request()',
   'platform.payment_payout_reads_append_only()',
   'risk.deletion_decisions_guard()',
   'risk.guard_claim_evidence_insert()',

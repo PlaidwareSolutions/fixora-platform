@@ -752,6 +752,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           lookups: {
             caseOwner: (id: string) => caseOwners.caseOwner(id),
             requestFacts: decisionFulfillment.lookups.requestFacts,
+            homeownerQuestion: decisionFulfillment.lookups.homeownerQuestion,
             workOrderFacts: decisionService.lookups.workOrderFacts,
           },
           ...(emailChannel === undefined ? {} : { emailChannel }),

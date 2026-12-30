@@ -213,6 +213,14 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     }
   });
 
+  // G-COM-005-44: the key of a hold never reaches Commerce; the one key that it hands on is that of a card entry
+  test('only the card entry names a key for the browser', () => {
+    const named = sources
+      .filter(({ text }) => /clientToken|client_secret|clientSecret/.test(text))
+      .map(({ name }) => name);
+    expect(named).toEqual(['commands/payment-entry.ts']);
+  });
+
   test('no cross-domain port is handed a transaction', () => {
     const portCalls =
       /\.(approvedScope|partiesOfRequest|organizationsOf|evaluate|preview|valuesOf)\s*\(([^)]*)\)/g;

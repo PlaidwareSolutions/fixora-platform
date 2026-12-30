@@ -155,6 +155,8 @@ export async function runGrantPropertyAccess(
   const outcome = await propertyAccessRepository.grantAccess(tx, {
     propertyId: input.propertyId,
     grantee: input.grantee,
+    // a person may decide anew; the system never decides over what was decided before
+    onlyIfNeverDecided: actor.type === 'system',
   });
   return started('property_access_grant', outcome, 'granted');
 }

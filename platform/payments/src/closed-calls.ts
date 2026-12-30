@@ -64,6 +64,10 @@ import {
  * the old amount says nothing while the raise is pending, and a hold that is gone has a way of its own
  * (`readNothingTaken`).
  *
+ * The same day (G-COM-005-44): for the request of a hold that the provider answered with "pending". It is read for
+ * what became of that very hold (`pendingHold`), and the status it was seen in is kept (`HoldShown`). That it was
+ * made is never the finding `SUCCEEDED`: for a hold that would say "charged".
+ *
  * The same day (G-COM-002-33): a refund that is read by its operation id and not found is asked for once more by
  * the reference that an earlier "still pending" read of it showed.
  */
@@ -86,6 +90,13 @@ export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];
  */
 export type ClosedCallShown = 'PAID_OTHERWISE' | 'PENDING' | 'UNREADABLE' | 'CHARGED' | 'HELD';
 
+/**
+ * In which status a hold was seen that the provider had answered with "pending" (G-COM-005-44). `MADE`: it stands
+ * with exactly the asked amount and names no raise. `CANCELED`, and `UNFINISHED` (it waits for a card, for the
+ * bank's check or to be confirmed, which only Fixora's server can do): no hold.
+ */
+export type HoldShown = 'MADE' | 'CANCELED' | 'UNFINISHED';
+
 export type ClosedCallReadOutcome =
   /** No refund, charge or hold is recorded under this id: nothing was read. */
   { readonly kind: 'NOT_RECORDED' } | KeptClosedCallRead;
@@ -100,6 +111,7 @@ export interface KeptClosedCallRead {
    * finding is `NOTHING`, as when it showed nothing at all; the owning domain tells a person.
    */
   readonly showed: ClosedCallShown | null;
+  readonly holdShown: HoldShown | null;
   /** The stable code of a read the provider did not answer; `null` when it answered. */
   readonly failureCode: string | null;
 }
@@ -147,6 +159,11 @@ const isReadOperation = (operation: string | undefined): operation is ReadOperat
 export interface ClosedCallScope extends StatusReadScope {
   readonly holdReference?: string;
   readonly refundReference?: string;
+  /**
+   * The request of a hold that the provider answered with "pending": what became of that hold is looked for, by the
+   * reference of that answer.
+   */
+  readonly pendingHold?: true;
 }
 
 interface Shown {
@@ -198,6 +215,13 @@ function shownRaised(
   if (answer.raisedBy !== operationId || !sameMoney(answer.heldAmount ?? null, asked)) return null;
   return { finding: 'SUCCEEDED', reference: holdReference, occurredAt: seenAt };
 }
+
+/** The hold of a request that was answered with "pending" stands exactly as it was asked for. */
+const isHoldMade = (answer: StatusAnswer, asked: Money): boolean =>
+  !answer.found &&
+  answer.holdStands === true &&
+  (answer.raisedBy ?? null) === null &&
+  sameMoney(answer.heldAmount ?? null, asked);
 
 /** What an answer that does not count showed all the same (`ClosedCallShown`). */
 function shownOtherwise(
@@ -298,9 +322,17 @@ export async function readClosedCall(
   if (row.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
   }
-  const { holdReference, refundReference, ...account } = scope;
+  const { holdReference, refundReference, pendingHold, ...account } = scope;
   if (subject === 'CAPTURE' && !isProviderReference(holdReference)) {
     throw new TypeError(`${where}: a charge or a hold is read by the reference of its hold`);
+  }
+  if (
+    pendingHold === true &&
+    (!isReadForGone(operation) ||
+      row.state !== 'PENDING' ||
+      holdReference !== row.provider_reference)
+  ) {
+    throw new TypeError(`${where}: only a hold that was answered with "pending" is looked for`);
   }
   if (refundReference !== undefined && !isProviderReference(refundReference)) {
     throw new TypeError(`${where}: a recorded refund is read by its reference`);
@@ -309,6 +341,7 @@ export async function readClosedCall(
     subject === 'CAPTURE' ? (holdReference ?? null) : (refundReference ?? row.provider_reference);
   let answer: StatusAnswer = Object.freeze({ found: false });
   let failureCode: string | null = null;
+  let neverCompleted = false;
   try {
     answer = await readBoundStatus(
       providers,
@@ -323,6 +356,18 @@ export async function readClosedCall(
       readBy = pendingReference;
       answer = await readBoundStatus(providers, subject, { providerReference: readBy }, context);
     }
+    if (pendingHold === true && readBy !== null && !answer.found && answer.holdStands !== true) {
+      // no charge, no hold and not cancelled: whether it was ever completed is asked of the hold itself
+      const hold = await readBoundStatus(
+        providers,
+        'AUTHORIZATION',
+        { providerReference: readBy },
+        context,
+      );
+      neverCompleted =
+        hold.found && hold.status === 'DECLINED' && hold.providerReference === readBy;
+      if (neverCompleted) answer = hold;
+    }
   } catch (error) {
     if (!isProviderFailure(error)) throw error;
     failureCode = error.code;
@@ -330,7 +375,9 @@ export async function readClosedCall(
   const isRaise = operation === 'adjustAuthorization';
   const found = isRaise
     ? shownRaised(answer, readBy, operationId, asked, new Date(startedAt))
-    : shownResult(answer, subject, readBy, asked, refundReference !== undefined);
+    : neverCompleted && answer.found && readBy !== null
+      ? { finding: 'DECLINED' as const, reference: readBy, occurredAt: answer.occurredAt }
+      : shownResult(answer, subject, readBy, asked, refundReference !== undefined);
   // a hold that was charged is not gone, whatever the amount
   const shown = isReadForGone(operation) && found?.finding === 'SUCCEEDED' ? null : found;
   const finding = shown?.finding ?? 'NOTHING';
@@ -339,6 +386,16 @@ export async function readClosedCall(
   const otherCharge = !isRaise && found === null && held === 'CHARGED';
   const ofHold = isReadForGone(operation) || otherCharge ? held : null;
   const otherwise = found === null ? shownOtherwise(answer, subject, failureCode) : null;
+  const holdShown: HoldShown | null =
+    pendingHold !== true
+      ? null
+      : finding === 'DECLINED'
+        ? neverCompleted
+          ? 'UNFINISHED'
+          : 'CANCELED'
+        : isHoldMade(answer, asked)
+          ? 'MADE'
+          : null;
   const showed = isRaise ? (otherwise === 'UNREADABLE' ? otherwise : null) : (ofHold ?? otherwise);
   return database.transaction(async (tx) => {
     const kept = await tx.query<{ read_id: string }>(INSERT_CLOSED_CALL_READ_SQL, [
@@ -352,6 +409,7 @@ export async function readClosedCall(
         ? referenceShown(answer)
         : null,
       startedNo,
+      holdShown,
     ]);
     const readId = kept.rows[0]?.read_id;
     if (readId === undefined) throw new Error(`${where}: the read was not kept`);
@@ -376,6 +434,7 @@ export async function readClosedCall(
       readId,
       finding,
       showed,
+      holdShown,
       failureCode,
     });
     await whenKept(tx, read);
@@ -401,6 +460,12 @@ export interface ClosedCallRead {
   readonly ofHold: 'CHARGED' | 'HELD' | null;
   /** The charge of that hold, with the amount the provider showed, for a person to confirm. */
   readonly holdCharge: PaymentProviderFact | null;
+  readonly holdShown: HoldShown | null;
+  /**
+   * G-COM-005-44: the hold that was made after a "pending", for a person to confirm. Never in `fact`: whoever reads
+   * that one of a hold looks for a charge.
+   */
+  readonly holdMade: PaymentProviderFact | null;
   /** A refund the provider paid for another amount than asked, with that amount, for two people to confirm. */
   readonly otherRefund: PaymentProviderFact | null;
   /**
@@ -418,6 +483,7 @@ interface ReadRow {
   readonly started_at: Date;
   readonly started_order: number;
   readonly showed: string | null;
+  readonly hold_shown: HoldShown | null;
   readonly charge_reference: string | null;
   readonly charge_currency: string | null;
   readonly charge_minor: string | null;
@@ -482,6 +548,21 @@ export async function latestClosedCallRead(
           }),
     ofHold: read.showed === 'CHARGED' || read.showed === 'HELD' ? read.showed : null,
     holdCharge: call.operation === 'refund' ? null : shown,
+    holdShown: read.hold_shown,
+    holdMade:
+      read.hold_shown !== 'MADE' || !isReadForGone(call.operation)
+        ? null
+        : mintPaymentFact({
+            subject: call.operation === 'authorize' ? 'AUTHORIZATION' : 'AUTHORIZATION_REPLACEMENT',
+            outcome: 'CONFIRMED',
+            providerReference: call.provider_reference,
+            amount: asked,
+            ask,
+            // when the provider made it, by its answer: how long it stands counts from then, not from the read
+            occurredAt: call.provider_occurred_at ?? read.started_at,
+            origin: { kind: 'PROVIDER_READ', operationId },
+            needsConfirmation: true,
+          }),
     otherRefund: call.operation === 'refund' ? shown : null,
     platformFee:
       read.fee_minor === null || read.fee_currency === null

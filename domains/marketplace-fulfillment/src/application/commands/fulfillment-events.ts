@@ -7,6 +7,7 @@ import {
   FULFILLMENT_AGGREGATES,
   FULFILLMENT_PRODUCER,
   type FulfillmentEventIdentity,
+  HOMEOWNER_QUESTION_ASKED,
   JOB_ACCEPTED,
   JOB_DECLINED,
   JOB_OFFERED,
@@ -30,7 +31,7 @@ import type {
 import type { SinkActor } from '../ports/transition-sink.js';
 
 /**
- * The outbox inputs of the fifteen Marketplace Fulfillment events (FIX-FUL-004 decisions D-1, D-2,
+ * The outbox inputs of the sixteen Marketplace Fulfillment events (FIX-FUL-004 decisions D-1, D-2,
  * D-5), built from the aggregates as the repositories saved them, inside the transaction of the state
  * change. Pure: no clock, no I/O. The outbox mints `event_id` and `recorded_at`, takes the
  * correlation from the unit of work and validates the whole envelope against the registered schema
@@ -206,6 +207,19 @@ export function serviceRequestClosedBeforeWorkEvent(
       closed_at: iso(saved.stateChangedAt),
     },
   );
+}
+
+/** `HOMEOWNER_QUESTION_ASKED` v1 (G-ID-009-4, part 2): a question waits on the homeowner's page. */
+export function homeownerQuestionAskedEvent(
+  context: EventContext,
+  saved: ServiceRequest,
+  askedAt: Date,
+): OutboxEventInput {
+  requireState(saved.state, HOMEOWNER_QUESTION_ASKED, ['MANUAL_DISPATCH'], 'request');
+  return envelope(context, HOMEOWNER_QUESTION_ASKED, { type: REQUEST, id: saved.id }, askedAt, {
+    service_request_id: saved.id,
+    asked_at: iso(askedAt),
+  });
 }
 
 function offerEvent(
