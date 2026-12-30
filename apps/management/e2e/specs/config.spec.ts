@@ -153,9 +153,12 @@ test('where examples are not accepted no contact is offered to be set, and the p
   cs.examplesAccepted = false;
   await enter(page, cs);
   await expect(page.getByTestId('contact-examples-only')).toContainText(
-    'A contact cannot be set here yet',
+    'A new contact cannot be entered here yet',
   );
   await expect(panel(page, 'Set a contact')).toHaveCount(0);
+  // no group that a screen reader would announce with nothing in it
+  const group = page.getByRole('group', { name: 'Changes to the contact' });
+  await expect(group).toHaveCount(0);
   await axe(page);
   // two examples from before: neither a change nor the way back is offered
   for (const since of ['2026-12-01T10:00:00.000Z', '2026-12-02T10:00:00.000Z'])
@@ -165,6 +168,38 @@ test('where examples are not accepted no contact is offered to be set, and the p
   await expect(page.getByTestId('contact-examples-only')).toBeVisible();
   await expect(panel(page, 'Change the contact')).toHaveCount(0);
   await expect(panel(page, 'Go back to the contact before this one')).toHaveCount(0);
+  await expect(group).toHaveCount(0);
+  // the contact before this one is no example: going back to it is the one thing offered
+  const [first] = cs.versions;
+  if (first === undefined) throw new Error('no contact was in use');
+  first.value = { ...FIRST, placeholder: false };
+  await page.reload();
+  await expect(group.locator('[data-action]')).toHaveCount(1);
+  await expect(panel(page, 'Go back to the contact before this one')).toBeVisible();
+  await expect(page.getByTestId('contact-examples-only')).toBeVisible();
+});
+
+test('who may write but not decide sees no empty group of steps while a contact waits', async ({
+  page,
+}) => {
+  const cs = new ConfigStub();
+  await enter(page, cs);
+  await write(page, 'Set a contact', '512-555-0142', FIRST.hours);
+  const steps = page.getByRole('group', { name: 'Steps for the new contact' });
+  await expect(steps).toBeVisible();
+  const [change] = cs.changes;
+  if (change === undefined) throw new Error('no change was drafted');
+  change.status = 'VALIDATED';
+  await signOut(page);
+  const stubs = await stub(
+    page,
+    configMe(ME_ID, ['policy-version.read', 'business-setting.read', 'business-setting.draft']),
+  );
+  stubs.handler = cs.handler;
+  await page.goto(PATH);
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('contact-waits')).toBeVisible();
+  await expect(steps).toHaveCount(0);
 });
 
 test('a contact somebody else moved on is read again, and an old sign-in is asked for in place', async ({

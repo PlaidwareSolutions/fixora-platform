@@ -18,7 +18,7 @@ Staff set the phone number, email address and hours that customers and companies
 | E-6 | Three permissions, `platform_admin` only (ADR-0012, note of 2026-12-29). Approval and activation need a recent sign-in | As for policy versions |
 | E-7 | The public read keeps its answer for 30 seconds in each process; HTTP stays `no-store` | A changed contact is seen soon, and many readers cost one database read. The rate limit is the edge class of the other public reads, whose numbers are open (OD-SEC-002-01) |
 | E-8 | The support pages show an example as plain text; phone and email are links only when the contact is no example, built from a value the page checks again | A tap on an example would ring nobody |
-| E-9 | No contact in use: "The support line is not open yet." A failed read: "We could not get our contact details just now", with "Try again" | "Not open" would be untrue when only the read failed. A stored contact that the rules no longer accept is a failed read as well |
+| E-9 | No contact in use: "The support line is not open yet." A failed read: "We could not get our contact details just now", with "Try again" | "Not open" would be untrue when only the read failed. A contact in use that the rules no longer accept (stored by a release with a looser rule: the database repeats every rule but the one about the word "placeholder" in the hours) is a failed read as well: the public read answers an error, never "no contact". `/manage/config` still shows it as it is stored, and the error ends when another contact is put in use |
 | E-10 | The rest of each support page does not wait for the read | The page is useful without a contact |
 
 ## Demo values, to copy
@@ -54,6 +54,9 @@ On `/manage/config`, staff login A enters these and presses "Make ready for appr
 | The audit row of a step | the same file: two people take a contact from draft to use |
 | The email form | `support-contact.test.ts` |
 | Nothing about the approver in the public read | `business-settings.integration.test.ts`: two people take a contact from draft to the public read |
+| A contact in use that the rules no longer accept is an error, not "no contact" | `business-settings.integration.test.ts`: a contact in use that the rules no longer accept is an error; `store.integration.test.ts` has the same for the read alone |
+| The hours of an unmarked contact may not say "placeholder" | `business-settings.integration.test.ts`: the hours of a contact that is not marked as an example may not call it one |
+| No empty group of changes or of steps on `/manage/config` | `config.spec.ts`: where examples are not accepted no contact is offered; who may write but not decide sees no empty group of steps |
 | A link only from a checked value, and none for an example | `src/lib/support-contact.test.ts` in both apps |
 
 The browser check at phone width found one fault, now fixed: the two links were 22 px high, and are 44 px.
