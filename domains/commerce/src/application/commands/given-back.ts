@@ -2,7 +2,11 @@ import { type Money, compare, sum } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import type { DisputeReport, Payment } from '../../domain/aggregates/model.js';
-import { isSaidTaken, returnedByDisputes } from '../../domain/state-machines/dispute-result.js';
+import {
+  isSaidTaken,
+  mostReturned,
+  returnedByDisputes,
+} from '../../domain/state-machines/dispute-result.js';
 import { capturedAmount, refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import { refundsSaidFailed } from './refund-failed.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -116,8 +120,38 @@ export const areDisputesCounted = async (
 ): Promise<boolean> => (await countedReports(runtime, tx, payment)) !== null;
 
 /**
+ * G-COM-005-34 (b): what a refund leaves aside while nobody can tell what the disputes of a charge gave back, because
+ * the provider's list never shows one that Fixora knows: the most they can have given back (`mostReturned`). The
+ * rest of the charge is in no dispute, so an ordinary refund of it can leave, asked for by another person than
+ * the one who checked. `null` when that leaves nothing, or when any check ever showed more than the reports tell
+ * of: a dispute nobody reported, a larger amount, or one of them open or ended. Never what the homeowner has back: no other payment is charged by it, no
+ * payout goes, and nothing says who bears a lost dispute (G-COM-005-6).
+ */
+export async function leftAsideForDisputes(
+  runtime: ChargeRecords,
+  tx: Transaction,
+  payment: Payment,
+): Promise<Money | null> {
+  const reports = await countedReports(runtime, tx, payment);
+  if (reports === null || (await disputeReturnOf(runtime, tx, payment)) !== null) return null;
+  const check = await runtime.providerEvents.latestDisputeCheck(tx, payment.id);
+  const most = mostReturned(check, reports);
+  if (most === null || (await runtime.providerEvents.hasCheckBeyondReports(tx, payment.id))) {
+    return null;
+  }
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const taken = sum(payment.currency, [
+    most,
+    ...refunds.filter((r) => r.status === 'COMPLETED').map(refundedAmount),
+  ]);
+  const captured = capturedAmount(payment, await runtime.payments.listCaptures(tx, payment.id));
+  return compare(captured, taken) > 0 ? most : null;
+}
+
+/**
  * Whether nobody can tell what the disputes of such a charge gave back, whatever the payment's state: also
- * after a report that the rules refused, when its item was closed.
+ * after a report that the rules refused, when its item was closed. Then nothing is refunded, unless a part of
+ * the charge is in no dispute (`leftAsideForDisputes`).
  */
 export const isDisputeUndecided = async (
   runtime: ChargeRecords,
@@ -168,7 +202,12 @@ export async function dealtWithRefusedDispute(
   const reports = await countedReports(runtime, tx, payment);
   if (reports === null) return false;
   // while nobody can tell, nobody at all asks for it, and that refusal says so
-  if ((await disputeReturnOf(runtime, tx, payment)) === null) return false;
+  if (
+    (await disputeReturnOf(runtime, tx, payment)) === null &&
+    (await leftAsideForDisputes(runtime, tx, payment)) === null
+  ) {
+    return false;
+  }
   return (
     (reports.some((report) => !report.recorded) ||
       (await runtime.providerEvents.latestDisputeCheck(tx, payment.id)) !== null) &&
@@ -177,7 +216,8 @@ export async function dealtWithRefusedDispute(
 }
 
 /**
- * For a refund: `returned`, what the ended disputes of the charge gave back, or nothing when nobody can tell. A
+ * For a refund: `returned`, what the ended disputes of the charge gave back, or the most they can have given back
+ * (`leftAsideForDisputes`); nothing when nobody can tell either. A
  * `DISPUTED` payment has a refund only with it, so only a recorded charge has one. Every other rule of a refund holds as for any payment.
  */
 export async function returnedOf(
@@ -186,6 +226,8 @@ export async function returnedOf(
   payment: Payment,
 ): Promise<{ readonly returned?: Money }> {
   if (!(await areDisputesCounted(runtime, tx, payment))) return {};
-  const returned = await disputeReturnOf(runtime, tx, payment);
+  const returned =
+    (await disputeReturnOf(runtime, tx, payment)) ??
+    (await leftAsideForDisputes(runtime, tx, payment));
   return returned === null ? {} : { returned };
 }

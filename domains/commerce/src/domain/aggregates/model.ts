@@ -298,6 +298,8 @@ export interface DisputeReport {
   /** `null` on a row written before the stage was kept (migration 0149). */
   readonly stage: ProviderDisputeStage | null;
   readonly providerReference: string | null;
+  /** The amount the report names; `null` when it named none. */
+  readonly amount: Money | null;
   /** The provider's own time. */
   readonly occurredAt: Date;
   /** Applied to a dispute, or kept as a report about one; not refused, waiting or given up. */
@@ -322,6 +324,11 @@ export interface DisputeCheck {
    * (G-COM-005-16), or no dispute at all of an ordinary payment (G-COM-005-34); `null` otherwise.
    */
   readonly returned: Money | null;
+  /**
+   * The most the bank can have given back in all, when the provider's list lacks a dispute that Fixora knows
+   * (G-COM-005-34 (b)); `null` otherwise, and when the reports do not name the amounts.
+   */
+  readonly most: Money | null;
 }
 
 export interface NewDisputeCheck extends DisputeCheck {
@@ -804,21 +811,49 @@ export interface ReconciliationRepository {
    * dispute of this one (G-COM-004-9).
    * Whoever asked the provider for the payment's disputes counts as well (G-COM-005-5).
    */
-  closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  closedDisputeItem(
+    tx: Transaction,
+    paymentId: string,
+    userId: string,
+    sinceRepeatId?: string,
+  ): Promise<boolean>;
   /**
    * G-COM-005-28: whether this person closed an item that held the payout because of a refund of the
    * payment: one about a refund whose answers disagree or that needs a person to confirm it, or an
    * `UNMATCHED_REFUND` item that was closed after a refund of this payment was asked for. That one
    * names no payment, and held every one with a refund that took nothing.
+   * Whoever confirmed what the provider shows of a refund of the payment counts as well: that it was paid,
+   * that it took nothing, or that one recorded as paid had failed (G-COM-005-23). Whoever only asked the
+   * provider does not: the read decides nothing until another person confirms it.
    */
-  closedRefundItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  closedRefundItem(
+    tx: Transaction,
+    paymentId: string,
+    userId: string,
+    sinceRepeatId?: string,
+  ): Promise<boolean>;
   /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
-  closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
+  closedItemOfOperation(
+    tx: Transaction,
+    operationId: string,
+    userId: string,
+    sinceRepeatId?: string,
+  ): Promise<boolean>;
   /**
    * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
    * that names the payout, or names or is linked by any of its release requests.
    */
-  closedPayoutConflict(tx: Transaction, payoutId: string, userId: string): Promise<boolean>;
+  /** The companies whose provider accounts sent the payout reports this item is about. */
+  companiesOfPayoutReport(
+    tx: Transaction,
+    reconciliationItemId: string,
+  ): Promise<readonly string[]>;
+  closedPayoutConflict(
+    tx: Transaction,
+    payoutId: string,
+    userId: string,
+    sinceRepeatId?: string,
+  ): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -919,6 +954,11 @@ export interface ProviderEventFact {
    * stops a retry and is shown to a person; it never applies the report.
    */
   readonly namedRequest: string | null;
+  /**
+   * G-COM-002-20 part 3 (migration 0188): the company whose provider account sent a payout report, when
+   * Fixora holds that account; `null` otherwise and for every other subject.
+   */
+  readonly payeeProviderReferenceId: string | null;
   readonly ask:
     | {
         readonly kind: 'RECORDED';
@@ -1001,6 +1041,16 @@ export interface PayoutRequestReport {
   readonly providerReference: string | null;
   readonly subject: ProviderEventFact['subject'];
   readonly outcome: ProviderEventFact['outcome'];
+}
+
+/** G-COM-002-20 part 3: one report about a company's payout that names no request of Fixora. */
+export interface UnplacedPayoutReport {
+  /** The provider payout it names, when it names one. */
+  readonly providerReference: string | null;
+  /** No person has closed its item yet, or it has none yet. */
+  readonly waits: boolean;
+  /** Who closed its item; with `sinceRepeatId`, only who did so since that repeat was asked for. */
+  readonly closedByUserIds: readonly string[];
 }
 
 /** A kept fact with its event, for the provider sweep. */
@@ -1176,6 +1226,19 @@ export interface ProviderEventRepository {
     payoutId: string,
     named: readonly { readonly operationId: string; readonly providerReference: string }[],
   ): Promise<readonly PayoutRequestReport[]>;
+  /**
+   * G-COM-002-20 part 3: the payout reports of this company's account since then that do not say
+   * "failed", joined no call and name no request of Fixora. The payout they name may still be a known one.
+   */
+  listUnplacedPayoutReports(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly payeeProviderReferenceId: string;
+      readonly since: Date;
+      readonly sinceRepeatId?: string;
+    },
+  ): Promise<readonly UnplacedPayoutReport[]>;
   /** G-COM-005-15: the request for a hold whose own report names this hold, the earliest. */
   findHoldRequestOfReference(
     tx: Transaction,
@@ -1289,6 +1352,11 @@ export interface ProviderEventRepository {
    * something that does not rule it out (an open or unknown dispute, or a known one missing and nothing settled).
    */
   hasCheckOfPossibleLoss(tx: Transaction, paymentId: string): Promise<boolean>;
+  /**
+   * Whether any check of the payment showed something that the reports do not bound (G-COM-005-34 (b)): every
+   * finding but `NOT_READ` and a `MISSING_DISPUTE` whose amounts were all reported.
+   */
+  hasCheckBeyondReports(tx: Transaction, paymentId: string): Promise<boolean>;
   /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.
@@ -2088,6 +2156,11 @@ export interface PayeeReferenceRepository {
     tx: Transaction,
     input: Pick<PayeeSetupPerson, 'payeeOrganizationId' | 'provider'>,
   ): Promise<void>;
+  /**
+   * G-COM-002-20 part 3: held until the transaction ends by whoever saves an unjoined payout report of
+   * this company and by whoever claims a payout to it. Taken after the locks of the requests.
+   */
+  lockPayoutReports(tx: Transaction, id: string): Promise<void>;
 }
 
 export interface PayeeSetupPerson {

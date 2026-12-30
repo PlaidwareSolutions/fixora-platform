@@ -1094,3 +1094,24 @@ Tier HIGH (money). Test money only. Migration 0160: one nullable column. No new 
 - A payout known only from the call's record, not from an answer or a report, is not locked when the report's own data disagrees with it.
 - A stuck payout with a "paid" report that only this data links to it has no command: it stays with a person, under its open item. G-COM-005-9 stays open for it.
 - FIX-COM-002 stays IN PROGRESS.
+
+# Part 22: a payout report that names nobody (G-COM-002-20, part 3; 2026-12-29)
+
+Based on the design adopted on 2026-12-25 (register, G-COM-002-20). Recommended option taken under the part-owner's standing instruction. Test money only.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| P22-D1 | The payments port carries `payoutAccount` for every payout report; a request named without an account stays refused | The adapter knows the account; only Commerce knows the company |
+| P22-D2 | The recorder keeps the company's own reference row on the fact, never the account's text | One place holds account ids; no copy that can differ |
+| P22-D3 | The rule is a step of `earlierPayoutInTheWay`, after what the reports say about the requests themselves | One rule for the retry, the start again, the repeat and the claim |
+| P22-D4 | "Not older" is counted from the first request that was sent before, less five minutes. A request that is sent again counts itself; a first send does not | A request that never left cannot have paid; two clocks differ |
+| P22-D5 | A report whose item no person has closed yet holds, also before the background job opened the item | The gap between report and item must not let a payout go |
+| P22-D6 | A lock on the company, taken after the locks of the requests, by the recorder of an unjoined payout report and by the claim | A report that is still being saved is seen; one order, so neither waits for the other in a circle |
+| P22-D7 | The item's company comes from the report. The list names it, and its members cannot close the item | Closing it lets a payout to that company go |
+| P22-D8 | The rule of G-COM-005-23 is built in the same pull request | Without it, a payout whose releaser closed the item could not be sent by anybody until the 23 hours end |
+
+**Tests:** `payouts.integration.test.ts`, "G-COM-002-20 part 3", and the tables "every order of up to three reports", in which a report without a request now comes from the company's account; `records-repository.integration.test.ts` (migration 0188); the payments port and the Stripe verifier.
+
+**Limits.** Reports recorded before migration `0188` name no company and hold nothing. A payout somebody makes in Stripe's dashboard holds that company's repeated payouts until a person has looked. FIX-COM-002 stays IN PROGRESS.
+
+**Wording.** The staff texts of this part (the item `UNMATCHED_PAYOUT`, the refusals `PAYOUT_REPORT_UNMATCHED` and `JUDGED_AT_UNKNOWN_TIME`, and the note on the payout page) are plain wording for staff only. Taken as approved under the part-owner's standing instruction for routine items. No customer reads them.

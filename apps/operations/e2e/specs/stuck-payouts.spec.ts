@@ -210,6 +210,7 @@ for (const [code, title] of [
   ['SECOND_PERSON_NEEDED', 'Another staff member must do this'],
   ['EARLIER_REQUEST_UNDECIDED', 'It is not certain what became of an earlier request'],
   ['EARLIER_ANSWER_IN_CONFLICT', 'The provider gave two different answers'],
+  ['PAYOUT_REPORT_UNMATCHED', 'The company may already have this money'],
 ] as const) {
   test(`starting again is refused in words (${code}), and what was typed stays`, async ({
     page,
