@@ -994,6 +994,28 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
       });
 
+      test('a second charge that a look shows gets an item of its own when none is open any more', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        await chargeNew();
+        await saidCharged(OLD);
+        // as a payment whose item was closed before this rule was in force
+        await inTx((tx) =>
+          tx.query(
+            `UPDATE commerce.reconciliation_items SET status = 'RESOLVED', resolved_by_user_id = $2,
+               resolved_at = now() WHERE payment_id = $1 AND status = 'OPEN'`,
+            [id, STAFF],
+          ),
+        );
+        expect(await openItems()).toEqual([]);
+        const old = await oldRequest();
+        await look(old, charged(OLD, job.price));
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        await look(old, charged(OLD, job.price));
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
       test('a word about the hold that was charged opens nothing', async () => {
         await chargeNew();
         await saidCharged(NEW, NEW_TOTAL);
