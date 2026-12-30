@@ -8,6 +8,7 @@ import {
   type AuthorizedScopeView,
   type PaymentView,
   type RaiseView,
+  type StatusAnswer,
   parseAuthorizedScope,
   parsePayment,
   parsePaymentStatus,
@@ -20,7 +21,8 @@ import { pastStanding } from './status';
  * status (the payer, OD-W6-18 A), the current scope and, when a payment exists, the payment. A 403 on
  * the status ends the read as the server's refusal: nothing else is asked. FOUR calls per refresh
  * with no payment, FIVE with one (pinned by `load.test.ts`), and one more for each earlier payment of the same work
- * that was found charged (G-COM-005-16). Nothing here decides anything.
+ * that was found charged (G-COM-005-16). THREE more, once, when the payment moved after a status that says a new
+ * hold is awaited. Nothing here decides anything.
  *
  * FIX-COM-005 box 4: a job that ended may have been charged, and then nobody is on the request or a new work
  * order took its place. The person is told all the same, and goes on being told when what Fixora records of it
@@ -118,36 +120,18 @@ export async function loadServicePayment(
   if (work === 'pending' || !work.ok) return work;
   if (work.data.kind !== 'work') return { ok: true, data: work.data };
   const workOrderId = work.data.id;
-  const params = { workOrderId };
-  // the payer's own read first: anyone else is refused here and learns nothing more
-  const status = await api.call('getPaymentStatus', { params, correlationId, ...extra });
-  if (!status.ok) return status;
-  const parsedStatus = parsePaymentStatus(status.data, workOrderId);
-  if (parsedStatus.kind === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
-  const [scope, payment] = await Promise.all([
-    api.call('getCurrentScope', { params, correlationId, ...extra }),
-    parsedStatus.kind === 'payment'
-      ? api.call('getPayment', {
-          params: { paymentId: parsedStatus.id },
-          correlationId,
-          ...extra,
-        })
-      : Promise.resolve(undefined),
-  ]);
-  if (!scope.ok) return scope;
-  const parsedScope = parseAuthorizedScope(scope.data, workOrderId);
-  if (parsedScope.kind === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
-  let view: PaymentView | null = null;
-  if (payment !== undefined && parsedStatus.kind === 'payment') {
-    if (!payment.ok) return payment;
-    const parsed = parsePayment(payment.data, parsedStatus.id, workOrderId);
-    if (parsed.kind === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
-    view = parsed.view;
+  let now = await readCurrent(api, workOrderId, { correlationId, ...extra });
+  // the provider answered between the two reads: once more, so "waiting" never stands beside the new hold
+  if (now !== 'pending' && now.ok && now.data !== 'unreadable' && movedWhileWaiting(now.data)) {
+    now = await readCurrent(api, workOrderId, { correlationId, ...extra });
   }
+  if (now === 'pending' || !now.ok) return now;
+  if (now.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
+  const { status, scope, payment } = now.data;
   const earlier = await pastPayments(api, work.data.earlierIds, { correlationId, ...extra });
   if (earlier === 'pending' || !earlier.ok) return earlier;
   if (earlier.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
-  const besideIds = parsedStatus.kind === 'payment' ? parsedStatus.chargedBeside : [];
+  const besideIds = status.kind === 'payment' ? status.chargedBeside : [];
   const beside = await readPayments(api, workOrderId, besideIds, { correlationId, ...extra });
   if (beside === 'pending' || !beside.ok) return beside;
   if (beside.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
@@ -157,13 +141,59 @@ export async function loadServicePayment(
       kind: 'payment',
       workOrderId,
       workMoves: workChanges(work.data.outcome),
-      scope: parsedScope.view,
-      payment: view,
-      raise: parsedStatus.kind === 'payment' ? parsedStatus.raise : null,
+      scope,
+      payment,
+      raise: status.kind === 'payment' ? status.raise : null,
       earlier: earlier.data,
       beside: beside.data,
     }),
   };
+}
+
+interface CurrentPayment {
+  readonly status: Exclude<StatusAnswer, { readonly kind: 'unreadable' }>;
+  readonly scope: AuthorizedScopeView | null;
+  readonly payment: PaymentView | null;
+}
+
+const movedWhileWaiting = ({ status, payment }: CurrentPayment): boolean =>
+  status.kind === 'payment' &&
+  status.raise?.standing === 'WAITING' &&
+  payment !== null &&
+  payment.version !== status.raise.version;
+
+/** The status of the newest payment, then the scope and that payment. */
+async function readCurrent(
+  api: Caller,
+  workOrderId: string,
+  extra: { readonly correlationId: string; readonly signal?: AbortSignal },
+): Promise<LoadAnswer<CurrentPayment | 'unreadable'>> {
+  const params = { workOrderId };
+  // the payer's own read first: anyone else is refused here and learns nothing more
+  const status = await api.call('getPaymentStatus', { params, ...extra });
+  if (!status.ok) return status;
+  const parsedStatus = parsePaymentStatus(status.data, workOrderId);
+  if (parsedStatus.kind === 'unreadable') return { ok: true, data: 'unreadable' };
+  const [scope, payment] = await Promise.all([
+    api.call('getCurrentScope', { params, ...extra }),
+    parsedStatus.kind === 'payment'
+      ? api.call('getPayment', {
+          params: { paymentId: parsedStatus.id },
+          ...extra,
+        })
+      : Promise.resolve(undefined),
+  ]);
+  if (!scope.ok) return scope;
+  const parsedScope = parseAuthorizedScope(scope.data, workOrderId);
+  if (parsedScope.kind === 'unreadable') return { ok: true, data: 'unreadable' };
+  let view: PaymentView | null = null;
+  if (payment !== undefined && parsedStatus.kind === 'payment') {
+    if (!payment.ok) return payment;
+    const parsed = parsePayment(payment.data, parsedStatus.id, workOrderId);
+    if (parsed.kind === 'unreadable') return { ok: true, data: 'unreadable' };
+    view = parsed.view;
+  }
+  return { ok: true, data: { status: parsedStatus, scope: parsedScope.view, payment: view } };
 }
 
 /** Nobody is on the request now: only what became of a card that was used is still shown. */

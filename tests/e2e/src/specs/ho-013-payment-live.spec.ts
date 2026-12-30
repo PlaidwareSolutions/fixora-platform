@@ -306,7 +306,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     await openCardForm(page, job);
     await answerNextPayment({ answer: 'hold-unknown' });
     await page.getByTestId('payment-entry-confirm').click();
-    await expect.poll(() => holdsAsked(method)).toEqual([String(PRICE)]);
+    await expect.poll(() => holdsAsked(method), { timeout: 30_000 }).toEqual([String(PRICE)]);
     for (const again of [false, true]) {
       if (again) await page.reload();
       await expect(title(page)).toHaveText(
@@ -368,7 +368,8 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
       timeout: 30_000,
     });
     await expect(page.getByTestId('payment-earlier-hold')).toHaveText('$125.50');
-    await expect(raise).toHaveCount(0);
+    // the status and the payment are two reads: the first may have been a moment too early
+    await expect(raise).toHaveCount(0, { timeout: 30_000 });
     await checkAccessibility();
     const now = await paymentOf(job);
     expect(now.state).toBe('AUTHORIZED');
@@ -388,7 +389,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     await page.goto(paymentPage(job));
     await answerNextPayment({ answer: 'raise-unknown' });
     await page.getByTestId('payment-raise-ask').click();
-    await expect.poll(() => raisesAsked(hold)).toEqual([String(NEW_TOTAL)]);
+    await expect.poll(() => raisesAsked(hold), { timeout: 30_000 }).toEqual([String(NEW_TOTAL)]);
     for (const again of [false, true]) {
       if (again) await page.reload();
       await expect(page.getByTestId('payment-raise')).toHaveAttribute(

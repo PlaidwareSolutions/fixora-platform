@@ -966,6 +966,39 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect((await staffView()).capture).toMatchObject({ amount: { amount_minor: 20_000 } });
         expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
       });
+
+      test('the earlier hold was freed, the new one charged, and a late word tells of a charge of the earlier one', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        await chargeNew();
+        expect(await openItems()).toEqual([]);
+        await saidCharged(OLD);
+        // a person is told at once, and the word once more opens nothing further
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        await saidCharged(OLD);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        const old = await oldRequest();
+        await look(old, charged(OLD, job.price));
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        expect(await refusal(confirm(old))).toMatchObject({
+          precondition: 'CAPTURE_ALREADY_RECORDED',
+        });
+        expect((await staffView()).capture).toMatchObject({ amount: { amount_minor: 20_000 } });
+        // a later look that shows no charge ends it, with a second person
+        await look(old, gone(OLD));
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        await confirm(old);
+        expect(await openItems()).toEqual([]);
+        expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+      });
+
+      test('a word about the hold that was charged opens nothing', async () => {
+        await chargeNew();
+        await saidCharged(NEW, NEW_TOTAL);
+        expect(await openItems()).toEqual([]);
+      });
     });
 
     describe('the new hold was made for another amount', () => {
@@ -1007,6 +1040,28 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         await confirm(request);
         expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
         expect(await status()).toMatchObject({ hold_replacement: { standing: 'NOT_RAISED' } });
+      });
+
+      test('it is gone while the earlier hold is said to be charged: a person keeps an item until that is settled too', async () => {
+        await saidCharged(OLD);
+        const request = await newRequest();
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        const old = await oldRequest();
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: old });
+        await look(old, stillHeld());
+        expect(await refusal(confirm(old, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(old);
+        expect(await openItems()).toEqual([]);
+        expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
+        NEW = `pi_again_${randomUUID()}`;
+        await askAndSend(made());
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
       });
 
       test('it was charged: two people record it, and the earlier hold is freed, never charged', async () => {

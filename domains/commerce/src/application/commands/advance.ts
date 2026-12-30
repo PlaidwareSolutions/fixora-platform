@@ -78,6 +78,7 @@ import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import {
   holdToReadOf,
   holdToCheckOf,
+  openItemsAboutHold,
   readStandingOf,
   isSaidChargedWhileFreed,
   readNeedsTwo,
@@ -2378,8 +2379,19 @@ async function keepFalseChargeRead(
     // that it is still on the card ends nothing for a payment that ended, or a hold that was never recorded
     const stands = payment.state !== 'AUTH_FAILED' && hold.rows.length > 0;
     if (read.finding !== 'DECLINED' && !charged && !stands) return undefined;
-    // one payment records one charge: a second one is not taken into the record here
-    if (charged && PAYMENT_STATES_CHARGED.includes(payment.state)) return undefined;
+    // one payment records one charge: a second one is not taken into the record here, and a person keeps an
+    // item about it for as long as it stands (`isLastSignOfChargedHold`)
+    if (charged && PAYMENT_STATES_CHARGED.includes(payment.state)) {
+      const about = await openItemsAboutHold(runtime, tx, payment, hold);
+      const conflict = 'PROVIDER_ANSWER_CONFLICT';
+      return Object.freeze({
+        kind: 'RECONCILIATION' as const,
+        reconciliationKind: conflict,
+        reconciliationItemId:
+          about[0]?.id ?? (await openUnlinkedItem(runtime, tx, intent, conflict, { actor })),
+        resolved: true,
+      });
+    }
   }
   await runtime.keptHolds.recordFalseChargeRead(tx, {
     providerReadId: readId,

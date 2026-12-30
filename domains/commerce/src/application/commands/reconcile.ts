@@ -70,9 +70,11 @@ import { isEverSaidCharged, neverChargedAndLapsed } from './ended-payments.js';
 import {
   holdOfRequest,
   holdToCheckOf,
-  holdsToCheck,
+  holdsSaidCharged,
+  isLastSignOfChargedHold,
   isOtherHoldSaidCharged,
   readStandingOf,
+  openItemsAboutHold,
   recordedChargeFor,
   waitsForWrongHold,
 } from './false-charge.js';
@@ -267,7 +269,9 @@ async function confirmHoldGone(
   if (intent.providerOperation === 'replaceAuthorization') {
     const items = await itemsToSettle(runtime, tx, intent, actor);
     const extra = readBy === null ? {} : { read_by_user_id: readBy };
-    return settled(runtime, tx, input, read, items, extra);
+    const result = await settled(runtime, tx, input, read, items, extra);
+    await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, payment.id), actor);
+    return result;
   }
   return endPayment(
     runtime,
@@ -765,7 +769,7 @@ async function confirmHoldChargedByTwo(
 
 /**
  * The items of one hold were closed, and something still says that another hold of the payment was charged: a
- * person keeps an open item for as long as that lasts.
+ * person keeps an open item about that hold for as long as that lasts (`isLastSignOfChargedHold`).
  */
 async function keepItemOfNextHold(
   runtime: CommerceRuntime,
@@ -773,13 +777,14 @@ async function keepItemOfNextHold(
   payment: Payment,
   actor: UserActor,
 ): Promise<void> {
-  const about = (await holdsToCheck(runtime, tx, payment))[0]?.requests[0];
-  if (about === undefined) return;
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
-  if (items.some((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM)) return;
-  await openUnlinkedItem(runtime, tx, about, 'PROVIDER_ANSWER_CONFLICT', {
-    actor: personActor(actor),
-  });
+  for (const hold of await holdsSaidCharged(runtime, tx, payment)) {
+    const about = hold.requests[0];
+    if (about === undefined) continue;
+    if ((await openItemsAboutHold(runtime, tx, payment, hold)).length > 0) continue;
+    await openUnlinkedItem(runtime, tx, about, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: personActor(actor),
+    });
+  }
 }
 
 /**
@@ -1538,6 +1543,10 @@ export async function resolveReconciliationItemCommand(
     }
     // G-COM-005-24: the hold of an ended payment was said to be charged, and this item is all that shows it
     if (await isLastSignOfEndedCharge(runtime, tx, payment, item)) {
+      throw notApplicable('REQUEST_STUCK');
+    }
+    // ADR-0023 RH-14: another hold of this payment was said to be charged, and this item is all that shows it
+    if (await isLastSignOfChargedHold(runtime, tx, payment, item)) {
       throw notApplicable('REQUEST_STUCK');
     }
     // G-COM-004-1: nobody decided yet what becomes of the hold, and this item is all that says so

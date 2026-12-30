@@ -123,6 +123,53 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     }
   });
 
+  it('H-5: the payment moved after "waiting" was read: both are read once more, and never a third time', async () => {
+    const reads = (paymentVersion: number, second: unknown) => {
+      const { api, calls } = fake({
+        getServiceRequest: request('ASSIGNED'),
+        listWorkOrdersForServiceRequest: list,
+        getCurrentScope: scopeBody(),
+        getPayment: {
+          ...paymentBody({ state: 'AUTHORIZED', holds: [18550] }),
+          version: paymentVersion,
+        },
+      });
+      let asked = 0;
+      const both = {
+        call: (operation: string, input: { params?: unknown }) => {
+          if (operation !== 'getPaymentStatus') return api.call(operation as never, input as never);
+          asked += 1;
+          calls.push({ operation, params: input.params });
+          const raise = asked === 1 ? 'WAITING' : second;
+          const data = statusBody({ state: 'AUTHORIZED', raise });
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            data,
+            replayed: false,
+            correlationId: C,
+          });
+        },
+      } as unknown as Pick<ApiClient, 'call'>;
+      return { api: both, calls };
+    };
+    const raiseOf = async (api: Pick<ApiClient, 'call'>) => {
+      const answer = await loadServicePayment(api, REQUEST, C);
+      return answer !== 'pending' && answer.ok && answer.data.kind === 'payment'
+        ? (answer.data.raise?.standing ?? null)
+        : 'no payment';
+    };
+    const moved = reads(3, null);
+    expect(await raiseOf(moved.api)).toBeNull();
+    expect(moved.calls).toHaveLength(8);
+    const again = reads(3, 'WAITING');
+    expect(await raiseOf(again.api)).toBe('WAITING');
+    expect(again.calls).toHaveLength(8);
+    const same = reads(2, null);
+    expect(await raiseOf(same.api)).toBe('WAITING');
+    expect(same.calls).toHaveLength(5);
+  });
+
   it('AC-4: a 403 on the status (not the payer) ends the read as the refusal: no scope, no payment read', async () => {
     const { api, calls } = fake(
       { getServiceRequest: request('SCHEDULED'), listWorkOrdersForServiceRequest: list },

@@ -9,6 +9,7 @@ import {
 import type {
   Payment,
   ProviderCallIntent,
+  ReconciliationItem,
   RecordedChargeJob,
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
@@ -40,6 +41,7 @@ import {
   reportDisagreesWithRead,
   wrongHoldReference,
 } from './provider-record.js';
+import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -271,6 +273,68 @@ export async function holdsToCheck(
     if (await isHoldSaidCharged(runtime, tx, payment, hold, holds, said)) found.push(hold);
   }
   return Object.freeze(found);
+}
+
+/**
+ * Of a payment with several holds, those that something says were charged, without the one that its recorded
+ * charge was taken on. Unlike `holdsToCheck`, also while nobody may ask the provider yet: for as long as this
+ * lasts, the payment keeps an open item about each of them (ADR-0023 RH-14).
+ */
+export async function holdsSaidCharged(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<readonly PaymentHold[]> {
+  const holds = await holdsOf(runtime, tx, payment);
+  if (holds.length < 2) return [];
+  const captured = PAYMENT_STATES_CHARGED.includes(payment.state);
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  const attempts = intents.filter(isCaptureAttempt);
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const about = await itemsAbout(runtime, tx, attempts, items);
+  const conflicts = await conflictsAbout(runtime, tx, attempts, about);
+  const charges = await runtime.payments.listCaptures(tx, payment.id);
+  const found: PaymentHold[] = [];
+  for (const hold of holds) {
+    if (charges.some((charge) => charge.providerReference === hold.reference)) continue;
+    const said = { attempts, conflicts, namedOnly: captured };
+    if (await isHoldSaidCharged(runtime, tx, payment, hold, holds, said)) found.push(hold);
+  }
+  return Object.freeze(found);
+}
+
+/** The open items about this hold's own requests, without that of a kept hold, which is another decision. */
+export async function openItemsAboutHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  hold: PaymentHold,
+): Promise<readonly ReconciliationItem[]> {
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  return (await itemsAbout(runtime, tx, hold.requests, items)).filter(
+    (item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM,
+  );
+}
+
+/**
+ * Whether this is the last open item about one of several holds that something says was charged. It stays until
+ * two people settled that: nothing else would show a charge that Fixora cannot record. Read under the payment's
+ * lock.
+ */
+export async function isLastSignOfChargedHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  item: ReconciliationItem,
+): Promise<boolean> {
+  if ((await holdsOf(runtime, tx, payment)).length < 2) return false;
+  const locked = await runtime.payments.lockPayment(tx, payment.id);
+  if (locked === undefined) return false;
+  for (const hold of await holdsSaidCharged(runtime, tx, locked)) {
+    const open = await openItemsAboutHold(runtime, tx, locked, hold);
+    if (open.length === 1 && open[0]?.id === item.id) return true;
+  }
+  return false;
 }
 
 /** Every request to charge this hold certainly took nothing. */
