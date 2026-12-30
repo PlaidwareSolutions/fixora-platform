@@ -3665,6 +3665,10 @@ export type StaffPaymentResponse = {
   readonly charge_difference: ChargeDifference;
   readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
+  readonly dispute_left_aside: {
+    readonly amount_minor: number;
+    readonly currency: string;
+  } | null;
   readonly recorded_charge: boolean;
   readonly reported_charge: {
     readonly operation_id: string | null;
