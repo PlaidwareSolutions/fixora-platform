@@ -100,7 +100,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // who took such a record back (four)
     // G-COM-005-40: money given back outside the provider, written down and confirmed (two)
     // G-COM-005-41: the newest fee the provider showed (one)
-    expect(entries).toHaveLength(180);
+    // G-COM-002-27: the charges without a completion
+    expect(entries).toHaveLength(181);
   });
 
   test.each(entries)('$name', async ({ call }) => {

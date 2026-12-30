@@ -712,15 +712,16 @@ Not a founder decision. Example: the homeowner's payment names Ali. Staff then t
 - **Why.** The hold and the charge read the approved price and the state of the work order. They do not ask how its assignment ended, and the work order stays open until the next one replaces it, or a person closes it. After that they are refused.
 - **The contractor is not paid out:** the payout is set up but never becomes payable, because it needs the completion of that work order, which can no longer come.
 - **Built 2026-12-25 (#883, merged; `docs/implementation/G-COM-002-22-plan.md`).** The card entry, the hold, the raise, the charge and another try of a declined charge ask the same question about the assignment, also just before the send. Work the company completed stays payable. A hold already made is G-COM-004-1.
-- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. Nobody is told: G-COM-002-27.
+- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. A person is told since 2026-12-30: G-COM-002-27.
 
 ### G-COM-002-27 A charge can land on a job that was taken back during the call, and nobody is told (lead item; found in the review of #883). **Blocks live keys.**
 
 Not a founder decision. Example: staff press charge for Ali's job. While the card provider is working, another staff member takes the job back from Ali. The homeowner is charged for a job that Ali no longer has.
 
-- **What happens now:** the charge is recorded once, as it happened, and Ali's payout never becomes payable. **No item is opened,** so nobody is told that the homeowner paid for nothing.
+- **Before:** the charge is recorded once, as it happened, and Ali's payout never becomes payable. No item was opened, so nobody was told that the homeowner paid for nothing.
 - **Giving it back takes two steps.** A full refund of a payment that is only charged is refused (409, `FULL_REFUND_FROM_CAPTURED`, OD-COM-003-01), so staff need two partial refunds.
-- **Owed before any live provider key is composed, not built:** when a charge is recorded, ask once more how the job stands. If it was taken back before the work was completed, open an item for a person. The charge itself stays recorded.
+- **Built for test money 2026-12-30 (on its branch; Commerce amendment of that date):** the regular check looks at every charge without a completion and opens one item when the job was taken back or cancelled, during the charge or after it. The item stays until the homeowner has everything back or the completion is on record. Nothing is paid or given back by itself.
+- **An owner's rule is missing:** what Ali is paid when he had started the work and it was not completed. Until then the payout stays refused and the item open. It is the same rule that checklist Z-100 waits for.
 - **The opposite order, also rare (second review of #883, simulated):** a takeover lands while the technician's completion is still being saved, and both of Commerce's questions fall in between. Finished work is then closed as taken back: the payment stays `CAPTURE_PENDING`, a new charge is refused and an item is open. No money moves. **Built for test money 2026-12-28 (FIX-COM-005 box 4):** staff press "charge again" once the work reads completed. The held-back request was never sent, so nothing can be charged twice.
 
 ### G-COM-002-23 A refund of a closed or cancelled job was recorded and never sent (lead item; found while building G-COM-002-22). **Built and merged (#877). Its last part is built with G-COM-005-13, point 5; the sandbox run (checklist Z-63) still blocks live keys.**

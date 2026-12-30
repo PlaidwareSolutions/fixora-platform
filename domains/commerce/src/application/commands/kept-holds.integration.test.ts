@@ -633,6 +633,9 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(after.capture?.amount).toMatchObject({ amount_minor: 4000 });
       expect(await fees(of.paymentId)).toEqual([{ basis: '4000', fee: '400' }]);
       expect(await itemsOf(of.paymentId)).toEqual([]);
+      // two people decided this charge of an ended job: the regular check asks nobody again (G-COM-002-27)
+      await check();
+      expect(await itemsOf(of.paymentId)).toEqual([]);
       expect(await statuses(of.paymentId)).toEqual(['CHARGE:DECIDED']);
       expect(events().filter((e) => e === 'payment_captured')).toHaveLength(1);
       expect(await audited(of.paymentId, 'payment.kept-hold.propose-charge')).toMatchObject([
@@ -2763,6 +2766,37 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       },
     );
 
+    test('the charge that staff decided was said to have taken nothing and was made after all, beside a newer proposal: it is still their decision, so nobody is asked who gets the money (G-COM-002-27)', async () => {
+      const of = await kept(usd(20_000n));
+      await propose(of, 6_000n);
+      const ask = followUpOf(await confirm(of));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      await app.providerCalls.advance(ask);
+      await propose(of, 5_000n);
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: of.hold,
+          amount: usd(6_000n),
+          occurredAt: AT,
+        }),
+      );
+      await look(of.paymentId, ask.operationId);
+      await reconcile(
+        of.paymentId,
+        ask.operationId,
+        'CONFIRM',
+        STAFF,
+        await latestRead(ask.operationId),
+      );
+      expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+      expect(await statuses(of.paymentId)).toContain('CHARGE:NOT_CHARGED');
+      await check();
+      expect(await itemsOf(of.paymentId)).not.toContain('CHARGED_JOB_ENDED');
+    });
+
     test('the job turns out otherwise after two people recorded the charge: the regular check corrects what it is for, and says when and why', async () => {
       const of = await kept();
       const amount = usd(of.job.price.amountMinor + 700n);
@@ -2779,6 +2813,8 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       // nothing changed: nothing is corrected
       await check();
       expect(await corrections()).toEqual([]);
+      // two people recorded it, so nobody is asked about it as about an ordinary charge (G-COM-002-27)
+      expect(await itemsOf(of.paymentId)).not.toContain('CHARGED_JOB_ENDED');
       later(60_000);
       completed(of.job);
       await check();

@@ -552,6 +552,15 @@ export interface PaymentRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly limit: number; readonly afterPaymentId?: string },
   ): Promise<readonly Payment[]>;
+  /**
+   * G-COM-002-27: the ordinary charges at `provider` that were not given back by refunds, for a job whose
+   * completion Commerce has not heard of and that no open `CHARGED_JOB_ENDED` item names, oldest first, at
+   * most `limit` (1 to 1000), after `afterPaymentId`. Not one that two people decided or recorded.
+   */
+  listChargesWithoutCompletion(
+    tx: Transaction,
+    input: { readonly provider: string; readonly limit: number; readonly afterPaymentId?: string },
+  ): Promise<readonly Payment[]>;
   savePayment(tx: Transaction, next: PaymentChange): Promise<Payment>;
 
   /** Appends the next numbered authorization (two writers cannot both make number n). */
