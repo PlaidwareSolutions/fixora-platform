@@ -132,7 +132,7 @@ export function TakeBackFoundRefundForm({
       onOk={(data) => {
         reason.set('');
         return data.result === 'APPLIED'
-          ? `The record of ${recorded} is taken back. Check all refunds of this payment with the provider again; then the item can be closed, and the money can be refunded.`
+          ? `The record of ${recorded} is taken back. Check all refunds of this payment with the provider again; then the item can be closed. The card provider may refuse every later refund of this charge. If it does, do not ask again: give the money back another way that the commerce lead approved (Placeholder), and write that down at the refund that is owed.`
           : confirmed(data.result);
       }}
     >
@@ -140,6 +140,7 @@ export function TakeBackFoundRefundForm({
         The provider shows the refund of {recorded} as failed, so the customer did not get that
         money. Compare it there before you confirm.
       </p>
+      <NeedsAnotherPerson who="Whoever asked the provider or recorded this refund" />
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

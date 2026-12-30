@@ -914,8 +914,10 @@ export interface ReconciliationRepository {
    * `UNMATCHED_REFUND` item that was closed after a refund of this payment was asked for. That one
    * names no payment, and held every one with a refund that took nothing.
    * Whoever confirmed what the provider shows of a refund of the payment counts as well: that it was paid,
-   * that it took nothing, or that one recorded as paid had failed (G-COM-005-23). Whoever only asked the
-   * provider does not: the read decides nothing until another person confirms it.
+   * that it took nothing, or that one recorded as paid had failed (G-COM-005-23). The same for one that Fixora
+   * never asked for: whoever recorded it, and whoever took that record back (G-COM-005-42); its item can stand
+   * under any request of the payment. Whoever only asked the provider does not: the read decides nothing until
+   * another person confirms it.
    */
   closedRefundItem(
     tx: Transaction,

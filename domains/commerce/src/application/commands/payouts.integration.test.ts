@@ -2417,6 +2417,30 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
              INSERT INTO commerce.not_taken_confirmations
                (operation_id, read_id, read_by_user_id, nothing_taken, confirmed_by_user_id)
              SELECT operation_id, gen_random_uuid(), $2, true, $3 FROM asked`,
+          // G-COM-005-42: one that Fixora never asked for
+          'recorded without a request': `INSERT INTO commerce.found_refund_records (found_refund_id, payment_id,
+             read_by_user_id, refund_id, provider, provider_reference, confirmed_by_user_id)
+             VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 'stripe', 're_' || gen_random_uuid(), $3)`,
+          'taken back without a request': `INSERT INTO commerce.found_refund_take_backs (refund_id,
+             found_refund_look_id, payment_id, read_by_user_id, recorded_by_user_id, confirmed_by_user_id, shown,
+             completed_at, taken_back_at)
+             VALUES (gen_random_uuid(), gen_random_uuid(), $1, $2, gen_random_uuid(), $3, 'FAILED', now(), now())`,
+          'closed as an alert under the request of the charge': `WITH recorded AS (
+               INSERT INTO commerce.found_refund_records (found_refund_id, payment_id, read_by_user_id, refund_id,
+                 provider, provider_reference, confirmed_by_user_id)
+               VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 'stripe', 're_' || gen_random_uuid(),
+                 gen_random_uuid())),
+             item AS (
+               INSERT INTO commerce.reconciliation_items (kind, payment_id, currency, difference_minor, detected_at,
+                 status, resolved_by_user_id, resolved_at, closed_at)
+               VALUES ('PROVIDER_ANSWER_CONFLICT', $1, 'USD', 0, now(), 'RESOLVED', $3, clock_timestamp(),
+                 clock_timestamp())
+               RETURNING id)
+             INSERT INTO commerce.provider_call_intents (operation_id, payment_id, currency, command,
+               provider_operation, amount_minor, payment_authorization_id, split_policy_name, split_policy_version,
+               split_rate_bps, asked_by_user_id, asked_at, resolution, resolved_at, reconciliation_item_id)
+             SELECT gen_random_uuid(), $1, 'USD', 'CapturePayment', 'capture', 500, gen_random_uuid(), 'commerce.split', 1, 0,
+               $2, now(), 'RECONCILIATION', now(), id FROM item`,
         } as const;
         const HOW = Object.keys(SETTLED) as (keyof typeof SETTLED)[];
         const settled = (s: Seeded, how: keyof typeof SETTLED, readBy: string, by: string) =>

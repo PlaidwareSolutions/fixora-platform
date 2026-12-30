@@ -475,8 +475,11 @@ export function createReconciliationRepository(): ReconciliationRepository {
                LEFT JOIN commerce.reconciliation_item_operations o ON o.operation_id = r.operation_id
                JOIN commerce.reconciliation_items i
                  ON i.id IN (r.reconciliation_item_id, o.reconciliation_item_id)
-              WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
+              WHERE r.payment_id = $1 AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND i.kind IN ('PROVIDER_ANSWER_CONFLICT', 'CONFIRMATION_REQUIRED')
+                -- an item about a refund that Fixora never asked for can stand under any request of the payment
+                AND (r.refund_id IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM commerce.found_refund_records fr WHERE fr.payment_id = r.payment_id))
            ) OR EXISTS (
              SELECT 1 FROM commerce.provider_event_facts f
                JOIN commerce.provider_events e ON e.id = f.provider_event_id
@@ -497,6 +500,12 @@ export function createReconciliationRepository(): ReconciliationRepository {
                UNION ALL
                SELECT t.confirmed_by_user_id, t.confirmed_at FROM commerce.refund_take_backs t
                 WHERE t.payment_id = $1
+               UNION ALL
+               SELECT fr.confirmed_by_user_id, fr.recorded_at FROM commerce.found_refund_records fr
+                WHERE fr.payment_id = $1
+               UNION ALL
+               SELECT b.confirmed_by_user_id, b.confirmed_at FROM commerce.found_refund_take_backs b
+                WHERE b.payment_id = $1
                UNION ALL
                SELECT n.confirmed_by_user_id, n.confirmed_at FROM commerce.not_taken_confirmations n
                  JOIN commerce.provider_call_intents r ON r.operation_id = n.operation_id
