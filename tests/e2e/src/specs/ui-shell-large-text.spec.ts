@@ -1,6 +1,6 @@
 import { type Page, chromium } from '@playwright/test';
 
-import { enlarge } from '../harness/large-text.js';
+import { enlarge, largeTextProblems } from '../harness/large-text.js';
 import {
   CONTRACTOR_ORIGIN,
   FIXTURE_SESSION_KEY,
@@ -58,6 +58,29 @@ const frame = (page: Page): Promise<string[]> =>
     return found;
   });
 
+/** The entries of the bottom bar whose picture the raised button (its circle and ring) lies on. */
+const covered = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const raised = document.querySelector("header.shell li.dock[data-slot='3']");
+    if (raised === null || getComputedStyle(raised).position !== 'fixed') return ['no bar'];
+    const circle = getComputedStyle(raised, '::before');
+    const ring = Math.max(
+      ...[...circle.boxShadow.matchAll(/0px 0px 0px ([\d.]+)px/g)].map((one) => Number(one[1])),
+    );
+    const middle = (el: Element) => {
+      const { left, width } = el.getBoundingClientRect();
+      return left + width / 2;
+    };
+    const half = parseFloat(circle.width) / 2 + ring;
+    return ['2', '4'].flatMap((slot) => {
+      const link = document.querySelector(`header.shell li.dock[data-slot='${slot}'] > a`);
+      if (link === null) return [`no entry ${slot}`];
+      const picture = parseFloat(getComputedStyle(link, '::before').width) / 2;
+      const room = Math.abs(middle(link) - middle(raised)) - picture - half;
+      return room >= 0 ? [] : [`${link.textContent.trim()}: ${String(Math.round(-room))} px`];
+    });
+  });
+
 /** At both phone widths, with the text as it is and doubled. */
 async function check(page: Page, name: string): Promise<void> {
   for (const width of [320, 390]) {
@@ -98,6 +121,28 @@ for (const [name, origin, path] of [
     // the page itself, not its loading state
     await expect(page.locator('main')).not.toContainText('Loading');
     await check(page, name);
+    if (name !== 'contractor') {
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect.soft(await covered(page), `${name}, ${String(width)} px, text 100%`).toEqual([]);
+        await enlarge(page);
+        expect.soft(await covered(page), `${name}, ${String(width)} px, text 200%`).toEqual([]);
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '';
+        });
+      }
+    }
+    if (name === 'technician') {
+      // the longest title of the app, and the build number under "About this app"
+      await page.goto(`${at}/credentials`);
+      await expect(page.getByRole('heading', { name: 'Credentials', level: 1 })).toBeVisible();
+      await page.getByText('About this app').click();
+      // a deployed build is named by its commit
+      await page.locator("[data-pwa='app-info'] dd").evaluateAll((all) => {
+        for (const one of all) one.textContent = '0123456789abcdef'.repeat(3).slice(0, 40);
+      });
+      expect(await largeTextProblems(page)).toEqual([]);
+    }
   });
 }
 

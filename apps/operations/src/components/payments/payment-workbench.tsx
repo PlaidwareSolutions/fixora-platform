@@ -272,7 +272,10 @@ function Payouts({ payment }: { readonly payment: StaffPaymentResponse }) {
         <ul className="plain-rows">
           {payment.payouts.map((payout) => (
             <li key={payout.id}>
-              <Link href={`/ops/payments/payouts/${encodeURIComponent(payout.id)}`}>
+              <Link
+                className="in-text"
+                href={`/ops/payments/payouts/${encodeURIComponent(payout.id)}`}
+              >
                 Open payout {shortRef(payout.id)}
               </Link>
               : {amountText(payout.amount)}. {PAYOUT_STATE[payout.state]},{' '}
