@@ -1019,6 +1019,34 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       expect(await own(id)).toEqual({ state: 'BEING_PREPARED', at: null });
     });
 
+    test('a recorded account with an open item reads as being prepared, whatever the provider answered', async () => {
+      const id = company();
+      const operation = async () => String((await asks(id))[0]?.operation_id);
+      // another account was recorded while this request was on its way: a person has the item
+      duringCall = async () => {
+        const operationId = await operation();
+        await inTx((tx) =>
+          setTestPaymentCall(tx, operationId, { ANSWERED_BY_A_READ: `acct_${randomUUID()}` }),
+        );
+        await start(id);
+      };
+      fake.scripts.onboardPayee.script(account(`acct_${randomUUID()}`));
+      await appRejection(start(id));
+      await answered(id, 'ACTIVE', 1);
+      expect(await references(id)).toHaveLength(1);
+      expect(await own(id)).toEqual({ state: 'BEING_PREPARED', at: null });
+      const closed = await rows(
+        `UPDATE commerce.reconciliation_items
+            SET status = 'RESOLVED', resolved_at = detected_at, resolved_by_user_id = $2
+          WHERE status = 'OPEN' AND id IN
+         (SELECT reconciliation_item_id FROM commerce.reconciliation_item_operations WHERE operation_id = $1)
+          RETURNING id`,
+        [await operation(), randomUUID()],
+      );
+      expect(closed).toHaveLength(1);
+      expect((await own(id)).state).toBe('READY');
+    });
+
     test("the provider's newest answer decides, however old it is, and its time is beside it", async () => {
       const id = company();
       fake.scripts.onboardPayee.script(account('acct_answers'));

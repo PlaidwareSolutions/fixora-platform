@@ -128,7 +128,7 @@ export function toDosOf(facts: ToDoFacts): readonly ToDo[] {
       'payment-setup',
       ROUTES.payouts,
       'wallet',
-      'Finish your payment setup',
+      'Check your payment setup',
       'Your company can be paid only when it is finished. (Placeholder)',
     );
   }

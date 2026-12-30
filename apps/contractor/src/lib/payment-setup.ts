@@ -28,12 +28,13 @@ export const PAYMENT_SETUP_WORDS: Readonly<Record<PaymentSetupState, Words>> = O
   },
   BEING_PREPARED: {
     title: 'Being prepared',
-    text: 'Your payment setup is being prepared. There is nothing you need to do now. We will show here when you can go on.',
+    text: 'Fixora is working on your payment setup. We will show here when you can go on.',
   },
   DETAILS_NEEDED: {
     title: 'Your details are needed',
-    text: 'Your company can be paid only when your details at our payment provider are complete. Use the link Fixora sent you.',
-    support: 'if you have no link, or it no longer works.',
+    text: 'Your company can be paid only when your details at our payment provider are complete. Use the link Fixora sent you. If you have already sent them, our payment provider is checking them and you need to do nothing more.',
+    support:
+      'if you have no link, it no longer works, or the provider’s page asks you for nothing.',
   },
   READY: { title: 'Finished', text: 'Your payment setup is finished.' },
 });

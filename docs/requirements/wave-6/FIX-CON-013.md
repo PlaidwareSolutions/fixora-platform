@@ -93,7 +93,7 @@ As the plan: integration tests of each state and refusal, the authorization matr
 
 ## Open Decisions
 
-Before live keys, not decided here: a second factor for the company's administrator; the notice to every administrator (Part 3); the final wording.
+Before live keys, not decided here: sign-in strength (G-CON-013-1); the notice to every administrator (Part 3); the final wording.
 
 ## Definition of Done
 

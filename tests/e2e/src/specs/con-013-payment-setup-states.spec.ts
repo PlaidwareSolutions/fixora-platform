@@ -102,7 +102,7 @@ const card = (page: Page) => page.getByTestId('payment-setup');
 for (const [state, at, title, words] of [
   ['NOT_AVAILABLE', null, 'Not open yet.', 'You have missed nothing.'],
   ['NOT_STARTED', null, 'Not started.', 'Fixora starts it and sends you a link.'],
-  ['BEING_PREPARED', null, 'Being prepared.', 'There is nothing you need to do now.'],
+  ['BEING_PREPARED', null, 'Being prepared.', 'Fixora is working on your payment setup.'],
   [
     'DETAILS_NEEDED',
     null,
@@ -190,7 +190,7 @@ test("the dashboard's to-do list names it while the company's details are needed
   await signIn(page);
   await page
     .getByTestId('to-do')
-    .getByRole('link', { name: /Finish your payment setup/ })
+    .getByRole('link', { name: /Check your payment setup/ })
     .click();
   await expect(page).toHaveURL(/\/payouts$/);
   await expect(page.getByTestId('payment-setup-title')).toHaveText('Your details are needed.');

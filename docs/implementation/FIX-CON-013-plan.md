@@ -30,6 +30,6 @@ Needs an event and approved wording.
 
 ## Open before live keys
 
-- **G-CON-013-1.** Whether a company's administrator needs a second factor to start the setup. The Contractor app has no way to set one up. Without it, a taken-over account with a recent sign-in could enter other bank details while the setup is not finished. What guards it today: the provider's identity checks, and a person who releases each payout.
+- **G-CON-013-1.** Sign-in strength for a company's own payment setup; to be decided before live keys.
 - **G-CON-013-2.** The notice of Part 3.
 - The wording.
