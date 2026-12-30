@@ -23,6 +23,7 @@ import type {
   PolicyRequest,
   PolicyValues,
 } from '../ports/policy.js';
+import type { JobPartiesPort } from '../ports/job-parties.js';
 
 /**
  * Test-only fixtures shared by the Fulfillment application suites (Parts A and B): the policy port
@@ -248,3 +249,12 @@ export const householdViewer = (userId: string) => ({
   userId,
   permitted: new Set(['RESCHEDULE', 'CANCEL'] as const),
 });
+
+/** Nobody has a home, a company or a technician row: every person is a stranger to every job. */
+export const strangersOnly: JobPartiesPort = {
+  technician: () => Promise.resolve(null),
+  isTechnicianOfContractor: () => Promise.resolve(false),
+  organizationIdsOfUser: () => Promise.resolve([]),
+  propertyIdsOfUser: () => Promise.resolve([]),
+  activeTechniciansAmong: () => Promise.resolve([]),
+};

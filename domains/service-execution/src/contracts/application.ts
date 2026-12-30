@@ -46,6 +46,7 @@ import {
 } from '../application/commands/runtime.js';
 import {
   closeWorkOrderCommand,
+  type ConfirmRejectionPathInput,
   confirmRejectionPathCommand,
   createWorkOrderCommand,
   type CustomerSignoffInput,
@@ -311,8 +312,9 @@ export interface ServiceApplicationDeps {
    */
   readonly closeReasons?: ServiceCloseReasonsPort;
   /**
-   * Customer & Identity's property access (OD-SVC-003-04 option D): the staff close refuses the
-   * request's household. Absent: every staff close is `SERVICE_PORT_UNAVAILABLE`.
+   * Customer & Identity's property access (OD-SVC-003-04 option D): the staff close and the
+   * confirmed path refuse the request's household and the members of the technician's company.
+   * Absent: both are `SERVICE_PORT_UNAVAILABLE`.
    */
   readonly propertyAccess?: ServicePropertyAccessPort;
   /** Composed only where the environment sets the storage section (FIX-DATA-004). */
@@ -372,7 +374,7 @@ export interface ServiceApplication {
     /** OD-W5-06 option A (review M3): the technician records the path after a rejection. */
     readonly recordRejectionPathChoice: Command<RejectionPathInput>;
     /** OD-W5-06 option A (review M3): a person confirms it; the work order moves. */
-    readonly confirmRejectionPath: Command<StaffWorkOrderInput>;
+    readonly confirmRejectionPath: Command<ConfirmRejectionPathInput>;
     readonly recordServiceOutcome: Command<ServiceOutcomeInput>;
     readonly closeWorkOrder: Command<StaffWorkOrderInput>;
     /** OD-SVC-003-02: a person independent of the job closes a stranded work order. */

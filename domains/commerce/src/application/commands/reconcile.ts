@@ -628,7 +628,8 @@ async function releaseReportedSince(
 /**
  * The open items that end when two people settled the hold of this request: every one of the payment, or all but
  * that of a kept hold, and never one that is only about another hold, such as one that Fixora could not free
- * (ADR-0023 RH-14). When every open one is about another hold, one is opened for this confirmation.
+ * (ADR-0023 RH-14). When no other is open, one is opened for this confirmation. What is settled already was refused
+ * before (`intentOf`).
  */
 async function openItemsOf(
   runtime: CommerceRuntime,
@@ -640,7 +641,6 @@ async function openItemsOf(
   const open = items.filter(
     (item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM),
   );
-  if (open.length === 0) throw notApplicable('RESOLVED');
   const holds = await holdsOf(runtime, tx, payment);
   const settledHold = holdOfRequest(holds, intent);
   const own = await itemsAbout(runtime, tx, settledHold?.requests ?? [intent], open);

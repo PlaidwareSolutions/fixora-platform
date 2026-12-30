@@ -252,7 +252,7 @@ for counsel, OD-W9-22, and are not offered) and the value is a code or an identi
 text. `/manage/campaigns/{campaignId}` shows one campaign (`getCampaign`), its versions, its recorded
 decisions and each run's recipient counts (`getCampaignRun`; counts only), and offers the command
 the server accepts from its state: add a version naming an audience (`createCampaignVersion`),
-validate the newest version (`validateCampaign`), approve and schedule with a UTC date and time in
+validate the newest version (`validateCampaign`), approve and schedule with a date and time (of the person's own computer) in
 the future (`scheduleCampaign`; holder of `campaign.approve`, never offered to the campaign's
 creator or validator, and the server refuses every other drafter, OD-W9-06), then start, pause and
 complete (`startCampaignRun`, `pauseCampaign`, `completeCampaign`; holder of `campaign.run`).

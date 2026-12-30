@@ -1048,7 +1048,8 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 ### G-OPS-006-4 An owning domain's own-company rule sees the executor only (lead; raised by the FIX-OPS-006 review, finding 3)
 
-- **Closed for the two dispatch actions (2026-12-29, G-FUL-002-2 and G-FUL-002-3).** Fulfillment is told who proposed and who authorized an assign or a takeover, and asks its rule about them too. What follows still holds for the credential decisions.
+- **Closed for the two dispatch actions (2026-12-29, G-FUL-002-2 and G-FUL-002-3).** Fulfillment is told who proposed and who authorized an assign or a takeover, and asks its rule about them too.
+- **Closed for the other four (2026-12-29).** Service Execution (the confirmed rejection path, the staff close) and Supply (the two credential decisions) are told the same and ask their own rule about each of the three people. What follows is the record from before.
 - **Gap.** Supply refuses a credential decision by a person of the credential's own company. A manual action sends the executor as the actor, so the rule holds for the executor (tested). The proposer and the authorizer are not checked: a person the rule bars may propose and authorize, and a colleague who holds the owning key executes.
 - **Why it is bounded.** The executor holds the kind's owning key, confirms the full target and the recorded input, and is the accountable actor in the owning domain's audit; the action's own audit names the proposer and the authorizer.
 - **What would close it.** A read port per owning domain that answers whether a person may decide on the record, asked at authorization for the proposer and the authorizer.
@@ -1058,6 +1059,7 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 - **Gap.** Fulfillment's assign reads Supply and the policy source, and each can answer "unavailable" (retryable). The port reads that as an unknown answer and the action stays `EXECUTING` with nothing committed; no command reconciles it (G-OPS-003-3), and the screen does not offer the kind again on that case meanwhile.
 - **The takeover too (G-FUL-002-3).** It now reads who has a tie to the job. A fact that cannot be read is the same retryable answer, so the action stays `EXECUTING` with nothing committed. And reads that are slow but succeed can take longer than the port's time limit (10 seconds): the action then stays `EXECUTING` although the owning command may still commit. Whoever settles such an action looks at the request first.
+- **The confirmed path and the staff close too (2026-12-30, G-OPS-006-4).** Service Execution asks about the homes and the companies of the proposer, the authorizer and the executor. A tie that cannot be read is the same retryable answer, so the action stays `EXECUTING` with nothing committed. The two credential decisions do not: Supply answers `SUPPLY_DECIDER_SCOPE_UNKNOWN`, a refusal (403, not retryable), so the action is `REJECTED` and somebody proposes it again later.
 - **Placeholder (as built).** As every unknown answer: the action stays `EXECUTING` for a person. The direct assign on the dispatch workbench remains available.
 
 ## 27. Raised at planning: FIX-OPSW-013 (SLA-at-risk visibility)
