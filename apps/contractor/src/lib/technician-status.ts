@@ -45,10 +45,12 @@ export const TECHNICIAN_STATUS_NOTE: Readonly<Record<TechnicianStatus, string>> 
   REVIEW: 'Fixora is reviewing the profile. Nothing is needed from you unless Fixora contacts you.',
   APPROVED: 'The profile is approved. It is not active until Fixora activates it.',
   ACTIVE: 'The profile is active.',
-  REJECTED: 'The profile was not approved. Ask Fixora support what happens next.',
+  REJECTED:
+    'The profile was not approved, and this technician cannot start again at your company yet. Ask Fixora support what happens next.',
   SUSPENDED:
     'The profile is suspended and this technician cannot take jobs. Ask Fixora support why.',
-  INACTIVE: 'The profile is not active. Ask Fixora support if you did not expect this.',
+  INACTIVE:
+    'The profile is not active, and whoever had it cannot start again at your company yet. Ask Fixora support what happens next.',
 });
 
 /**

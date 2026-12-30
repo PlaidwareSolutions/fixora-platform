@@ -262,6 +262,8 @@ export function createReviewerReads(
                 contractor_id: row.contractorId,
                 status: row.status,
                 status_changed_at: row.statusChangedAt.toISOString(),
+                created_at: row.createdAt.toISOString(),
+                profile_started_at: row.profileStartedAt?.toISOString() ?? null,
                 version: row.version,
                 service_profile_approved: row.serviceProfileApproved,
                 background_check_recorded: row.backgroundCheckRecorded,

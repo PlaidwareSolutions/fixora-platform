@@ -22,6 +22,8 @@ const technician = (status: Technician['status']): Technician => ({
   id: 't1',
   contractor_id: 'o1',
   status,
+  created_at: '2026-10-28T00:00:00.000Z',
+  profile_started_at: '2026-10-30T00:00:00.000Z',
   status_changed_at: '2026-11-01T00:00:00.000Z',
   version: 1,
   service_profile_approved: true,

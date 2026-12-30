@@ -63,6 +63,9 @@ export const SETTINGS = validateDeliverySettings(
 export const inContext = <T>(fn: () => Promise<T>): Promise<T> =>
   runWithContext({ correlation_id: newId(), request_id: `job-${newId()}` }, fn);
 
+/** As the `owners` entry of a request: known, but nobody can answer its question (G-ID-009-4). */
+export const NOBODY_CAN_ANSWER = 'nobody';
+
 export interface World {
   readonly app: EngagementApplication;
   readonly worker: EngagementWorker;
@@ -105,6 +108,10 @@ export function newWorld(
   const recipients: NoticeRecipientsPort = {
     diagnosticCaseOwner: lookup,
     serviceRequestRequester: lookup,
+    homeownerQuestionAnswerer: async (id) => {
+      const owner = await lookup(id);
+      return owner === null ? null : { userId: owner === NOBODY_CAN_ANSWER ? null : owner };
+    },
     workOrderServiceRequest: lookup,
   };
   // a minute ahead of the database clock, so every instant the commands stamp is after created_at

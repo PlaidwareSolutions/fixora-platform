@@ -264,7 +264,7 @@ export function MembersScreen() {
       <PageHead
         back={{ href: ROUTES.team, label: 'Back to team and roles' }}
         title="Remove someone"
-        lead="A person you remove can no longer use Fixora for your company. If they are a technician, their entry under Technicians stays."
+        lead="A person you remove can no longer use Fixora for your company. If they are a technician, their entry under Technicians stays, with the status it has. If you invite them again, say that they were here before."
       />
       <MembersList organizationId={view.organizationId} />
       <p className="help">{NO_NAMES_NOTE}</p>

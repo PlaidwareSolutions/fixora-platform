@@ -53,6 +53,9 @@ import type { CommerceRuntime } from './runtime.js';
  *   open. It is read by the provider's own reference from that answer.
  * - A raise in the same position, or whose answer was lost. The hold is read: when it names this raise and keeps
  *   exactly its amount, the raise was made.
+ * - A hold, a charge or a release in the same position (G-COM-005-44). Each is read by the hold itself, and what
+ *   the answer means goes by the request: a hold that stands was made, says nothing about a charge that may still
+ *   come, and was not freed.
  */
 
 /** The open items that tell a person about money the provider shows as moved. */
@@ -112,7 +115,7 @@ async function chargesOf(
 /**
  * The charge's part of `providerReadStanding`: the payment still waits for its charge, this is the last
  * request that was sent, and no other one is open. One of its own that is open counts only while its
- * outcome is unknown: an answer that is recorded goes the ordinary way.
+ * outcome is unknown, or was answered with "pending": an answer that settles it goes the ordinary way.
  */
 async function chargeStanding(
   runtime: CommerceRuntime,
@@ -126,7 +129,7 @@ async function chargeStanding(
   if (last?.intent.operationId !== intent.operationId) return 'NO';
   if (intent.resolution === null) {
     const recorded = await readPaymentCall(tx, intent.operationId);
-    if (recorded?.status !== 'UNKNOWN') return 'NO';
+    if (recorded?.status !== 'UNKNOWN' && recorded?.status !== 'PENDING') return 'NO';
   }
   const otherOpen = requests.some(
     (r) => r.operationId !== intent.operationId && r.resolution === null,
@@ -343,6 +346,35 @@ export async function stillTellsOfOtherRequest(
   return kept;
 }
 
+/**
+ * The hold of a request that the provider answered with "pending" and never reported on, while the payment waits
+ * for it (G-COM-005-44): the one that this answer names. `undefined` when anything named another one, because what
+ * became of this hold would then say nothing about that one.
+ */
+export async function pendingHoldReference(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<string | undefined> {
+  if (!makesHold(intent) || intent.resolution !== null) return undefined;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  const waiting = intent.providerOperation === 'authorize' ? 'AUTHORIZATION_PENDING' : 'AUTHORIZED';
+  if (payment?.state !== waiting) return undefined;
+  const call = await readPaymentCall(tx, intent.operationId);
+  if (call?.status !== 'PENDING' || call.operation !== intent.providerOperation) return undefined;
+  const reference = call.providerReference;
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: holdSubjectOf(intent),
+    operationIds: [intent.operationId],
+    providerReference: null,
+  });
+  const named = [...(await listOwnAnswers(tx, intent.operationId)), ...reports];
+  return named.some((one) => one.providerReference !== null && one.providerReference !== reference)
+    ? undefined
+    : reference;
+}
+
 /** The one hold of a payment that waits and that is read to see that it is gone: the wrong one, or one in doubt. */
 export const holdReadForGone = async (
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation' | 'intents'>,
@@ -364,20 +396,31 @@ export async function providerReadStanding(
 ): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
   if (makesHold(intent)) {
-    if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
+    if (
+      (await holdReadForGone(runtime, tx, intent)) === undefined &&
+      (await pendingHoldReference(runtime, tx, intent)) === undefined
+    ) {
+      return 'NO';
+    }
   } else if (intent.providerOperation === 'adjustAuthorization') {
     // while it is open its payment stays on the hold: a charge, a release and an end wait for it
     if (intent.resolution !== null) return 'NO';
     const recorded = await readPaymentCall(tx, intent.operationId);
     if (recorded?.status !== 'PENDING' && recorded?.status !== 'UNKNOWN') return 'NO';
-  } else if (isReplacedHoldRelease(intent)) {
-    // the payment waits for nothing here, and no confirmed read would move it
-    return 'NO';
   } else if (intent.providerOperation === 'releaseAuthorization') {
-    // one that is open goes the ordinary way: it is asked about, or sent again
-    if (intent.resolution !== 'RECONCILIATION') return 'NO';
+    // one that is open goes the ordinary way: it is asked about, or sent again. Not when it was answered with
+    // "pending": nothing is sent again then
+    const pending =
+      intent.resolution === null &&
+      (await readPaymentCall(tx, intent.operationId))?.status === 'PENDING';
+    // for a replaced hold the payment waits for nothing, and no confirmed read of a closed request would move it
+    if (
+      isReplacedHoldRelease(intent) ? !pending : !pending && intent.resolution !== 'RECONCILIATION'
+    ) {
+      return 'NO';
+    }
     const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
-    if (payment?.state !== 'VOID_PENDING') return 'NO';
+    if (payment?.state !== 'VOID_PENDING' && !isReplacedHoldRelease(intent)) return 'NO';
   } else {
     const refund = await refundOf(runtime, tx, intent);
     if (refund === undefined) return 'NO';
@@ -599,6 +642,57 @@ export async function reportDisagreesWithRead(
 }
 
 /**
+ * The reports about a new hold in place of an earlier one that name only the hold. Without the key of its request
+ * nobody can say that it is one, so the provider's report is taken as one of a first hold and joins no request.
+ */
+export const keylessReportsOfNewHold = async (
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  provider: string,
+  intent: ProviderCallIntent,
+  holdReference: string | null,
+) =>
+  intent.providerOperation === 'replaceAuthorization' && holdReference !== null
+    ? runtime.providerEvents.listRequestReports(tx, {
+        provider,
+        subject: 'AUTHORIZATION',
+        operationIds: [],
+        providerReference: holdReference,
+      })
+    : [];
+
+/**
+ * Whether something was reported about the hold of this request that does not agree with a read which showed it as
+ * made. One that names the request would have been applied if it agreed. One that names only the hold counts when
+ * it came since that read began, unless it tells of exactly this hold: the read is newer than what came before.
+ */
+export async function isMadeHoldContradicted(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly intent: ProviderCallIntent;
+    readonly holdReference: string;
+    readonly readOrder: EventOrder;
+  },
+): Promise<boolean> {
+  const { provider, intent, holdReference } = input;
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider,
+    subject: holdSubjectOf(intent),
+    operationIds: [intent.operationId],
+    providerReference: holdReference,
+  });
+  if (reports.length > 0) return true;
+  const keyless = await keylessReportsOfNewHold(runtime, tx, provider, intent, holdReference);
+  return keyless.some(
+    ({ outcome, amount, storedOrder }) =>
+      storedOrder >= input.readOrder &&
+      !(outcome === 'CONFIRMED' && amount !== null && sameAmount(amount, intent.amount)),
+  );
+}
+
+/**
  * Whether the provider reported a hold for this request since the read that showed it gone began. The
  * read is then older news.
  */
@@ -612,12 +706,16 @@ export async function holdReportedSince(
     readonly readOrder: EventOrder;
   },
 ): Promise<boolean> {
-  const reports = await runtime.providerEvents.listRequestReports(tx, {
-    provider: input.provider,
-    subject: holdSubjectOf(input.intent),
-    operationIds: [input.intent.operationId],
-    providerReference: input.holdReference,
-  });
+  const { provider, intent, holdReference } = input;
+  const reports = [
+    ...(await runtime.providerEvents.listRequestReports(tx, {
+      provider,
+      subject: holdSubjectOf(intent),
+      operationIds: [intent.operationId],
+      providerReference: holdReference,
+    })),
+    ...(await keylessReportsOfNewHold(runtime, tx, provider, intent, holdReference)),
+  ];
   return reports.some(
     (report) => report.outcome === 'CONFIRMED' && report.storedOrder >= input.readOrder,
   );
