@@ -9,7 +9,8 @@ import { type ProviderRequest, kindOf } from './offer';
  * - `NOT_APPLIED`: SENT AGAIN under its own operation id, after the server's checks, by an action of its
  *   own (`SEND_AGAIN`). A first or a new hold is not sent again: the customer asks once more;
  * - `UNKNOWN`: the provider is asked what became of it, and nothing is sent;
- * - `PENDING`, `CONFIRMED`, `DECLINED`: Fixora goes by the answer it has, and nobody is asked;
+ * - `PENDING`: of a refund or a raise, the provider is asked what its record shows now (G-COM-002-16);
+ * - every other `PENDING`, `CONFIRMED`, `DECLINED`: Fixora goes by the answer it has, and nobody is asked;
  * - `IN_PROGRESS`: the provider is being asked now, and nothing is sent.
  *
  * A request never asked for (`NOT_ASKED`) has no such button (`callOffer`), but for a refund that was held
@@ -90,6 +91,16 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
         `The provider is being asked now, about ${request}. Nothing is sent again. ${CONFIRMED_NEXT}`,
       );
     case 'PENDING':
+      if (intent.command === 'RefundPayment') {
+        return only(
+          `The provider took ${request} and has not finished it. This asks the provider what its records show now. Nothing is sent again. If they show the refund as paid or as failed, a person confirms that next.`,
+        );
+      }
+      if (intent.command === 'AdjustAuthorization') {
+        return only(
+          `The provider took ${request} and has not finished it. This asks the provider how much the hold keeps now. Nothing is sent again. If the hold keeps the higher amount because of this request, a person confirms that next.`,
+        );
+      }
       return only(
         `The provider took ${request} and has not finished it. Nothing is sent again, and the provider is not asked again: Fixora waits for its report.`,
       );

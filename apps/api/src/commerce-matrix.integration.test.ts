@@ -1013,6 +1013,21 @@ describe('FIX-COM-005 the Commerce authorization matrix (46 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYEE_NOT_FOUND' },
     },
     {
+      // FIX-OPSW-008: how far the setup is; a company the matrix does not have is not found
+      operationId: 'getPayeeSetup',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: () => `/manage/payees/${randomUUID()}/onboarding`,
+      allow: {
+        who: ['staff', 'staffStale', 'staffPayeeMember'],
+        status: 404,
+        code: 'COMMERCE_PAYEE_NOT_FOUND',
+      },
+    },
+    {
       // G-COM-002-11 (a): another setup address for a company that has its account
       operationId: 'renewPayeeOnboardingAddress',
       permission: 'payee.onboard',

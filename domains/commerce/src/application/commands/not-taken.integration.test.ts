@@ -229,8 +229,8 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
 
   /** One person's question; `null`: too early, so the provider is not asked for the proof. */
   async function look(of: Asked, shows: unknown = untouched(of), actor = STAFF) {
-    // the request is asked about first, and for a charge its hold is read for a result to confirm
-    const others = of.operation === 'capture' ? 2 : 1;
+    // the request is asked about first, and for a charge or a raise its hold is read for a result to confirm
+    const others = of.operation === 'capture' || of.operation === 'adjustAuthorization' ? 2 : 1;
     fake.scripts.getPaymentStatus.script(
       ...(Array.from({ length: others }, () => NOT_FOUND) as never[]),
       ...(shows === null ? [] : [shows as never]),
@@ -546,7 +546,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
   /** Somebody's question whose last answer from the provider is on its way until `arrive`. */
   async function slowLook(of: Asked, shows: unknown, unknownRefund?: string) {
     const { gateway, payouts } = fake.providers;
-    const others = of.operation === 'capture' ? 2 : 1;
+    const others = of.operation === 'capture' || of.operation === 'adjustAuthorization' ? 2 : 1;
     const before = fake.scripts.getPaymentStatus.callCount;
     let release: () => void = () => undefined;
     let begun: () => void = () => undefined;

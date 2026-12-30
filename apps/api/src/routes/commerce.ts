@@ -1369,6 +1369,23 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-OPSW-008: how far a company's payment setup is, so that the page offers its start only where it
+      // can work. It asks no provider and never names the account
+      method: 'GET',
+      path: '/manage/payees/:organizationId/onboarding',
+      operationId: 'getPayeeSetup',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_PAYEE_NOT_FOUND')],
+      handle: async (request) =>
+        ok(
+          await payeeOnboarding.read({
+            actor: actingUser(request),
+            payeeOrganizationId: pathId(request, 'organizationId', 'organization_id'),
+          }),
+        ),
+    }),
+    route({
       // G-COM-002-11 (a): another setup address for a company that has its account. Each request asks
       // the provider anew, so there is no idempotency record to answer the address again from
       method: 'POST',
