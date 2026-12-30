@@ -484,7 +484,7 @@ export type Notice =
   | { readonly kind: 'raise_offline' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'not_available' }
+  | { readonly kind: 'not_available'; readonly about?: 'company' }
   | { readonly kind: 'offline' }
   | {
       readonly kind: 'unsettled';
@@ -511,7 +511,9 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
           : notice.kind === 'refused'
             ? COMMAND_WORDS.refused
             : notice.kind === 'not_available'
-              ? COMMAND_WORDS.notAvailable
+              ? notice.about === 'company'
+                ? COMMAND_WORDS.companyNotReady
+                : COMMAND_WORDS.notAvailable
               : notice.kind === 'offline'
                 ? COMMAND_WORDS.offline
                 : notice.kind === 'unsettled'

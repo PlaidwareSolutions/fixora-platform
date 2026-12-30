@@ -1339,3 +1339,19 @@ FAILED -> PAID
 - **Section 16.** `commerce.not_taken_reads.hold_gone` is also used for a first hold, with this meaning.
 - **A raise of a hold to another amount than asked** needs no command of its own: the earlier hold stays the recorded one, nothing is charged beside it, a person looks at the item and closes it, and the homeowner can ask for the raise again. A provider that holds more than the approved price may refuse to lower it; the raise then reads as not raised, and staff are told.
 - **Still without a command** (register G-COM-005-15): a hold in this homeowner's own list that names no request of Fixora. The payment waits, and the last item stays (`REQUEST_STUCK`).
+
+# Amendment 2026-12-29: the company's account must be active at the provider (G-COM-002-7; sections 7, 9, 11, 15 and 16)
+
+Recorded as "recommended option taken under the part-owner's standing instruction", with ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active". In force for test money. The text above is unchanged except where it says so.
+
+It replaces "the payee is active exactly when it is recorded" (amendment 2026-12-01) and "the payee is active from then on" (amendment 2026-12-02, onboarding). A recorded account says only that the company has one.
+
+- **The rule.** A company is active when the provider's last answer about its account is `ACTIVE` and is no older than 15 minutes. No recent answer is unknown, and unknown allows nothing.
+- **Section 7: `PreparePaymentEntry` and `AuthorizePayment`** are refused with `COMMERCE_PAYEE_NOT_READY` otherwise. The payment stays `CREATED`. No card is asked for and nothing is held.
+- **Section 7: payouts.** `PAYEE_NOT_ACTIVE` and, new, `PAYEE_STATUS_UNKNOWN` make a payout not eligible. Just before a payout is sent the provider is asked once more, and only that answer counts. `PAYEE_NOT_ACTIVE` ends the request without sending it. `PAYEE_STATUS_UNKNOWN` ends it only when no call of it was ever recorded, so it is certain that nothing was sent. The item `PROVIDER_CALL_NOT_SENT` stays, and staff can start the payout again (`StartPayoutAgain`), with every check. A request that was tried before stays open, except for a repeat, which can be asked for again. This differs from an unanswered claim or risk read, which always leaves an untried request open.
+- **Never blocked:** `CapturePayment`, `AdjustAuthorization`, a hold that replaces one for approved extra work under way, `RefundPayment`, the release of a hold, disputes, reads, and every answer of the provider.
+- **Job.** The provider is asked on the `payments` queue about the companies whose waiting payouts lack only this answer. A payout whose company has a recent answer is evaluated right there, in a transaction of its own after the question, exactly as `EvaluatePayouts` does it: at most it goes to `HOLD`, and it is never released. The two jobs walk the payouts page by page at different places, so with several pages the answer would otherwise have run out before `EvaluatePayouts` came to the payout. `EvaluatePayouts` itself still calls no provider.
+- **Time limit.** Where somebody waits for the reply, the question gets 3 seconds (an engineering setting). After that a recent stored answer decides; just before a payout is sent it counts as no answer. An answer that comes later is stored for the next decision.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the new kind `PAYEE_NOT_READY`: one open item per company. It names no payment and no payout; the staff list names the company. Staff close it with a reason; a member of the company may not.
+- **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
+- **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.

@@ -13,6 +13,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_PARTIES_UNAVAILABLE,
+  COMMERCE_PAYEE_NOT_READY,
   COMMERCE_PAYMENT_METHOD_NOT_READY,
   COMMERCE_POLICY_NOT_CONFIGURED,
 } from '../../domain/errors/commerce-application-errors.js';
@@ -42,6 +43,7 @@ import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { stillTellsOfOtherRequest } from './provider-record.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
+import { isPayeeActive } from './payee-status.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -257,6 +259,11 @@ export async function authorizePaymentCommand(
     }
     const asked = requestAuthorization(payment, { actor: personOf(actor), approvedPrice: price });
     await requireNoEarlierRequest(runtime, tx, 'authorize', payment);
+    // G-COM-002-7: before anything is saved, so the payment stays CREATED and the payer can try again.
+    // `askBeforeFirstHold` asked the provider and told a person; only a FIRST hold is stopped here
+    if ((await isPayeeActive(runtime, tx, payment)) !== true) {
+      throw new AppError(COMMERCE_PAYEE_NOT_READY);
+    }
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,

@@ -20,7 +20,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import type { CommerceApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
-import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import {
   type Job,
   type World,
@@ -35,6 +34,7 @@ import {
   settleOpenCaptures,
   seedProfile,
   usd,
+  seedPayeeReference,
 } from './application.test-support.js';
 
 /**
@@ -336,12 +336,7 @@ describe('G-COM-005-3: a provider report racing every other writer of its paymen
         eventId: randomUUID(),
         occurredAt: new Date(world.now.getTime() - 3_600_000),
       });
-      await payeeReferenceRepository.recordPayeeReference(tx, {
-        payeeOrganizationId: job.payeeOrganizationId,
-        provider: fake.providers.provider,
-        providerPayeeReference: ref('acct'),
-        recordedAt: world.now,
-      });
+      await seedPayeeReference(tx, job, fake.providers.provider);
     });
     const [payout] = await rows<{ id: string; version: number; amount: string }>(
       'SELECT id, version, amount_minor::text AS amount FROM commerce.payouts WHERE payment_id = $1',

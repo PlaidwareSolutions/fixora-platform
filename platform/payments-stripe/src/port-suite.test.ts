@@ -233,7 +233,10 @@ function portsWith(method: PortMethod, reply: Reply): PortUnderTest {
       ? [reply, held, ok(object('account_link'))]
       : method === 'createOnboardingAddress'
         ? [held, reply]
-        : [reply];
+        : // a refund first reads whether the charge has a fee to give back
+          method === 'refund'
+          ? [ok(object('payment_intent_captured')), reply]
+          : [reply];
   const wire = recorder(...replies);
   const ports = createStripePaymentProviders({
     secretKey: 'rk_test_fixture1234',

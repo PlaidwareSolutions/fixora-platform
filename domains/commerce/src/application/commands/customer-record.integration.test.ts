@@ -658,8 +658,9 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
       scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference'),
     );
     await appRejection(prepare(job, paymentId));
+    // the four before it ask about the company's account (G-COM-002-7)
     afterTransaction = {
-      left: 3,
+      left: 7,
       work: () =>
         rows(
           `UPDATE commerce.customer_reference_intents
