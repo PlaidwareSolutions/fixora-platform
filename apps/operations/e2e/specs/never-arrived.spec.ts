@@ -27,6 +27,7 @@ const id = operationId(1);
 function lost(
   command: 'AuthorizePayment' | 'AdjustAuthorization' | 'CapturePayment',
   read: { by: string; nothingTaken: boolean; holdGone?: true } | null,
+  everyHold = false,
 ): PaymentStub {
   const ps = new PaymentStub();
   const hold = command === 'AuthorizePayment';
@@ -45,6 +46,7 @@ function lost(
           reconciliation_item_id: itemId(1),
           not_taken: {
             possible_from: FROM,
+            every_hold: everyHold,
             read:
               read === null
                 ? null
@@ -133,6 +135,25 @@ test('a higher hold whose hold is gone: the page says that nothing is held, and 
   await expect(page.getByTestId(`not-taken-found-${id}`)).toContainText(
     'the hold is gone from the card and was never charged',
   );
+  await axe(page);
+  await confirm(page);
+  await expect(page.getByTestId('done')).toContainText('the customer can enter a card again');
+  expect(ps.violations).toEqual([]);
+});
+
+test('two holds were told of: a second person ends it once every hold is gone, and the page never says that it did not arrive', async ({
+  page,
+}) => {
+  const ps = lost(
+    'AuthorizePayment',
+    { by: OTHER_STAFF_ID, nothingTaken: true, holdGone: true },
+    true,
+  );
+  await open(page, ps);
+  await expect(page.getByTestId(`not-taken-found-${id}`)).toContainText(
+    'every hold that this request can have made is gone from the card',
+  );
+  await expect(page.locator('[data-section="actions"]')).not.toContainText('never arrived');
   await axe(page);
   await confirm(page);
   await expect(page.getByTestId('done')).toContainText('the customer can enter a card again');

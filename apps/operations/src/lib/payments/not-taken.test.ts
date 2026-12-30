@@ -17,7 +17,7 @@ const read = (nothing_taken: boolean) => ({
 describe('a request that may never have arrived (G-COM-002-16)', () => {
   it('is ended only on proof; who may do it is the server’s to say (D-9)', () => {
     const step = (of: ReturnType<typeof read> | null) =>
-      notTakenStep({ possible_from: FROM, read: of });
+      notTakenStep({ possible_from: FROM, every_hold: false, read: of });
     expect(step(null)).toBe('ASK');
     expect(step(read(false))).toBe('NO_PROOF');
     expect(step(read(true))).toBe('CONFIRM');
@@ -36,7 +36,7 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
   ] as const)('%s: says what happens next, and what the proof is', (command, next) => {
     const words = notTakenWords(
       intent({ command }),
-      { possible_from: FROM, read: read(true) },
+      { possible_from: FROM, every_hold: false, read: read(true) },
       (at) => at,
     );
     expect(words.ask).toContain(`until ${FROM}`);
@@ -47,6 +47,10 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     );
     expect(words.effect).toContain(next);
     expect(words.applied).toContain(next);
+    // the server refuses whoever confirmed: the page says so before the click
+    expect(words.effect.includes('Whoever confirms this cannot')).toBe(
+      command === 'CapturePayment' || command === 'RefundPayment',
+    );
     expect(words.noProof).toContain('did not prove');
     expect(words.noProof.includes('already shows the higher hold')).toBe(
       command === 'AdjustAuthorization',
@@ -56,7 +60,7 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
   it('a new hold that never arrived: the earlier one stays, and the customer can ask again', () => {
     const words = notTakenWords(
       intent({ command: 'AdjustAuthorization', replaces_hold: true }),
-      { possible_from: FROM, read: read(true) },
+      { possible_from: FROM, every_hold: false, read: read(true) },
       (at) => at,
     );
     expect(words.what).toBe('make a new hold on the card of $300.00');
@@ -68,7 +72,7 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
   it('a raise whose hold is gone: nothing is held or charged, and a card is entered again', () => {
     const words = notTakenWords(
       intent({ command: 'AdjustAuthorization' }),
-      { possible_from: FROM, read: { ...read(true), hold_gone: true } },
+      { possible_from: FROM, every_hold: false, read: { ...read(true), hold_gone: true } },
       (at) => at,
     );
     expect(words.title).toContain('the hold is gone');
@@ -77,13 +81,32 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     for (const said of Object.values(words)) expect(said).not.toContain('The hold stays');
   });
 
+  it('several holds, or one that nobody can name: only all of them gone ends it, never "it never arrived"', () => {
+    const words = notTakenWords(
+      intent({ command: 'AuthorizePayment' }),
+      { possible_from: FROM, every_hold: true, read: { ...read(true), hold_gone: true } },
+      (at) => at,
+    );
+    for (const said of Object.values(words)) expect(said).not.toMatch(/never arrived|reached/);
+    expect(words.ask).toContain(`After ${FROM}`);
+    expect(words.ask).toContain('every hold of this customer');
+    expect(words.noProof).toContain('did not show that every hold is gone');
+    expect(words.found).toContain('none of them was charged');
+    expect(words.effect).toContain('refuses it when a newer report came');
+    expect(words.applied).toContain('the customer can enter a card again');
+  });
+
   it('a charge that was declined after an unanswered try: the card was not charged, never "it never arrived"', () => {
     const declined = intent({
       command: 'CapturePayment',
       resolution: 'RECONCILIATION',
       provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: false },
     });
-    const words = notTakenWords(declined, { possible_from: FROM, read: read(true) }, (at) => at);
+    const words = notTakenWords(
+      declined,
+      { possible_from: FROM, every_hold: false, read: read(true) },
+      (at) => at,
+    );
     for (const said of Object.values(words)) expect(said).not.toMatch(/arrived|reached/);
     expect(words.title).toContain('the card was not charged');
     expect(words.ask).toContain(`until ${FROM}`);
@@ -100,7 +123,7 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
             command,
             provider_answer: { status, amount: null, needs_confirmation: false },
           }),
-          { possible_from: FROM, read: read(true) },
+          { possible_from: FROM, every_hold: false, read: read(true) },
           (at) => at,
           true,
         );

@@ -97,9 +97,12 @@ function UnmatchedDispute() {
         ask the commerce lead first. You can still send the payout.
       </p>
       <p>
-        <Link href="/ops/payments">Look at the open items</Link>. The list starts with the oldest
-        and may not show every item, and the item of a dispute can take a day to appear. If you do
-        not find it there, look for the dispute at the payment provider.
+        <Link className="in-text" href="/ops/payments">
+          Look at the open items
+        </Link>
+        . The list starts with the oldest and may not show every item, and the item of a dispute can
+        take a day to appear. If you do not find it there, look for the dispute at the payment
+        provider.
       </p>
     </div>
   );
