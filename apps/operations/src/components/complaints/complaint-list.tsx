@@ -27,7 +27,7 @@ import { ClaimCommand } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { QueueWaiting, useWaitingQueue } from '../queues/waiting-in-queue';
 import { shortRef } from '../review/labels';
-import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import { CheckedField, NOT_AN_IDENTIFIER, OPENS_BELOW } from '../checked-field';
 import type { ListStatus } from '../exceptions/list-section';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
 import { ReportedProblems } from './reported-problems';
@@ -62,6 +62,7 @@ function OpenById() {
         value={value}
         invalid={value !== '' && !isUuid(trimmed)}
         error={NOT_AN_IDENTIFIER}
+        hint={OPENS_BELOW}
         onChange={setValue}
       />
       {isUuid(trimmed) ? (
