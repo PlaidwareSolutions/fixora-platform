@@ -48,7 +48,9 @@ export async function getPayeeSetup(
   const payeeOrganizationId = readId(input.payeeOrganizationId, 'organization_id');
   await requireOutsider(runtime, actor, payeeOrganizationId);
   const { providers, onboardingIntents, payeeReferences } = runtime;
-  const addressesAvailable = providers?.payouts.onboardsPayees === true;
+  // a fact of the port's settings, never a call
+  const payouts = providers?.payouts;
+  const addressesAvailable = payouts?.onboardsPayees === true;
   const answer = (state: PayeeSetupState): PayeeSetupDto =>
     Object.freeze({
       payee_organization_id: payeeOrganizationId,
