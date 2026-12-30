@@ -497,3 +497,9 @@ Recorded with `docs/implementation/G-FUL-002-1-step-3-plan.md`. The text above i
 Recorded with `docs/implementation/G-FUL-002-1-close-before-work-plan.md`. The text above is unchanged and reads together with this note.
 
 - **Consumed events (section 10).** The timeline also takes `REQUEST_CLOSED_BEFORE_WORK` (Marketplace Fulfillment). It opens no case.
+
+# Amendment 2026-12-30: G-ID-009-4, part 2 (a question to the homeowner is on the timeline)
+
+Recorded with `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`. The text above is unchanged and reads together with this note.
+
+- **Consumed events (section 10).** The timeline also takes `HOMEOWNER_QUESTION_ASKED` (Marketplace Fulfillment). It opens no case.

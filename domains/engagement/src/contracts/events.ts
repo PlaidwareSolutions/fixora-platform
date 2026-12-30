@@ -67,6 +67,8 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   TECHNICIAN_ASSIGNED: 'fixora.marketplace_fulfillment.technician_assigned',
   // G-FUL-002-1, Q7a: staff closed a job before its work started
   REQUEST_CLOSED_BEFORE_WORK: 'fixora.marketplace_fulfillment.request_closed_before_work',
+  // G-ID-009-4, part 2: a question to the homeowner waits on the page of the request
+  HOMEOWNER_QUESTION_ASKED: 'fixora.marketplace_fulfillment.homeowner_question_asked',
   APPOINTMENT_SCHEDULED: 'fixora.marketplace_fulfillment.appointment_scheduled',
   SCOPE_CHANGE_REQUESTED: 'fixora.service_execution.scope_change_requested',
   WORK_COMPLETED: 'fixora.service_execution.work_completed',

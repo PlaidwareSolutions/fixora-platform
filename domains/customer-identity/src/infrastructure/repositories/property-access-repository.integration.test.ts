@@ -17,7 +17,7 @@ import {
   rejection,
 } from './identity.test-support.js';
 import {
-  INSERT_GRANT_SQL,
+  LOCK_HOME_GRANTS_SQL,
   propertyAccessRepository as repository,
 } from './property-access-repository.js';
 
@@ -132,11 +132,47 @@ describe('FIX-ID-001 PropertyAccessRepository against a real PostgreSQL', () => 
       db(),
       (tx) => repository.grantAccess(tx, input),
       (tx) => repository.grantAccess(tx, input),
-      (sql) => sql === INSERT_GRANT_SQL,
+      (sql) => sql === LOCK_HOME_GRANTS_SQL,
     );
     if (!first.ok || !second.ok) throw new Error('both grants must commit');
     expect(second.value).toEqual({ outcome: 'already-active', id: first.value.id });
     expect(await inTx((tx) => repository.listActiveGrants(tx, propertyId))).toHaveLength(1);
+  });
+
+  test('D9: a system grant respects a decision on the same home that commits while it waits', async () => {
+    const input = {
+      propertyId: newId(),
+      grantee: { type: 'household', householdId: fixture.householdId },
+    } as const;
+    const [decision, system] = await contend(
+      db(),
+      async (tx) => {
+        const granted = await repository.grantAccess(tx, input);
+        await repository.revokeAccess(tx, granted.id);
+        return granted;
+      },
+      (tx) => repository.grantAccess(tx, { ...input, onlyIfNeverDecided: true }),
+      (sql) => sql === LOCK_HOME_GRANTS_SQL,
+    );
+    if (!decision.ok || !system.ok) throw new Error('both must commit');
+    expect(system.value).toEqual({ outcome: 'already-decided', id: decision.value.id });
+    expect(await inTx((tx) => repository.listActiveGrants(tx, input.propertyId))).toEqual([]);
+  });
+
+  test('D9: a decision taken while a system grant is being made is judged after it', async () => {
+    const input = {
+      propertyId: newId(),
+      grantee: { type: 'household', householdId: fixture.householdId },
+    } as const;
+    const [system, person] = await contend(
+      db(),
+      (tx) => repository.grantAccess(tx, { ...input, onlyIfNeverDecided: true }),
+      (tx) => repository.grantAccess(tx, input),
+      (sql) => sql === LOCK_HOME_GRANTS_SQL,
+    );
+    if (!system.ok || !person.ok) throw new Error('both must commit');
+    expect(system.value.outcome).toBe('granted');
+    expect(person.value).toEqual({ outcome: 'already-active', id: system.value.id });
   });
 
   test('a grantee naming neither a household nor a user is a TypeError before any statement', async () => {

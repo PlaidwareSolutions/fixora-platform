@@ -55,6 +55,11 @@ describe('status copy is pinned to the OpenAPI enums (FIX-CON-003)', () => {
     expect(Object.keys(ELIGIBILITY_REASON_WORDS).sort()).toEqual([...REASONS].sort());
   });
 
+  it('says of an ended record that the person cannot start again yet', () => {
+    for (const status of ['REJECTED', 'INACTIVE'] as const)
+      expect(TECHNICIAN_STATUS_NOTE[status]).toContain('cannot start again at your company yet');
+  });
+
   it('names every credential status and kind of the contract, and nothing else', () => {
     expect(Object.keys(CREDENTIAL_STATUS_LABEL).sort()).toEqual(
       [...enumOf('SupplyCredentialResponse', 'status')].sort(),
