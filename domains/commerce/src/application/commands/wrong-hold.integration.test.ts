@@ -44,6 +44,7 @@ import {
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -921,6 +922,19 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     expect(await refused(of, () => confirm(of, old.id))).toBe('REPORT_DISAGREES');
     fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
     const fresh = await look(of, shows(of, 'DECLINED'));
+    await confirm(of, fresh.id);
+    expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+  });
+
+  test('G-COM-005-39: the same after the clock was set back: the report refuses it until a newer read', async () => {
+    const of = await lostAnswer();
+    const old = await look(of, shows(of, 'DECLINED'));
+    await inTx((tx) => clockWasAhead(tx, of.paymentId));
+    await report(of, { joined: false });
+    expect(await refused(of, () => confirm(of, old.id))).toBe('REPORT_DISAGREES');
+    fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+    const fresh = await look(of, shows(of, 'DECLINED'));
+    expect(fresh.id).not.toBe(old.id);
     await confirm(of, fresh.id);
     expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
   });

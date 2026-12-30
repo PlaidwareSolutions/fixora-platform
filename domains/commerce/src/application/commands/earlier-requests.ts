@@ -133,16 +133,14 @@ export async function requestInTheWay(
     if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;
     const declines = await runtime.providerEvents.reportedDeclineReferences(tx, operationId);
     if (call.ownAnswer === 'SUCCEEDED' && declines.length === 0) return undefined;
-    // G-COM-002-16, G-COM-002-33: the call answered "pending", and a person confirmed what Fixora's latest read
-    // shows: that it was done. The confirmation gives request and item one time, as below. Of a hold "succeeded"
-    // says that it was charged, so that is no proof here
-    if (
-      open.length === 0 &&
-      declines.length === 0 &&
-      !makesHold(request) &&
-      (await latestClosedCallRead(tx, operationId))?.finding === 'SUCCEEDED'
-    ) {
-      return undefined;
+    // G-COM-002-16, G-COM-002-33, G-COM-005-44: the call answered "pending", and a person confirmed what Fixora's
+    // latest read shows: that it was done. The confirmation gives request and item one time, as below
+    if (open.length === 0 && declines.length === 0) {
+      const read = await latestClosedCallRead(tx, operationId);
+      // of a hold "succeeded" says that it was charged; that it was made is a value of its own
+      if (makesHold(request) ? read?.holdShown === 'MADE' : read?.finding === 'SUCCEEDED') {
+        return undefined;
+      }
     }
   }
   const tookNothing = call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED';
@@ -174,10 +172,17 @@ export async function requestInTheWay(
 export function isCheckByPerson(
   item: ReconciliationItem,
   call: PaymentCallStanding,
-  request: Pick<ProviderCallIntent, 'updatedAt'>,
+  request: Pick<ProviderCallIntent, 'updatedAt' | 'changedOrder'>,
 ): boolean {
   if (item.status !== 'RESOLVED' || item.updatedAt < call.answerPossibleUntil) return false;
-  return call.settledAfterLoss || item.updatedAt > request.updatedAt;
+  if (call.settledAfterLoss) return true;
+  // both: the clock knows when the closing's transaction began, the counter whether the clock was set back since
+  // (G-COM-005-39)
+  return (
+    item.updatedAt > request.updatedAt &&
+    item.closedOrder !== null &&
+    item.closedOrder > request.changedOrder
+  );
 }
 
 /**

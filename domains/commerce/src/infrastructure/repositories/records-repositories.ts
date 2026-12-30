@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import {
+  NEXT_EVENT_ORDER_SQL,
+  checkPlaceSql,
+  eventOrderSql,
+  isCounted,
+  isStartUnknownSql,
+} from '@fixora/platform-payments';
 
 import {
   type CustomerPaymentProfileReference,
@@ -14,6 +21,7 @@ import {
   type ProviderDisputeStage,
   type ProviderEvent,
   type ProviderEventFact,
+  type StoredEventFact,
   type ProviderEventFactSweep,
   type ProviderEventRepository,
   type SweepFact,
@@ -29,6 +37,7 @@ import {
   isAmount,
   isCode,
   isDate,
+  isOrder,
   isProvider,
   isProviderReference,
   isRecord,
@@ -60,7 +69,10 @@ const isOptionalReference = optional(isProviderReference);
 
 const ITEM_COLUMNS = `id, kind, payment_id, payout_id, provider_event_id, currency,
   difference_minor::text AS difference_minor, status, detected_at, resolved_by_user_id,
-  resolved_at, version, created_at, updated_at`;
+  resolved_at, version, created_at, updated_at,
+  ${eventOrderSql('reconciliation_items.opened_no', 'reconciliation_items.created_at')} AS opened_order,
+  CASE WHEN status = 'RESOLVED'
+    THEN ${eventOrderSql('reconciliation_items.closed_no', 'reconciliation_items.updated_at')} END AS closed_order`;
 
 interface ItemRow extends QueryRow {
   readonly id: string;
@@ -77,6 +89,8 @@ interface ItemRow extends QueryRow {
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
+  readonly opened_order: number;
+  readonly closed_order: number | null;
 }
 
 const toItem = (row: ItemRow): ReconciliationItem =>
@@ -94,13 +108,16 @@ const toItem = (row: ItemRow): ReconciliationItem =>
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    openedOrder: row.opened_order,
+    closedOrder: row.closed_order,
   });
 
 const SELECT_ITEM_SQL = `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE id = $1`;
 // `updated_at` is the start of the transaction, as everywhere; `closed_at` is the moment of the act, and only
-// `CLOSED_SINCE_REPEAT` reads it
+// `CLOSED_SINCE_REPEAT` reads it. A trigger writes `closed_no` (migration `0195`)
 const RESOLVE_ITEM_SQL = `UPDATE commerce.reconciliation_items SET status = 'RESOLVED',
-  resolved_by_user_id = $2, resolved_at = $3, closed_at = clock_timestamp(), updated_at = now(), version = version + 1
+  resolved_by_user_id = $2, resolved_at = $3, closed_at = clock_timestamp(),
+  updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $4 RETURNING version`;
 /**
  * G-COM-004-9 (plan D-3): `i`, an item about no payment, covers the report `f` of the event `e`: it is
@@ -684,7 +701,7 @@ const FACT_COLUMNS = `f.provider_event_id, f.subject, f.outcome, a.currency,
   a.amount_minor::text AS amount_minor, f.echoed_operation_id, f.ask_kind, f.ask_operation_id,
   f.ask_operation_echoed, f.named_request, f.payee_provider_reference_id, f.dispute_stage, f.disputed_reference, f.needs_confirmation,
   f.disposition, f.reconciliation_item_id,
-  f.recorded_at`;
+  f.recorded_at, ${eventOrderSql('f.stored_no', 'f.created_at')} AS stored_order`;
 /** The report names the payout request: by its call, by the echoed key, or in the payout's own data. */
 const NAMES_REQUEST = (fact: string, request: string): string =>
   `(${request}.operation_id IN (${fact}.ask_operation_id, ${fact}.echoed_operation_id)
@@ -710,9 +727,10 @@ interface FactRow extends QueryRow {
   readonly disposition: ProviderEventFact['disposition'];
   readonly reconciliation_item_id: string | null;
   readonly recorded_at: Date;
+  readonly stored_order: number;
 }
 
-function toEventFact(row: FactRow): ProviderEventFact {
+function toEventFact(row: FactRow): StoredEventFact {
   const ask: ProviderEventFact['ask'] =
     row.ask_kind === 'RECORDED' && row.ask_operation_id !== null
       ? Object.freeze({
@@ -741,6 +759,7 @@ function toEventFact(row: FactRow): ProviderEventFact {
     disposition: row.disposition,
     reconciliationItemId: row.reconciliation_item_id,
     recordedAt: row.recorded_at,
+    storedOrder: row.stored_order,
   });
 }
 
@@ -909,10 +928,11 @@ const UNPLACED_HOLD_REPORT = `f.subject IN
                    AND a.provider_reference = e.provider_object_reference)`;
 
 /** The refunds that two people recorded from the provider's list, with the look that found each. */
-const FOUND_RECORDS = `SELECT r.refund_id, r.payment_id, r.provider_reference, c.operation_id, c.started_at,
-    (SELECT max(k.created_at) FROM commerce.found_refund_looks l
+const FOUND_RECORDS = `SELECT r.refund_id, r.payment_id, r.provider_reference, c.operation_id,
+    ${eventOrderSql('c.started_no', 'c.started_at')} AS started_order,
+    (SELECT max(${eventOrderSql('k.kept_no', 'k.created_at')}) FROM commerce.found_refund_looks l
        JOIN commerce.refund_checks k ON k.id = l.refund_check_id
-      WHERE l.refund_id = r.refund_id AND l.shown <> 'NOT_FAILED') AS not_shown_paid_at,
+      WHERE l.refund_id = r.refund_id AND l.shown <> 'NOT_FAILED') AS not_shown_paid_order,
     EXISTS (SELECT 1 FROM commerce.found_refund_take_backs t
       WHERE t.refund_id = r.refund_id) AS is_taken_out
   FROM commerce.found_refund_records r
@@ -923,8 +943,8 @@ interface FoundRecordRow extends QueryRow {
   readonly payment_id: string;
   readonly provider_reference: string;
   readonly operation_id: string;
-  readonly started_at: Date;
-  readonly not_shown_paid_at: Date | null;
+  readonly started_order: number;
+  readonly not_shown_paid_order: number | null;
   readonly is_taken_out: boolean;
 }
 const toFoundRecord = (
@@ -935,8 +955,8 @@ const toFoundRecord = (
     paymentId: row.payment_id,
     providerReference: row.provider_reference,
     operationId: row.operation_id,
-    startedAt: row.started_at,
-    notShownPaidAt: row.not_shown_paid_at,
+    startedOrder: row.started_order,
+    notShownPaidOrder: row.not_shown_paid_order,
     isTakenOut: row.is_taken_out,
   });
 
@@ -1069,7 +1089,8 @@ const REPORTS_OF_REFUND = `FROM commerce.provider_event_facts f
               -- another refund at the provider still counts: that money may have gone out as well
               AND NOT EXISTS (SELECT 1 FROM commerce.refund_take_backs t
                                 JOIN commerce.refunds tr ON tr.id = t.refund_id
-                               WHERE t.operation_id = $1 AND f.created_at < t.read_at
+                               WHERE t.operation_id = $1 AND ${eventOrderSql('f.stored_no', 'f.created_at')}
+                                   < ${eventOrderSql('t.read_no', 't.read_at')}
                                  AND e.provider_object_reference = tr.provider_reference)
               AND (f.ask_operation_id = $1 OR f.echoed_operation_id = $1
                 OR s.restored_operation_id = $1
@@ -1279,8 +1300,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map((row) => row.provider_reference));
     },
 
-    async latestRefundDeclineAt(tx: Transaction, input) {
-      const operation = 'latestRefundDeclineAt';
+    async latestRefundDecline(tx: Transaction, input) {
+      const operation = 'latestRefundDecline';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
@@ -1290,15 +1311,15 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'providerReference',
         'an opaque provider reference',
       );
-      const { rows } = await tx.query<{ at: Date | null } & QueryRow>(
-        `SELECT max(f.created_at) AS at
+      const { rows } = await tx.query<{ last: number | null } & QueryRow>(
+        `SELECT max(${eventOrderSql('f.stored_no', 'f.created_at')}) AS last
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
           WHERE f.subject = 'REFUND' AND f.outcome = 'DECLINED'
             AND e.provider = $1 AND e.provider_object_reference = $2`,
         [input.provider, input.providerReference],
       );
-      return rows[0]?.at ?? null;
+      return rows[0]?.last ?? null;
     },
 
     async refundReportStanding(tx: Transaction, input) {
@@ -1313,10 +1334,16 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'opaque provider references',
       );
       const { rows } = await tx.query<
-        { unsettled: boolean | null; settled_at: Date | null } & QueryRow
+        {
+          unsettled: boolean | null;
+          settled_at: Date | null;
+          settled_order: number | null;
+        } & QueryRow
       >(
         `SELECT bool_or(item.status IS DISTINCT FROM 'RESOLVED') AS unsettled,
-                max(item.updated_at) FILTER (WHERE item.status = 'RESOLVED') AS settled_at
+                max(item.updated_at) FILTER (WHERE item.status = 'RESOLVED') AS settled_at,
+                max(${eventOrderSql('item.closed_no', 'item.updated_at')})
+                  FILTER (WHERE item.status = 'RESOLVED') AS settled_order
            FROM (SELECT coalesce(s.reconciliation_item_id, f.reconciliation_item_id) AS item_id
                    ${REPORTS_OF_REFUND}
                     AND f.disposition NOT IN ('APPLIED', 'ALREADY_APPLIED')
@@ -1328,6 +1355,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze({
         unsettled: rows[0]?.unsettled === true,
         settledAt: rows[0]?.settled_at ?? null,
+        settledOrder: rows[0]?.settled_order ?? null,
       });
     },
 
@@ -1367,14 +1395,19 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'otherHolds',
         'opaque provider references',
       );
-      assertThat(input.since === null || isDate(input.since), operation, 'since', 'a Date or null');
+      assertThat(
+        input.since === null || isOrder(input.since),
+        operation,
+        'since',
+        'an order or null',
+      );
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
            SELECT 1 FROM commerce.provider_event_facts f
              JOIN commerce.provider_events e ON e.id = f.provider_event_id
             WHERE f.subject = 'CAPTURE' AND f.outcome <> 'DECLINED'
               AND (e.provider = $3 AND e.provider_object_reference = ANY($6::text[])) IS NOT TRUE
-              AND ($5::timestamptz IS NULL OR f.created_at >= $5)
+              AND ($5::float8 IS NULL OR ${eventOrderSql('f.stored_no', 'f.created_at')} >= $5)
               AND (e.payment_id = $1
                 OR f.ask_operation_id = ANY($2::uuid[])
                 OR f.echoed_operation_id = ANY($2::uuid[])
@@ -1419,11 +1452,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
       const operation = 'hasReportOfCall';
       assertTransaction(tx, operation);
       assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
-      assertThat(since === undefined || isDate(since), operation, 'since', 'a valid Date');
+      assertThat(since === undefined || isOrder(since), operation, 'since', 'an order');
       const rows = await tx.query(
-        `SELECT 1 FROM commerce.provider_event_facts
-          WHERE (ask_operation_id = $1 OR echoed_operation_id = $1)
-            AND ($2::timestamptz IS NULL OR created_at >= $2) LIMIT 1`,
+        `SELECT 1 FROM commerce.provider_event_facts f
+          WHERE (f.ask_operation_id = $1 OR f.echoed_operation_id = $1)
+            AND ($2::float8 IS NULL OR ${eventOrderSql('f.stored_no', 'f.created_at')} >= $2) LIMIT 1`,
         [operationId, since ?? null],
       );
       return rows.rows.length > 0;
@@ -1477,16 +1510,20 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'an opaque provider reference or null',
       );
       const { rows } = await tx.query<
-        FactRow & { readonly report_reference: string | null; readonly stored_at: Date }
+        FactRow & {
+          readonly report_reference: string | null;
+          readonly stored_at: Date;
+          readonly stored_order: number;
+        }
       >(
         `SELECT ${FACT_COLUMNS}, e.provider_object_reference AS report_reference,
-                f.created_at AS stored_at
+                f.created_at AS stored_at, ${eventOrderSql('f.stored_no', 'f.created_at')} AS stored_order
            FROM ${FACT_FROM}
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
           WHERE e.provider = $1 AND f.subject = $4
             AND (f.ask_operation_id = ANY($2::uuid[]) OR f.echoed_operation_id = ANY($2::uuid[])
               OR e.provider_object_reference = $3)
-          ORDER BY f.created_at, f.provider_event_id`,
+          ORDER BY stored_order, f.provider_event_id`,
         [input.provider, [...input.operationIds], input.providerReference, input.subject],
       );
       return Object.freeze(
@@ -1497,6 +1534,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
             amount,
             providerReference: row.report_reference,
             storedAt: row.stored_at,
+            storedOrder: row.stored_order,
           });
         }),
       );
@@ -1674,19 +1712,20 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.found === true;
     },
 
-    async latestUnplacedRefundReportAt(tx: Transaction, provider) {
-      const operation = 'latestUnplacedRefundReportAt';
+    async latestUnplacedRefundReport(tx: Transaction, provider) {
+      const operation = 'latestUnplacedRefundReport';
       assertTransaction(tx, operation);
       assertThat(isProvider(provider), operation, 'provider', 'a provider key');
-      const { rows } = await tx.query<{ readonly at: Date | null } & QueryRow>(
-        `SELECT max(f.created_at) AS at FROM commerce.provider_event_facts f
+      const { rows } = await tx.query<{ readonly last: number | null } & QueryRow>(
+        `SELECT max(${eventOrderSql('f.stored_no', 'f.created_at')}) AS last
+           FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
            LEFT JOIN commerce.provider_event_fact_sweeps s
              ON s.provider_event_id = f.provider_event_id
           WHERE e.provider = $1 AND ${UNPLACED_REFUND_REPORT}`,
         [provider],
       );
-      return rows[0]?.at ?? null;
+      return rows[0]?.last ?? null;
     },
 
     async hasUnplacedHoldReport(tx: Transaction, input) {
@@ -1694,7 +1733,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
-      assertThat(isDate(input.since), operation, 'since', 'a valid Date');
+      assertThat(isOrder(input.since), operation, 'since', 'an order');
       assertThat(
         input.except.every(isProviderReference),
         operation,
@@ -1707,7 +1746,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
              JOIN commerce.provider_events e ON e.id = f.provider_event_id
              LEFT JOIN commerce.provider_event_fact_sweeps s
                ON s.provider_event_id = f.provider_event_id
-            WHERE e.provider = $1 AND f.created_at >= $2 AND ${UNPLACED_HOLD_REPORT}
+            WHERE e.provider = $1 AND ${eventOrderSql('f.stored_no', 'f.created_at')} >= $2
+              AND ${UNPLACED_HOLD_REPORT}
               AND (e.provider_object_reference = ANY($3::text[])) IS NOT TRUE
          ) AS found`,
         [input.provider, input.since, [...input.except]],
@@ -1736,13 +1776,14 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'a known result',
       );
       assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
+      assertThat(isCounted(input.startedOrder), operation, 'startedOrder', 'a counted order');
       const check = await insertOne<{ readonly id: string } & QueryRow>(
         tx,
         operation,
         `INSERT INTO commerce.refund_checks
            (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown,
-            started_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+            started_at, started_no)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
         [
           input.providerReadId,
           input.paymentId,
@@ -1751,6 +1792,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           input.clear,
           input.refundsShown,
           input.startedAt,
+          input.startedOrder,
         ],
       );
       for (const { providerReference, amount } of input.found) {
@@ -1823,7 +1865,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
            FROM commerce.refund_fee_readings f
            JOIN commerce.refund_checks c ON c.id = f.refund_check_id
           WHERE c.payment_id = $1
-          ORDER BY c.started_at DESC, c.id DESC LIMIT 1`,
+          ORDER BY ${checkPlaceSql('c')} DESC, c.id DESC LIMIT 1`,
         [paymentId],
       );
       const [row] = rows;
@@ -1850,16 +1892,18 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly amount_minor: string;
           readonly read_by_user_id: string;
           readonly started_at: Date;
+          readonly started_order: number;
         } & QueryRow
       >(
         `SELECT f.id, c.operation_id, f.provider_reference, f.currency,
-                f.amount_minor::text AS amount_minor, f.read_by_user_id, c.started_at
+                f.amount_minor::text AS amount_minor, f.read_by_user_id, c.started_at,
+                ${eventOrderSql('c.started_no', 'c.started_at')} AS started_order
            FROM commerce.found_refunds f
            JOIN commerce.refund_checks c ON c.id = f.refund_check_id
-          WHERE c.id = (
+          WHERE NOT ${isStartUnknownSql('c')} AND c.id = (
               SELECT last.id FROM commerce.refund_checks last
                WHERE last.payment_id = $1 AND last.refunds_shown <> 'NOT_WHOLE'
-               ORDER BY last.started_at DESC, last.id DESC LIMIT 1)
+               ORDER BY ${checkPlaceSql('last')} DESC, last.id DESC LIMIT 1)
             AND NOT EXISTS (
               SELECT 1 FROM commerce.refunds r
                WHERE r.payment_id = f.payment_id AND r.provider_reference = f.provider_reference)
@@ -1875,6 +1919,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
             amount: amountOf(row.amount_minor, row.currency),
             readByUserId: row.read_by_user_id,
             startedAt: row.started_at,
+            startedOrder: row.started_order,
           }),
         ),
       );
@@ -1893,18 +1938,23 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly provider_reference: string;
           readonly read_by_user_id: string;
           readonly recorded_by_user_id: string;
+          readonly recorded_order: number;
           readonly started_at: Date;
+          readonly started_order: number;
         } & QueryRow
       >(
         `SELECT l.id, l.refund_id, c.operation_id, r.provider_reference, l.read_by_user_id,
-                r.confirmed_by_user_id AS recorded_by_user_id, c.started_at
+                r.confirmed_by_user_id AS recorded_by_user_id,
+                ${eventOrderSql('r.recorded_no', 'refund.created_at')} AS recorded_order,
+                c.started_at, ${eventOrderSql('c.started_no', 'c.started_at')} AS started_order
            FROM commerce.found_refund_looks l
            JOIN commerce.refund_checks c ON c.id = l.refund_check_id
            JOIN commerce.found_refund_records r ON r.refund_id = l.refund_id
-          WHERE l.shown = 'FAILED'
+           JOIN commerce.refunds refund ON refund.id = r.refund_id
+          WHERE l.shown = 'FAILED' AND NOT ${isStartUnknownSql('c')}
             AND c.id = (
               SELECT last.id FROM commerce.refund_checks last WHERE last.payment_id = $1
-               ORDER BY last.started_at DESC, last.id DESC LIMIT 1)
+               ORDER BY ${checkPlaceSql('last')} DESC, last.id DESC LIMIT 1)
             AND NOT EXISTS (
               SELECT 1 FROM commerce.found_refund_take_backs t WHERE t.refund_id = l.refund_id)
           ORDER BY r.recorded_at, l.refund_id`,
@@ -1919,7 +1969,9 @@ export function createProviderEventRepository(): ProviderEventRepository {
             providerReference: row.provider_reference,
             readByUserId: row.read_by_user_id,
             recordedByUserId: row.recorded_by_user_id,
+            recordedOrder: row.recorded_order,
             startedAt: row.started_at,
+            startedOrder: row.started_order,
           }),
         ),
       );
@@ -1929,13 +1981,14 @@ export function createProviderEventRepository(): ProviderEventRepository {
       const operation = 'isFoundRefundShownFailed';
       assertTransaction(tx, operation);
       assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      // the same list as in `listFoundRefunds`, which offers nothing when it is not known when that one began
       const { rows } = await tx.query(
         `SELECT 1 FROM commerce.found_refund_looks l
           WHERE l.shown = 'FAILED'
             AND l.refund_check_id = (
               SELECT last.id FROM commerce.refund_checks last
                WHERE last.payment_id = $1 AND last.refunds_shown <> 'NOT_WHOLE'
-               ORDER BY last.started_at DESC, last.id DESC LIMIT 1)
+               ORDER BY ${checkPlaceSql('last')} DESC, last.id DESC LIMIT 1)
             AND NOT EXISTS (
               SELECT 1 FROM commerce.found_refund_take_backs t WHERE t.refund_id = l.refund_id)
           LIMIT 1`,
@@ -1961,18 +2014,21 @@ export function createProviderEventRepository(): ProviderEventRepository {
            JOIN commerce.refund_checks c ON c.id = found.refund_check_id
            JOIN commerce.found_refund_take_backs t ON t.refund_id = r.refund_id
           CROSS JOIN LATERAL (SELECT greatest(
-              (SELECT max(f.created_at) FROM commerce.provider_event_facts f
+              (SELECT max(${eventOrderSql('f.stored_no', 'f.created_at')})
+                 FROM commerce.provider_event_facts f
                  JOIN commerce.provider_events e ON e.id = f.provider_event_id
                 WHERE e.provider = r.provider AND e.provider_object_reference = r.provider_reference
                   AND f.subject = 'REFUND' AND f.outcome <> 'DECLINED'),
-              (SELECT max(k.created_at) FROM commerce.found_refund_looks l
+              (SELECT max(${eventOrderSql('k.kept_no', 'k.created_at')})
+                 FROM commerce.found_refund_looks l
                  JOIN commerce.refund_checks k ON k.id = l.refund_check_id
-                WHERE l.refund_id = r.refund_id AND l.shown = 'NOT_FAILED')) AS at) paid
-          WHERE r.payment_id = $1 AND paid.at IS NOT NULL
+                WHERE l.refund_id = r.refund_id AND l.shown = 'NOT_FAILED')) AS place) paid
+          WHERE r.payment_id = $1 AND paid.place IS NOT NULL
             AND NOT EXISTS (
               SELECT 1 FROM commerce.refund_checks since
                WHERE since.payment_id = r.payment_id AND since.refunds_shown <> 'NOT_WHOLE'
-                 AND since.started_at > paid.at)
+                 AND NOT ${isStartUnknownSql('since')}
+                 AND ${eventOrderSql('since.started_no', 'since.started_at')} > paid.place)
           ORDER BY r.recorded_at, r.refund_id`,
         [paymentId],
       );
@@ -2028,12 +2084,13 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
-      assertThat(isDate(input.since), operation, 'since', 'a valid Date');
+      assertThat(isOrder(input.since), operation, 'since', 'an order');
       const { rows } = await tx.query(
         `SELECT 1 FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
           WHERE e.provider = $1 AND e.provider_object_reference = $2 AND f.subject = 'REFUND'
-            AND (f.outcome = 'DECLINED') = $4 AND f.created_at >= $3 LIMIT 1`,
+            AND (f.outcome = 'DECLINED') = $4
+            AND ${eventOrderSql('f.stored_no', 'f.created_at')} >= $3 LIMIT 1`,
         [input.provider, input.providerReference, input.since, as === 'FAILED'],
       );
       return rows.length > 0;
@@ -2067,10 +2124,15 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly refunds_shown: RefundsShown;
           readonly started_at: Date;
           readonly created_at: Date;
+          readonly started_order: number | null;
+          readonly kept_order: number;
           readonly read_by_user_id: string;
         } & QueryRow
       >(
-        `SELECT operation_id, clear, refunds_shown, started_at, created_at, read_by_user_id
+        `SELECT operation_id, clear, refunds_shown, started_at, created_at, read_by_user_id,
+                CASE WHEN NOT ${isStartUnknownSql('refund_checks')}
+                  THEN ${eventOrderSql('started_no', 'started_at')} END AS started_order,
+                ${eventOrderSql('kept_no', 'created_at')} AS kept_order
            FROM commerce.refund_checks WHERE payment_id = $1 ORDER BY id`,
         [paymentId],
       );
@@ -2082,6 +2144,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
             refundsShown: row.refunds_shown,
             startedAt: row.started_at,
             keptAt: row.created_at,
+            startedOrder: row.started_order,
+            keptOrder: row.kept_order,
             readByUserId: row.read_by_user_id,
           }),
         ),
@@ -2339,10 +2403,12 @@ export function createProviderEventRepository(): ProviderEventRepository {
     async providerAskStart(tx: Transaction) {
       const operation = 'providerAskStart';
       assertTransaction(tx, operation);
-      const { rows } = await tx.query<{ at: Date } & QueryRow>('SELECT clock_timestamp() AS at');
-      const at = rows[0]?.at;
-      if (at === undefined) throw new Error(`${operation}: no database time`);
-      return at;
+      const { rows } = await tx.query<{ at: Date; no: number } & QueryRow>(
+        `SELECT clock_timestamp() AS at, ${NEXT_EVENT_ORDER_SQL} AS no`,
+      );
+      const row = rows[0];
+      if (row === undefined) throw new Error(`${operation}: no database time`);
+      return Object.freeze({ startedAt: row.at, startedOrder: row.no });
     },
 
     async recordDisputeCheck(tx: Transaction, input) {
@@ -2353,6 +2419,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isUuid(input.askedByUserId), operation, 'askedByUserId', 'a lowercase uuid');
       assertThat(isDisputeCheckFinding(input.finding), operation, 'finding', 'a check finding');
       assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
+      assertThat(isCounted(input.startedOrder), operation, 'startedOrder', 'a counted order');
       assertThat(
         Number.isInteger(input.knownReports) && input.knownReports >= 0,
         operation,
@@ -2362,9 +2429,17 @@ export function createProviderEventRepository(): ProviderEventRepository {
       const { id } = await insertOne<{ id: string } & QueryRow>(
         tx,
         operation,
-        `INSERT INTO commerce.dispute_checks (payment_id, asked_by_user_id, finding, started_at, known_reports)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [input.paymentId, input.askedByUserId, input.finding, input.startedAt, input.knownReports],
+        `INSERT INTO commerce.dispute_checks
+           (payment_id, asked_by_user_id, finding, started_at, known_reports, started_no)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [
+          input.paymentId,
+          input.askedByUserId,
+          input.finding,
+          input.startedAt,
+          input.knownReports,
+          input.startedOrder,
+        ],
       );
       // of a list that lacks a known dispute the row holds the most that can have been given back
       const kept = input.returned ?? input.most;
@@ -2393,12 +2468,12 @@ export function createProviderEventRepository(): ProviderEventRepository {
       >(
         // an empty list gives nothing back only while no other check may have shown a loss: also one that was
         // saved after it, because the two overlapped (G-COM-005-34)
-        `SELECT k.finding, k.started_at, k.known_reports, r.currency, r.amount_minor::text AS amount_minor
+        `SELECT CASE WHEN ${isStartUnknownSql('k')} THEN 'NOT_READ' ELSE k.finding END AS finding, k.started_at, k.known_reports, r.currency, r.amount_minor::text AS amount_minor
            FROM commerce.dispute_checks k
-           LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id
+           LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id AND NOT ${isStartUnknownSql('k')}
                 AND NOT (k.finding = 'MISSING_DISPUTE' AND r.amount_minor = 0 AND ${POSSIBLE_LOSS})
           WHERE k.payment_id = $1
-          ORDER BY k.started_at DESC, k.id DESC LIMIT 1`,
+          ORDER BY ${checkPlaceSql('k')} DESC, k.id DESC LIMIT 1`,
         [paymentId],
       );
       const row = rows[0];

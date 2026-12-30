@@ -995,7 +995,30 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **An ended refund that was shown as pending once** and is then not found by Fixora's number is asked for once more by the provider's own number from that read (G-COM-002-33).
 - **Section 8.** Staff read `provider_read` for these requests too. The page says since when a request is pending and when it was last asked about.
 - **Not decided:** what follows when a refund stays "pending" for good. That is an owner's question. A raise ends with its hold.
-- **Not covered:** a first hold, a new hold in place of another, a charge and a release that were answered with "pending". Staff see an item, and nobody can ask or end them yet (G-COM-005-44).
+- **Not covered here:** a first hold, a new hold in place of another, a charge and a release that were answered with "pending". The next amendment serves them (G-COM-005-44).
+
+# Amendment 2026-12-30: a hold, a charge or a release that the provider answered with "pending" (G-COM-005-44; sections 7, 8, 15 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, part "A hold, a charge or a release that stays pending". No action, state, event or permission is new.
+
+- **Section 7: `ReconcilePayment READ`** asks the provider for such a request by the provider's own number of the hold. Nothing is sent again.
+- **Section 7: `CONFIRM`, one person, by the id of the read.** What an answer means goes by what was asked for:
+
+| Asked for | The hold stands with exactly the asked amount | The hold is cancelled or was never completed | The hold was charged |
+| --- | --- | --- | --- |
+| a first hold | recorded as made | the payment ends without a hold, and a new card can be entered | never recorded as a hold; an item stays with a person |
+| a new hold in place of another | recorded as made, and the earlier one is freed | the earlier hold stays, and the new one can be asked for again | the same |
+| a charge | proves nothing: the request waits | the payment ends uncharged | recorded as charged |
+| a release | proves nothing: the request waits | recorded as freed | never recorded as freed: two people settle it |
+
+- **"Never completed" counts as no hold** (ADR-0021: Fixora asks for a hold while the homeowner is not there, and never hands out what would be needed to complete it). Another amount, "not found" and an unreadable answer prove nothing.
+- **The state of the moment decides.** A report, a dispute, a charge or another answer that came between the look and the confirmation refuses it. When the job has ended meanwhile, the recorded hold is freed by the regular check like every other one.
+- **A hold confirmed late keeps its age.** It counts from the request, not from the confirmation, so a hold that has run out is not charged as if it were new: the homeowner is asked for a new one.
+- **Reported as made after all, once "no hold" was confirmed:** nothing is recorded. One open item tells staff, however often the report comes, and a first hold takes no new card until that item is closed. Fixora has no record of such a hold, so staff cancel it at the provider.
+- **Section 8.** The staff view of a read names what it showed of the hold (`hold_shown`: `MADE`, `CANCELED`, `UNFINISHED`).
+- **Section 15.** `payment.reconcile.read-result` and `payment.reconcile.confirm` name it too.
+- **Section 16.** One new column, `platform.payment_closed_call_reads.hold_shown`, only on reads of a request for a hold. "Made" is never kept as the finding `SUCCEEDED`, which for a hold means "charged".
+- **Not decided:** what follows when a request stays "pending" at the provider for good. The same owner's question as for a refund.
 
 # Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
 
@@ -1339,3 +1362,11 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **What it answers.** The company, one state and `addresses_available` (whether a setup address can be made in this environment at all, so that no page offers one where it can only be refused), never the account. `NOT_AVAILABLE`: no account, and none can be made here, because no payment provider is selected or the setup is withheld. `NOT_STARTED`: no account and no request for one. `STARTED`: a request without its final answer; the same start repeats it and makes no second account. `NEEDS_PERSON`: an open item about the account comes first. `HAS_ACCOUNT`: the account is recorded; the company may still have to finish its details.
 - **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
 - **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
+
+# Amendment 2026-12-30: the order of reports and checks is counted (G-COM-005-39; sections 5 and 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part.
+
+- **The rule.** Wherever this document says that a check must have begun after a report, an answer, another check or a confirmation, one counter of the database decides it and not the clock. When it is not certain, the check does not count and is asked for again.
+- **Rows from before the counter** are older than every numbered one. A check that the version before it keeps while a new one is being deployed proves nothing and has to be made again, but it can end or contradict an earlier one.
+- **What does not change.** The time windows, every state, command, event and permission, and who may do what. Where a payout is sent again (G-COM-005-23), "after" still means the database's clock.

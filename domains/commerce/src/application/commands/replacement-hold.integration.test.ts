@@ -41,6 +41,8 @@ import {
   STAFF,
   TEST_FEE_BPS,
   approveChange,
+  clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -1407,6 +1409,24 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
       });
 
+      test('G-COM-005-39: a report that comes after the clock was set back is not older than the read', async () => {
+        const setBack = () => inTx((tx) => clockWasAhead(tx, id));
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        await setBack();
+        await saidCharged(OLD);
+        expect(await refusal(confirm(old))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        // a look made after that report sets it aside, although the first one has the later time
+        await look(old, gone(OLD));
+        await confirm(old);
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false });
+        // and what is said after two people set it aside counts again
+        await setBack();
+        await saidCharged(OLD);
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      });
+
       test('a dispute of the new hold does not stop two people from settling the earlier one', async () => {
         await releaseSaysCharged();
         const old = await oldRequest();
@@ -2150,6 +2170,64 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
         expect(await openItems()).toEqual([]);
         expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
+      });
+
+      test('G-COM-005-39: the same after the clock was set back, and a look settles its hold also when an earlier one has the later time', async () => {
+        const setBack = () => inTx((tx) => clockWasAhead(tx, id));
+        await settle(gone(NEW));
+        await look(request, gone(TWIN));
+        await setBack();
+        await twinReported('CAPTURE');
+        expect(await staffView()).toMatchObject({
+          charge_in_doubt: true,
+          reported_charge: { shown: null, holds_to_settle: 2 },
+        });
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        await setBack();
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false, reported_charge: null });
+        expect(await openItems()).toEqual([]);
+      });
+
+      test.each([
+        ['cancelled', null, false],
+        ['held', OTHER_TOTAL, false],
+        ['held, after the clock was set back', OTHER_TOTAL, true],
+      ] as const)(
+        'G-COM-005-44: a report that names only the other hold says %s after the read: the read does not count',
+        async (_what, amount, setBack) => {
+          await look(request, gone(NEW));
+          if (setBack) await inTx((tx) => clockWasAhead(tx, id));
+          await report({
+            subject: 'AUTHORIZATION',
+            outcome: 'CONFIRMED',
+            providerReference: TWIN,
+            amount,
+          });
+          expect((await staffView()).reported_charge).toMatchObject({
+            shown: null,
+            holds_to_settle: 2,
+          });
+          expect(await refusal(confirm(request))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+          await settle(gone(NEW));
+          await settle(gone(TWIN));
+          expect(await staffView()).toMatchObject({
+            charge_in_doubt: false,
+            reported_charge: null,
+          });
+        },
+      );
+
+      test('G-COM-005-39: a look that the version before the counter makes during a deploy settles no hold', async () => {
+        await look(request, gone(NEW));
+        await inTx((tx) => keptByOldVersion(tx, { operationId: request }));
+        await appRejection(confirm(request));
+        expect((await staffView()).reported_charge).toMatchObject({
+          shown: null,
+          holds_to_settle: 2,
+        });
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
       });
 
       test('both are said to be charged and one is gone: what was said about the other still counts', async () => {

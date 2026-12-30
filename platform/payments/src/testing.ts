@@ -34,6 +34,7 @@ import { type VerifiedWebhook, verifyDelivery, webhookSource } from '@fixora/pla
 import { createTestWebhookVerifier, signTestWebhook } from '@fixora/platform-webhooks/testing';
 import type { JsonObject } from '@fixora/shared-types';
 
+import { startAsking } from './ask-start.js';
 import {
   type PaymentFactAsk,
   type PaymentFactOrigin,
@@ -57,6 +58,8 @@ import { keepListedRecord } from './record-answers.js';
 import {
   INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
+  PAYMENT_CLOSED_CALL_READS_TABLE,
+  PAYMENT_PAYOUT_READS_TABLE,
   WEBHOOK_RECEIPT_OPERATION_PREFIX,
 } from './sql.js';
 
@@ -316,6 +319,33 @@ export async function ageTestPaymentCall(
 }
 
 /**
+ * TEST-ONLY (G-COM-005-39): dates every kept read of these calls an hour later, as a clock that was ahead when they
+ * were kept had done. Their numbers stay.
+ */
+export async function postdateTestCallReads(
+  tx: Transaction,
+  operationIds: readonly string[],
+): Promise<void> {
+  await tx.query(
+    "UPDATE platform.payment_closed_call_reads SET started_at = started_at + interval '1 hour' WHERE operation_id = ANY($1::uuid[])",
+    [operationIds],
+  );
+}
+
+/**
+ * TEST-ONLY (G-COM-005-39): takes the number of its start from the newest kept read of a call, as the version before
+ * the counter keeps one during a deploy. The caller has the tables' guards off.
+ */
+export async function forgetTestReadStart(tx: Transaction, operationId: string): Promise<void> {
+  for (const table of [PAYMENT_CLOSED_CALL_READS_TABLE, PAYMENT_PAYOUT_READS_TABLE]) {
+    await tx.query(
+      `UPDATE ${table} SET started_no = NULL WHERE id = (SELECT max(id) FROM ${table} WHERE operation_id = $1::uuid)`,
+      [operationId],
+    );
+  }
+}
+
+/**
  * TEST-ONLY (FIX-COM-002 Part 15): puts the record of a call into a state a suite cannot reach
  * through the port.
  * - `STALLED`: the call went out again and its process stopped; its lease has passed.
@@ -448,15 +478,17 @@ export async function keepTestClosedCallRead(
   operationId: string,
   showed: 'PAID_OTHERWISE' | 'PENDING' | null = null,
 ): Promise<void> {
-  const { rows } = await tx.query<{ readonly now: Date }>('SELECT clock_timestamp() AS now');
+  const { startedAt, startedOrder } = await startAsking(tx);
   await tx.query(INSERT_CLOSED_CALL_READ_SQL, [
     operationId,
     'NOTHING',
     null,
     null,
-    rows[0]?.now ?? null,
+    startedAt,
     showed,
     showed === null ? null : 're_shown',
+    startedOrder,
+    null,
   ]);
 }
 
