@@ -30,11 +30,12 @@ describe('the payment setup of the company (FIX-CON-013)', () => {
     }
   });
 
-  it('a company that already sent everything is not told to do it again, and has a way on', () => {
-    // the provider's "pending" also covers details that it is still checking
+  it('a company that already sent its details is told that it may wait or be asked for more, and has a way on', () => {
+    // the provider's "pending" covers details it is still checking, and further ones it asks for
     const { text, support } = PAYMENT_SETUP_WORDS.DETAILS_NEEDED;
-    expect(text).toContain('If you have already sent them');
-    expect(support).toContain('asks you for nothing');
+    expect(text).toContain('may still be checking them, or it may need something more from you');
+    expect(text).not.toMatch(/do nothing more|nothing more to do/);
+    expect(support).toContain('you are not sure what is still needed');
   });
 
   it('promises no payment, and names no cause and no person', () => {

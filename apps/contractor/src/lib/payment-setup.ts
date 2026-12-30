@@ -32,9 +32,8 @@ export const PAYMENT_SETUP_WORDS: Readonly<Record<PaymentSetupState, Words>> = O
   },
   DETAILS_NEEDED: {
     title: 'Your details are needed',
-    text: 'Your company can be paid only when your details at our payment provider are complete. Use the link Fixora sent you. If you have already sent them, our payment provider is checking them and you need to do nothing more.',
-    support:
-      'if you have no link, it no longer works, or the provider’s page asks you for nothing.',
+    text: 'Your company can be paid only when your details at our payment provider are complete. Use the link Fixora sent you. If you have already sent them, our payment provider may still be checking them, or it may need something more from you.',
+    support: 'if you have no link, it no longer works, or you are not sure what is still needed.',
   },
   READY: { title: 'Finished', text: 'Your payment setup is finished.' },
 });
