@@ -273,7 +273,9 @@ describe('each action is told from the others before it is pressed', () => {
       'To go on, fill in: the trade the household can book; correct: the recommendation code.',
     );
     expect(wrong).toContain('id="rec-code-error"');
-    expect(wrong).toContain('Use capital letters, digits and underscores only.');
+    expect(wrong).toContain(
+      'Use capital letters, digits and underscores, starting with a letter, at most 64.',
+    );
   });
 });
 

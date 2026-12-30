@@ -5,7 +5,12 @@ import type { DraftStore } from '@fixora/staff-shell';
 import { type ReactNode, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import { CODE_PATTERN, MAX_NOTE_LENGTH, guidanceVersionOf } from '../../lib/review/bodies';
+import {
+  CODE_PATTERN,
+  CODE_RULE,
+  MAX_NOTE_LENGTH,
+  guidanceVersionOf,
+} from '../../lib/review/bodies';
 import { type Refusal, type ReviewStep, reviewRefusal } from '../../lib/review/refusals';
 import {
   type ReviewDeps,
@@ -242,7 +247,7 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
         label="Guidance reference (capital letters, digits, underscore)"
         value={guidanceId}
         invalid={guidanceId !== '' && !CODE_PATTERN.test(guidanceId)}
-        error="Use capital letters, digits and underscores only."
+        error={CODE_RULE}
         onChange={setGuidanceId}
       />
       <CheckedField
@@ -322,7 +327,7 @@ export function ConcludeAction(props: ActionProps) {
         label="Recommendation code (capital letters, digits, underscore)"
         value={code}
         invalid={code !== '' && !CODE_PATTERN.test(code)}
-        error="Use capital letters, digits and underscores only."
+        error={CODE_RULE}
         onChange={setCode}
       />
       <TradeChoice trades={trades} trade={trade} onChange={setTrade} />
@@ -405,6 +410,7 @@ export function OtherWay({
   return (
     <details
       className="fold"
+      data-only={wayOn ? '' : undefined}
       open={open}
       onToggle={(event) => {
         setOpen(event.currentTarget.open);

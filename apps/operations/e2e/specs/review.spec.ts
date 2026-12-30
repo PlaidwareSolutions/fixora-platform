@@ -911,7 +911,7 @@ test('a send-back that needed the code: its line is open again after the code, w
   };
   await confirm(page, 'send-back', 'Send back for more evidence');
   await page.getByRole('button', { name: 'Enter the code' }).click();
-  await expect(press(panel(page, 'send-back'), REVIEW['send-back'])).toBeVisible();
+  await expect(press(panel(page, 'send-back'), REVIEW['send-back'])).toBeFocused();
   await confirm(page, 'send-back', 'Send back for more evidence');
   await expect(page.getByTestId('done')).toContainText('sent back for more evidence');
   noViolations(rs);
@@ -1282,6 +1282,10 @@ test('M1: with nothing usable the safety close is offered beside the send-back, 
   await expect(panel(page, 'safety-close')).toBeHidden();
   await unfold(page, CLOSE_INSTEAD);
   await expect(panel(page, 'safety-close')).toBeVisible();
+  // the way on is drawn as a button to press, the other end of the case is not
+  const colour = (id: keyof typeof REVIEW) =>
+    press(panel(page, id), REVIEW[id]).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await colour('send-back')).not.toBe(await colour('safety-close'));
   await expect(panel(page, 'conclude')).toHaveCount(0);
   await expect(page.getByTestId('result-not-offered')).toContainText(
     'Fixora refuses it once its limit is reached',

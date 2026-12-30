@@ -550,7 +550,7 @@ main .bench-facts dd ul {
 .workspace .bench :is(.single, .bench-facts, .bench-more, [data-section='blocks']) .action > button,
 .workspace .bench [data-section='case-link'] .action > button,
 .workspace .deeds .action:not(:only-of-type) > button,
-.workspace .deeds .fold > .action > button,
+.workspace .deeds .fold:not([data-only]) > .action > button,
 .workspace :is([data-section='companies'], [data-section='unmatched']) .action > button {
   border-color: var(--field-line);
   background: var(--quiet);
