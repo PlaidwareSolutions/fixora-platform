@@ -14,6 +14,7 @@ import {
   test,
 } from '../harness/index.js';
 import { PHONE, axe, structural } from '../harness/a11y-baseline.js';
+import { scrollPast } from '../harness/scroll-past.js';
 
 /**
  * FIX-HO-023: the model and serial number from a photo of the label. Everything is the real API over
@@ -457,14 +458,11 @@ for (const tapped of [true, false]) {
     await take(page);
     const old = page.getByRole('heading', { name: 'Reading the label' });
     await expect(old).toBeFocused();
-    await page.mouse.move(195, 300);
-    await page.mouse.wheel(0, 5000);
-    await expect(old).not.toBeInViewport();
+    const before = await scrollPast(page, panel(page), old);
     if (tapped) {
       await page.mouse.click(2, 300); // beside the form
       await expect(page.locator('body')).toBeFocused();
     }
-    const before = await page.evaluate(() => window.scrollY);
     late.resolve(undefined);
     await expect(panel(page)).toHaveAttribute('data-phase', 'read');
     if (tapped) {
