@@ -6,8 +6,8 @@ import { closeItem, openUnlinkedItem } from './advance.js';
 import { tookNothing } from './capture-attempts.js';
 import {
   type RefundsNow,
-  coveredByHand,
   isRefundCovered,
+  owedAgainWithout,
   refundsNotPaidOf,
   saysOwed,
 } from './refund-cover.js';
@@ -110,22 +110,15 @@ export async function takeOutRefund<T>(
   takeBack: () => Promise<T>,
 ): Promise<{ readonly done: T; readonly openedItemIds: readonly string[] }> {
   const options = { despiteConflict: true };
-  const before = await coveredRequests(runtime, tx, paymentId, options);
-  const lost = coveredByHand(await refundsNow(runtime, tx, paymentId, options), refundId);
+  const before = await refundsNow(runtime, tx, paymentId, options);
   const done = await takeBack();
-  const after = await coveredRequests(runtime, tx, paymentId, options);
+  const after = await refundsNow(runtime, tx, paymentId, options);
+  const owedAgain = owedAgainWithout({ refundId, recordedAt }, before, after);
   const openedItemIds: string[] = [];
   for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
-    const { operationId } = intent;
-    const since = intent.refundId === null ? undefined : lost.get(intent.refundId);
-    if (after.has(operationId) || (since === undefined && !before.has(operationId))) continue;
-    const items = (await runtime.reconciliation.listItemsOfOperation(tx, operationId)).filter(
-      saysOwed,
-    );
-    const wasClosedBefore =
-      items.length > 0 &&
-      items.every(({ resolvedAt }) => resolvedAt !== null && resolvedAt < (since ?? recordedAt));
-    if (wasClosedBefore || items.some((item) => item.status === 'OPEN')) continue;
+    if (intent.refundId === null || !owedAgain.has(intent.refundId)) continue;
+    const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+    if (items.some((item) => saysOwed(item) && item.status === 'OPEN')) continue;
     openedItemIds.push(await openOwedItem(runtime, tx, intent, actor));
   }
   return Object.freeze({ done, openedItemIds: Object.freeze(openedItemIds) });

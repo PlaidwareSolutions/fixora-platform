@@ -1220,6 +1220,84 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
           },
         );
 
+        test.each([
+          { name: 'all of it', covered: 5_000 },
+          { name: 'a part, and a person closed the rest', covered: 3_000 },
+        ])(
+          'the first one covered $name, the second one stood in for it and fails too: owed again, with an item',
+          async ({ covered: minor }) => {
+            const of = await declined();
+            const [first, second] = [byHand(minor), byHand(6_000)];
+            await look(of, 'DECLINED', { others: [first] });
+            await recordFound(of);
+            later();
+            await closeItems(of.paymentId, THIRD_STAFF);
+            later();
+            await look(of, 'DECLINED', { others: [first, second] });
+            await recordFound(of);
+            for (const others of [
+              [failed(first), second],
+              [failed(first), failed(second)],
+            ]) {
+              // while the second one stands in, nothing is owed and no item says so
+              expect(await openKinds(of.paymentId)).toEqual(ALERT);
+              later();
+              await look(of, 'DECLINED', { others });
+              await takeBackFailed(of);
+              await settled(of, others);
+              if (others[1] === second) {
+                expect(await openKinds(of.paymentId)).toEqual([]);
+                await look(of, 'DECLINED', { others: [failed(first), failed(second)] });
+              }
+            }
+            expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_DECLINED']);
+            const seen = await refundOf(of);
+            expect(seen).toMatchObject({ not_paid: 'OWED' });
+            expect(seen?.still_owed_amount ?? wire(5_000)).toEqual(wire(minor));
+            expect(await payerSees(of)).toMatchObject({ not_paid: 'OWED' });
+            await propose(of, minor, OTHER_STAFF);
+            await confirmOutside(of, THIRD_STAFF);
+            expect(await backOf(of)).toEqual(usd(BigInt(minor)));
+          },
+        );
+
+        test('it covered nothing of a refund that a person closed: that one stays as it was', async () => {
+          const whole = await declined(4_000);
+          const other = await askRefund(whole.paymentId, OTHER_STAFF, 3_000);
+          fake.scripts.refund.script(answer('DECLINED', other.reference, null));
+          await app.providerCalls.advance(other.ask);
+          const first = byHand(1_000);
+          const see = async (hand: Shown) => {
+            later();
+            await look(whole, 'DECLINED', { amount: usd(4_000n), others: [hand] });
+            await look(other, 'DECLINED', { amount: usd(3_000n), others: [hand] });
+          };
+          await see(first);
+          await recordFound(whole);
+          for (const item of (await paymentOf(whole.paymentId)).reconciliation_items) {
+            if (item.refund_id !== other.refundId || item.status !== 'OPEN') continue;
+            await inTx((tx) =>
+              app.commands.resolveReconciliationItem(tx, {
+                actor: person(THIRD_STAFF),
+                paymentId: whole.paymentId,
+                reconciliationItemId: item.id,
+                reason: 'not owed',
+                expectedVersion: item.version,
+              }),
+            );
+          }
+          await see(failed(first));
+          await takeBackFailed(whole);
+          await closeItems(whole.paymentId, THIRD_STAFF, ALERT);
+          await see(failed(first));
+          expect(await openKinds(whole.paymentId)).toEqual(['PROVIDER_DECLINED']);
+          expect(await refundOf(whole)).toMatchObject({ not_paid: 'OWED' });
+          expect(await refundOf(whole)).not.toHaveProperty('still_owed_amount');
+          const closed = await refundOf(other);
+          expect(closed).toMatchObject({ not_paid: 'CLOSED' });
+          expect(closed).not.toHaveProperty('covered');
+        });
+
         test('closed before it was recorded: it stays closed', async () => {
           const of = await declined();
           await closeItems(of.paymentId, THIRD_STAFF);

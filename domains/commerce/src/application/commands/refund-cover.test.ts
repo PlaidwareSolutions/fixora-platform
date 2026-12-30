@@ -10,6 +10,7 @@ import {
   coveredByHand,
   isRefundCovered,
   outsideRoom,
+  owedAgainWithout,
 } from './refund-cover.js';
 
 const at = (minute: number): Date => new Date(Date.UTC(2026, 11, 1, 10, minute));
@@ -674,6 +675,45 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         });
       });
 
+      test('two made by hand that both fail, the second one stood in for the first: owed again, with an item', () => {
+        const [first, second] = [hand(3, 5_000, 7), hand(4, 6_000, 9, 'i')];
+        const again = (refunds: readonly [Refund, Refund], closed: Closed) => {
+          const stands = refund('i', 4, 6_000, { isFound: true, paid: 4 });
+          const before = nowOf([a, refunds[0], stands], { a: 'CLOSED' }, closed);
+          const after = nowOf([a, ...refunds], { a: 'CLOSED' }, closed);
+          expect(isRefundCovered(a, before)).toBe(true);
+          return [
+            [...owedAgainWithout({ refundId: 'i', recordedAt: at(4) }, before, after)],
+            Number(amountsStillOwed(after).get('a')?.amountMinor),
+          ];
+        };
+        // the first one covered all of it, and its item was closed with that
+        expect(again([first, second], { a: [[3]] })).toEqual([['a'], 5_000]);
+        // it covered a part, and a person closed the rest
+        const part = hand(3, 3_000, 7);
+        const later = hand(6, 6_000, 9, 'i');
+        expect(left([a, part, later], { a: [[5]] }, { a: 'CLOSED' })).toEqual({ a: 3_000 });
+        const stands = refund('i', 6, 6_000, { isFound: true, paid: 6 });
+        const before = nowOf([a, part, stands], { a: 'CLOSED' }, { a: [[5]] });
+        const after = nowOf([a, part, later], { a: 'CLOSED' }, { a: [[5]] });
+        expect([...owedAgainWithout({ refundId: 'i', recordedAt: at(6) }, before, after)]).toEqual([
+          'a',
+        ]);
+        // meanwhile the 30.00 could be written down: nobody gave them up. The 20.00 could not
+        expect(outsideRoom(before).get('a')).toEqual({
+          owed: money(0n, 'USD'),
+          byHand: money(3_000n, 'USD'),
+        });
+      });
+
+      test('one that covered nothing of it leaves what a person closed', () => {
+        const refunds = [refund('a', 1, 4_000), refund('b', 2, 3_000), hand(3, 1_000, 7)];
+        const now = nowOf(refunds, { a: 'OWED', b: 'CLOSED' }, { b: [[5]] });
+        expect(amountsStillOwed(now).get('a')).toEqual(money(4_000n, 'USD'));
+        expect(isRefundCovered({ id: 'b' }, now)).toBe(false);
+        expect(outsideRoom(now).has('b')).toBe(false);
+      });
+
       test('it was closed while no item was open: from the last closing until the next item', () => {
         const item = (detected: number, resolved?: number) => ({
           detectedAt: at(detected),
@@ -688,6 +728,194 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
           { from: at(5), until: at(8) },
           { from: at(9), until: null },
         ]);
+      });
+    });
+
+    /**
+     * RO-21 against a ledger of its own: it books each event when it happens, while `amountsStillOwed` works
+     * everything out again from what is on record. The histories are drawn with a fixed seed.
+     */
+    describe('random histories of refunds made by hand, against a ledger', () => {
+      interface Booked {
+        readonly id: string;
+        owed: number;
+        /** What a person closed as not owed, as long as nothing of the rest is owed again. */
+        givenUp: number;
+        isOpen: boolean;
+        /** How many times a person closed it: what covered a closing that has ended comes back to nothing. */
+        closing: number;
+        /** The rest was closed, and nothing is owed again since. */
+        isEnded: boolean;
+      }
+      interface Hand {
+        readonly id: string;
+        free: number;
+        covers: { readonly of: Booked; readonly amount: number; readonly closing: number | null }[];
+      }
+      const drawFrom = (seed: number) => {
+        let state = seed;
+        // mulberry32
+        const next = (): number => {
+          state = (state + 0x6d2b79f5) | 0;
+          let t = Math.imul(state ^ (state >>> 15), 1 | state);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+        };
+        return <T>(from: readonly T[]): T | undefined => from[Math.floor(next() * from.length)];
+      };
+
+      const cover = (hand: Hand, of: Booked): void => {
+        const isGivenUp = of.owed === 0;
+        const amount = Math.min(hand.free, isGivenUp ? of.givenUp : of.owed);
+        if (amount === 0) return;
+        if (isGivenUp) of.givenUp -= amount;
+        else of.owed -= amount;
+        hand.free -= amount;
+        hand.covers.push({ of, amount, closing: isGivenUp ? of.closing : null });
+      };
+
+      /** One history; what it says when the two differ, or whether they could be compared to the end. */
+      const run = (seed: number): { readonly wrong?: string; readonly isWhole: boolean } => {
+        const draw = drawFrom(seed);
+        const events: string[] = [];
+        // each is smaller than the one before, so none takes the place of an earlier one
+        const amounts = draw([[50], [50, 30], [40, 30], [50, 40, 20]]) ?? [];
+        const booked = amounts.map((owed, index): Booked => ({
+          id: `r${String(index)}`,
+          owed,
+          givenUp: 0,
+          isOpen: true,
+          closing: 0,
+          isEnded: false,
+        }));
+        let refunds: readonly Refund[] = amounts.map((amount, index) =>
+          refund(`r${String(index)}`, index + 1, amount),
+        );
+        const items = new Map(
+          booked.map(({ id }, index) => [
+            id,
+            [{ detectedAt: at(index + 1), resolvedAt: null as Date | null }],
+          ]),
+        );
+        const hands: Hand[] = [];
+        const read = (): RefundsNow => ({
+          refunds,
+          notPaid: new Map(booked.map(({ id, isOpen }) => [id, isOpen ? 'OWED' : 'CLOSED'])),
+          closedSpans: new Map([...items].map(([id, own]) => [id, closedSpansOf(own)])),
+        });
+        const closeItem = (one: Booked, minute: number): void => {
+          one.isOpen = false;
+          for (const item of items.get(one.id) ?? []) item.resolvedAt ??= at(minute);
+        };
+        for (let minute = 10; minute < 24; minute += 1) {
+          const step = draw(['hand', 'hand', 'close', 'back', 'back']);
+          const standing = hands.filter((h) =>
+            refunds.some((r) => r.id === h.id && r.isTakenOut !== true),
+          );
+          const before = read();
+          if (step === 'hand' && hands.length < 4) {
+            const hand: Hand = {
+              id: `h${String(hands.length)}`,
+              free: draw([10, 20, 30, 50, 60]) ?? 0,
+              covers: [],
+            };
+            events.push(`${hand.id} ${String(hand.free)}`);
+            refunds = [
+              ...refunds,
+              refund(hand.id, minute, hand.free, { isFound: true, paid: minute }),
+            ];
+            for (const one of booked) cover(hand, one);
+            hands.push(hand);
+          } else if (step === 'close') {
+            const one = draw(booked.filter((b) => b.isOpen));
+            if (one === undefined) continue;
+            events.push(`close ${one.id}`);
+            one.closing += 1;
+            one.isEnded = true;
+            one.givenUp = one.owed;
+            one.owed = 0;
+            closeItem(one, minute);
+          } else if (step === 'back') {
+            const hand = draw(standing);
+            if (hand === undefined) continue;
+            events.push(`back ${hand.id}`);
+            refunds = refunds.map((r) =>
+              r.id === hand.id
+                ? { ...r, ...failed(minute), completedAt: null, isTakenOut: true }
+                : r,
+            );
+            const others = standing.filter((h) => h !== hand);
+            for (const { of, amount, closing } of hand.covers) {
+              if (closing === null) {
+                of.owed += amount;
+                of.givenUp = 0;
+                of.closing += 1;
+                of.isEnded = false;
+              } else if (closing === of.closing) {
+                of.givenUp += amount;
+              }
+              for (const other of others) cover(other, of);
+            }
+          } else continue;
+          const after = read();
+          for (const id of step === 'back'
+            ? owedAgainWithout(
+                {
+                  refundId:
+                    refunds.find((r) => !before.refunds.includes(r) && r.isTakenOut)?.id ?? '',
+                  recordedAt: at(0),
+                },
+                before,
+                after,
+              )
+            : []) {
+            const one = booked.find((b) => b.id === id);
+            if (one === undefined || one.isOpen) continue;
+            one.isOpen = true;
+            items.get(id)?.push({ detectedAt: at(minute), resolvedAt: null });
+          }
+          for (const one of booked) {
+            if (one.isOpen && isRefundCovered(one, read()) && step === 'hand')
+              closeItem(one, minute);
+          }
+          const now = amountsStillOwed(read());
+          const shown = (one: Booked) => (one.isOpen ? Number(now.get(one.id)?.amountMinor) : 0);
+          const total = (of: (one: Booked) => number) =>
+            booked.reduce((all, one) => all + of(one), 0);
+          const want = total((one) => one.owed);
+          if (total(shown) !== want) {
+            return {
+              wrong: `${String(seed)} [${amounts.join(' ')}] ${events.join(', ')}: ${booked.map((b) => `${b.id} ${String(shown(b))}/${String(b.owed)}`).join(' ')}`,
+              isWhole: false,
+            };
+          }
+          // what can be written down: what is owed, and what stands for money that nobody gave up
+          const [only, second] = booked;
+          if (only !== undefined && second === undefined) {
+            const covers = hands
+              .filter((h) => refunds.some((one) => one.id === h.id && one.isTakenOut !== true))
+              .flatMap((h) => h.covers.filter((c) => c.closing === null));
+            const wanted = only.isEnded ? 0 : covers.reduce((all, c) => all + c.amount, only.owed);
+            const room = outsideRoom(read()).get(only.id);
+            const has =
+              room === undefined ? 0 : Number(room.owed.amountMinor + room.byHand.amountMinor);
+            if (has !== wanted) {
+              return {
+                wrong: `${String(seed)} ${events.join(', ')}: room ${String(has)}/${String(wanted)}`,
+                isWhole: false,
+              };
+            }
+          }
+          // and each refund for itself
+          if (booked.some((one) => shown(one) !== one.owed)) return { isWhole: false };
+        }
+        return { isWhole: true };
+      };
+
+      test('nothing that is owed is lost, and nothing that a person closed comes back', () => {
+        const results = Array.from({ length: 500 }, (_, seed) => run(seed));
+        expect(results.flatMap(({ wrong }) => wrong ?? []).slice(0, 5)).toEqual([]);
+        expect(results.filter(({ isWhole }) => !isWhole)).toEqual([]);
       });
     });
 

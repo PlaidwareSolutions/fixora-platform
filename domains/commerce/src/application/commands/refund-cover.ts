@@ -157,6 +157,8 @@ interface Allocation {
   readonly byHand: readonly Cover[];
   /** What was left of it at that moment, after everything that had happened until then. */
   readonly leftAt: (line: Line, at: Date) => bigint;
+  /** Whether what was closed then is given up, and what the same refund lost since is owed again (RO-21). */
+  readonly isOwedAgainSince: (line: Line, closed: Date) => boolean;
 }
 
 /** What is left to give back for each line, when those in `setAside` took no other one's place. */
@@ -204,7 +206,7 @@ function allocate(
   const lose = (cover: Cover, until: Date): void => {
     const { of, by, since, amount } = cover;
     if (by !== null) {
-      if (isForGivenUp(cover)) return;
+      if (amount === 0n || isForGivenUp(cover)) return;
       // closed while this one covered a part of it: a person said that the rest is not owed, and only that
       const closed = givenUp.find(
         (g) =>
@@ -247,7 +249,9 @@ function allocate(
         if (!wasOwed(of, of.askedAt, until)) continue;
         const amount = take(of, has);
         free.set(found, has - amount);
-        held = [...held, { until: failedAt, of, by: found, since: until, amount }];
+        // it stands in for the one that failed, so nobody has said since that this money is not owed
+        const since = one.by === null ? until : one.since;
+        held = [...held, { until: failedAt, of, by: found, since, amount }];
       }
     }
   };
@@ -349,7 +353,9 @@ function allocate(
   const byHand = held.filter((cover) => cover.amount > 0n && !isForGivenUp(cover));
   const leftAt = (line: Line, at: Date): bigint =>
     history.findLast((one) => one.line === line && one.at <= at)?.left ?? line.amount;
-  return { left, byHand, leftAt };
+  const isOwedAgainSince = (line: Line, closed: Date): boolean =>
+    [...owedAgainAt.keys()].some((g) => g.of === line && g.from.getTime() === closed.getTime());
+  return { left, byHand, leftAt, isOwedAgainSince };
 }
 
 /** `allocate`, when those that are closed by `isClosed` without being given back until `at` stand in for nothing. */
@@ -466,7 +472,7 @@ export interface OutsideRoom {
  * by hand was recorded since.
  */
 export function outsideRoom(now: RefundsNow): ReadonlyMap<string, OutsideRoom> {
-  const { lines, left, byHand, leftAt } = allocateNow(now, {});
+  const { lines, left, byHand, leftAt, isOwedAgainSince } = allocateNow(now, {});
   return new Map(
     lines.flatMap((l): [string, OutsideRoom][] => {
       const standing = l.standing === 'UNPAID' ? now.notPaid.get(l.last.id) : undefined;
@@ -475,7 +481,9 @@ export function outsideRoom(now: RefundsNow): ReadonlyMap<string, OutsideRoom> {
       if (standing === undefined || owed + covered === 0n) return [];
       // its items are closed once it is covered as a whole; before that a person said that it is not owed
       const closed = now.closedSpans.get(l.last.id)?.at(-1)?.from;
-      const isGivenUp = owed > 0n || (closed !== undefined && leftAt(l, closed) > 0n);
+      const isGivenUp =
+        owed > 0n ||
+        (closed !== undefined && !isOwedAgainSince(l, closed) && leftAt(l, closed) > 0n);
       if (standing === 'CLOSED' && isGivenUp) return [];
       const { currency } = l.last.amount;
       return [[l.last.id, { owed: money(owed, currency), byHand: money(covered, currency) }]];
@@ -492,6 +500,31 @@ export function coveredByHand(now: RefundsNow, refundId: string): ReadonlyMap<st
     if (first === undefined || cover.since < first) since.set(cover.of.last.id, cover.since);
   }
   return since;
+}
+
+/**
+ * The refunds that need an item that says that they are owed again, once `refundId`, made by hand, was taken out
+ * between `before` and `after` (G-COM-005-42): what it covered, whole or in part, and what others had covered because
+ * of it. Not one that a person had closed before it was covered, and not one that is covered in another way now.
+ */
+export function owedAgainWithout(
+  { refundId, recordedAt }: { readonly refundId: string; readonly recordedAt: Date },
+  before: RefundsNow,
+  after: RefundsNow,
+): ReadonlySet<string> {
+  const lost = coveredByHand(before, refundId);
+  const wasOwed = amountsStillOwed(before);
+  return new Set(
+    [...amountsStillOwed(after)].flatMap(([id, left]) => {
+      const since = lost.get(id);
+      const then = wasOwed.get(id);
+      const wasCovered = since !== undefined || (then !== undefined && isZero(then));
+      if (isZero(left) || !wasCovered) return [];
+      const last = before.closedSpans.get(id)?.at(-1);
+      const isClosedBefore = last?.until === null && last.from < (since ?? recordedAt);
+      return isClosedBefore ? [] : [id];
+    }),
+  );
 }
 
 /** Whether nothing is owed any more for this refund that was not paid (`amountsStillOwed`). */
