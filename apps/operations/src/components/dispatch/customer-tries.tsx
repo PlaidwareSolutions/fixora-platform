@@ -4,6 +4,7 @@ import {
   CONTACT_CHANNELS,
   CONTACT_OUTCOMES,
   type CustomerContact,
+  type CustomerQuestion,
   contactLabel,
 } from '../../lib/dispatch/contact';
 import { When } from '../blocks';
@@ -14,9 +15,12 @@ import { When } from '../blocks';
  */
 export function CustomerTries({
   contacts,
+  question,
 }: {
   /** `undefined`: the server did not send them, which is never told as "none". */
   readonly contacts: readonly CustomerContact[] | undefined;
+  /** The last question in the app (G-ID-009-4). It is no try, so it stands apart from them. */
+  readonly question?: CustomerQuestion | undefined;
 }) {
   return (
     <section className="card" aria-labelledby="tries-title" data-section="customer-tries">
@@ -42,6 +46,20 @@ export function CustomerTries({
             ))}
           </ol>
         </>
+      )}
+      {question === undefined ? null : (
+        <p data-testid="app-question">
+          Asked in the app on <When iso={question.asked_at} />.{' '}
+          {question.answered_at !== null ? (
+            <>
+              They answered on <When iso={question.answered_at} />: yes, keep looking.
+            </>
+          ) : question.open ? (
+            'No answer yet.'
+          ) : (
+            'They did not answer there, and the question is no longer shown to them.'
+          )}
+        </p>
       )}
     </section>
   );

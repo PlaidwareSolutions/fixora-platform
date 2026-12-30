@@ -31,6 +31,11 @@ export interface RequestView {
   readonly cancelReasons: readonly string[];
   /** A person at Fixora closed the request: the server's reason, or `null` when it tells none that is known. */
   readonly closedByFixora: ClosedByFixora | undefined;
+  /**
+   * The id of the question from Fixora this person can answer now (G-ID-009-4): if we should go on looking.
+   * The server sends it only to them and only while it is open; the words are this app's.
+   */
+  readonly questionId: string | undefined;
 }
 
 export type ClosedByFixora = 'HOMEOWNER_NOT_REACHED' | 'HOMEOWNER_ASKED' | null;
@@ -82,6 +87,11 @@ function readClosedByFixora(raw: unknown): ClosedByFixora | undefined {
 const uuidOf = (raw: unknown): string | undefined =>
   typeof raw === 'string' && UUID.test(raw) ? raw : undefined;
 
+const readQuestionId = (raw: unknown): string | undefined =>
+  typeof raw === 'object' && raw !== null
+    ? uuidOf((raw as Record<string, unknown>).question_id)
+    : undefined;
+
 export function readRequest(raw: unknown): RequestView | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const record = raw as Record<string, unknown>;
@@ -105,5 +115,6 @@ export function readRequest(raw: unknown): RequestView | undefined {
     closedByFixora: Object.hasOwn(record, 'closed_by_staff')
       ? readClosedByFixora(record.closed_by_staff)
       : undefined,
+    questionId: Object.hasOwn(record, 'question') ? readQuestionId(record.question) : undefined,
   });
 }

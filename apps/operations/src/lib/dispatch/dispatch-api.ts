@@ -1,6 +1,7 @@
 import {
   type ApiFailure,
   type ApiResult,
+  type AskHomeownerResponse,
   type AssignTechnicianResponse,
   type DispatchExceptionsResponse,
   type DispatchRequestResponse,
@@ -274,6 +275,21 @@ export function takeOver(
 
 /** Where the key of a try is kept. */
 export const contactIntent = (scope: string): string => `${scope}:record-contact`;
+
+/**
+ * The one question to the customer in the app (G-ID-009-4). It carries no words: the customer's page holds
+ * them. The server refuses a second one while the first is open, so a lost answer keeps no key.
+ */
+export function askCustomer(
+  deps: DispatchDeps,
+  scope: string,
+  requestId: string,
+): Promise<DispatchResult<AskHomeownerResponse>> {
+  const body = emptyBody();
+  return step(deps, `${scope}:ask-customer`, null, body, (intent) =>
+    deps.api.call('askHomeowner', { params: { requestId }, body, ...keyed(intent) }),
+  );
+}
 
 /**
  * One try to reach the customer (G-FUL-002-1, Q7a). Its key is kept after a lost answer, as for an
