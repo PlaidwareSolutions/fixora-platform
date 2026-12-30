@@ -10,6 +10,7 @@ import { type HoldListItem, readPaymentWebhook } from '@fixora/platform-payments
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
+  keepLateTestAnswer,
   createScriptedPaymentProvider,
   paymentWebhookData,
   recordTestWebhookReceipt,
@@ -366,7 +367,18 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
       (of) => report(of, { reference: of.second, subject: 'CAPTURE' }),
       'REPORT_DISAGREES',
     ],
-  ])('reported after the read, %s: refused', async (_name, news, reason) => {
+    [
+      'another answer of the request itself',
+      (of) =>
+        inTx((tx) =>
+          keepLateTestAnswer(tx, of.ask.operationId, of.second, {
+            amount: wrong(of),
+            conflict: true,
+          }),
+        ),
+      'REPORT_DISAGREES',
+    ],
+  ])('told of after the read, %s: refused', async (_name, news, reason) => {
     const of = await twoHolds();
     await age(of);
     expect(await look(of, bothGone(of))).toMatchObject({ nothing_taken: true });

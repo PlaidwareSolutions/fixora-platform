@@ -2,7 +2,6 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type HoldListItem,
   type HoldsRead,
-  latestClosedCallRead,
   listOwnAnswers,
   readPaymentCall,
   readUncomparedAnswer,
@@ -171,10 +170,6 @@ export async function isHoldNewsSince(
 ): Promise<boolean> {
   if (await isHoldReportedCharged(runtime, tx, intent)) return true;
   if ((await readUncomparedAnswer(tx, intent.operationId))?.conflict === true) return true;
-  const other = await latestClosedCallRead(tx, intent.operationId);
-  if (other !== undefined && other.finding !== 'DECLINED' && other.readAt >= read.startedAt) {
-    return true;
-  }
   if (await runtime.providerEvents.hasReportOfCall(tx, intent.operationId, read.startedAt)) {
     return true;
   }

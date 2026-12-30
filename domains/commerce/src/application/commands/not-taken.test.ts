@@ -36,6 +36,7 @@ vi.mock('@fixora/platform-payments', async (original) => ({
   ...(await original<object>()),
   readUncomparedAnswer: () => Promise.resolve(said.uncompared),
   closedCallLastShown: () => Promise.resolve(said.lastShown),
+  latestClosedCallRead: () => Promise.resolve(undefined),
   closedCallDoubts: () => Promise.resolve(said.doubts),
   listOwnAnswers: () => Promise.resolve(said.own),
   isPaymentCallInRepeatWindow: () => Promise.resolve(said.inRepeatWindow),
@@ -79,6 +80,8 @@ type Kind = ProviderCallIntent['providerOperation'];
 
 /** What Commerce itself keeps, for one case. */
 let kept: {
+  /** When a report about the request came, for a question about those since a moment. */
+  reportAt: Date;
   report: boolean;
   items: { kind: string; status: string }[];
   refundChecks: { operationId: string; refundsShown: string }[];
@@ -90,6 +93,7 @@ beforeEach(() => {
   Object.assign(said, structuredClone(QUIET));
   kept = {
     report: false,
+    reportAt: READ_AT,
     items: [],
     refundChecks: [],
     unknownRefundAt: null,
@@ -100,7 +104,8 @@ beforeEach(() => {
 const runtime = () =>
   ({
     providerEvents: {
-      hasReportOfCall: () => Promise.resolve(kept.report),
+      hasReportOfCall: (_tx: Transaction, _id: string, since?: Date) =>
+        Promise.resolve(kept.report && (since === undefined || kept.reportAt >= since)),
       hasReportedRefund: () => Promise.resolve(false),
       listRequestReports: () => Promise.resolve([]),
       hasUnplacedHoldReport: () => Promise.resolve(false),
@@ -111,7 +116,10 @@ const runtime = () =>
       listItemsOfOperation: () => Promise.resolve(kept.items),
       listReconciliationItemsForPayment: () => Promise.resolve([]),
     },
-    intents: { listIntentsForPayment: () => Promise.resolve([]) },
+    intents: {
+      listIntentsForPayment: () => Promise.resolve([]),
+      latestNotTakenCheck: () => Promise.resolve({ holdGone: true, startedAt: READ_AT }),
+    },
     payments: {
       listAuthorizations: () => Promise.resolve([]),
       loadPayment: () => Promise.resolve({ state: kept.state }),
@@ -317,6 +325,20 @@ describe('a request that two people ended is in nobody’s way (NT-7)', () => {
     expect(await inTheWay()).toBeUndefined();
     kept.items = [{ kind: 'PROVIDER_NOT_APPLIED', status: 'OPEN' }];
     expect(await inTheWay()).toBeUndefined();
+  });
+
+  test('a first hold of which every hold was gone: told of before that read, and nothing since (G-COM-005-15)', async () => {
+    const hold = () =>
+      requestInTheWay(
+        runtime(),
+        tx,
+        request('authorize', { resolution: 'RECONCILIATION', notTakenAt: READ_AT }),
+      );
+    kept.report = true;
+    kept.reportAt = new Date(READ_AT.getTime() - 1);
+    expect(await hold()).toBeUndefined();
+    kept.reportAt = READ_AT;
+    expect(await hold()).toBe('EARLIER_REQUEST_UNDECIDED');
   });
 
   test('until something is said about it since', async () => {
