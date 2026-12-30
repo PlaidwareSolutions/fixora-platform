@@ -170,6 +170,15 @@ as a second person, start it, stop it, or enter an earlier one again. Every amou
 placeholder, which Production refuses. Amounts are read and written only in `src/lib/pricing/price-list.ts`, with
 `@fixora/money`. Record: `docs/implementation/FIX-MGMT-008-plan.md`.
 
+## The support contact (FIX-MGMT-008 Part 2)
+
+`/manage/config` (`business-setting.read`) shows the phone number, email address and hours on the support
+pages of the homeowner and contractor apps, the new contact on its way, and its next step: write one
+(`draftBusinessSettingChange`), make it ready (`validateBusinessSettingChange`), approve it as a second
+person, start it, throw it away, or go back to the one before. Every contact entered here is sent as a
+placeholder (a number kept for fiction, an address no mail can reach), which Production refuses. Record:
+`docs/implementation/FIX-MGMT-008-part-2-plan.md`; ADR-0024.
+
 ## The partners screen (FIX-MGMT-009)
 
 `/manage/partners` (`ecosystem.partner.read`) shows every partner with its entitlements and, for a
@@ -352,6 +361,10 @@ the source to this table.
 | `price_list_load_failed`       | error  | `/manage/pricing`                         | its read failed                                                      | the refusal                     |
 | `price_list_changed`           | funnel | `/manage/pricing`                         | a price was entered or a step succeeded                              | `<action>:ok`                   |
 | `price_list_action`            | error  | `/manage/pricing`                         | a price or a step was refused or failed                              | `<action>:refused` or `:failed` |
+| `config_opened`                | funnel | `/manage/config`                          | the support contact page opened                                      |                                 |
+| `config_load_failed`           | error  | `/manage/config`                          | its read failed                                                      | the refusal                     |
+| `config_changed`               | funnel | `/manage/config`                          | a contact was written or a step succeeded                            | `<action>:ok`                   |
+| `config_action`                | error  | `/manage/config`                          | a contact or a step was refused or failed                            | `<action>:refused` or `:failed` |
 | `access_opened`                | funnel | `/manage/access`                          | the access screen opened                                             |                                 |
 | `access_read`                  | error  | `/manage/access`                          | its read failed                                                      | the refusal                     |
 | `account_opened`               | funnel | `/manage/access/[user]`                   | an account opened                                                    |                                 |
@@ -393,7 +406,8 @@ The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `open_service_region`, `close_service_region`, `replace_coverage`, `reapply_coverage`,
 `rename_community`; `create_trade`, `create_skill`, `retire_trade`, `retire_skill`;
 `create_policy_version`, `validate_policy_version`, `approve_policy_version`,
-`activate_policy_version`, `retire_policy_version`, `abandon_policy_version`; `suspend_user`,
+`activate_policy_version`, `retire_policy_version`, `abandon_policy_version`; `draft_contact`, `draft_earlier_contact`,
+`validate_contact`, `approve_contact`, `activate_contact`, `decline_contact`; `suspend_user`,
 `reinstate_user`, `close_user`, `assign_role`, `revoke_role`, `propose_role_assignment`,
 `propose_role_revocation`, `approve_role_change`, `decline_role_change`, `reveal_contact_details`;
 `reveal_audit_row`; `create_partner`, `grant_entitlement`, `revoke_entitlement`,

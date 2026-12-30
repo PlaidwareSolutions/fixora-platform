@@ -48,6 +48,8 @@ const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
 const POWER_ACTIONS = [
   // FIX-ECO-002 D-3 (OD-W10-13 A): every Ecosystem staff mutation is a power action; the founder's
   // list names none, so the stricter rule applies pending the owner's word (as FIX-ENG-002 D-10)
+  // FIX-MGMT-008 Part 2: as activatePolicyVersion and approvePolicyVersion (OD-W8-24 A)
+  'activateBusinessSettingChange',
   'activateIntegration',
   'activatePolicyVersion',
   // FIX-DIAG-011 D-15: approving an AI rollout activates a governed value (the versions the analysis
@@ -55,6 +57,8 @@ const POWER_ACTIONS = [
   // and registering a version are the first half of the same governed change (OD-W8-24 A, as
   // createMessageTemplateVersion); the founder sees the list grown by five (OD-DIAG-011-03)
   'approveAiRollout',
+  // FIX-MGMT-008 Part 2: as approvePolicyVersion
+  'approveBusinessSettingChange',
   // FIX-PLAT-010 D-10: applying a flag change changes a governed value (OD-W8-24 A), proposed by one
   // staff member and approved by another (founder round 27, OD-W9-18), as approveRoleChange and
   // proposeRoleChange; the founder sees the list grown by two (OD-PLAT-010-01)

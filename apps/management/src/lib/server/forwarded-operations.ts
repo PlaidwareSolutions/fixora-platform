@@ -63,6 +63,13 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'proposeFeatureFlagRollout',
   'approveFeatureFlagRollout',
   'declineFeatureFlagRollout',
+  // FIX-MGMT-008 Part 2: the support contact page (config-api.ts)
+  'listBusinessSettings',
+  'draftBusinessSettingChange',
+  'validateBusinessSettingChange',
+  'approveBusinessSettingChange',
+  'activateBusinessSettingChange',
+  'declineBusinessSettingChange',
   // FIX-MGMT-007: the AI versions screen (ai-api.ts)
   'listAiVersions',
   'listAiRollouts',

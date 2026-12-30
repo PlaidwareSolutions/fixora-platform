@@ -227,6 +227,7 @@ describe('navigationFor (AC-07)', () => {
       ['/manage/policies', 'policy-version.read'],
       ['/manage/trades', 'trade.manage'],
       ['/manage/pricing', 'trade.manage'],
+      ['/manage/config', 'business-setting.read'],
       ['/manage/partners', 'ecosystem.partner.read'],
       ['/manage/flags', 'feature-flag.read'],
       ['/manage/ai', 'ai-rollout.read'],

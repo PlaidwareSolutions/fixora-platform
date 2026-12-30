@@ -159,6 +159,13 @@ describe('source scans', () => {
         'lib/flags/flags-api.ts:proposeFeatureFlagRollout',
         'lib/flags/flags-api.ts:approveFeatureFlagRollout',
         'lib/flags/flags-api.ts:declineFeatureFlagRollout',
+        // FIX-MGMT-008 Part 2: the support contact page
+        'lib/config/config-api.ts:listBusinessSettings',
+        'lib/config/config-api.ts:draftBusinessSettingChange',
+        'lib/config/config-api.ts:validateBusinessSettingChange',
+        'lib/config/config-api.ts:approveBusinessSettingChange',
+        'lib/config/config-api.ts:activateBusinessSettingChange',
+        'lib/config/config-api.ts:declineBusinessSettingChange',
         // FIX-MGMT-007: the AI versions screen
         'lib/ai/ai-api.ts:listAiVersions',
         'lib/ai/ai-api.ts:listAiRollouts',
