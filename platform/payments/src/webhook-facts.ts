@@ -82,6 +82,11 @@ export interface PaymentWebhookFact {
    * owning domain may only refuse to send again because of it, and show it. `null`: it names nothing.
    */
   readonly named: NamedPayoutRequest | null;
+  /**
+   * G-COM-002-20 part 3: the provider's account a payout report came from, whatever its data names; the
+   * domain knows whose account it is. `null` for every other subject, or when the adapter does not say.
+   */
+  readonly payoutAccount: string | null;
 }
 
 /** The request of a `NamedPayoutRequest` whose data names none that can be trusted at all. */
@@ -127,6 +132,7 @@ interface Normalised {
   readonly operationId: string | null;
   readonly dispute: PaymentDisputeDetail | undefined;
   readonly named: NamedPayoutRequest | null;
+  readonly payoutAccount: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -134,24 +140,31 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isNamedRequest = (value: unknown): value is string =>
   typeof value === 'string' && (value === NAMED_REQUEST_UNCLEAR || UUID.test(value));
 
-/** Both parts or neither, and on a payout only. One that is not the echoed key's is `UNCLEAR`. */
+/**
+ * On a payout only: the account it came from, and what its data names. A name without the account is
+ * refused, because nobody could tell whose it is. One that is not the echoed key's is `UNCLEAR`.
+ */
 function namedOf(
   payload: Readonly<Record<string, unknown>>,
   subject: string,
   echoed: string | null,
-): NamedPayoutRequest | null {
+): Pick<Normalised, 'named' | 'payoutAccount'> {
   const request = payload.named_request ?? null;
   const account = payload.provider_account ?? null;
-  if (request === null && account === null) return null;
+  if (request === null && account === null) return { named: null, payoutAccount: null };
   if (
     (subject !== 'PAYOUT_RELEASE' && subject !== 'PAYOUT_PAID') ||
-    !isNamedRequest(request) ||
+    !(request === null || isNamedRequest(request)) ||
     !isProviderReference(account)
   ) {
     return refuse();
   }
+  if (request === null) return { named: null, payoutAccount: account };
   const disagrees = echoed !== null && echoed !== request;
-  return Object.freeze({ request: disagrees ? NAMED_REQUEST_UNCLEAR : request, account });
+  return {
+    named: Object.freeze({ request: disagrees ? NAMED_REQUEST_UNCLEAR : request, account }),
+    payoutAccount: account,
+  };
 }
 
 function normalised(payload: unknown): Normalised {
@@ -194,7 +207,7 @@ function normalised(payload: unknown): Normalised {
     return refuse();
   }
   return {
-    named: namedOf(payload, subject, operationId ?? null),
+    ...namedOf(payload, subject, operationId ?? null),
     dispute: stated
       ? { stage: stage as PaymentDisputeStage, disputedReference: disputed ?? null }
       : undefined,
@@ -283,7 +296,12 @@ export async function readPaymentWebhook(
       ? Object.freeze({ ...parsed.named, request: NAMED_REQUEST_UNCLEAR })
       : parsed.named;
   if (joined.ask.kind === 'HELD' && named !== null) HELD_NAMED.set(fact, named.request);
-  const delivery: PaymentWebhookFact = Object.freeze({ eventId: event.eventId, fact, named });
+  const delivery: PaymentWebhookFact = Object.freeze({
+    eventId: event.eventId,
+    fact,
+    named,
+    payoutAccount: parsed.payoutAccount,
+  });
   return delivery;
 }
 

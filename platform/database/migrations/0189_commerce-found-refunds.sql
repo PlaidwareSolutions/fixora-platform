@@ -1,4 +1,4 @@
--- 0186_commerce-found-refunds.sql (FIX-COM-005 box 4)
+-- 0189_commerce-found-refunds.sql (FIX-COM-005 box 4)
 -- owner: commerce
 --
 -- A refund that Fixora never asked for, for example one made by hand at the payment provider. One staff member

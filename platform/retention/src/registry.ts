@@ -826,6 +826,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'What the payment provider showed when a staff member asked whether a request with an unknown outcome ever arrived: who asked, when, and yes or no. Ids and instants only (no row deleted).',
   ),
   commerceRecord(
+    'commerce-not-taken-read-hold',
+    'commerce.not_taken_read_holds',
+    'CONFIDENTIAL',
+    'Which card holds of a request the payment provider showed in such a read: the opaque references of the provider only (no row deleted).',
+  ),
+  commerceRecord(
     'commerce-not-taken-confirmation',
     'commerce.not_taken_confirmations',
     'CONFIDENTIAL',

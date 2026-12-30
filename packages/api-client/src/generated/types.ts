@@ -326,6 +326,13 @@ export type EffectiveConsentResponse = {
   }>;
 };
 
+/** The consent to voice input of the acting user (FIX-ID-010). */
+export type VoiceInputConsentResponse = {
+  readonly offered: boolean;
+  readonly current_version: string | null;
+  readonly status: "NOT_GRANTED" | "GRANTED" | "WITHDRAWN" | "OUTDATED";
+};
+
 /** Every consent record of the acting user, oldest first. */
 export type ConsentHistoryResponse = {
   readonly history: ReadonlyArray<{
@@ -3565,6 +3572,7 @@ export type StaffPayoutResponse = {
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
   readonly way_out: "SEND_SAME_AGAIN" | null;
+  readonly way_out_refused?: "JUDGED_AT_UNKNOWN_TIME" | null;
   readonly stuck_step: "START_NEW" | "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly unmatched_dispute_open: boolean;
   readonly set_up_by_user_ids?: readonly string[];
@@ -3658,6 +3666,10 @@ export type StaffPaymentResponse = {
   readonly charge_difference: ChargeDifference;
   readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
+  readonly dispute_left_aside: {
+    readonly amount_minor: number;
+    readonly currency: string;
+  } | null;
   readonly recorded_charge: boolean;
   readonly reported_charge: {
     readonly operation_id: string | null;
@@ -3728,6 +3740,7 @@ export type StaffPaymentResponse = {
     } | null;
     readonly not_taken: {
       readonly possible_from: string;
+      readonly every_hold: boolean;
       readonly read: {
         readonly id: string;
         readonly nothing_taken: boolean;
@@ -3802,7 +3815,7 @@ export type ProviderAnswer = {
   readonly needs_confirmation: boolean;
 };
 
-/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the onboarding of a contractor company, and then payee_organization_id names the company. */
+/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the account of a contractor company. payee_organization_id names that company, and also the company whose account sent a payout report that matches nothing (UNMATCHED_PAYOUT); null when no company is known. */
 export type ReconciliationItemListResponse = {
   readonly items: ReadonlyArray<{
     readonly id: string;
@@ -7230,6 +7243,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AcceptTermsRequest;
     readonly data: TermsAcceptanceResponse;
+  };
+  readonly getVoiceInputConsent: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: VoiceInputConsentResponse;
   };
   readonly listNotifications: {
     readonly params: undefined;
