@@ -978,6 +978,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (!sent.ok) return sent.answer;
       const intent = sent.value;
       const reference = referenceOf(hold.account, intent, PAYMENT_INTENT, operation);
+      // an answer about another hold says nothing of this charge: the outcome stays unknown, and a person looks
+      if (reference !== composite(hold.account, hold.objectId)) {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
       const at = answeredAt(intent, clock);
       if (intent.status === 'processing') return moneyAnswer('PENDING', reference, null, at);
       if (intent.status !== 'succeeded') throw failure('PROVIDER_INVALID_RESPONSE', operation);

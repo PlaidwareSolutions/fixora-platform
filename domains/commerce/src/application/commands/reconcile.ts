@@ -1381,6 +1381,8 @@ async function confirmRead(
   }
   const after = await runtime.payments.loadPayment(tx, payment.id);
   if (after === undefined) throw new Error('ReconcilePayment: the payment vanished');
+  // this charge is recorded, and another hold may still be said to be charged: the item closed above told of it too
+  if (intent.providerOperation === 'capture') await keepItemOfNextHold(runtime, tx, after, actor);
   await auditPayment(runtime, tx, {
     actor,
     action: 'payment.reconcile.confirm',

@@ -1311,6 +1311,22 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           expect(await newCard()).toBeDefined();
         });
 
+        test('the answer names the earlier hold, and the new one turns out to be charged as asked: that is recorded, and a person keeps an item about the earlier one', async () => {
+          await stall('new');
+          await answers(OLD);
+          expect(await inDoubt(holdsSaidCharged)).toEqual(expect.arrayContaining([OLD, NEW]));
+          await look(next, charged(NEW, NEW_TOTAL));
+          await confirm(next);
+          expect((await staffView()).state).toBe('CAPTURED');
+          expect(await inDoubt(holdsSaidCharged)).toEqual([OLD]);
+          expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+          expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+          await settledGone(await oldRequest(), OLD);
+          expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          expect(fake.scripts.capture.callCount).toBe(1);
+        });
+
         test('the earlier hold was recorded as charged by then: a person is told of the second charge', async () => {
           await stall('new');
           await saidCharged(OLD);
