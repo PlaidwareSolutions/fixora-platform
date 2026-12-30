@@ -37,10 +37,15 @@ import { closeItem } from './advance.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import { requestInTheWay, requireNoEarlierRequest } from './earlier-requests.js';
 import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
-import { isDisputeOnlyReported, refundsNotCounted } from './refund-attempts.js';
+import {
+  isDisputeOnlyReported,
+  refundsNotCounted,
+  requireNoOutsideRecord,
+} from './refund-attempts.js';
 import { needsActivePayee, prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
+import { stillTellsOfOtherRequest } from './provider-record.js';
 import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
@@ -594,7 +599,10 @@ export async function retryDeclinedCaptureCommand(
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
     // the one that says that the hold stays is not about the charge: it stays until the card was charged
-    const closed = items.filter((i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED');
+    const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
+    const closed = items.filter(
+      (i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED' && !toldOfOther.has(i.id),
+    );
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     // a decided charge that was declined, or a newer proposal: nobody is told that amount any more
@@ -662,10 +670,13 @@ export async function refundPaymentCommand(
     const amount = wireAmount(input.amount, 'amount');
     const reason = reasonText(input.reason);
     requireProviders(runtime);
-    const payment = await loadPayment(runtime, tx, paymentId);
-    requireExpectedVersion(payment.version, input.expectedVersion);
+    const read = await loadPayment(runtime, tx, paymentId);
+    requireExpectedVersion(read.version, input.expectedVersion);
     // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
-    const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
+    const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, read, actor);
+    const payment = await runtime.payments.lockPayment(tx, paymentId);
+    if (payment === undefined) throw new Error(`${name}: the payment vanished`);
+    requireExpectedVersion(payment.version, input.expectedVersion);
     // G-COM-005-2, G-COM-002-26: no refund leaves a DISPUTED payment, but for a recorded charge whose disputes
     // have ended (`returnedOf`). This one does not read so, but
     // the provider reported a dispute of it, and that waits to be joined or for a person
@@ -675,6 +686,7 @@ export async function refundPaymentCommand(
     if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
       throw precondition('SECOND_PERSON_NEEDED');
     }
+    await requireNoOutsideRecord(runtime, tx, payment);
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23: one that ended without reaching the provider does not block its own repeat

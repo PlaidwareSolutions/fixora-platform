@@ -237,6 +237,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   'refund-withdraw': ['expected_version', 'reason'],
   'refund-given-back': ['amount', 'expected_version', 'given_back_on', 'reason', 'reference'],
   'refund-given-back-confirm': ['expected_version', 'reason'],
+  'refund-given-back-withdraw': ['expected_version', 'reason'],
   'kept-free': ['expected_version', 'reason'],
   'kept-propose': ['amount', 'charged_for', 'evidence', 'expected_version', 'reason'],
   'kept-confirm': ['decision_id', 'expected_version', 'reason'],
@@ -279,6 +280,10 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
     // the record names its refund
     'refund-given-back-confirm',
     /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/[0-9a-f-]{36}\/outside-records\/([0-9a-f-]{36})\/confirm$/,
+  ],
+  [
+    'refund-given-back-withdraw',
+    /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/[0-9a-f-]{36}\/outside-records\/([0-9a-f-]{36})\/withdraw$/,
   ],
   ['kept-free', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/kept-hold\/release$/],
   ['kept-propose', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/kept-hold\/charge$/],
@@ -843,6 +848,7 @@ export class PaymentStub {
     }
     if (name === 'refund-given-back') return this.writeGivenBack(payment, inner, fields);
     if (name === 'refund-given-back-confirm') return this.confirmGivenBack(payment, inner);
+    if (name === 'refund-given-back-withdraw') return this.withdrawGivenBack(payment, inner);
     const release = payment.hold_release_request;
     if (release && release.operation_id === fields.operation_id && release.resolution !== null) {
       return this.reconcileRefusedRelease(payment, release, fields);
@@ -1160,6 +1166,8 @@ export class PaymentStub {
       proposed_at: AT,
       confirmed_by_user_id: null,
       confirmed_at: null,
+      withdrawn_by_user_id: null,
+      withdrawn_at: null,
     };
     const earlier = (refund.outside_records ?? []).map((r) =>
       r.standing === 'WAITING' ? { ...r, standing: 'REPLACED' as const } : r,
@@ -1203,6 +1211,27 @@ export class PaymentStub {
       const request = payment.intents.find((i) => i.refund_id === refund.id);
       this.closeItems(payment, request?.reconciliation_item_id);
     }
+    return ok({ payment, refund_id: refund.id });
+  }
+
+  private withdrawGivenBack(payment: StubPayment, recordId: string): ApiAnswer {
+    const refund = payment.refunds.find((r) => r.outside_records?.some((o) => o.id === recordId));
+    const record = refund?.outside_records?.find((o) => o.id === recordId);
+    if (refund === undefined || record?.standing !== 'WAITING') {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'OUTSIDE_RECORD_REPLACED' });
+    }
+    const taken = { withdrawn_by_user_id: ME_ID, withdrawn_at: AT };
+    payment.version += 1;
+    payment.refunds = payment.refunds.map((r) =>
+      r === refund
+        ? {
+            ...r,
+            outside_records: (r.outside_records ?? []).map((o) =>
+              o === record ? { ...o, standing: 'WITHDRAWN' as const, ...taken } : o,
+            ),
+          }
+        : r,
+    );
     return ok({ payment, refund_id: refund.id });
   }
 

@@ -272,6 +272,7 @@ describe('the buttons on the page', () => {
   it('money given back another way: whoever wrote it down is told that a colleague confirms it', () => {
     const FORM = `refund-given-back-${REFUND_ID}`;
     const CONFIRM = `refund-given-back-confirm-${REFUND_ID}`;
+    const WITHDRAW = `refund-given-back-withdraw-${REFUND_ID}`;
     const owed = (by?: string, permissions?: readonly string[], held = false) =>
       page(
         {
@@ -293,6 +294,8 @@ describe('the buttons on the page', () => {
                         proposed_at: '2026-12-22T09:30:00.000Z',
                         confirmed_by_user_id: null,
                         confirmed_at: null,
+                        withdrawn_by_user_id: null,
+                        withdrawn_at: null,
                       },
                     ],
                   }),
@@ -305,21 +308,59 @@ describe('the buttons on the page', () => {
     expect(actions(owed())).toEqual([`refund-check-${REFUND_ID}`, FORM]);
     expect(owed()).toContain('At most $50.00');
     const mine = owed(PERSON_ID);
-    expect(actions(mine)).not.toContain(CONFIRM);
+    expect(actions(mine)).toEqual([`refund-check-${REFUND_ID}`, WITHDRAW, FORM]);
     expect(mine).toContain('another staff member must confirm it');
     const theirs = owed(READ_ID);
-    expect(actions(theirs)).toEqual([`refund-check-${REFUND_ID}`, CONFIRM, FORM]);
+    expect(actions(theirs)).toEqual([`refund-check-${REFUND_ID}`, CONFIRM, WITHDRAW, FORM]);
     expect(theirs).toContain('BOOK-17');
     expect(theirs).toContain('Confirm that the customer got $20.00 another way');
     // only for whoever may refund, and never beside a refund that is still unanswered
     expect(owed(READ_ID, ['payment.reconcile'])).not.toContain('refund-given-back');
-    expect(owed(READ_ID, BOTH, true)).not.toContain('refund-given-back');
+    expect(actions(owed(undefined, BOTH, true))).not.toContain(FORM);
+    const held = actions(owed(READ_ID, BOTH, true));
+    expect(held).toContain(WITHDRAW);
+    for (const id of [CONFIRM, FORM]) expect(held).not.toContain(id);
     // whoever confirmed that it paid nothing may confirm the record, and may not write one down
     const judged = page({
       ...closed('UNKNOWN', { not_taken_by_user_id: PERSON_ID }),
       refunds: [refund({ not_paid: 'OWED' })],
     });
     expect(judged).not.toContain('refund-given-back');
+  });
+
+  it('while a record waits, both refund forms name it instead, also once its refund is not owed', () => {
+    const record = {
+      id: READ_ID,
+      standing: 'WAITING' as const,
+      amount: usd(2000),
+      given_back_on: '2026-12-22',
+      reference: 'BOOK-17',
+      proposed_by_user_id: OTHER_REFUND,
+      proposed_at: '2026-12-22T09:30:00.000Z',
+      confirmed_by_user_id: null,
+      confirmed_at: null,
+      withdrawn_by_user_id: null,
+      withdrawn_at: null,
+    };
+    const of = (one: Partial<ReturnType<typeof refund>>) =>
+      page({
+        ...closed('DECLINED'),
+        state: 'CAPTURED',
+        refunds: [refund({ outside_records: [record], ...one })],
+      });
+    const owed = of({ not_paid: 'OWED' });
+    expect(actions(owed)).not.toContain('payment-refund');
+    expect(actions(owed)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    for (const id of ['payment-refund-waits', `refund-send-again-${REFUND_ID}-waits`]) {
+      expect(owed).toContain(`data-testid="${id}"`);
+    }
+    expect(owed.match(/already got \$20\.00 another way on 2026-12-22/g)).toHaveLength(2);
+    expect(owed).not.toContain('Not counted');
+    // paid after all: it does not vanish, and only withdrawing it is left
+    const paid = of({ status: 'COMPLETED', completed_at: '2026-12-23T09:30:00.000Z' });
+    expect(paid).toContain('Not counted: check whether the customer got this money twice');
+    expect(paid).toContain('data-testid="payment-refund-waits"');
+    expect(actions(paid)).toEqual([`refund-given-back-withdraw-${REFUND_ID}`]);
   });
 
   it('the item of another refund, which only waits, does not say that money is owed', () => {

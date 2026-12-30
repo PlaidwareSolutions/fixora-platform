@@ -594,7 +594,7 @@ describe('Consent, terms and preference commands (D6, D11; AC-06, AC-08)', () =>
     recordedAt: new Date('2026-11-02T10:00:00.000Z'),
   };
 
-  test('a consent type outside the five is refused; the account scope and the version reach the runner', async () => {
+  test('a consent type outside the list is refused; the account scope and the version reach the runner', async () => {
     const { store, calls } = fakeStore({
       runGrantConsent: () =>
         Promise.resolve(

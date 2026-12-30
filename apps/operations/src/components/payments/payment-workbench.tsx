@@ -37,7 +37,7 @@ import {
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
 import { newHoldItem } from '../../lib/payments/new-hold';
-import { readOffer } from '../../lib/payments/read-offer';
+import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
   feeAtProviderInWords,
   isRefundJudgedBy,
@@ -234,7 +234,10 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
           {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[kindOf(intent)]} {amountText(intent.amount)},{' '}
-              {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
+              {when(intent.asked_at)}.{' '}
+              {isNumberUsed(payment, intent)
+                ? 'It was never sent: its number had already carried another request.'
+                : requestInWords(intent.resolution, intent.provider_answer)}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -337,8 +340,9 @@ export function PaymentBody({
   });
   // G-COM-005-40: the provider did not pay it, and staff may have given the money back another way
   const outside = payment.refunds.flatMap((refund) => {
-    const offer = held === undefined ? outsideOffer(payment, refund) : undefined;
-    return offer === undefined ? [] : [{ refund, offer }];
+    const offer = outsideOffer(payment, refund);
+    if (offer === undefined || (held !== undefined && offer.waiting === undefined)) return [];
+    return [{ refund, offer: held === undefined ? offer : { ...offer, owed: undefined } }];
   });
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps =
@@ -382,7 +386,13 @@ export function PaymentBody({
       <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice}
-        {offered === 0 ? (
+        {isBeyondReading(payment) ? (
+          <p data-testid="beyond-reading">
+            What the provider said about this payment does not fit together, and this page cannot
+            settle it now. Tell the commerce lead.
+          </p>
+        ) : null}
+        {offered === 0 && !isBeyondReading(payment) ? (
           <p data-testid="no-action">There is nothing to do on this payment now.</p>
         ) : null}
         {shown < offered ? (

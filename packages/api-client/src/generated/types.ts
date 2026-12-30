@@ -326,6 +326,13 @@ export type EffectiveConsentResponse = {
   }>;
 };
 
+/** The consent to voice input of the acting user (FIX-ID-010). */
+export type VoiceInputConsentResponse = {
+  readonly offered: boolean;
+  readonly current_version: string | null;
+  readonly status: "NOT_GRANTED" | "GRANTED" | "WITHDRAWN" | "OUTDATED";
+};
+
 /** Every consent record of the acting user, oldest first. */
 export type ConsentHistoryResponse = {
   readonly history: ReadonlyArray<{
@@ -3227,6 +3234,12 @@ export type ConfirmRefundOutsideRequest = {
   readonly reason: string;
 };
 
+/** A record of money given back another way that waits no more (G-COM-005-40): the version read and a reason recorded in the audit. */
+export type WithdrawRefundOutsideRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** A kept hold freed without a charge (FIX-COM-005): the version read and a reason recorded in the audit. */
 export type FreeKeptHoldRequest = {
   readonly expected_version: number;
@@ -3472,7 +3485,7 @@ export type RefundResponse = {
   }>;
   readonly outside_records?: ReadonlyArray<{
     readonly id: string;
-    readonly standing: "WAITING" | "CONFIRMED" | "REPLACED";
+    readonly standing: "WAITING" | "CONFIRMED" | "WITHDRAWN" | "REPLACED";
     readonly amount: PositiveMoney;
     readonly given_back_on: string;
     readonly reference: string;
@@ -3480,6 +3493,8 @@ export type RefundResponse = {
     readonly proposed_at: string;
     readonly confirmed_by_user_id: string | null;
     readonly confirmed_at: string | null;
+    readonly withdrawn_by_user_id: string | null;
+    readonly withdrawn_at: string | null;
   }>;
 };
 
@@ -6624,6 +6639,12 @@ export interface OperationTypes {
     readonly body: ConfirmRefundOutsideRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly withdrawRefundOutside: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; readonly recordId: string; };
+    readonly query: undefined;
+    readonly body: WithdrawRefundOutsideRequest;
+    readonly data: PaymentCommandResponse;
+  };
   readonly retryDeclinedRefund: {
     readonly params: { readonly paymentId: string; readonly refundId: string; };
     readonly query: undefined;
@@ -7271,6 +7292,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AcceptTermsRequest;
     readonly data: TermsAcceptanceResponse;
+  };
+  readonly getVoiceInputConsent: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: VoiceInputConsentResponse;
   };
   readonly listNotifications: {
     readonly params: undefined;

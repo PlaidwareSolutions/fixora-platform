@@ -366,7 +366,12 @@ const BY_DETAIL: Readonly<
       OUTSIDE_RECORD_REPLACED: entry(
         'refetch',
         'This record is not waiting any more',
-        `It was confirmed already, or a newer one was written in its place. ${READ_AGAIN} ${NOTHING}`,
+        `It was confirmed or withdrawn already, or a newer one was written in its place. ${READ_AGAIN} ${NOTHING}`,
+      ),
+      OUTSIDE_RECORD_WAITING: entry(
+        'refetch',
+        'First settle what was given back another way',
+        `A staff member wrote down that the customer got money of this payment back another way, and nobody has confirmed or withdrawn that yet. The page shows the amount and the day. Until then no refund of this payment is asked for or sent. ${NOTHING}`,
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',

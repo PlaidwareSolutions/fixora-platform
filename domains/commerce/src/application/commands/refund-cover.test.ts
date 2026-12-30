@@ -277,6 +277,8 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         proposedAt: at(0),
         confirmedByUserId: on === null ? null : 'two',
         confirmedAt: on === null ? null : at(on),
+        withdrawnByUserId: null,
+        withdrawnAt: null,
       })),
     });
 

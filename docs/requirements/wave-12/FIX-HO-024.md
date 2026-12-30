@@ -36,6 +36,7 @@ Every dependency is DONE. A decision named after `Part 2:` or `live:` gates only
 - Choices with a fixed answer (yes or no, the safety questions) stay pressed, not spoken.
 - Dictation is separate from narrating the video: neither consent stands in for the other unless OD-W12-06 says so.
 - The emergency guidance never depends on voice.
+- "Turn it off" is offered to a person who may withdraw but not read: without the `homeowner` role the state of the consent answers 403, while withdrawing still works (FIX-ID-010, ADR-0012 amendment of 2026-12-29).
 
 ## Policy Decisions
 

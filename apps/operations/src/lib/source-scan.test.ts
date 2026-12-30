@@ -266,6 +266,7 @@ describe('source scans', () => {
       'withdrawUnsentRefund',
       'proposeRefundOutside',
       'confirmRefundOutside',
+      'withdrawRefundOutside',
       'getKeptHoldOptions',
       'freeKeptHold',
       'proposeKeptHoldCharge',

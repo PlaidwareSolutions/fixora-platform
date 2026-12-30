@@ -57,9 +57,9 @@ export function OutcomeNotice<R extends Refusal<string>>({
   useEffect(() => {
     // after the panel has given the focus back to its button, which scrolls to it
     const frame = requestAnimationFrame(() => {
-      if (personInField()) return;
-      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      place.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+      // at once, for everyone: a scroll that still runs would pull the page from under a person who goes
+      // into a field, or scrolls on, just after the answer came
+      if (!personInField()) place.current?.scrollIntoView({ block: 'nearest' });
     });
     return () => {
       cancelAnimationFrame(frame);

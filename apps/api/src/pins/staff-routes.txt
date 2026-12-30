@@ -249,4 +249,5 @@ validatePolicyVersion
 verifyCredential
 withdrawClaim
 withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

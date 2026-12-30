@@ -8,8 +8,10 @@ import {
   paymentScope,
   proposeRefundOutside,
   reasonToSend,
+  withdrawRefundOutside,
 } from '../../lib/payments/payment-api';
 import {
+  NOT_COUNTED,
   type OutsideOffer,
   type OutsideRecord,
   type Refund,
@@ -32,7 +34,8 @@ import {
 
 /**
  * Money of a refund that the card provider did not pay out, given back another way (G-COM-005-40): one staff
- * member writes it down, another one confirms exactly that record. Fixora moves no money by either step.
+ * member writes it down, another one confirms exactly that record. A wrong record is withdrawn. Fixora moves no money
+ * by any of these steps, and sends no refund of the payment while a record waits.
  */
 
 interface OutsideProps {
@@ -51,8 +54,12 @@ function ProposeForm({
   context,
   payment,
   refund,
-  offer: { owed, waiting },
-}: OutsideProps & { readonly offer: OutsideOffer }) {
+  owed,
+  waiting,
+}: OutsideProps & {
+  readonly owed: Refund['amount'];
+  readonly waiting: OutsideRecord | undefined;
+}) {
   const id = `refund-given-back-${refund.id}`;
   const scope = `${paymentScope(payment.id)}:${id}`;
   const [now] = useNow();
@@ -77,7 +84,7 @@ function ProposeForm({
           ? `Write down that Fixora gave the money back another way: refund of ${amountText(refund.amount)}`
           : `Write it down again: refund of ${amountText(refund.amount)}`
       }
-      statement={`Use this only when the card provider cannot give this money back to the card, and Fixora has already given it back ${APPROVED_WAY}. You are writing down that the customer got ${shown} on ${isDay ? day : 'no day yet'}. ${MOVES_NO_MONEY} It counts once another staff member has confirmed it: until then the customer still reads that Fixora owes ${left}.${waiting === undefined ? '' : ' The record that waits now is replaced by this one.'} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      statement={`Use this only when the card provider cannot give this money back to the card, and Fixora has already given it back ${APPROVED_WAY}. You are writing down that the customer got ${shown} on ${isDay ? day : 'no day yet'}. ${MOVES_NO_MONEY} It counts once another staff member has confirmed it: until then the customer still reads that Fixora owes ${left}, and no refund of this payment is sent.${waiting === undefined ? '' : ' The record that waits now is replaced by this one.'} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
       valid={fits && isDay && isReference && reason.valid}
       send={() =>
         amount === undefined
@@ -174,19 +181,63 @@ function ConfirmForm({
   );
 }
 
+/** By whoever wrote it down, or a colleague; also once the refund is not owed any more, so that it is settled. */
+function WithdrawRecordForm({
+  context,
+  payment,
+  refund,
+  record,
+  owed,
+}: OutsideProps & { readonly record: OutsideRecord; readonly owed: boolean }) {
+  const id = `refund-given-back-withdraw-${refund.id}`;
+  const reason = useReason(`${paymentScope(payment.id)}:${id}:${record.id}`);
+  const shown = amountText(record.amount);
+  const when = owed
+    ? 'Withdraw it only when it is wrong: if the customer did get this money, a colleague confirms it instead.'
+    : 'First find out whether the customer got this money, and write in the reason what you found.';
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="withdraw_refund_given_back"
+      title={`Withdraw the record that ${shown} was given back another way`}
+      statement={`This is about the record of ${shown} on ${record.given_back_on}, reference ${record.reference}. ${when} It then counts for nothing, it stays in Fixora’s records, and a refund of this payment can be asked for again. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      valid={reason.valid}
+      send={() =>
+        withdrawRefundOutside(
+          context.deps,
+          payment.id,
+          refund.id,
+          record.id,
+          payment.version,
+          reason.toSend,
+        )
+      }
+      onOk={() => {
+        reason.set('');
+        return 'The record is withdrawn. It counts for nothing, and no money moved.';
+      }}
+    >
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
 function RecordFacts({
   refund,
   record,
   mine,
+  owed,
 }: {
   readonly refund: Refund;
   readonly record: OutsideRecord;
   readonly mine: boolean;
+  readonly owed: boolean;
 }) {
   return (
     <>
       <dl data-testid={`refund-given-back-waiting-${refund.id}`}>
-        <dt>Given back another way, not confirmed yet</dt>
+        <dt>Given back another way, {owed ? 'not confirmed yet' : 'never confirmed'}</dt>
         <dd>
           {amountText(record.amount)}, on {record.given_back_on}
         </dd>
@@ -198,7 +249,13 @@ function RecordFacts({
           {when(record.proposed_at)}
         </dd>
       </dl>
-      {mine ? (
+      {owed ? null : (
+        <p data-testid={`refund-given-back-not-counted-${refund.id}`}>
+          {NOT_COUNTED}. This refund is not owed now, so nobody can confirm the record. Withdraw it
+          once you know: until then no refund of this payment can be sent.
+        </p>
+      )}
+      {owed && mine ? (
         <p data-testid={`refund-given-back-second-person-${refund.id}`}>
           You wrote this down, so another staff member must confirm it. Ask a colleague to open this
           page.
@@ -218,17 +275,28 @@ export function RefundOutsideActions({
   readonly judged: boolean;
 }) {
   const { userId } = useShell();
-  const { waiting } = offer;
+  const { waiting, owed } = offer;
+  const isOwed = owed !== undefined;
   const mine = waiting !== undefined && waiting.proposed_by_user_id === userId;
   return (
     <>
       {waiting === undefined ? null : (
-        <RecordFacts refund={props.refund} record={waiting} mine={mine} />
+        <RecordFacts refund={props.refund} record={waiting} mine={mine} owed={isOwed} />
       )}
-      {waiting === undefined || mine ? null : (
+      {waiting === undefined || mine || !isOwed ? null : (
         <ConfirmForm key={waiting.id} {...props} record={waiting} />
       )}
-      {judged ? null : <ProposeForm {...props} offer={offer} />}
+      {waiting === undefined ? null : (
+        <WithdrawRecordForm
+          key={`withdraw:${waiting.id}`}
+          {...props}
+          record={waiting}
+          owed={isOwed}
+        />
+      )}
+      {judged || owed === undefined ? null : (
+        <ProposeForm {...props} owed={owed} waiting={waiting} />
+      )}
     </>
   );
 }

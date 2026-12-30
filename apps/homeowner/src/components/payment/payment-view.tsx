@@ -128,6 +128,13 @@ const otherWayWords = ({ otherWay }: RefundView): string =>
         )
         .join(' and ')}`;
 
+/** Whether all of it came another way than to the card. */
+const isAllBack = ({ amount, otherWay }: RefundView): boolean =>
+  howMuchBack(
+    amount,
+    otherWay.map((one) => one.amount),
+  ) === 'all';
+
 /** One refund in the homeowner's words. Nothing is promised once staff closed it, or while the bank decides a dispute. */
 function refundWords(refund: RefundView, disputed: boolean): string {
   const otherWay = otherWayWords(refund);
@@ -138,7 +145,10 @@ function refundWords(refund: RefundView, disputed: boolean): string {
     return `refunded, ${when(refund.completedAt)}${otherWay}`;
   }
   if (refund.notPaid === null) return `refund asked; waiting for the card provider${otherWay}`;
-  if (disputed || refund.notPaid === 'CLOSED') return `refund did not go through${otherWay}`;
+  if (disputed || refund.notPaid === 'CLOSED') {
+    const rest = refund.covered && !isAllBack(refund) ? '. Another refund is for the rest' : '';
+    return `refund did not go through${otherWay}${rest}`;
+  }
   if (refund.stillOwed === null) {
     return `refund did not go through${otherWay}. Fixora still owes you this money.`;
   }
@@ -147,13 +157,8 @@ function refundWords(refund: RefundView, disputed: boolean): string {
 }
 
 /** Nothing on the page says what comes next, so the way to ask stands beside it. */
-const isLeftOpen = ({ completed, notPaid, amount, otherWay }: RefundView): boolean =>
-  !completed &&
-  notPaid === 'CLOSED' &&
-  howMuchBack(
-    amount,
-    otherWay.map((one) => one.amount),
-  ) !== 'all';
+const isLeftOpen = (refund: RefundView): boolean =>
+  !refund.completed && refund.notPaid === 'CLOSED' && !refund.covered && !isAllBack(refund);
 
 function Refunds({
   payment: { refunds, state, bankReturn },
