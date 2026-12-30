@@ -1284,6 +1284,26 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           expect(await inDoubt(holdsSaidCharged)).toContain(OLD);
         });
 
+        test('the answer comes after two people settled that hold, and names the earlier one: no new card until that is settled too', async () => {
+          await stall('new');
+          await confirm(next);
+          expect((await staffView()).state).toBe('AUTH_FAILED');
+          await answers(OLD);
+          expect(await openItems()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          expect(await inDoubt()).toContain(OLD);
+          const refused = { precondition: 'EARLIER_REQUEST_UNDECIDED' };
+          for (const reference of (await inDoubt()).map(String)) {
+            expect(await refusal(newCard())).toMatchObject(refused);
+            await settledGone(
+              reference === OLD ? await oldRequest() : await newRequest(),
+              reference,
+            );
+          }
+          expect(await staffView()).toMatchObject({ reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          expect(await newCard()).toBeDefined();
+        });
+
         test('the earlier hold was recorded as charged by then: a person is told of the second charge', async () => {
           await stall('new');
           await saidCharged(OLD);
