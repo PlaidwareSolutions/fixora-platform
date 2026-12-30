@@ -978,11 +978,11 @@
       "why": "FD-15, OD-W11-09.",
       "code": [
         {
-          "file": "apps/homeowner/src/app/support/page.tsx",
+          "file": "apps/homeowner/src/components/support-contact.tsx",
           "text": "<Placeholder status=\"not-for-release\" />"
         },
         {
-          "file": "apps/contractor/src/app/support/page.tsx",
+          "file": "apps/contractor/src/components/support-contact.tsx",
           "text": "<small data-status=\"not-for-release\">(Placeholder)</small>"
         }
       ]
@@ -1812,6 +1812,34 @@
         {
           "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
           "text": "return { outcome: 'deny', reasons: ['PLACEHOLDER_NOT_FOR_RELEASE'] };"
+        }
+      ]
+    },
+    {
+      "id": "PR-13",
+      "class": "protection",
+      "title": "A sample support contact is not used or shown in Production",
+      "why": "FIX-MGMT-008 Part 2 (ADR-0024, BS-6): a contact marked as a placeholder is neither approved, activated nor shown there. RG-20 stays open until a real contact is decided.",
+      "code": [
+        {
+          "file": "apps/api/src/composition/business-settings.ts",
+          "text": "import { relaxesProductionRules } from '@fixora/domain-trust-risk';"
+        },
+        {
+          "file": "apps/api/src/composition/business-settings.ts",
+          "text": "const placeholdersPermitted = relaxesProductionRules(options.environment);"
+        },
+        {
+          "file": "platform/business-settings/src/errors.ts",
+          "text": "'A value marked as a placeholder is approved and activated only in Development and Staging; an unknown environment counts as Production.',"
+        },
+        {
+          "file": "apps/management/src/lib/config/contact.ts",
+          "text": "export const PLACEHOLDER_MARK = '(Placeholder)';"
+        },
+        {
+          "file": "apps/management/src/lib/config/refusals.ts",
+          "text": "body: 'Nothing was changed. This contact is marked (Placeholder), so it can be used for testing only. Next: throw it away here, and try it in the test service. A real contact has to be approved by the owners first.',"
         }
       ]
     },

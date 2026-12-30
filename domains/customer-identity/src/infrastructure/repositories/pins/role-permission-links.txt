@@ -83,6 +83,9 @@ platform_admin analytics.read
 platform_admin audit-event.read
 platform_admin audit-event.reveal
 platform_admin background-check.record
+platform_admin business-setting.decide
+platform_admin business-setting.draft
+platform_admin business-setting.read
 platform_admin campaign.approve
 platform_admin campaign.draft
 platform_admin campaign.read

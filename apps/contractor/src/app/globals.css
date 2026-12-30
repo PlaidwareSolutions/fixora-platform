@@ -58,7 +58,8 @@ header.shell ul {
 /* FIX-CON-012: a link that stands alone (header, list item, own block) is a 44 px touch target */
 header.shell a,
 .action-link,
-:where(main, li, section, div) > a {
+:where(main, li, section, div) > a,
+dd > a:only-child {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

@@ -1,8 +1,10 @@
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -47,11 +49,13 @@ createTrade
 createWorkOrder
 decideClaim
 declineAiRollout
+declineBusinessSettingChange
 declineFeatureFlagRollout
 declineRoleChange
 defineAnalyticsMetric
 degradeIntegration
 disableIntegration
+draftBusinessSettingChange
 endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
@@ -116,6 +120,7 @@ listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents
+listBusinessSettings
 listCampaigns
 listClaims
 listComplaints
@@ -235,6 +240,7 @@ testIntegration
 triageComplaint
 updateMarket
 updateServiceRegionCoverage
+validateBusinessSettingChange
 validateCampaign
 validatePolicyVersion
 verifyCredential
