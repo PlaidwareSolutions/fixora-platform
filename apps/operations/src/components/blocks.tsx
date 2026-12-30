@@ -7,7 +7,8 @@ import {
   useFocusIsOwed,
   useGiven,
 } from '@fixora/staff-shell';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { readableCode, whenText } from '../lib/words';
 import { useShell } from '../lib/shell-context';
@@ -78,13 +79,17 @@ export function DoneHere({
     queueMicrotask(() => {
       // owed since the page was drawn: this runs again when it no longer is
       if (!live || (!far && focusIsOwed())) return;
-      setSaid({ answer: message, by: (far ? !inField() : nothingFocused()) ? 'focus' : 'status' });
+      const by = (far ? !inField() : nothingFocused()) ? 'focus' : 'status';
+      // decided and done in one go: a field that is taken up in between would lose the focus again
+      flushSync(() => {
+        setSaid({ answer: message, by });
+      });
     });
     return () => {
       live = false;
     };
   }, [message, settled, by, far, owed]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (by === 'focus') box.current?.focus();
   }, [message, by]);
   return (
