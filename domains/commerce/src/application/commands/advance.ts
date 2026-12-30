@@ -92,7 +92,7 @@ import {
   readNeedsTwo,
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
-import { holdsOf, makesHold } from './holds.js';
+import { holdsOf, isAnswerSetAside, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import { severalHoldsOf } from './several-holds.js';
 import {
@@ -854,6 +854,14 @@ export async function compareOnResolvedIntent(
 ): Promise<boolean> {
   const recorded = await isStepRecorded(runtime, tx, intent);
   const said = outcome.kind === 'RESULT' ? outcome.result : undefined;
+  if (
+    !recorded &&
+    said?.status === 'SUCCEEDED' &&
+    isCaptureAttempt(intent) &&
+    (await isAnswerSetAside(runtime, tx, intent))
+  ) {
+    return false;
+  }
   if (
     recorded &&
     intent.resolution === 'RECONCILIATION' &&

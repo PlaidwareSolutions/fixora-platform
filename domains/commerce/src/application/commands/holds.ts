@@ -236,6 +236,11 @@ type Records = Pick<
  * saved, before anything compared it: a charge that stalled can answer after a person looked, or after two people
  * ended the payment, and then nothing else says it yet. The answer to another request under the same number is not
  * this charge (`isOwnHoldSaidChargedByOther`).
+ *
+ * The answer of the recorded charge raises no doubt: it is left out when that answer was applied. When two people
+ * recorded the charge from the provider's record it still counts, as that record does (`closedCallShowedCharge`):
+ * who asks about a charged payment leaves the hold of its recorded charge out. "It never arrived" is refused while
+ * such an answer is saved, so one that is there after that confirmation always counts.
  */
 async function isAnsweredCharged(
   runtime: Records,
@@ -244,21 +249,39 @@ async function isAnsweredCharged(
   attempts: readonly ProviderCallIntent[],
   since: Date | null,
 ): Promise<boolean> {
-  for (const { operationId, notTakenAt, resolution } of attempts) {
-    // that answer is the recorded charge
+  for (const { operationId, resolution } of attempts) {
     if (resolution === 'APPLIED') continue;
     if (!hold.requests.some((request) => request.operationId === operationId)) continue;
     const said = (await listOwnAnswers(tx, operationId)).some(
-      ({ state, savedAt }) =>
-        state === 'SUCCEEDED' &&
-        (since === null || savedAt >= since) &&
-        (notTakenAt === null || savedAt >= notTakenAt),
+      ({ state, savedAt }) => state === 'SUCCEEDED' && (since === null || savedAt >= since),
     );
     if (!said) continue;
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
     if (!items.some((item) => item.kind === 'PROVIDER_CALL_MISMATCH')) return true;
   }
   return false;
+}
+
+/**
+ * Whether this charge says only what two people found to be false: every answer of its own that it worked was saved
+ * before the look that they confirmed. It is compared late then, and tells nobody anything new.
+ */
+export async function isAnswerSetAside(
+  runtime: Records,
+  tx: Transaction,
+  charge: ProviderCallIntent,
+): Promise<boolean> {
+  const payment = await runtime.payments.loadPayment(tx, charge.paymentId);
+  if (payment === undefined) return false;
+  const hold = (await holdsOf(runtime, tx, payment)).find((h) =>
+    h.requests.some((request) => request.operationId === charge.operationId),
+  );
+  const since = await reportsCountFrom(runtime, tx, payment.id, hold?.requests ?? [charge]);
+  if (since === null) return false;
+  const worked = (await listOwnAnswers(tx, charge.operationId)).filter(
+    (own) => own.state === 'SUCCEEDED',
+  );
+  return worked.length > 0 && worked.every((own) => own.savedAt < since);
 }
 
 export interface SaidOfHolds {

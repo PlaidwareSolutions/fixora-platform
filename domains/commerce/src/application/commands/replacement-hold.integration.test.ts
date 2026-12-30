@@ -13,6 +13,7 @@ import { runWithContext } from '@fixora/platform-observability';
 import {
   callPaymentProvider,
   readPaymentWebhook,
+  readUncomparedAnswer,
   registerPaymentProviders,
 } from '@fixora/platform-payments';
 import {
@@ -1232,6 +1233,27 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           expect(await refusal(newCard())).toMatchObject({
             precondition: 'EARLIER_REQUEST_UNDECIDED',
           });
+        });
+
+        test('the answer was saved before the look, and is compared after two people settled it: nobody is told again', async () => {
+          await stall(null, false);
+          await answers();
+          // an open request that was answered goes the ordinary way, so it is closed as at a look before that answer
+          await inTx((tx) =>
+            tx.query(
+              `UPDATE commerce.provider_call_intents SET resolution = 'RECONCILIATION', resolved_at = greatest(now(), asked_at)
+               WHERE operation_id = $1`,
+              [next],
+            ),
+          );
+          await look(next, gone(NEW));
+          await confirm(next);
+          expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED', reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          await app.jobs.reconcilePayments({ now: new Date(Date.now() + 3_600_000) });
+          expect(await openItems()).toEqual([]);
+          expect(await inTx((tx) => readUncomparedAnswer(tx, next))).toBeUndefined();
+          expect(await newCard()).toBeDefined();
         });
 
         test('the earlier hold was recorded as charged by then: a person is told of the second charge', async () => {
