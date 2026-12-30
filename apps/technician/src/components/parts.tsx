@@ -39,6 +39,7 @@ import {
   sendPart,
   settlePart,
 } from '../lib/parts';
+import { type ReadLabel, readLabelFor } from '../lib/label-photo/read';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
@@ -47,6 +48,7 @@ import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
+import { LabelPhoto } from './label-photo/label-photo';
 import { StateView } from './state-view';
 
 /**
@@ -178,6 +180,8 @@ export interface PartsHandlers {
   readonly check: () => void;
   readonly forget: () => void;
   readonly reload: () => void;
+  /** FIX-TECH-023: reads a photo of a label; absent where it is not offered. */
+  readonly readLabel?: ReadLabel | undefined;
 }
 
 const VISUALLY_HIDDEN = {
@@ -771,6 +775,12 @@ function PartForm({
       />
       <fieldset>
         <legend>Optional details</legend>
+        <LabelPhoto
+          key={draft.correcting ?? ''}
+          read={handlers.readLabel}
+          current={draft}
+          onFill={set}
+        />
         <Field
           id="part-manufacturer"
           label="Maker"
@@ -1155,7 +1165,7 @@ export function unsentStage(draft: Draft, outcome: Outcome | undefined): Abandon
 
 /** The parts of one job: find its work order, read the parts, record one at a time, show the server's answer. */
 export function PartsScreen({ requestId }: { readonly requestId: string }) {
-  const { api, session, reporter } = useServices();
+  const { api, session, reporter, settings } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
   const bound = useMountBinding();
   const valid = isRequestId(requestId);
@@ -1500,6 +1510,29 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       setScreen({ phase: 'loading' });
       setAttempt((n) => n + 1);
     },
+    // FIX-TECH-023: the read fills the form only; for another person the screen starts over
+    readLabel: settings.labelPhoto
+      ? (photoBase64, signal) => {
+          const view = viewRef.current;
+          const ownerId = ownerRef.current;
+          if (view === undefined || ownerId === undefined)
+            return Promise.resolve({ kind: 'cancelled' });
+          return readLabelFor({
+            api,
+            bound,
+            ownerId,
+            workOrderId: view.workOrderId,
+            photoBase64,
+            signal,
+            startOver: () => {
+              setDraft(EMPTY_DRAFT);
+              setProblems(NO_PROBLEMS);
+              setGone(undefined);
+              handlers.reload();
+            },
+          });
+        }
+      : undefined,
   };
 
   return (
