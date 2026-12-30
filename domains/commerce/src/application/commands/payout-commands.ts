@@ -124,6 +124,11 @@ export interface PayoutReleaseRequestDto {
     readonly read_at: string;
     /** Who asked, when another person must confirm it (G-COM-005-19); `null` when nobody has to. */
     readonly read_by_user_id: string | null;
+    /**
+     * G-COM-005-19: how many payouts of the company's account name no request and did not fail, so somebody
+     * may have made them by hand. Only when the whole list was read and shows one.
+     */
+    readonly unnamed_payouts?: number;
   } | null;
   /**
    * G-COM-005-19: the reports about this request contradict each other, and only the provider's own
@@ -209,6 +214,7 @@ export function toReleaseRequestDto(
             found: read.finding,
             read_at: read.readAt.toISOString(),
             read_by_user_id: outcome.readByUserId,
+            ...((read.unnamedPayouts ?? 0) > 0 && { unnamed_payouts: read.unnamedPayouts ?? 0 }),
           }),
     outcome_step: outcome.step,
     outcome: outcome.outcome,
