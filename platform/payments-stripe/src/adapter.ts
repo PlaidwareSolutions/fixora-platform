@@ -414,9 +414,10 @@ function paidOutByHand(payouts: unknown): boolean {
 }
 
 /**
- * Whether the answer is the account that was asked for, with every field its status is read from. One
- * that says less, or is about another account, tells nothing about this one: it is no answer, and never
- * "not finished". A field Stripe states as `null` is stated.
+ * Whether the answer is the account that was asked for, with the fields below. One that says less, or is
+ * about another account, tells nothing about this one: it is no answer, and never "not finished". A
+ * field Stripe states as `null` is stated. Missing payout settings or a missing `details_submitted` is
+ * still an answer: the status is then a cautious one, never `ACTIVE`.
  */
 function isAccountAnswer(answer: Obj, asked: string): boolean {
   const { requirements } = answer;
