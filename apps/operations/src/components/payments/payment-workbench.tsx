@@ -160,11 +160,13 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
           <>
             <dt>Given back by the bank</dt>
             <dd data-testid="bank-return">
-              {payment.dispute_return.undecided
-                ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
-                : isNoAmount(payment.dispute_return.amount)
-                  ? 'Nothing'
-                  : amountText(payment.dispute_return.amount)}
+              {payment.dispute_left_aside !== null
+                ? `Not known. The provider does not show a dispute that was reported. ${amountText(payment.dispute_left_aside)} stays aside for it. Only the rest of the charge can be refunded.`
+                : payment.dispute_return.undecided
+                  ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
+                  : isNoAmount(payment.dispute_return.amount)
+                    ? 'Nothing'
+                    : amountText(payment.dispute_return.amount)}
             </dd>
           </>
         )}
@@ -200,6 +202,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
               check={payment.dispute_check}
               byBank={payment.dispute_return}
               recorded={payment.recorded_charge}
+              aside={payment.dispute_left_aside}
             />
           )}
         </dd>

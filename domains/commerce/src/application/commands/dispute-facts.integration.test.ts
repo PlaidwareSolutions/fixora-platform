@@ -1506,13 +1506,14 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
 
     describe('G-COM-005-34: the dispute of a partly refunded payment', () => {
       /** 500 of the charge were given back, then a dispute was reported to its end, and its items were closed. */
-      async function closedReports(stage: PaymentDisputeStage = 'CLOSED_LOST') {
+      async function closedReports(stage: PaymentDisputeStage = 'CLOSED_LOST', disputed?: bigint) {
         const job = seedJob(world);
+        const amount = disputed === undefined ? job.price : usd(disputed);
         const { charge, reference, evt } = refs();
         const paymentId = await captured(job, charge);
         await refund(paymentId, 500n);
-        await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
-        await dispute(`${evt}_end`, { reference, charge, stage, amount: job.price });
+        await dispute(evt, { reference, charge, stage: 'OPENED', amount });
+        await dispute(`${evt}_end`, { reference, charge, stage, amount });
         await closeDisputes(paymentId);
         await waitsForCheck(paymentId);
         return { job, paymentId, charge, reference, evt, rest: job.price.amountMinor - 500n };
@@ -1625,6 +1626,105 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           await checkList(paymentId, []);
           await waitsForCheck(paymentId);
         }
+      });
+
+      describe('(b) the provider never shows a dispute that was reported: what is in no dispute can be refunded', () => {
+        const leftAside = async (paymentId: string) =>
+          (await app.queries.getPaymentAsStaff(paymentId)).dispute_left_aside;
+
+        test('the reported amount stays aside, a third person asks for the rest, and not a cent more', async () => {
+          const { paymentId, rest } = await closedReports('CLOSED_LOST', 700n);
+          expect(await leftAside(paymentId)).toBeNull();
+          expect(await checkList(paymentId, [])).toBe('MISSING_DISPUTE');
+          expect(await leftAside(paymentId)).toEqual({ amount_minor: 700, currency: 'USD' });
+          await needsThird(paymentId);
+          expect((await appRejection(askRefund(paymentId, rest - 699n))).details).toMatchObject({
+            rule: 'REFUND_EXCEEDS_REFUNDABLE',
+          });
+          await refund(paymentId, rest - 700n);
+          // what the bank gave back is still not known, so what was left aside waits
+          expect(await app.queries.getPaymentAsStaff(paymentId)).toMatchObject({
+            state: 'PARTIALLY_REFUNDED',
+            dispute_return: { undecided: true, amount: { amount_minor: 0 } },
+            dispute_left_aside: null,
+          });
+          await waitsForCheck(paymentId);
+        });
+
+        test('the highest amount that was reported of each dispute counts, all of them together', async () => {
+          const { paymentId, charge, reference, evt, rest } = await closedReports('OPENED', 700n);
+          for (const [id, of, minor] of [
+            ['raised', reference, 900n],
+            ['second', `${reference}_2`, 50n],
+          ] as const) {
+            await dispute(`${evt}_${id}`, {
+              reference: of,
+              charge,
+              stage: 'UPDATED',
+              amount: usd(minor),
+            });
+          }
+          await closeDisputes(paymentId);
+          // one of the two is shown, the other is not
+          await checkList(paymentId, [[`${reference}_2`, 'WON', 50n]]);
+          expect((await leftAside(paymentId))?.amount_minor).toBe(950);
+          await refund(paymentId, rest - 950n);
+        });
+
+        test('a report between the question and the send: nothing leaves', async () => {
+          const { paymentId, charge, reference, evt } = await closedReports('CLOSED_LOST', 700n);
+          await checkList(paymentId, []);
+          const asked = followUpOf(await askRefund(paymentId, 600n));
+          await dispute(`${evt}_late`, {
+            reference,
+            charge,
+            stage: 'CLOSED_LOST',
+            amount: usd(700n),
+          });
+          expect(await app.providerCalls.advance(asked)).toMatchObject(NOT_SENT);
+          await closeDisputes(paymentId);
+          await waitsForCheck(paymentId);
+          expect(fake.scripts.refund.callCount).toBe(1);
+        });
+
+        test('an open item about a dispute holds everything back', async () => {
+          const { paymentId, charge, reference, evt } = await closedReports('CLOSED_LOST', 700n);
+          await dispute(`${evt}_again`, { reference, charge, stage: 'UPDATED', amount: usd(700n) });
+          await checkList(paymentId, []);
+          expect(await leftAside(paymentId)).toBeNull();
+          await waitsForCheck(paymentId);
+        });
+
+        test('a check that ever showed more than the reports tell of: nothing is refunded', async () => {
+          for (const seen of [
+            [['', 'OPEN', 700n]],
+            [['', 'LOST', 700n]],
+            [
+              ['', 'WON', 700n],
+              ['_unknown', 'WON', 1n],
+            ],
+            [['_2', 'LOST', 51n]],
+          ] as const) {
+            const { paymentId, charge, reference, evt } = await closedReports('CLOSED_LOST', 700n);
+            await dispute(`${evt}_2`, {
+              reference: `${reference}_2`,
+              charge,
+              stage: 'OPENED',
+              amount: usd(50n),
+            });
+            await closeDisputes(paymentId);
+            const twice = seen[0][0] === '' && seen.length === 1;
+            await checkList(paymentId, [
+              ...seen.map(
+                ([id, standing, minor]) => [`${reference}${id}`, standing, minor] as const,
+              ),
+              ...(twice ? [[`${reference}_2`, 'WON', 50n] as const] : []),
+            ]);
+            await checkList(paymentId, []);
+            expect(await leftAside(paymentId)).toBeNull();
+            await waitsForCheck(paymentId);
+          }
+        });
       });
 
       test('any report after the check: nobody knows again', async () => {

@@ -13,7 +13,11 @@ import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js
 import { isAboutHold } from '../commands/capture-attempts.js';
 import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { refundsThatTookNothing } from '../commands/earlier-requests.js';
-import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
+import {
+  areDisputesCounted,
+  disputeReturnOf,
+  leftAsideForDisputes,
+} from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
@@ -240,6 +244,7 @@ export async function readStaffPaymentFacts(
     disputes,
     disputeEvents: new Set(reports.map((report) => report.id)),
     disputeCheck,
+    disputeLeftAside: await leftAsideForDisputes(runtime, tx, facts.payment),
     paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,
     answers,

@@ -104,7 +104,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 | `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | One was closed without a winner | Ask the commerce lead |
 | `UNKNOWN_DISPUTE` | The provider shows a dispute that Fixora was never told about | Look at it at the provider. Wait for its report, then check again. If no report comes, tell the commerce lead |
-| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead. When the provider shows no dispute at all and the payment does not read `DISPUTED`, and no report or earlier check said that the bank took the money, this counts as "the bank gave nothing back" for a refund, but not when two people recorded the charge |
+| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead. When the provider shows no dispute at all and the payment does not read `DISPUTED`, and no report or earlier check said that the bank took the money, this counts as "the bank gave nothing back" for a refund, but not when two people recorded the charge. Otherwise the page may say how much stays aside for the reported dispute: **another person** can then refund the rest of the charge, not more. The payout waits |
 | `NOT_READ` | The provider did not answer, or its list changed while it was read | Check again |
 
 **No answer appears?** The read was interrupted. Ask again. Use a new `Idempotency-Key` every time: a repeated key reads nothing.

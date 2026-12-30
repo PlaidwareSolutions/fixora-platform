@@ -9,6 +9,7 @@ import { COMMERCE_PAYMENT_NOT_FOUND } from '../../domain/errors/commerce-errors.
 import {
   checkStands,
   disputeCheckFinding,
+  mostOfList,
   receivedBefore,
   returnedByList,
 } from '../../domain/state-machines/dispute-result.js';
@@ -191,18 +192,23 @@ export async function runDisputeCheck(
       !checkStands({ finding: found, startedAt: begun.startedAt, knownReports }, reports)
         ? 'NOT_READ'
         : found;
+    const returned = returnedByList(
+      payment,
+      listed,
+      finding,
+      begun.charges.size > 0 && (await isNoDisputeAnAnswer(runtime, tx, payment)),
+    );
     await runtime.providerEvents.recordDisputeCheck(tx, {
       paymentId,
       askedByUserId,
       finding,
       startedAt: begun.startedAt,
       knownReports,
-      returned: returnedByList(
-        payment,
-        listed,
-        finding,
-        begun.charges.size > 0 && (await isNoDisputeAnAnswer(runtime, tx, payment)),
-      ),
+      returned,
+      most:
+        returned === null && begun.charges.size > 0
+          ? mostOfList(payment, reports, listed, finding)
+          : null,
     });
     // a payout that this answer holds back is shown to a person until it can go
     await tellOfHeldPayouts(runtime, tx, payment, 'CheckPaymentDisputes', {

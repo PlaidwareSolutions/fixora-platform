@@ -285,6 +285,11 @@ export interface StaffPaymentDto extends PaymentDto {
   /** Null when nobody asked. */
   readonly dispute_check: DisputeCheckDto | null;
   /**
+   * What a refund leaves aside while the provider's list lacks a dispute that Fixora knows: the most it can have
+   * given back (G-COM-005-34 (b)). The rest of the charge can be refunded. Null for every other payment.
+   */
+  readonly dispute_left_aside: MoneyWire | null;
+  /**
    * The request to ask about (`READ`) to have the provider's list of refunds read again: it did not agree with
    * Fixora's records, and nobody saw it agree since. Left out when there is none.
    */
@@ -343,6 +348,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** The provider events that reported a dispute of this payment, by id. */
   readonly disputeEvents: ReadonlySet<string>;
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
+  /** `dispute_left_aside`. */
+  readonly disputeLeftAside: Money | null;
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
@@ -656,6 +663,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         }),
       ),
     ),
+    dispute_left_aside: facts.disputeLeftAside === null ? null : toWire(facts.disputeLeftAside),
     dispute_check:
       facts.disputeCheck === null
         ? null

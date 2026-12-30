@@ -9,7 +9,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
-import { isDisputeUndecided, returnedOf } from './given-back.js';
+import { isDisputeUndecided, leftAsideForDisputes, returnedOf } from './given-back.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -172,7 +172,8 @@ export async function refundsFitTheCharge(
  * nobody has dealt with (G-COM-002-26): one still to be joined, or one the rules refused, such as any
  * dispute of a partly refunded payment. It may be real, and the bank may take the money back itself.
  * Closing the item of one that was refused is not enough (G-COM-005-16, G-COM-005-34): only a check at the
- * provider says what the bank gave back.
+ * provider says what the bank gave back. While its list lacks a dispute that Fixora knows, only the part of the
+ * charge that is in no dispute can be refunded (`leftAsideForDisputes`).
  */
 export async function isDisputeOnlyReported(
   runtime: Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'keptHolds'>,
@@ -182,7 +183,8 @@ export async function isDisputeOnlyReported(
   return (
     payment.state !== 'DISPUTED' &&
     ((await runtime.providerEvents.hasReportedDispute(tx, payment.id)) ||
-      (await isDisputeUndecided(runtime, tx, payment)))
+      ((await isDisputeUndecided(runtime, tx, payment)) &&
+        (await leftAsideForDisputes(runtime, tx, payment)) === null))
   );
 }
 
