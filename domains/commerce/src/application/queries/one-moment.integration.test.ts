@@ -63,6 +63,7 @@ describe('a payment is read as of one moment', () => {
     statement: RegExp,
     work: () => Promise<unknown>,
     after: () => Promise<unknown> = () => Promise.resolve(),
+    database: Database = handle.db(),
   ) {
     let begin: () => void = () => undefined;
     const begun = new Promise<void>((resolve) => {
@@ -72,7 +73,7 @@ describe('a payment is read as of one moment', () => {
     let reads = 0;
     return {
       queries: over(
-        racedDatabase(handle.db(), statement, async () => {
+        racedDatabase(database, statement, async () => {
           reads += 1;
           if (reads > 1) return after();
           begin();
@@ -281,6 +282,32 @@ describe('a payment is read as of one moment', () => {
     const followUp = await asked('SUCCEEDED');
     const order: string[] = [];
     let next: Promise<unknown> | undefined;
+    /** Until the other write waits for the lock of a payment, or went through because nothing held it. */
+    const waitsOrMoved = async (): Promise<void> => {
+      for (;;) {
+        if (order.includes('moved')) return;
+        const { rows } = await inTx((tx) =>
+          tx.query(
+            `SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+                AND wait_event_type = 'Lock' AND query LIKE 'UPDATE commerce.payments SET version%'`,
+          ),
+        );
+        if (rows.length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    // Read to its end is where the transaction is about to commit. Its commit frees the lock, and from there on the
+    // two answers of the database reach this process in any order
+    const db = handle.db();
+    const ending: Database = {
+      ...db,
+      transaction: (work) =>
+        db.transaction(async (tx) => {
+          const result = await work(tx);
+          order.push('read');
+          return result;
+        }),
+    };
     const raced = between(
       /FROM commerce\.kept_hold_decisions/,
       () => app.providerCalls.advance(followUp),
@@ -290,11 +317,11 @@ describe('a payment is read as of one moment', () => {
             tx.query('UPDATE commerce.payments SET version = version + 1 WHERE id = $1', [id]),
           )
           .then(() => order.push('moved'));
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        await waitsOrMoved();
       },
+      ending,
     );
     const seen = await raced.queries.getPayment(viewer(), id);
-    order.push('read');
     await next;
     expect(order).toEqual(['read', 'moved']);
     expect(seen).toMatchObject({ state: 'AUTHORIZED', requests: [{ status: 'RESOLVED' }] });
