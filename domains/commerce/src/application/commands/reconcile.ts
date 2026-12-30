@@ -362,6 +362,8 @@ async function confirmHoldEnded(
       actor: personActor(actor),
     });
   }
+  // no hold is left to charge: a newer proposal is over
+  await endOpenDecision(runtime, tx, payment.id, intent.keptHoldDecisionId);
   return endPayment(runtime, tx, input, read, ended, readBy);
 }
 

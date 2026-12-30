@@ -1454,6 +1454,28 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       },
     );
 
+    test('a decided charge took nothing, a newer one was proposed, and the hold turns out to be gone: the payment ends, and no proposal waits on it', async () => {
+      const of = await kept(usd(20_000n));
+      await propose(of, 6_000n);
+      const ask = followUpOf(await confirm(of));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      await app.providerCalls.advance(ask);
+      await propose(of, 5_000n);
+      expect(await statuses(of.paymentId)).toContain('CHARGE:PROPOSED');
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'DECLINED'));
+      await look(of.paymentId, ask.operationId);
+      await reconcile(
+        of.paymentId,
+        ask.operationId,
+        'CONFIRM',
+        OTHER_STAFF,
+        await latestRead(ask.operationId),
+      );
+      expect(await stateOf(of.paymentId)).toBe('AUTH_FAILED');
+      expect(await statuses(of.paymentId)).toEqual(['CHARGE:NOT_CHARGED', 'CHARGE:OVERTAKEN']);
+      expect(await fees(of.paymentId)).toEqual([]);
+    });
+
     test.each([
       ['nothing newer', false, ['CHARGE:DECIDED'], ['DECIDED']],
       [
