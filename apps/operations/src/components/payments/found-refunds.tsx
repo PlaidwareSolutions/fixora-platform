@@ -23,6 +23,7 @@ import {
   confirmed,
   useReason,
 } from './payment-forms';
+import { APPROVED_WAY } from './refund-outside';
 
 /**
  * Refunds that the provider's list shows and that Fixora never asked for (FIX-COM-005 box 4). The button is shown
@@ -143,7 +144,7 @@ export function TakeBackFoundRefundForm({
       onOk={(data) => {
         reason.set('');
         return data.result === 'APPLIED'
-          ? `The record of ${recorded} is taken back. Check all refunds of this payment with the provider again; then the item can be closed. The card provider may refuse every later refund of this charge. If it does, do not ask again: give the money back another way that the commerce lead approved (Placeholder), and write that down at the refund that is owed.`
+          ? `The record of ${recorded} is taken back. Check all refunds of this payment with the provider again; then the item can be closed. The card provider may refuse every later refund of this charge. If it does, do not ask again: give the money back ${APPROVED_WAY}, and write that down at the refund that is owed.`
           : confirmed(data.result);
       }}
     >
