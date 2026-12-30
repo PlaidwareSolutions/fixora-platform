@@ -605,10 +605,11 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-unreadable-provider-event',
         // G-COM-005-17: what two people settled about a refund
         'commerce-refund-confirmation',
-        'commerce-refund-outside-confirmation',
-        'commerce-refund-outside-record',
         // G-COM-005-37: a refund that failed after it was recorded as paid
         'commerce-refund-take-back',
+        // G-COM-005-40: money of a refund given back another way, and who confirmed it
+        'commerce-refund-outside-record',
+        'commerce-refund-outside-confirmation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',
