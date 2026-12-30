@@ -247,7 +247,12 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   const endedByTwo = async (operationId: string, seen: object = { nothingTaken: true }) => {
     await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
     const nothing = succeed({ found: false, ...seen } as never);
-    fake.scripts.getPaymentStatus.script(nothing, nothing);
+    // the hold of a raise is looked at once more: for the new amount as well (G-COM-002-16)
+    fake.scripts.getPaymentStatus.script(
+      nothing,
+      nothing,
+      ...('holdStands' in seen ? [nothing] : []),
+    );
     await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
       resolverUserId: STAFF,
     });
