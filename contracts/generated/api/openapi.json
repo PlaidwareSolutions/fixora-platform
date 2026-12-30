@@ -3740,7 +3740,7 @@
       "post": {
         "operationId": "adjustAuthorization",
         "summary": "Hold the approved price again: raise the hold, or make a new one",
-        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. Where the hold cannot be raised, was declined to be raised or ran out, and always with payment_method_reference (another card), a new hold is asked for in its place, and the earlier one is freed by itself once the new one stands (ADR-0023 RH-11, RH-12): the bank may show both for a short time, and only the new one is ever charged. The status read says before the request which of the two it will be (hold_replacement). The payment stays AUTHORIZED; the provider is asked after the commit. The payer only, with a recent sign-in. Permission payment.authorize.",
+        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. Where the hold cannot be raised, was declined to be raised or ran out, and always with payment_method_reference (another card), a new hold is asked for in its place, and the earlier one is freed by itself once the new one stands (ADR-0023 RH-11, RH-12): the bank may show both for a short time, and only the new one is ever charged. A new hold of the same total, once the earlier one ran out, needs a company whose account the provider calls active (COMMERCE_PAYEE_NOT_READY); a higher total never waits for that (G-COM-002-7). The status read says before the request which of the two it will be (hold_replacement). The payment stays AUTHORIZED; the provider is asked after the commit. The payer only, with a recent sign-in. Permission payment.authorize.",
         "security": [
           {
             "bearerAuth": []
@@ -3840,6 +3840,7 @@
           "COMMERCE_IDEMPOTENCY_MISMATCH",
           "COMMERCE_INVALID_STATE_TRANSITION",
           "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYEE_NOT_READY",
           "COMMERCE_PORT_UNAVAILABLE",
           "COMMERCE_PRECONDITION_NOT_MET",
           "COMMERCE_PROVIDER_NOT_CONFIGURED",
