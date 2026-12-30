@@ -325,7 +325,7 @@ test.describe('Credential alerts (mocked states)', () => {
     await expect(panel.getByTestId('credential-status-unavailable')).toBeVisible();
     await expect(panel.getByTestId('eligibility-answer')).toHaveCount(0);
     // the profile card is unaffected: it comes from its own read
-    await expect(page.getByTestId('technician-status-code')).toHaveText('ACTIVE');
+    await expect(page.getByTestId('technician-status')).toHaveAttribute('data-status', 'ACTIVE');
     await checkAccessibility();
   });
 });

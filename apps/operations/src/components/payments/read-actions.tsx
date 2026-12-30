@@ -134,6 +134,30 @@ function HoldActions({ context, payment, offer: { request, check, confirm } }: R
   );
 }
 
+/** A higher hold that was answered with "pending", or whose answer was lost (G-COM-002-16). */
+function RaiseActions({ context, payment, offer: { request, confirm } }: ReadProps) {
+  const shown = amountText(request.amount);
+  const id = request.operation_id;
+  if (confirm === undefined) return null;
+  return (
+    <ConfirmReadForm
+      key={confirm.id}
+      context={context}
+      payment={payment}
+      request={request}
+      read={confirm}
+      id={`raise-confirm-${id}`}
+      testId={`raise-found-${id}`}
+      reportAs="confirm_hold_raised"
+      title={`Confirm that the hold was raised: ${shown}`}
+      found={`Asked ${when(confirm.read_at)}, the provider showed that the hold now keeps exactly ${shown}.`}
+      effect={`Confirming records the hold of ${shown}, under your name, and closes the open items about it. Nothing is charged by this. The card can be charged when the work is completed.`}
+      applied={`The hold of ${shown} is recorded. Nothing was charged.`}
+      valid={readAmount(request.amount) !== undefined}
+    />
+  );
+}
+
 /** The hold of an ended job that the provider refused to free (G-COM-004-1). */
 function ReleaseActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
   const shown = amountText(request.amount);
@@ -376,6 +400,7 @@ function ReportedActions({ context, payment, offer: { request, check, confirm } 
 const ACTIONS = {
   charge: ChargeActions,
   hold: HoldActions,
+  raise: RaiseActions,
   release: ReleaseActions,
   reported: ReportedActions,
 } as const;

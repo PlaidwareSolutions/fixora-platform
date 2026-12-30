@@ -5,7 +5,11 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
-import { foundRefundsOf, listRequestApart } from '../../lib/payments/found-refund';
+import {
+  failedFoundRefundsOf,
+  foundRefundsOf,
+  listRequestApart,
+} from '../../lib/payments/found-refund';
 import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
 import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
@@ -15,6 +19,7 @@ import {
   PAYOUT_STATE,
   disputeText,
   itemText,
+  pendingInWords,
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
@@ -64,7 +69,7 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
-import { FoundRefundActions } from './found-refunds';
+import { FoundRefundActions, TakeBackFoundRefundForm } from './found-refunds';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
 import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
@@ -244,6 +249,12 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
               {isNumberUsed(payment, intent)
                 ? 'It was never sent: its number had already carried another request.'
                 : requestInWords(intent.resolution, intent.provider_answer)}
+              {pendingInWords(intent, when) === undefined ? null : (
+                <span data-testid={`pending-${intent.operation_id}`}>
+                  {' '}
+                  {pendingInWords(intent, when)}
+                </span>
+              )}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -348,6 +359,7 @@ export function PaymentBody({
     return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
   });
   const found = foundRefundsOf(payment);
+  const failedFound = failedFoundRefundsOf(payment);
   const listApart = listRequestApart(payment);
   // G-COM-005-40: the provider did not pay it, and staff may have given the money back another way
   const outside = payment.refunds.flatMap((refund) => {
@@ -364,11 +376,13 @@ export function PaymentBody({
       offer.list,
       offer.confirm !== undefined,
       offer.failed !== undefined,
+      offer.notPaid !== undefined,
     ]),
   );
   const reads =
     refundReads +
     found.length +
+    failedFound.length +
     count([toRead?.check === true, toRead?.confirm !== undefined, listApart !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const kept = isHoldKept(payment);
@@ -451,6 +465,16 @@ export function PaymentBody({
             offer={toRead}
           />
         ) : null}
+        {holds('ask')
+          ? failedFound.map((failed) => (
+              <TakeBackFoundRefundForm
+                key={`failed-found:${failed.look.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                failed={failed}
+              />
+            ))
+          : null}
         {holds('ask')
           ? found.map((one) => (
               <FoundRefundActions

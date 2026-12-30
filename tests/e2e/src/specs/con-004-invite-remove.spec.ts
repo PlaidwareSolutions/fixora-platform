@@ -250,12 +250,14 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
     .click();
   await page.getByRole('link', { name: 'Invite a technician' }).click();
   await expect(page.getByRole('heading', { name: 'Invite a technician', level: 1 })).toBeVisible();
-  await expect(page.getByTestId('do-not-send-yet')).toBeVisible();
+  await expect(page.getByTestId('link-use')).toContainText('signs in with their own email address');
+  await expect(page.locator('main')).not.toContainText(/cannot sign in/i);
   await page.getByRole('button', { name: 'Create invitation' }).click();
 
   const field = page.getByTestId('invitation-link');
   await expect(field).toHaveValue(`${TECHNICIAN_WEB_ORIGIN}${PATH}`);
   await expect(page.getByTestId('invitation-link-panel')).toContainText('only once');
+  await expect(page.getByTestId('invitation-link-panel')).not.toContainText(/do not send/i);
   await expect(page.getByTestId('invitation-link-panel')).toContainText('expires on Nov 16, 2026');
   // the order and the contents of the two calls
   expect(world.slots).toHaveLength(1);

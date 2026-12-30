@@ -42,8 +42,7 @@ export function WindowList({
   if (windows.length === 0) {
     return (
       <p className="row-note" data-testid="no-windows">
-        No times set yet. The technician sets them in the Fixora technician app, once technicians
-        can sign in.
+        No times set yet. The technician sets them in the Fixora technician app.
       </p>
     );
   }

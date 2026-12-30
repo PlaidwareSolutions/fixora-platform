@@ -37,8 +37,8 @@ export function TechnicianCodeNote() {
   return (
     <p className="help" data-testid="technician-code-note">
       Names are not shown yet. Before you change something for a person, ask them for their code:
-      each technician sees it as Reference on their profile. It is a different code from the one
-      under Team and roles.
+      each technician sees it on their profile, under Reference for support. It is a different code
+      from the one under Team and roles.
     </p>
   );
 }

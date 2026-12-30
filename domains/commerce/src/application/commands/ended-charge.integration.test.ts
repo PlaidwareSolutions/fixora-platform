@@ -1471,6 +1471,139 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
         expect((await differenceOf(of))?.owed_back.amount_minor).toBe(0);
       });
 
+      test('G-COM-005-42: one made by hand failed beside the dispute: a third person takes it back, the payment stays disputed, and nothing counts it once that ended', async () => {
+        const { of, next } = await besideAnother();
+        const act = async (actor: string, input: object) => {
+          const { version } = await paymentOf(of.id);
+          return inTx((tx) =>
+            app.commands.reconcilePayment(tx, {
+              actor: person(actor),
+              paymentId: of.id,
+              reason: 'seen at the provider',
+              expectedVersion: version,
+              ...input,
+            } as never),
+          );
+        };
+        const { version } = await paymentOf(of.id);
+        const first = followUpOf(
+          await inTx((tx) =>
+            app.commands.refundPayment(tx, {
+              actor: person(STAFF),
+              paymentId: of.id,
+              expectedVersion: version,
+              amount: { amount_minor: 700, currency: 'USD' },
+              reason: 'this charge is owed back',
+            }),
+          ),
+        );
+        const reference = `re_${randomUUID().slice(0, 12)}`;
+        fake.scripts.refund.script(answer('DECLINED', reference, null));
+        await app.providerCalls.advance(first);
+        const declined = (await paymentOf(of.id)).refunds[0];
+        const byHand = `re_${randomUUID().slice(0, 12)}`;
+        /** STAFF asks for the whole list, which shows the one made by hand like this. */
+        const lookAt = async (status: 'SUCCEEDED' | 'DECLINED') => {
+          later(60_000);
+          fake.scripts.getPaymentStatus.script(
+            succeed({
+              found: true as const,
+              subject: 'REFUND' as const,
+              status: 'DECLINED' as const,
+              providerReference: reference,
+              amount: null,
+              occurredAt: AT,
+            }),
+          );
+          fake.scripts.listRefunds.script(
+            succeed({
+              complete: true as const,
+              refunds: [{ providerReference: byHand, status, amount: usd(700n) }],
+            }),
+          );
+          const { operationId } = first;
+          const asked = await act(STAFF, { operationId, action: 'READ' });
+          await app.providerCalls.advance(followUpOf(asked), { resolverUserId: STAFF });
+          return paymentOf(of.id);
+        };
+        const [found] = (await lookAt('SUCCEEDED')).found_refunds ?? [];
+        await act(OTHER_STAFF, {
+          operationId: found?.operation_id,
+          action: 'RECORD_FOUND_REFUND',
+          providerReadId: found?.id,
+        });
+        const tell = disputeOf(of, usd(300n));
+        await tell('OPENED');
+        expect((await paymentOf(of.id)).state).toBe('DISPUTED');
+        const [failed] = (await lookAt('DECLINED')).failed_found_refunds ?? [];
+        const takeBack = (actor: string) =>
+          act(actor, {
+            operationId: failed?.operation_id,
+            action: 'TAKE_BACK_FOUND_REFUND',
+            providerReadId: failed?.id,
+          });
+        for (const actor of [STAFF, OTHER_STAFF]) {
+          expect((await refused(of, () => takeBack(actor))).details).toMatchObject({
+            precondition: 'SECOND_PERSON_NEEDED',
+          });
+        }
+        const sent = fake.scripts.refund.callCount;
+        await takeBack(randomUUID());
+        await closeAll(of, 'PROVIDER_ANSWER_CONFLICT');
+        const taken = async () => {
+          const now = await paymentOf(of.id);
+          expect(now.state).toBe('DISPUTED');
+          expect(now.refunds.filter((r) => r.taken_back === true)).toMatchObject([
+            { id: failed?.refund_id, completed_at: null, failed_at: expect.any(String) as string },
+          ]);
+          expect(now.refunds.filter((r) => r.not_paid === 'OWED').map((r) => r.id)).toEqual([
+            declined?.id,
+          ]);
+          expect(
+            now.reconciliation_items.filter(
+              (i) => i.status === 'OPEN' && i.kind === 'PROVIDER_DECLINED',
+            ),
+          ).toHaveLength(1);
+        };
+        await taken();
+        const retry = async (actor: string) => {
+          const now = await paymentOf(of.id);
+          return inTx((tx) =>
+            app.commands.retryDeclinedRefund(tx, {
+              actor: person(actor),
+              paymentId: of.id,
+              refundId: declined?.id,
+              expectedVersion: now.version,
+              reason: 'the bank decided for the charge',
+            }),
+          );
+        };
+        expect((await refundRefusal(of, usd(1n))).code).toBe(NOT_NOW);
+        expect((await refused(of, () => retry(OTHER_STAFF))).code).toBe(NOT_NOW);
+        expect(fake.scripts.refund.callCount).toBe(sent);
+
+        await tell('CLOSED_WON');
+        await closeAll(of, 'DISPUTE');
+        await taken();
+        // all of the charge is owed back: neither the bank nor the one made by hand gave anything
+        expect(await differenceOf(of)).toMatchObject({
+          dispute_undecided: false,
+          owed_back: wire(of.job.price),
+        });
+        expect(await chargeRefused(next)).toBe('CHARGE_REPORTED');
+        await lookAt('DECLINED');
+        await closeAll(of, 'PROVIDER_ANSWER_CONFLICT');
+        const again = followUpOf(await retry(OTHER_STAFF));
+        fake.scripts.refund.script(
+          answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, usd(700n)),
+        );
+        expect(await app.providerCalls.advance(again)).toMatchObject({ kind: 'APPLIED' });
+        expect(fake.scripts.refund.callCount).toBe(sent + 1);
+        expect((await differenceOf(of))?.owed_back).toEqual(
+          wire(usd(of.job.price.amountMinor - 700n)),
+        );
+      });
+
       test('two endings that contradict each other: nobody knows what was given back, so nothing moves', async () => {
         const { of, next } = await besideAnother();
         const tell = disputeOf(of);

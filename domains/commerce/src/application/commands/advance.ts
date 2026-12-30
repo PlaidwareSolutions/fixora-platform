@@ -63,7 +63,12 @@ import {
   judgeEveryHold,
   needsEveryHold,
 } from './every-hold.js';
-import { isNumberUsedForUnknownHold, notTakenScopeOf, notTakenStanding } from './not-taken.js';
+import {
+  isNumberUsedForUnknownHold,
+  isRaisePending,
+  notTakenScopeOf,
+  notTakenStanding,
+} from './not-taken.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   isCaptureAttempt,
@@ -113,7 +118,7 @@ import {
   replacedRefundsStillFailed,
   triedRefundWaits,
 } from './refund-attempts.js';
-import { showsRecordedFailed } from './refund-failed.js';
+import { foundRefundsSaidFailed, showsRecordedFailed } from './refund-failed.js';
 import { refundNewsSinceAsked } from './refund-news.js';
 import {
   type CommerceRuntime,
@@ -524,6 +529,37 @@ export async function closeItem(
     resolvedByUserId: userId,
     resolvedAt: runtime.clock(),
   });
+  if (item.kind === 'PROVIDER_ANSWER_CONFLICT' && item.paymentId !== null) {
+    await keepFoundRefundsShown(runtime, tx, item.paymentId, { type: 'user', id: userId });
+  }
+}
+
+/**
+ * FR-10: a refund that was recorded without a request, and that is said to have failed, always has an open alert under
+ * the request that was asked about when it was found. So has one whose record was taken back and that is called paid
+ * once more (G-COM-005-42). What settles another doubt of the payment, a hold that was
+ * said to be charged for one, closes the alerts about that; it says nothing about this refund, and nothing else
+ * would show it. The caller holds the payment's lock.
+ */
+async function keepFoundRefundsShown(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  actor: CommerceEventActor,
+): Promise<void> {
+  const payment = await runtime.payments.loadPayment(tx, paymentId);
+  if (payment === undefined) return;
+  const inDoubt = [
+    ...(await foundRefundsSaidFailed(runtime, tx, payment)),
+    ...(await runtime.providerEvents.listPaidOnceMore(tx, paymentId)),
+  ];
+  for (const { operationId } of inDoubt) {
+    const intent = await runtime.intents.loadIntent(tx, operationId);
+    // an open one is found, and no second one is opened
+    if (intent !== undefined) {
+      await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', { actor });
+    }
+  }
 }
 
 /** A decided charge was made: the case is decided, so the person who confirmed it closes its item. */
@@ -2191,6 +2227,8 @@ async function askIfNotTaken(
     const nothingTaken =
       read.nothingTaken &&
       shown === 'AS_RECORDED' &&
+      // the amount of the hold says nothing about a raise that is still pending
+      (read.holdGone || !(await isRaisePending(tx, intent))) &&
       (asked.strayHold !== true ||
         (holds !== undefined && (await isListWithoutDoubt(runtime, tx, intent, holds))));
     // settled meanwhile, by a colleague or a report
@@ -2338,10 +2376,13 @@ async function onRefundChecked(
   const shown = await keepRefundCheck(runtime, tx, intent, actor, read, check);
   if (shown !== 'DIFFERENT') return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
+  const itemId = await openUnlinkedItem(runtime, tx, intent, kind, { actor });
+  // the list may show one as failed that was found while another request was asked about
+  await keepFoundRefundsShown(runtime, tx, intent.paymentId, actor);
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
     reconciliationKind: kind,
-    reconciliationItemId: await openUnlinkedItem(runtime, tx, intent, kind, { actor }),
+    reconciliationItemId: itemId,
     resolved: true,
   });
 }
@@ -2409,7 +2450,8 @@ async function askTheRecord(
     }
     if (
       intent.providerOperation !== 'capture' &&
-      intent.providerOperation !== 'releaseAuthorization'
+      intent.providerOperation !== 'releaseAuthorization' &&
+      intent.providerOperation !== 'adjustAuthorization'
     ) {
       if (intent.providerOperation !== 'refund') return { scope };
       const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
@@ -2455,7 +2497,13 @@ async function askTheRecord(
     asked.scope,
     async (tx, kept) => {
       outcome = await onReadKept(runtime, tx, operationId, actor, kept);
-      if (check !== undefined) {
+      // a request that is still open has a refund at the provider that no record names yet: only a read that
+      // says what became of it can be compared with the list
+      const isOver =
+        kept.finding !== 'NOTHING' ||
+        kept.showed === 'PAID_OTHERWISE' ||
+        (await runtime.intents.loadIntent(tx, operationId))?.resolution !== null;
+      if (check !== undefined && isOver) {
         outcome = (await onRefundChecked(runtime, tx, operationId, actor, kept, check)) ?? outcome;
       }
     },
@@ -2503,7 +2551,12 @@ async function onReadKept(
   }
   // a refund shown as paid for another amount or under another name, as still pending, or in an answer
   // nobody can read: nothing can be confirmed from it, and a person is told
-  const showed = intent.providerOperation === 'refund' ? read.showed : null;
+  const isRefund = intent.providerOperation === 'refund';
+  const isOpen = intent.resolution === null;
+  // an open one goes on waiting while it is pending, or shown in an answer nobody can read
+  const showed = isRefund && (!isOpen || read.showed === 'PAID_OTHERWISE') ? read.showed : null;
+  // G-COM-002-16: it failed, and the request still waits for that. A person confirms it, as PC-5a has it
+  const failed = isRefund && isOpen && read.finding === 'DECLINED';
   if (
     read.finding === 'DECLINED' &&
     (await failCountedRefundAgain(runtime, tx, intent, read.readId))
@@ -2512,7 +2565,7 @@ async function onReadKept(
   }
   const recorded = await tellOfRecordedRefund(runtime, tx, intent, actor, read);
   if (recorded !== undefined) return recorded;
-  if (read.finding !== 'SUCCEEDED' && showed === null) {
+  if (read.finding !== 'SUCCEEDED' && showed === null && !failed) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
   if (await tellOfChargeAfterTheEnd(runtime, tx, intent, read.finding)) {
@@ -2558,7 +2611,9 @@ async function onReadKept(
           !(showed === 'PAID_OTHERWISE' && isPendingItem(intent, i))),
   );
   const kind =
-    read.finding === 'SUCCEEDED' || pending ? 'CONFIRMATION_REQUIRED' : 'PROVIDER_ANSWER_CONFLICT';
+    read.finding === 'SUCCEEDED' || failed || pending
+      ? 'CONFIRMATION_REQUIRED'
+      : 'PROVIDER_ANSWER_CONFLICT';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
     reconciliationKind: kind,
@@ -3014,6 +3069,17 @@ async function advanceInContext(
         conflict: saved?.conflict === true,
       });
     }
+  }
+  if (
+    options.read === true &&
+    providers !== undefined &&
+    outcome.kind === 'RESULT' &&
+    !outcome.conflict &&
+    outcome.result.status === 'PENDING'
+  ) {
+    // G-COM-002-16: "pending", and nothing was reported since: what the provider's record shows now
+    const about = await askTheRecord(runtime, operationId, run.actor);
+    if (about !== undefined) return about;
   }
   const settled = outcome;
   try {

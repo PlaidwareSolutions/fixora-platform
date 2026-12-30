@@ -16,6 +16,12 @@ const HOUR = 3_600_000;
 /** The browser key the card entry is answered with: public by nature, and not a real one. */
 export const E2E_ENTRY_CLIENT_KEY = 'pk_test_standin';
 
+/** The test verifier's secret for the provider's reports: a fixture value, not a provider's. */
+export const E2E_REPORT_SECRET = 'e2e-fixture-report-secret';
+
+/** One request the provider was sent: its amount in minor units. */
+type Sent = readonly { readonly amount_minor: string }[];
+
 export interface E2ePayments {
   readonly providers: RegisteredPaymentProviders;
   /** Sets the next answer of a method; the reference it carries, or `undefined` for an unknown one. */
@@ -28,6 +34,13 @@ export interface E2ePayments {
     readonly instead_of: string;
     readonly method: string | null;
   }[];
+  /** FIX-VS-007 Part 2a: every charge, refund and payout it was sent, in order. */
+  sent(): { readonly charges: Sent; readonly refunds: Sent; readonly payouts: Sent };
+  /**
+   * FIX-VS-007 Part 2a: the body of its report that the payout with this reference was paid, bound to the
+   * last payout it was sent; `undefined` for a body it cannot read or while no payout was sent.
+   */
+  payoutReport(body: unknown): string | undefined;
   /** The new totals it was asked to raise a hold to, in order, with the reference of that hold. */
   raisesAsked(): readonly { readonly amount_minor: string; readonly hold: string }[];
 }
@@ -39,6 +52,23 @@ export function createE2ePayments(): E2ePayments {
     made += 1;
     return `${prefix}_e2efixture${String(made).padStart(4, '0')}`;
   };
+
+  const amountOf = (body: Readonly<Record<string, unknown>>) =>
+    typeof body.amount_minor === 'number' && Number.isSafeInteger(body.amount_minor)
+      ? money(BigInt(body.amount_minor), USD)
+      : undefined;
+  const MONEY = {
+    charge: ['capture', 'ch'],
+    refund: ['refund', 're'],
+    payout: ['createPayout', 'po'],
+  } as const;
+  const sentTo = (method: 'capture' | 'refund' | 'createPayout'): Sent =>
+    fake.sentInputs(method).map((input) => ({
+      amount_minor: String(
+        (input as { readonly amount: { readonly amountMinor: bigint } }).amount.amountMinor,
+      ),
+    }));
+  let reports = 0;
 
   function answerNext(body: unknown): { readonly reference: string } | undefined {
     if (!isRecord(body)) return undefined;
@@ -141,6 +171,48 @@ export function createE2ePayments(): E2ePayments {
         );
         return { reference: providerReference };
       }
+      // FIX-VS-007 Part 2a: the charge, the refund and the payout
+      case 'charge':
+      case 'refund':
+      case 'payout': {
+        const amount = amountOf(body);
+        if (amount === undefined) return undefined;
+        const [script, prefix] = MONEY[body.answer];
+        const providerReference = reference(prefix);
+        fake.scripts[script].script(
+          succeed({ status: 'SUCCEEDED', providerReference, amount, occurredAt }),
+        );
+        return { reference: providerReference };
+      }
+      case 'charge-unknown':
+        fake.scripts.capture.script(fail(new Error('the answer was lost')));
+        return { reference: '' };
+      case 'payout-declined': {
+        const providerReference = reference('po');
+        fake.scripts.createPayout.script(
+          succeed({ status: 'DECLINED', providerReference, amount: null, occurredAt }),
+        );
+        return { reference: providerReference };
+      }
+      // the provider's own record of a charge, with the card fee it kept when one is given
+      case 'charge-record': {
+        const amount = amountOf(body);
+        if (amount === undefined) return undefined;
+        const fee = body.card_fee_minor;
+        const known = typeof body.charge === 'string' ? body.charge : reference('ch');
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'CAPTURE',
+            status: 'SUCCEEDED',
+            providerReference: known,
+            amount,
+            occurredAt,
+            ...(typeof fee === 'number' ? { processingFee: money(BigInt(fee), USD) } : {}),
+          }),
+        );
+        return { reference: known };
+      }
       default:
         return undefined;
     }
@@ -149,6 +221,30 @@ export function createE2ePayments(): E2ePayments {
   return Object.freeze({
     providers: fake.providers,
     answerNext,
+    sent: () => ({
+      charges: sentTo('capture'),
+      refunds: sentTo('refund'),
+      payouts: sentTo('createPayout'),
+    }),
+    payoutReport: (body: unknown) => {
+      const operationId = fake.sentOperationIds('createPayout').at(-1);
+      const amount = sentTo('createPayout').at(-1)?.amount_minor;
+      if (!isRecord(body) || typeof body.reference !== 'string') return undefined;
+      if (operationId === undefined || amount === undefined) return undefined;
+      reports += 1;
+      return JSON.stringify({
+        id: `evt_e2efixture${String(reports).padStart(4, '0')}`,
+        type: 'payment.fact',
+        data: {
+          subject: 'PAYOUT_PAID',
+          outcome: 'CONFIRMED',
+          provider_reference: body.reference,
+          amount: { amount_minor: Number(amount), currency: USD },
+          operation_id: operationId,
+          occurred_at: new Date().toISOString(),
+        },
+      });
+    },
     holdsAsked: () =>
       fake.sentInputs('authorize').map((input) => {
         const sent = input as {

@@ -1464,7 +1464,22 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
         { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
         CONTEXT,
       ),
-    ).toEqual({ found: false, holdStands: true, heldAmount: USD(15_500n) });
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(15_500n), raisedBy: OP });
+  });
+
+  test('a name of a raise that is no request of Fixora is left out (G-HO-013-H5-2)', async () => {
+    const p = ports([
+      ok({
+        ...object('payment_intent_requires_capture'),
+        metadata: { fixora_adjustment_operation_id: 'something else' },
+      }),
+    ]);
+    expect(
+      await p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      ),
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(12_550n) });
   });
 
   test('a refund read by its reference names that refund', async () => {

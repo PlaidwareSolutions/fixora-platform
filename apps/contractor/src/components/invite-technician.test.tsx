@@ -7,10 +7,11 @@ const LINK =
   'https://contractor.example.test/organization-invitations/accept#token=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
 
 describe('the invitation panels (FIX-CON-004)', () => {
-  it('says before anything is created not to send the link yet, and that Fixora does not email it', () => {
+  it('says before anything is created who sends the link, and what the technician does with it', () => {
     const markup = renderToStaticMarkup(<CreatePanel working={false} onCreate={() => undefined} />);
-    expect(markup).toContain('do not send this link to anyone yet');
-    expect(markup).toContain('Fixora does not email the link');
+    expect(markup).toContain('Fixora does not email the link. You copy it and send it yourself.');
+    expect(markup).toContain('signs in with their own email address');
+    expect(markup).not.toContain('do not send this link');
     expect(markup).toContain('Create invitation');
   });
 
@@ -33,7 +34,9 @@ describe('the invitation panels (FIX-CON-004)', () => {
     expect(markup).toContain('expires on Nov 16, 2026');
     expect(markup).toContain('Copy link');
     expect(markup).toContain('Done, I have copied the link');
-    expect(markup).toContain('do not send this link to anyone yet');
+    expect(markup).toContain('Copy it now and send it to your technician yourself.');
+    expect(markup).toContain('Your technician signs in with their own email address.');
+    expect(markup).not.toContain('do not send this link');
   });
 
   it('says so when copying was not possible', () => {
