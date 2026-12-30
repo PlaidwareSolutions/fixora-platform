@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Money } from '@fixora/money';
+import { type Money, applyRate, basisPoints } from '@fixora/money';
 import {
   NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
@@ -10,11 +10,16 @@ import {
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { callPaymentProvider, readPaymentWebhook } from '@fixora/platform-payments';
+import {
+  callPaymentProvider,
+  readPaymentWebhook,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
   createScriptedPaymentProvider,
+  lapseTestPaymentCall,
   paymentWebhookData,
   scriptedFailure,
   succeed,
@@ -52,6 +57,13 @@ import { holdsSaidCharged, holdsToCheck } from './false-charge.js';
  * hold charged. PostgreSQL, scripted provider.
  */
 const NEW_TOTAL = usd(20_000n);
+const deferred = () => {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
 /** One second after a request can no longer arrive. */
 const TOO_OLD = 24 * 3600 + 1;
 
@@ -73,6 +85,21 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   const compose = (raisesHolds: boolean) => {
     fake = createScriptedPaymentProvider({ raisesHolds });
     app = composeFor(handle.db(), world, fake.providers);
+  };
+  /** The provider takes a charge only once `gate` opens. */
+  const pausedCaptures = (started: () => void, gate: Promise<void>) => {
+    const { gateway, payouts } = fake.providers;
+    return registerPaymentProviders({
+      gateway: Object.freeze({
+        ...gateway,
+        capture: async (...args: Parameters<typeof gateway.capture>) => {
+          started();
+          await gate;
+          return gateway.capture(...args);
+        },
+      }),
+      payouts,
+    });
   };
   const answered = (status: 'SUCCEEDED' | 'DECLINED', reference: string, amount: Money | null) =>
     succeed({ status, providerReference: reference, amount, occurredAt: new Date() } as never);
@@ -1093,6 +1120,130 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
           expect(await openItems()).toEqual([]);
           expect(fake.sentInputs('capture')).toHaveLength(1);
+        });
+      });
+
+      describe('the charge of the new hold stalls, a person sees that hold gone, and then the charge answers that it worked', () => {
+        /** Lets the charge answer; resolves once that is saved, and compared when `compared`. */
+        let answers: () => Promise<unknown>;
+        let next: string;
+        /** `word`: what is said to be charged before the look. `null`: nothing. */
+        const stall = async (word: 'earlier' | 'new' | null, compared = true) => {
+          fake.scripts.releaseAuthorization.script(freed());
+          await sweep();
+          const asked = followUpOf(await charge());
+          next = asked.operationId;
+          const sending = deferred();
+          const gate = deferred();
+          const paused = pausedCaptures(sending.resolve, gate.promise);
+          const sent = compared
+            ? composeFor(handle.db(), world, paused).providerCalls.advance(asked)
+            : callPaymentProvider(
+                handle.db(),
+                paused,
+                {
+                  operation: 'capture',
+                  input: {
+                    operationId: next,
+                    authorizationReference: NEW,
+                    amount: NEW_TOTAL,
+                    platformFee: applyRate(NEW_TOTAL, basisPoints(TEST_FEE_BPS), 'down'),
+                  },
+                },
+                { correlationId: 'test', cancellation: NEVER_CANCELLED },
+              );
+          await sending.promise;
+          await inTx((tx) => lapseTestPaymentCall(tx, next));
+          if (word === 'earlier') await saidCharged(OLD);
+          if (word === 'new') await saidCharged(NEW, NEW_TOTAL);
+          // an open request is first asked about by its own id, where a charge leaves nothing to find
+          fake.scripts.getPaymentStatus.script(succeed({ found: false } as never));
+          await look(next, gone(NEW));
+          if (word === 'earlier') await settledGone(await oldRequest(), OLD);
+          answers = async () => {
+            fake.scripts.capture.script(made(NEW));
+            gate.resolve();
+            return sent;
+          };
+        };
+        const newCard = () =>
+          inTx((tx) =>
+            app.commands.createPayment(tx, {
+              actor: person(job.payerUserId),
+              workOrderId: job.workOrderId,
+            }),
+          );
+        const words = [['earlier'], ['new'], [null]] as const;
+
+        test.each([['earlier'], ['new']] as const)(
+          'after the look (said to be charged: %s): a person is told, "gone" is refused, and the charge is recorded',
+          async (word) => {
+            await stall(word);
+            await answers();
+            expect(await openItems()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+            expect(await refusal(confirm(next))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+            expect((await staffView()).state).toBe('CAPTURE_PENDING');
+            await look(next, charged(NEW, NEW_TOTAL));
+            await confirm(next);
+            expect(await staffView()).toMatchObject({
+              state: 'CAPTURED',
+              capture: { amount: { amount_minor: 20_000 } },
+              reported_charge: null,
+            });
+            expect(fake.sentInputs('capture')).toHaveLength(1);
+          },
+        );
+
+        test('after the look, and nothing was said: the request is still open, so the answer is recorded at once', async () => {
+          await stall(null);
+          await answers();
+          expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+        });
+
+        test.each(words)(
+          'the answer is saved and nothing compared it yet (said to be charged: %s): "gone" is refused',
+          async (word) => {
+            await stall(word, false);
+            await answers();
+            expect(await refusal(confirm(next))).toHaveProperty('reason');
+            expect((await staffView()).state).toBe('CAPTURE_PENDING');
+          },
+        );
+
+        test.each(words)(
+          'after "gone" was confirmed (said to be charged: %s): a person is told, and no new card is taken',
+          async (word) => {
+            await stall(word);
+            await confirm(next);
+            expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED' });
+            await answers();
+            expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+            expect(await refusal(newCard())).toMatchObject({
+              precondition: 'EARLIER_REQUEST_UNDECIDED',
+            });
+            expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+          },
+        );
+
+        test('after "gone" was confirmed, and nothing compared the answer yet: no new card is taken', async () => {
+          await stall('new', false);
+          await confirm(next);
+          await answers();
+          expect(await refusal(newCard())).toMatchObject({
+            precondition: 'EARLIER_REQUEST_UNDECIDED',
+          });
+        });
+
+        test('the earlier hold was recorded as charged by then: a person is told of the second charge', async () => {
+          await stall('new');
+          await saidCharged(OLD);
+          const old = await oldRequest();
+          await look(old, charged(OLD, job.price));
+          await confirm(old);
+          expect((await staffView()).state).toBe('CAPTURED');
+          await answers();
+          expect(await openItems()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          expect(await inDoubt(holdsSaidCharged)).toEqual([NEW]);
         });
       });
 
