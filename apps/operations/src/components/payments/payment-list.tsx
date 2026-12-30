@@ -6,7 +6,7 @@ import type {
   UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { OPS_QUEUE_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
@@ -213,6 +213,12 @@ export function UnreadableReports({
   const [read, setRead] = useState<UnreadableProviderEventListResponse>();
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<PaymentRefusal>();
+  // the button goes once everything is shown: a keyboard user goes on at the line that says so
+  const count = useRef<HTMLParagraphElement>(null);
+  const done = read?.next_after === null;
+  useEffect(() => {
+    if (done) count.current?.focus();
+  }, [done]);
   const reports = read?.events ?? listed.reports;
   const total = read?.total ?? listed.total;
   if (reports.length === 0) return null;
@@ -231,7 +237,7 @@ export function UnreadableReports({
   const all = read === undefined ? reports.length >= total : read.next_after === null;
   return (
     <div data-unreadable-reports={item.id} aria-busy={busy}>
-      <p role="status">
+      <p role="status" ref={count} tabIndex={-1}>
         {reports.length} of {total} {total === 1 ? 'report' : 'reports'} shown.
       </p>
       <ul className="plain-rows" aria-label="Reports to look up at the provider">

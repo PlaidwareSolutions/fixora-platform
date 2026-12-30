@@ -3167,9 +3167,23 @@ export type PaymentVersionRequest = {
   readonly expected_version: number;
 };
 
+/** The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, the approved scope version the payer read with it, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount. */
+export type AdjustAuthorizationRequest = {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
+  readonly payment_method_reference?: string;
+};
+
 /** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
 export type AuthorizePaymentRequest = {
   readonly expected_version: number;
+  readonly payment_method_reference: string;
+};
+
+/** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
+export type AuthorizePaymentV2Request = {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
   readonly payment_method_reference: string;
 };
 
@@ -3404,13 +3418,14 @@ export type ResolveUnmatchedReconciliationItemResponse = {
   };
 };
 
-/** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number. */
+/** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one. */
 export type PaymentAuthorization = {
   readonly id: string;
   readonly sequence_number: number;
   readonly scope_version_id: string;
   readonly amount: PositiveMoney;
   readonly authorized_at: string;
+  readonly replaces_hold?: true;
 };
 
 /** A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person. */
@@ -3453,6 +3468,7 @@ export type PaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
 };
 
@@ -3558,6 +3574,11 @@ export type PaymentStatusResponse = {
     readonly version: number;
     readonly state_changed_at: string;
     readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
+    readonly hold_replacement: {
+      readonly reason: "NEW_TOTAL" | "HOLD_RAN_OUT";
+      readonly standing: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING";
+      readonly both_holds_may_show: boolean;
+    } | null;
     readonly hold_release: "PENDING" | "RELEASED" | null;
   } | null;
 };
@@ -3629,6 +3650,7 @@ export type StaffPaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
   readonly recorded_charge: boolean;
   readonly reported_charge: {
@@ -3655,6 +3677,21 @@ export type StaffPaymentResponse = {
     } | null;
     readonly provider_answer: ProviderAnswer;
   } | null;
+  readonly replaced_hold_releases: ReadonlyArray<{
+    readonly operation_id: string;
+    readonly amount: PositiveMoney;
+    readonly asked_at: string;
+    readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+    readonly resolved_at: string | null;
+    readonly reconciliation_item_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
+    readonly provider_answer: ProviderAnswer;
+    readonly freed: boolean;
+  }>;
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: ReadonlyArray<{
@@ -3670,6 +3707,7 @@ export type StaffPaymentResponse = {
   readonly intents: ReadonlyArray<{
     readonly operation_id: string;
     readonly command: "AuthorizePayment" | "AdjustAuthorization" | "CapturePayment" | "RefundPayment";
+    readonly replaces_hold?: true;
     readonly amount: PositiveMoney;
     readonly asked_by_user_id: string;
     readonly asked_at: string;
@@ -3755,6 +3793,14 @@ export type ReconciliationItemListResponse = {
     readonly payee_organization_id: string | null;
     readonly unreadable_events: readonly UnreadableProviderEvent[];
     readonly unreadable_events_total: number;
+    readonly provider_record: {
+      readonly reference: string | null;
+      readonly amount: {
+        readonly amount_minor: number;
+        readonly currency: string;
+      } | null;
+      readonly occurred_at: string;
+    } | null;
   }>;
   readonly truncated: boolean;
 };
@@ -7228,10 +7274,22 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly adjustAuthorizationV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: AdjustAuthorizationRequest;
+    readonly data: PaymentCommandResponse;
+  };
   readonly authorizePayment: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: AuthorizePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly authorizePaymentV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: AuthorizePaymentV2Request;
     readonly data: PaymentCommandResponse;
   };
   readonly preparePaymentEntry: {

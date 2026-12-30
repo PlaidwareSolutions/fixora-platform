@@ -29,6 +29,7 @@ import {
   advancePaymentIntent,
 } from '../application/commands/advance.js';
 import {
+  type AdjustAuthorizationInput,
   type AuthorizePaymentInput,
   type CapturePaymentInput,
   type CreatePaymentInput,
@@ -586,7 +587,7 @@ export interface CommerceApplication {
   readonly commands: {
     readonly createPayment: Command<CreatePaymentInput>;
     readonly authorizePayment: Command<AuthorizePaymentInput>;
-    readonly adjustAuthorization: Command<PaymentCommandInput>;
+    readonly adjustAuthorization: Command<AdjustAuthorizationInput>;
     readonly capturePayment: Command<CapturePaymentInput>;
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;

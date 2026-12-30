@@ -194,6 +194,23 @@ export function recordingSink(world: World): TransitionSink {
   };
 }
 
+type Commands = CommerceApplication['commands'];
+type Unseen<K extends 'authorizePayment' | 'adjustAuthorization'> = (
+  tx: Transaction,
+  input: Omit<Parameters<Commands[K]>[1], 'scopeVersionId'> & { readonly scopeVersionId?: unknown },
+) => ReturnType<Commands[K]>;
+
+/**
+ * The application of a test. A caller of the product must name the approved scope version the payer read
+ * (G-COM-005-33); a test that is about something else may leave it out, and then it is not compared.
+ */
+export type TestApplication = Omit<CommerceApplication, 'commands'> & {
+  readonly commands: Omit<Commands, 'authorizePayment' | 'adjustAuthorization'> & {
+    readonly authorizePayment: Unseen<'authorizePayment'>;
+    readonly adjustAuthorization: Unseen<'adjustAuthorization'>;
+  };
+};
+
 export function composeFor(
   database: Database,
   world: World,
@@ -216,7 +233,7 @@ export function composeFor(
     /** FIX-COM-002 Part 11: Supply's `contractorExists` (absent: not composed). */
     readonly payeeCompanies?: PayeeCompanyPort;
   } = {},
-): CommerceApplication {
+): TestApplication {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
     sink: options.logSink ?? createMemorySink(),
@@ -224,7 +241,7 @@ export function composeFor(
   const note = (): void => {
     world.portCalls.push({ inTransaction: options.insideTransaction?.() ?? false });
   };
-  return composeCommerceApplication({
+  const app: unknown = composeCommerceApplication({
     database,
     logger,
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
@@ -299,6 +316,7 @@ export function composeFor(
       : { outbox: options.outbox }),
     clock: () => new Date(world.now.getTime()),
   });
+  return app as TestApplication;
 }
 
 export interface Job {

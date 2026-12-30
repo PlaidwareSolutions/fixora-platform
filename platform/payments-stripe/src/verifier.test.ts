@@ -267,7 +267,7 @@ describe('the mapping (SC-6)', () => {
   test.each(['requires_reauthorization', 'expired', 'processing', undefined])(
     'a hold or a raise reported with the status %s: no amount, so it is unclear and never held',
     async (status) => {
-      for (const operation of ['authorize', 'adjustAuthorization']) {
+      for (const operation of ['authorize', 'adjustAuthorization', 'replaceAuthorization']) {
         const delivered = await verified(
           event(
             'payment_intent.amount_capturable_updated',
@@ -679,6 +679,20 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
         `fixora.v1.adjustAuthorization.${OP}`,
         'AUTHORIZATION_ADJUSTMENT',
         'CONFIRMED',
+      ],
+      [
+        'payment_intent.amount_capturable_updated',
+        object('payment_intent_requires_capture'),
+        `fixora.v1.replaceAuthorization.${OP}`,
+        'AUTHORIZATION_REPLACEMENT',
+        'CONFIRMED',
+      ],
+      [
+        'payment_intent.payment_failed',
+        object('payment_intent_requires_action'),
+        `fixora.v1.replaceAuthorization.${OP}`,
+        'AUTHORIZATION_REPLACEMENT',
+        'DECLINED',
       ],
       [
         'payment_intent.payment_failed',

@@ -5,7 +5,7 @@ import { assertThat, isProvider, isUuid } from '../../domain/value-objects/check
 import { assertTransaction, insertOne } from './sql.js';
 
 /**
- * G-COM-006-3 (migration `0180`): the provider's events Fixora could not read, by their labels only, and
+ * G-COM-006-3 (migration `0182`): the provider's events Fixora could not read, by their labels only, and
  * the item that lists them. The table is append only. Nothing here is logged.
  */
 

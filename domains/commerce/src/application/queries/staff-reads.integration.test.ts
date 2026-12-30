@@ -24,7 +24,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication, FollowUp } from '../../contracts/application.js';
+import type { FollowUp } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -41,6 +41,7 @@ import {
   seedPayeeReference,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from '../commands/application.test-support.js';
 import { providerAnswerOf } from './provider-answer.js';
 

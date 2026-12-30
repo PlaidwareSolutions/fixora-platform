@@ -462,6 +462,21 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 **Not proven by it:** anything on a connected account, because Connect was not switched on yet; and a card refused at the capture (Z-66).
 
+## Amendment 2026-12-29: a second hold on the same card (SC-4, SC-6, SC-7; ADR-0023 RH-11; G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer.
+
+- **A port operation of its own, `replaceAuthorization`,** with its own key and its own subject, `AUTHORIZATION_REPLACEMENT`. A replacement can so never be read as a first hold or as a raise.
+- **The card.** Fixora stores no card reference. Without another card, the adapter reads the old PaymentIntent and takes its `payment_method` and `customer`. The read moves nothing. When the old intent does not show them, nothing is sent (`PROVIDER_REJECTED`). With another card, the homeowner enters it as for a first hold.
+- **The new PaymentIntent** is asked for as a first hold is (SC-2, SC-6): full amount, manual capture, off session, Fixora's id in the metadata.
+- **A lost answer** is looked for as a first hold is: in the customer's whole list of PaymentIntents since the request. That is proof in both directions, which a raise does not have.
+- **Evidence (sandbox, 2026-12-29, platform account, version `2026-10-28.endive`).** A card saved with a SetupIntent was held twice at the same time: 5000, then 6500, both `requires_capture`. The intent shows the card and the customer. The first was cancelled, the second stayed as it was, and 6500 was captured. A hold can be captured for 7.0 days. A card that is declined later answers 402 `card_error`, `card_declined`.
+- **The same on the connected account (sandbox, same day).** Two holds of 5000 and 6500 stood at once; the first was freed, and the second was charged with a fee of 650. A cancelled hold still showed its card and its customer, and a new hold with that card was made.
+- **A declined hold shows no card,** only its last error does. The card is read from the hold that stood, never from a declined one, and never from an error.
+- **Not seen:** a hold that Stripe ended by itself after 7 days. Its documentation says that it is then cancelled too. When no card can be read, nothing is sent and the homeowner enters a card.
+- **Evidence on a connected account (sandbox, 2026-12-29, active test account).** Status, customer, card entry and card; hold 5000; the raise refused before anything was sent; charge 4500 with a fee of 500; refund 900 with 100 of the fee returned; a release, and a second release answered as already ended; the release of the charged hold declined; the read by operation id after about 20 seconds. All as this ADR expects. With raises switched on, the hold itself is refused on the connected account too, so they stay withheld.
+- **The webhook endpoint** is created with exactly the version `2026-11-18.endive`; with it, every subscribed type is read. The smoke run now uses that version and fails when a subscribed type is refused.
+
 ## Amendment 2026-12-29: a charge without a fee, and refusals without a request id (SC-3 items 3 and 5; SC-8)
 
 **Status: in force for test money with the independent approval of the pull request that adds it.** Recorded under the delegated authority of the engineering lead; not a separate answer of the owner. Source: the first run of the port suite in Stripe's test mode (FIX-COM-006 plan, P2-10).

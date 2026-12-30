@@ -108,6 +108,16 @@ export const STRIPE_MAPPED_EVENT_TYPES = Object.freeze([
   'payout.canceled',
 ] as const);
 
+const HOLD_OPERATIONS = ['authorize', 'adjustAuthorization', 'replaceAuthorization'] as const;
+
+/** Which hold a report is about, by the key it echoes; without a key it is taken as a first one. */
+const subjectOfHold = (operation: string | undefined): PaymentFactSubject =>
+  operation === 'adjustAuthorization'
+    ? 'AUTHORIZATION_ADJUSTMENT'
+    : operation === 'replaceAuthorization'
+      ? 'AUTHORIZATION_REPLACEMENT'
+      : 'AUTHORIZATION';
+
 export interface StripeWebhookVerifierOptions {
   /** The endpoint's signing secret (`whsec_…`), a sealed variable the owner creates. */
   readonly secret: SecretValue;
@@ -282,10 +292,9 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
     case 'payment_intent.amount_capturable_updated': {
       // SC-6 rows 1 and 2: the subject comes from the echoed key's operation, so a raise can never
       // read as a first hold; a hold no Fixora call asked for (no key) is an authorization
-      const raise = echoed?.operation === 'adjustAuthorization';
-      const operationId = echoOf(['authorize', 'adjustAuthorization'], true);
+      const operationId = echoOf(HOLD_OPERATIONS, true);
       return fact(
-        raise ? 'AUTHORIZATION_ADJUSTMENT' : 'AUTHORIZATION',
+        subjectOfHold(echoed?.operation),
         'CONFIRMED',
         reference(['pi']),
         // held only while it waits for its charge. With any other status, also one Fixora has no rule
@@ -296,11 +305,13 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
     }
     case 'payment_intent.payment_failed':
       return fact(
-        'AUTHORIZATION',
+        echoed?.operation === 'replaceAuthorization'
+          ? 'AUTHORIZATION_REPLACEMENT'
+          : 'AUTHORIZATION',
         'DECLINED',
         reference(['pi']),
         null,
-        echoOf(['authorize'], true),
+        echoOf(['authorize', 'replaceAuthorization'], true),
       );
     case 'payment_intent.succeeded':
       return fact(

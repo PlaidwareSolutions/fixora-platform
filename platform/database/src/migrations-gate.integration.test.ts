@@ -624,7 +624,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other make 37
         // G-COM-005-16 (migration 0175): what a check of the disputes showed as given back by the bank make 38
         // G-COM-002-7 (0179, provisional): the answers about a company's account and the company of an item make 40
-        // G-COM-006-3 (0180, provisional): the events nobody could read make 41
+        // G-COM-006-3 (0182, provisional): the events nobody could read make 41
       ).toEqual([{ tables: '41', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {

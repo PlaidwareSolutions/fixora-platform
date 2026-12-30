@@ -179,6 +179,8 @@ test('of many reports nobody could read, some are shown, of how many, and every 
   await expect(reports.getByRole('listitem')).toHaveCount(73);
   await expect(reports).toContainText('evt_73');
   await expect(form.getByRole('button', { name: /^Show/ })).toHaveCount(0);
+  // the button is gone: a keyboard user goes on at the line that says that all are shown
+  await expect(form.getByText('73 of 73 reports shown.')).toBeFocused();
   await axe(page);
   noViolations(ps);
 });

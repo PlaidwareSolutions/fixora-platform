@@ -33,6 +33,7 @@ import { UNREADABLE_EVENT_KIND } from './unreadable-events.js';
 const KIND_OF_SUBJECT: Readonly<Partial<Record<string, ReconciliationKind>>> = Object.freeze({
   AUTHORIZATION: 'UNMATCHED_AUTHORIZATION',
   AUTHORIZATION_ADJUSTMENT: 'UNMATCHED_AUTHORIZATION',
+  AUTHORIZATION_REPLACEMENT: 'UNMATCHED_AUTHORIZATION',
   // G-COM-004-1: the report of a release, by its key, for which no call is on record
   AUTHORIZATION_RELEASE: 'UNMATCHED_AUTHORIZATION',
   CAPTURE: 'UNMATCHED_CAPTURE',
