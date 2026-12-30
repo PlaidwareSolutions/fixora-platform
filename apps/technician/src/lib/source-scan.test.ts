@@ -387,15 +387,23 @@ describe('FIX-TECH-001 source scans', () => {
     }
   });
 
-  it('FIX-TECH-020: the only zone used is the one the server states; never the device zone, never a literal zone', () => {
-    // every zone-aware format lives in the one module, which takes the zone from a server field
+  it('FIX-TECH-020: a zone is the one the server states or, named, that of the device; one module formats, never a literal zone', () => {
+    // dated note 2026-12-30: the device's zone is read by the shared `ownZone` and in the one module only
+    const importsOwnZone = files
+      .map((f) => relative(SRC, f).split(sep).join('/'))
+      .filter((name) => /\bownZone\b/.test(code(join(SRC, name))));
+    expect(importsOwnZone).toEqual(['lib/zoned-time.ts']);
+    // every zone-aware format lives in that module, and a typed time is read by the shared rule alone
     for (const name of files.map((f) => relative(SRC, f).split(sep).join('/'))) {
       const text = code(join(SRC, name));
       expect(text, name).not.toMatch(/resolvedOptions\(\)\.timeZone|getTimezoneOffset|toLocale/);
       expect(text, name).not.toMatch(/['"](America|Europe|Asia|Pacific|US)\/[A-Za-z_]+['"]/);
+      if (name !== 'lib/zoned-time.ts') {
+        expect(text, name).not.toMatch(/Intl\.DateTimeFormat|\.get(Hours|Minutes|Date|Day)\(/);
+      }
     }
     const zoned = code(join(SRC, 'lib/zoned-time.ts'));
-    // `timeZone:` is only ever set to the server-stated zone id (or UTC)
+    // `timeZone:` is only ever set to the id of a named zone
     for (const use of zoned.matchAll(/timeZone:\s*([^,}\n]+)/g)) {
       expect(use[1]?.trim(), use[0]).toMatch(/^(zone\.id|stated|zoneId|id)$/);
     }

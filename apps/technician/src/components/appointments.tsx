@@ -19,24 +19,18 @@ import {
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { type Poller, createPoller } from '../lib/poller';
 import { ROUTES } from '../lib/routes';
-import { type Zone, UTC_ZONE, whenIn } from '../lib/zoned-time';
+import { type Zone, deviceZone, whenIn } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
+import { clockHere } from '../lib/time';
 import { StateView } from './state-view';
 
-const CLOCK = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'UTC',
-  timeZoneName: 'short',
-});
-
 /**
- * The server's window of an appointment, in the zone the server stated (FIX-TECH-020) or in UTC, or
- * the plain statement that it has none.
+ * The server's window of an appointment, in the zone the server stated (FIX-TECH-020) or in the one
+ * of this device, or the plain statement that it has none.
  */
 export function WindowText({
   appointment,
-  zone = UTC_ZONE,
+  zone = deviceZone(),
 }: {
   readonly appointment: AppointmentView;
   readonly zone?: Zone;
@@ -168,10 +162,10 @@ export function AppointmentsScreen() {
   );
   const freshness = (
     <>
-      <p data-testid="last-updated">Last updated {CLOCK.format(updatedAt)}</p>
+      <p data-testid="last-updated">Last updated {clockHere(updatedAt)}</p>
       {failedAt === null ? null : (
         <p className="notice" role="status" data-testid="refresh-failed">
-          Could not refresh at {CLOCK.format(failedAt)}. Showing the last answer.
+          Could not refresh at {clockHere(failedAt)}. Showing the last answer.
         </p>
       )}
     </>
@@ -201,8 +195,8 @@ export function AppointmentsScreen() {
   return (
     <>
       <p className="notice" data-testid="pull-note">
-        Times are shown in UTC: Fixora does not send your market's time zone yet. This page checks
-        again every {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
+        Times are in {deviceZone().label}, the time zone of this device. This page checks again
+        every {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
       </p>
       <p>{refreshButton}</p>
       {freshness}

@@ -1,3 +1,4 @@
+import { instantOfLocal, localInputOf, localTimeProblem } from '@fixora/shared-types';
 import type {
   ApiClient,
   ApiResult,
@@ -10,7 +11,6 @@ import type {
 
 import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
-import { parseUtcInput, toUtcInput } from './time';
 
 /**
  * The technician's own availability (FIX-TECH-004, OD-W4-11). Availability is Supply's intent to
@@ -40,11 +40,37 @@ export interface AvailabilityView {
   readonly windows: readonly { readonly startsAt: string; readonly endsAt: string }[];
 }
 
-/** One row of the editor: the two `datetime-local` texts, read as UTC. */
+/** An instant the server or a stored save gave, with the text it was written as in the field. */
+interface GivenTime {
+  readonly text: string;
+  readonly iso: string;
+}
+
+/** One row of the editor: the two `datetime-local` texts, read in the zone of this device. */
 export interface DraftRow {
   readonly start: string;
   readonly end: string;
+  readonly givenStart?: GivenTime;
+  readonly givenEnd?: GivenTime;
 }
+
+/** A window as a row that still knows the instants it was given. */
+export function rowOf(startsAt: string, endsAt: string): DraftRow {
+  const [start, end] = [localInputOf(startsAt), localInputOf(endsAt)];
+  return {
+    start,
+    end,
+    givenStart: { text: start, iso: startsAt },
+    givenEnd: { text: end, iso: endsAt },
+  };
+}
+
+/**
+ * The instant of one field. A text nobody changed is the instant it was given, to the second: the field
+ * shows minutes only, one text for both of two equal hours, and the device may have changed its zone.
+ */
+export const instantOf = (text: string, given: GivenTime | undefined): string | undefined =>
+  given?.text === text ? given.iso : instantOfLocal(text);
 
 export async function loadAvailability(
   api: Caller,
@@ -69,14 +95,14 @@ export async function loadAvailability(
 }
 
 export function draftOf(view: AvailabilityView): readonly DraftRow[] {
-  return view.windows.map((w) => ({ start: toUtcInput(w.startsAt), end: toUtcInput(w.endsAt) }));
+  return view.windows.map((w) => rowOf(w.startsAt, w.endsAt));
 }
 
 export type SaveBuild =
   | { readonly ok: true; readonly payload: SetAvailabilityRequest }
   | {
       readonly ok: false;
-      readonly problem: 'incomplete' | 'order' | 'too_many';
+      readonly problem: 'incomplete' | 'skipped' | 'order' | 'too_many';
       readonly row?: number;
     };
 
@@ -85,10 +111,11 @@ export function buildSave(draft: readonly DraftRow[], version: number): SaveBuil
   const windows: { starts_at: string; ends_at: string }[] = [];
   for (const [index, row] of draft.entries()) {
     if (row.start.trim() === '' && row.end.trim() === '') continue;
-    const start = parseUtcInput(row.start);
-    const end = parseUtcInput(row.end);
+    const start = instantOf(row.start, row.givenStart);
+    const end = instantOf(row.end, row.givenEnd);
     if (start === undefined || end === undefined) {
-      return { ok: false, problem: 'incomplete', row: index + 1 };
+      const skipped = [row.start, row.end].some((text) => localTimeProblem(text, '') !== '');
+      return { ok: false, problem: skipped ? 'skipped' : 'incomplete', row: index + 1 };
     }
     if (Date.parse(end) <= Date.parse(start))
       return { ok: false, problem: 'order', row: index + 1 };
@@ -98,15 +125,15 @@ export function buildSave(draft: readonly DraftRow[], version: number): SaveBuil
   return { ok: true, payload: { expected_version: version, windows } };
 }
 
-const minuteOf = (iso: string): string => toUtcInput(iso);
-
 /** Whether the draft differs from what the server holds (a comparison of the built lists). */
 export function isDirty(draft: readonly DraftRow[], view: AvailabilityView): boolean {
   const built = buildSave(draft, view.version);
   if (!built.ok) return true;
-  // both sides at the precision the editor shows (the UTC minute), so a held window with seconds is not "dirty" on load
-  const held = view.windows.map((w) => `${minuteOf(w.startsAt)}|${minuteOf(w.endsAt)}`);
-  const mine = built.payload.windows.map((w) => `${minuteOf(w.starts_at)}|${minuteOf(w.ends_at)}`);
+  // as instants: an untouched row is what the server gave, so a held window with seconds is not "dirty" on load
+  const key = (start: string, end: string) =>
+    `${String(Date.parse(start))}|${String(Date.parse(end))}`;
+  const held = view.windows.map((w) => key(w.startsAt, w.endsAt));
+  const mine = built.payload.windows.map((w) => key(w.starts_at, w.ends_at));
   return held.length !== mine.length || held.some((value, i) => value !== mine[i]);
 }
 

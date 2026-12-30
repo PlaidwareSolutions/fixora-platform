@@ -1,28 +1,28 @@
+import { ownZone } from '@fixora/shared-types';
+
 /**
- * Times in the service region's own zone (FIX-TECH-020 lead ruling; gap G-TECH-020-1). The zone comes
- * from the SERVER (`time_zone` on the job and on the technician's appointment read, the IANA zone of
- * the region's market); the device's zone is never used. Every instant on the wire stays UTC; this
- * module only names and formats them. A zone the browser does not know, or none, falls back to UTC
- * with the label (FIX-TECH-004 A1).
+ * Times in a named zone (FIX-TECH-020 lead ruling; gap G-TECH-020-1). For a job or a visit the zone comes
+ * from the SERVER (`time_zone` on the job and on the technician's appointment read, the IANA zone of the
+ * region's market). Where the server states none, or one this browser does not know, and for the
+ * technician's own times, it is the zone of this device, and the screen names it (dated note of
+ * 2026-12-30). This is the only module that reads the device's zone; instants on the wire stay UTC.
  *
  * DST: the choices the visit-time form offers are built from INSTANTS stepped through the offered
  * ranges and only then given a local label, so a local time that does not exist (the hour skipped
  * when clocks go forward) can never be offered, and a local time that happens twice (the hour
  * repeated when clocks go back) is offered twice, each labelled with its own zone abbreviation (for
- * example "1:30 AM CDT" and "1:30 AM CST"). No typed local time is ever converted: the person picks
- * from instants, so no wall time has to be resolved to an instant on the device.
+ * example "1:30 AM CDT" and "1:30 AM CST"). A time that is typed (availability, a new arrival window)
+ * is read by the one shared rule, `instantOfLocal`.
  */
 
 export interface Zone {
-  /** The IANA name used for formatting; `UTC` when the server stated none or the browser lacks it. */
+  /** The IANA name used for formatting. */
   readonly id: string;
-  /** True when the server stated a zone this browser can use. */
+  /** True when the server stated it for the job's area; false for the zone of this device. */
   readonly local: boolean;
   /** How the zone is named to the person, for example "Mountain Time (America/Denver)". */
   readonly label: string;
 }
-
-export const UTC_ZONE: Zone = Object.freeze({ id: 'UTC', local: false, label: 'UTC' });
 
 function usable(id: string): boolean {
   try {
@@ -33,23 +33,40 @@ function usable(id: string): boolean {
   }
 }
 
-/** The zone the server stated, named; UTC (labelled) when none was stated or it is not usable here. */
-export function zoneOf(stated: string | null | undefined): Zone {
-  if (typeof stated !== 'string' || stated === '' || stated.length > 64 || !usable(stated)) {
-    return UTC_ZONE;
-  }
-  if (stated === 'UTC' || stated === 'Etc/UTC') return UTC_ZONE;
+function named(id: string, local: boolean): Zone {
+  if (id === 'UTC' || id === 'Etc/UTC') return Object.freeze({ id: 'UTC', local, label: 'UTC' });
   let generic: string | undefined;
   try {
-    generic = new Intl.DateTimeFormat('en-US', { timeZone: stated, timeZoneName: 'longGeneric' })
+    generic = new Intl.DateTimeFormat('en-US', { timeZone: id, timeZoneName: 'longGeneric' })
       .formatToParts(new Date(0))
       .find((p) => p.type === 'timeZoneName')?.value;
   } catch {
     generic = undefined;
   }
-  const label = generic === undefined || generic === stated ? stated : `${generic} (${stated})`;
-  return Object.freeze({ id: stated, local: true, label });
+  const label = generic === undefined || generic === id ? id : `${generic} (${id})`;
+  return Object.freeze({ id, local, label });
 }
+
+let device: Zone | undefined;
+/** The zone this device is set to, named. Asked each time: a phone changes it on the way. */
+export function deviceZone(): Zone {
+  const id = ownZone();
+  if (device?.id !== id) device = named(id, false);
+  return device;
+}
+
+/** The zone the server stated, named; the device's own when none was stated or it is not usable here. */
+export function zoneOf(stated: string | null | undefined): Zone {
+  return typeof stated !== 'string' || stated === '' || stated.length > 64 || !usable(stated)
+    ? deviceZone()
+    : named(stated, true);
+}
+
+/** The sentence that names the zone of a job's times. */
+export const zoneSentence = (zone: Zone): string =>
+  zone.local
+    ? `Times are in ${zone.label}, the time zone of this job's area.`
+    : `Fixora did not state this area's time zone. Times are in ${zone.label}, the time zone of this device.`;
 
 const formats = new Map<string, Intl.DateTimeFormat>();
 function format(zone: Zone, kind: 'when' | 'day' | 'clock'): Intl.DateTimeFormat {

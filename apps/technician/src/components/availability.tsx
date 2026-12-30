@@ -1,6 +1,7 @@
 'use client';
 
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
+import { SKIPPED_TIME } from '@fixora/shared-types';
 import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
@@ -13,19 +14,23 @@ import {
   bodyOf,
   buildSave,
   draftOf,
+  instantOf,
   isDirty,
   loadAvailability,
   resolvesSave,
+  rowOf,
   sendAvailability,
   settleSave,
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
 import { type OwnerRefusal, ownerAllows } from '../lib/owner';
-import { toUtcInput, whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import { deviceZone } from '../lib/zoned-time';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { TypedTimeNote } from './typed-time-note';
 
 /** What the last save attempt came to; the screen never claims more than the code proves. */
 export type Notice =
@@ -189,8 +194,8 @@ export function EditorBody(props: {
           <ul className="plain" data-testid="held-list">
             {view.windows.map((w) => (
               <li key={`${w.startsAt}|${w.endsAt}`} data-testid="held-window">
-                <time dateTime={w.startsAt}>{whenUtc(w.startsAt)}</time> to{' '}
-                <time dateTime={w.endsAt}>{whenUtc(w.endsAt)}</time>
+                <time dateTime={w.startsAt}>{whenHere(w.startsAt)}</time> to{' '}
+                <time dateTime={w.endsAt}>{whenHere(w.endsAt)}</time>
               </li>
             ))}
           </ul>
@@ -230,13 +235,13 @@ export function EditorBody(props: {
         >
           <h3 id="edit-heading">Your windows</h3>
           <p>
-            Enter times in UTC: Fixora does not send your market's time zone yet. Saving replaces
-            the whole list.
+            All times here are in <span data-testid="device-zone">{deviceZone().label}</span>, the
+            time zone of this device. Saving replaces the whole list.
           </p>
           <ul className="plain" data-testid="draft-list">
             {draft.map((row, index) => (
               <li key={index} data-testid="draft-row">
-                <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts (UTC)</label>
+                <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts</label>
                 <input
                   id={`start-${String(index)}`}
                   type="datetime-local"
@@ -245,8 +250,14 @@ export function EditorBody(props: {
                   onChange={(e) => {
                     handlers.edit(index, 'start', e.target.value);
                   }}
+                  aria-describedby={`start-note-${String(index)}`}
                 />
-                <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends (UTC)</label>
+                <TypedTimeNote
+                  id={`start-note-${String(index)}`}
+                  text={row.start}
+                  iso={instantOf(row.start, row.givenStart)}
+                />
+                <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends</label>
                 <input
                   id={`end-${String(index)}`}
                   type="datetime-local"
@@ -255,6 +266,12 @@ export function EditorBody(props: {
                   onChange={(e) => {
                     handlers.edit(index, 'end', e.target.value);
                   }}
+                  aria-describedby={`end-note-${String(index)}`}
+                />
+                <TypedTimeNote
+                  id={`end-note-${String(index)}`}
+                  text={row.end}
+                  iso={instantOf(row.end, row.givenEnd)}
                 />
                 <p>
                   <button
@@ -450,9 +467,7 @@ export function AvailabilityEditor({
       const stored = store.get(technicianId, ownerId);
       const body = stored?.action === 'availability' ? bodyOf(stored.payload) : undefined;
       if (stored !== undefined && body !== undefined) {
-        setDraft(
-          body.windows.map((w) => ({ start: toUtcInput(w.starts_at), end: toUtcInput(w.ends_at) })),
-        );
+        setDraft(body.windows.map((w) => rowOf(w.starts_at, w.ends_at)));
         show({ phase: 'unconfirmed', initial: true });
       } else {
         if (stored !== undefined) store.resolve(technicianId, ownerId);
@@ -496,7 +511,9 @@ export function AvailabilityEditor({
             ? `At most ${String(MAX_WINDOWS)} windows can be saved.`
             : built.problem === 'order'
               ? `A window must end after it starts.${where}`
-              : `Enter a real start and end for every window, or remove it.${where}`;
+              : built.problem === 'skipped'
+                ? `${SKIPPED_TIME}${where}`
+                : `Enter a real start and end for every window, or remove it.${where}`;
         show({ phase: 'ready', notice: { kind: 'problem', text } });
         return;
       }

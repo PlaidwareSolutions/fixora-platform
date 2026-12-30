@@ -1,26 +1,58 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { offerStarts } from './visit-time';
-import { UTC_ZONE, clockIn, dayIn, localDateKey, whenIn, zoneOf } from './zoned-time';
+import {
+  clockIn,
+  dayIn,
+  deviceZone,
+  localDateKey,
+  whenIn,
+  zoneOf,
+  zoneSentence,
+} from './zoned-time';
 
 const CHICAGO = zoneOf('America/Chicago');
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('the zone the server states (FIX-TECH-020, gap G-TECH-020-1)', () => {
-  it('is named with its generic name and its IANA id; UTC when none, unusable or hostile', () => {
+  it('is named with its generic name and its IANA id; the zone of the device when none, unusable or hostile', () => {
     expect(CHICAGO).toEqual({
       id: 'America/Chicago',
       local: true,
       label: 'Central Time (America/Chicago)',
     });
-    for (const none of [null, undefined, '', 'Not/AZone', 'x'.repeat(65), 'UTC']) {
-      expect(zoneOf(none)).toBe(UTC_ZONE);
+    for (const none of [null, undefined, '', 'Not/AZone', 'x'.repeat(65)]) {
+      expect(zoneOf(none)).toBe(deviceZone());
     }
+    expect(deviceZone().local).toBe(false);
+    expect(zoneOf('Etc/UTC')).toEqual({ id: 'UTC', local: true, label: 'UTC' });
+  });
+
+  it('names the zone of the device, again after it changes, and says whose zone it is', () => {
+    vi.stubEnv('TZ', 'America/Denver');
+    expect(deviceZone()).toEqual({
+      id: 'America/Denver',
+      local: false,
+      label: 'Mountain Time (America/Denver)',
+    });
+    expect(zoneSentence(deviceZone())).toBe(
+      "Fixora did not state this area's time zone. Times are in Mountain Time (America/Denver), the time zone of this device.",
+    );
+    vi.stubEnv('TZ', 'UTC');
+    expect(deviceZone()).toEqual({ id: 'UTC', local: false, label: 'UTC' });
+    expect(zoneSentence(CHICAGO)).toBe(
+      "Times are in Central Time (America/Chicago), the time zone of this job's area.",
+    );
   });
 
   it('formats an instant in that zone with its abbreviation, never in the device zone', () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo');
     // 15:00 UTC in January is 9:00 AM Central Standard Time
     expect(whenIn('2030-01-05T15:00:00Z', CHICAGO)).toBe('Sat, Jan 5, 9:00 AM CST');
-    expect(whenIn('2030-01-05T15:00:00Z', UTC_ZONE)).toBe('Sat, Jan 5, 3:00 PM UTC');
+    expect(whenIn('2030-01-05T15:00:00Z', zoneOf('UTC'))).toBe('Sat, Jan 5, 3:00 PM UTC');
     expect(whenIn('not a time', CHICAGO)).toBe('Time unavailable');
     // the local date can differ from the UTC date
     expect(dayIn('2030-01-06T03:00:00Z', CHICAGO)).toBe('Sat, Jan 5');

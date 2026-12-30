@@ -1,5 +1,5 @@
 import type { ApiFailure, ApiResult } from '@fixora/api-client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ActionIntent } from './action-intents';
 import {
@@ -8,9 +8,11 @@ import {
   bodyOf,
   buildSave,
   draftOf,
+  instantOf,
   isDirty,
   loadAvailability,
   resolvesSave,
+  rowOf,
   sendAvailability,
   settleSave,
 } from './availability';
@@ -91,8 +93,15 @@ describe('reading and drafting', () => {
     expect(answer.ok && answer.data).toEqual(held);
     expect(JSON.stringify(answer)).not.toMatch(/HOSTILE|555/);
   });
-  it('the draft is the server list as UTC input text', () => {
-    expect(draftOf(held)).toEqual([{ start: '2030-01-05T15:00', end: '2030-01-05T19:00' }]);
+  it('the draft is the server list as text in the zone of the device, with the instants it was given', () => {
+    expect(draftOf(held)).toEqual([
+      {
+        start: '2030-01-05T09:00',
+        end: '2030-01-05T13:00',
+        givenStart: { text: '2030-01-05T09:00', iso: '2030-01-05T15:00:00Z' },
+        givenEnd: { text: '2030-01-05T13:00', iso: '2030-01-05T19:00:00Z' },
+      },
+    ]);
   });
 });
 
@@ -100,7 +109,7 @@ describe('the complete replacement list (D10)', () => {
   it('builds the whole list at the read version, skipping fully blank rows', () => {
     const built = buildSave(
       [
-        { start: '2030-01-05T15:00', end: '2030-01-05T19:00' },
+        { start: '2030-01-05T09:00', end: '2030-01-05T13:00' },
         { start: '', end: '' },
       ],
       4,
@@ -140,6 +149,33 @@ describe('the complete replacement list (D10)', () => {
     expect(buildSave(many, 1)).toEqual({ ok: false, problem: 'too_many' });
     expect(buildSave([{ start: '2001-01-01T00:00', end: '2001-01-01T00:01' }], 1).ok).toBe(true);
   });
+  it('says apart that a time does not exist because the clocks go forward', () => {
+    for (const row of [
+      { start: '2030-03-10T02:30', end: '2030-03-10T04:00' },
+      { start: '2030-03-10T01:00', end: '2030-03-10T02:00' },
+    ]) {
+      expect(buildSave([row], 1)).toEqual({ ok: false, problem: 'skipped', row: 1 });
+    }
+  });
+  it('an untouched time goes back as it came: seconds, the second of two equal hours, another zone since', () => {
+    const second = rowOf('2030-11-03T07:30:00Z', '2030-11-03T09:00:59.250Z');
+    expect(second).toMatchObject({ start: '2030-11-03T01:30', end: '2030-11-03T03:00' });
+    const given = [{ starts_at: '2030-11-03T07:30:00Z', ends_at: '2030-11-03T09:00:59.250Z' }];
+    const added = { start: '2030-11-04T09:00', end: '2030-11-04T10:00' };
+    const built = buildSave([second, added], 1);
+    expect(built.ok && built.payload.windows).toEqual([
+      ...given,
+      { starts_at: '2030-11-04T15:00:00.000Z', ends_at: '2030-11-04T16:00:00.000Z' },
+    ]);
+    // typed by hand, the same text is the first of the two
+    expect(instantOf('2030-11-03T01:30', undefined)).toBe('2030-11-03T06:30:00.000Z');
+    // changed and changed back, it is the given time again
+    expect(instantOf('2030-11-03T01:30', second.givenStart)).toBe('2030-11-03T07:30:00Z');
+    vi.stubEnv('TZ', 'America/Denver');
+    const later = buildSave([second], 1);
+    vi.unstubAllEnvs();
+    expect(later.ok && later.payload.windows).toEqual(given);
+  });
   it('is dirty only when the built list differs from what the server holds', () => {
     expect(isDirty(draftOf(held), held)).toBe(false);
     expect(isDirty([...draftOf(held), { start: '', end: '' }], held)).toBe(false);
@@ -148,7 +184,7 @@ describe('the complete replacement list (D10)', () => {
     ).toBe(true);
     expect(isDirty([{ start: 'x', end: '' }], held)).toBe(true);
   });
-  it('a held window with seconds is not dirty on load (both sides compare at the minute)', () => {
+  it('a held window with seconds is not dirty on load (an untouched row is what the server gave)', () => {
     const withSeconds = {
       ...held,
       windows: [{ startsAt: '2030-01-05T15:00:30.250Z', endsAt: '2030-01-05T19:00:59Z' }],
