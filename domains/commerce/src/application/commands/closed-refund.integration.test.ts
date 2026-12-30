@@ -59,6 +59,7 @@ import {
   usd,
   seenUnpaid,
   type TestApplication as CommerceApplication,
+  SETTLER,
 } from './application.test-support.js';
 
 /**
@@ -904,9 +905,12 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
       await closeItems(of, STAFF);
       const readId = await seenPaid(of);
-      expect(await refused(of, () => confirm(of, readId, { actor: STAFF }))).toEqual(
-        notApplicable('SECOND_PERSON_NEEDED'),
-      );
+      // two people ended it, and both judged it
+      for (const actor of [STAFF, SETTLER]) {
+        expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
+          notApplicable('SECOND_PERSON_NEEDED'),
+        );
+      }
       // closing the declined item was no judgement about conflicting answers
       await confirm(of, readId, { actor: OTHER_STAFF });
       expect((await refundOf(of))?.status).toBe('COMPLETED');

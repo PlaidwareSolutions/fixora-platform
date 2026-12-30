@@ -3605,12 +3605,12 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     );
 
     describe('two people end an alert about a charge outside Fixora: whoever had a part in it does not confirm', () => {
-      const endOutside = async (
-        of: Kept,
-        asked: ReturnType<typeof followUpOf>,
-        partakers: readonly string[],
-      ) => {
-        // an alert about the charge, as a report that contradicts it opens one
+      const endOutside = async (of: Kept, partakers: readonly string[]) => {
+        // a report that contradicts the charge often names only the hold, so the alert is about the hold's request
+        const hold = (await view(of.paymentId)).intents.find(
+          (i) => i.command === 'AuthorizePayment',
+        );
+        if (hold === undefined) throw new Error('no request of a hold');
         const alertId = randomUUID();
         await inTx(async (tx) => {
           await reconciliationRepository.createReconciliationItem(tx, {
@@ -3620,7 +3620,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
             difference: usd(0n),
             detectedAt: world.now,
           });
-          await reconciliationRepository.recordItemOperation(tx, alertId, asked.operationId);
+          await reconciliationRepository.recordItemOperation(tx, alertId, hold.operation_id);
         });
         const item = (await view(of.paymentId)).reconciliation_items.find((i) => i.id === alertId);
         if (item === undefined) throw new Error('no alert');
@@ -3652,7 +3652,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         const asked = followUpOf(await confirm(of));
         fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(1_000n)));
         await app.providerCalls.advance(asked);
-        await endOutside(of, asked, [STAFF, OTHER_STAFF]);
+        await endOutside(of, [STAFF, OTHER_STAFF]);
       });
 
       test('who confirmed at the provider that the charge was made', async () => {
@@ -3662,7 +3662,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         await chargeReported(of);
         await app.providerCalls.advance(charge);
         await byTwo(of, of.job.price);
-        await endOutside(of, charge, [STAFF, OTHER_STAFF]);
+        await endOutside(of, [STAFF, OTHER_STAFF]);
       });
     });
 
