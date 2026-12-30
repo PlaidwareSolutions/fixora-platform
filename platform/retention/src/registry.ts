@@ -1838,7 +1838,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'fulfillment-dispatch-attempt',
     'fulfillment.dispatch_attempts',
     'INTERNAL',
-    'Dispatch attempts of a request (append only).',
+    'Dispatch attempts of a request (append only). Each names who acted: staff, the matching program, or the customer who answered a question in the app.',
     FULFILLMENT_APPEND_ONLY_REASON,
   ),
   fulfillmentRecord(

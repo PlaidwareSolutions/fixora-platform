@@ -222,8 +222,13 @@ export function DispatchWorkbenchBody({
             )}
           </section>
           {/* the tries stay readable after the close; a request that never waited has none to show */}
-          {offers.includes('record_contact') || (request.homeowner_contacts ?? []).length > 0 ? (
-            <CustomerTries contacts={request.homeowner_contacts} />
+          {offers.includes('record_contact') ||
+          (request.homeowner_contacts ?? []).length > 0 ||
+          request.homeowner_question !== undefined ? (
+            <CustomerTries
+              contacts={request.homeowner_contacts}
+              question={request.homeowner_question}
+            />
           ) : null}
           <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
             <h2 id="actions-title">Actions</h2>
@@ -249,7 +254,8 @@ export function DispatchWorkbenchBody({
                 action={action}
                 version={request.version}
                 candidates={candidates}
-                contacts={request.homeowner_contacts}
+                wish={request.homeowner_wish}
+                question={request.homeowner_question}
                 workOrdersHidden={workOrders === 'not_permitted'}
               />
             ))}

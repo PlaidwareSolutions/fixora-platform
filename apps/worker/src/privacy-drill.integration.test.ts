@@ -827,7 +827,6 @@ describe('FIX-PROD-005: the privacy drill', () => {
     'service.work_orders': {
       set: { state: 'COMPLETED', state_changed_at: '2026-01-02T00:00:00Z' },
     },
-    'fulfillment.dispatch_attempts': { set: { mode: 'MANUAL' } },
     'fulfillment.request_availability_windows': {
       set: { starts_at: '2026-01-02T08:00:00Z', ends_at: '2026-01-02T12:00:00Z' },
     },

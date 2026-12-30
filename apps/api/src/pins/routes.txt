@@ -13,6 +13,7 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+answerHomeownerQuestion
 approveAiRollout
 approveFeatureFlagRollout
 approvePolicyVersion
@@ -20,6 +21,7 @@ approveRoleChange
 approveScopeChange
 approveTechnician
 archiveProperty
+askHomeowner
 assignOpsCase
 assignRole
 assignTechnician

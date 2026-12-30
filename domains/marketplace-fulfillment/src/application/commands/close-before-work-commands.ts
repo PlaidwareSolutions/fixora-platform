@@ -123,7 +123,7 @@ async function answer(
 }
 
 /** Refuses a person with a tie to the job, and one of whom that cannot be said. */
-async function requireIndependent(
+export async function requireIndependent(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   actor: UserActor,
@@ -297,9 +297,10 @@ export async function closeServiceRequestBeforeWork(
     // the table refuses every state but MANUAL_DISPATCH, before anything else is read
     const move = closeRequestBeforeWork(request);
     await requireIndependent(runtime, tx, actor, request);
-    const contacts = contactsOf(await runtime.attempts.listAttempts(tx, requestId));
-    const { askedToClose, unanswered } = contactStanding(contacts);
-    if (reasonCode === 'HOMEOWNER_ASKED' && !askedToClose) {
+    const { wish, unanswered } = contactStanding(
+      await runtime.attempts.listAttempts(tx, requestId),
+    );
+    if (reasonCode === 'HOMEOWNER_ASKED' && wish !== 'ASKED_TO_CLOSE') {
       throw precondition('HOMEOWNER_DID_NOT_ASK');
     }
     await requireNoWork(runtime, input.readWork);

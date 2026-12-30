@@ -66,6 +66,10 @@ interface Stub {
   requestState: string;
   /** The server says that Fixora closed the request. */
   closedByStaff?: { reason_code: string | null };
+  /** The id of the question staff asked, while it is open (G-ID-009-4). */
+  question?: string | undefined;
+  /** What the server does with an answer to it; without one it takes the answer. */
+  questionAnswer?: (route: Route) => Promise<void>;
   /** The reasons the server lists for cancelling the whole request (G-FUL-002-1 step 1b). */
   requestCancel: readonly string[];
   /** FIX-FUL-007 D-6: the appointment the request names as current (the card's only source). */
@@ -158,6 +162,23 @@ function apply(stub: Stub, path: string, key: string, body: Record<string, unkno
   );
 }
 
+/** The server takes the answer, or had it already: the request as it stands, whatever became of it. */
+async function acceptAnswer(stub: Stub, route: Route): Promise<void> {
+  stub.question = undefined;
+  await answer(route, 200, {
+    data: {
+      request: {
+        id: REQUEST,
+        state: stub.requestState,
+        state_changed_at: '2030-01-01T00:00:00.000Z',
+        trade_code: 'TEST_TRADE',
+        postal_code: '77406',
+        version: 2,
+      },
+    },
+  });
+}
+
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   const stub: Stub = {
     requestState: 'SCHEDULED',
@@ -185,11 +206,28 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         current_appointment_id: stub.current,
         allowed_actions: { cancel: { reason_codes: stub.requestCancel } },
         ...(stub.closedByStaff === undefined ? {} : { closed_by_staff: stub.closedByStaff }),
+        ...(stub.question === undefined
+          ? {}
+          : { question: { question_id: stub.question, asked_at: '2030-01-01T00:00:00.000Z' } }),
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',
       },
     });
   });
+  await page.route(
+    `${API_ORIGIN}/api/v1/service-requests/${REQUEST}/homeowner-question/answer`,
+    async (route) => {
+      const request = route.request();
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+      stub.posted.push({
+        path: 'answer-question',
+        key: request.headers()['idempotency-key'] ?? '',
+        body: request.postDataJSON() as Record<string, unknown>,
+      });
+      if (stub.questionAnswer !== undefined) return stub.questionAnswer(route);
+      return acceptAnswer(stub, route);
+    },
+  );
   await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/cancel`, async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
@@ -1727,4 +1765,141 @@ test('text at 200% on the smallest phone: the request page and both of its forms
   await page.getByTestId('reschedule-open').click();
   await expect(page.getByTestId('reschedule-form')).toBeVisible();
   expect.soft(await largeTextProblems(page), 'another time').toEqual([]);
+});
+
+const QUESTION = 'abababab-abab-4bab-8bab-abababababab';
+const WAITS: Partial<Stub> = {
+  requestState: 'MANUAL_DISPATCH',
+  current: null,
+  requestCancel: ['NO_LONGER_NEEDED', 'OTHER'],
+};
+const readAgain = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+test('G-ID-009-4: a question that arrives is read out and leaves the focus; a yes is thanked for', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, WAITS);
+  await open(page);
+  const question = page.getByTestId('keep-looking');
+  await page.getByTestId('cancel-request-open').focus();
+  await expect(page.getByTestId('keep-looking-status')).toHaveText('');
+  await expect(question).toHaveCount(0);
+  stub.question = QUESTION;
+  await readAgain(page);
+  await expect(question).toContainText('Do you still want us to keep looking?');
+  await expect(question).toContainText('Your request stays open. (Placeholder)');
+  await expect(page.getByTestId('keep-looking-status')).toContainText(
+    'A question about your request',
+  );
+  await expect(page.getByTestId('cancel-request-open')).toBeFocused();
+  expect(PRICE.test(await question.innerText())).toBe(false);
+  await checkAccessibility();
+  expect.soft(await largeTextProblems(page), 'the question').toEqual([]);
+
+  await page.getByTestId('keep-looking-yes').focus();
+  await page.keyboard.press('Enter');
+  await expect(question).toHaveAttribute('data-step', 'thanks');
+  await expect(question).toContainText(
+    'We keep your request open and go on looking. (Placeholder)',
+  );
+  await expect(page.locator('#keep-looking-heading')).toBeFocused();
+  await expect(page.getByTestId('keep-looking-status')).toContainText('Thank you');
+  await checkAccessibility();
+  expect(stub.posted.map((p) => [p.path, p.body])).toEqual([
+    ['answer-question', { question_id: QUESTION, answer: 'KEEP_LOOKING' }],
+  ]);
+});
+
+test('G-ID-009-4: a no opens the one form that cancels; keeping the request leaves the question', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { ...WAITS, question: QUESTION });
+  await open(page);
+  await page.getByTestId('keep-looking-no').click();
+  await expect(page.getByTestId('cancel-form')).toHaveCount(1);
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  await page.getByRole('button', { name: 'Keep the request' }).click();
+  await expect(page.getByTestId('cancel-form')).toHaveCount(0);
+  await expect(page.getByTestId('keep-looking')).toHaveAttribute('data-step', 'ask');
+  expect(stub.posted).toEqual([]);
+  await page.getByTestId('keep-looking-no').click();
+  await page.getByLabel('I no longer need this').check();
+  stub.question = undefined;
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  await expect(page.getByTestId('keep-looking')).toHaveCount(0);
+  expect(stub.posted.map((p) => p.path)).toEqual(['cancel-request']);
+});
+
+for (const [name, refused] of [
+  ['refused, because a technician was found', true],
+  ['accepted once more, after the request was cancelled', false],
+] as const) {
+  test(`G-ID-009-4: a late yes that is ${name}, is never told that the request stays open`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, { ...WAITS, question: QUESTION });
+    stub.questionAnswer = (route) => {
+      stub.question = undefined;
+      stub.requestCancel = [];
+      stub.requestState = refused ? 'ASSIGNED' : 'CANCELLED';
+      return refused
+        ? answer(route, 409, error('FULFILLMENT_PRECONDITION_NOT_MET'))
+        : acceptAnswer(stub, route);
+    };
+    await open(page);
+    await page.getByTestId('keep-looking-yes').click();
+    const question = page.getByTestId('keep-looking');
+    await expect(question).toHaveAttribute('data-step', 'over');
+    await expect(question).toContainText('You do not need to answer any more');
+    await expect(page.getByTestId('request-title')).toHaveText(
+      refused ? 'A technician is assigned' : 'This request was cancelled',
+    );
+    await expect(page.getByTestId('keep-looking-yes')).toHaveCount(0);
+    expect(await text(page)).not.toContain('We keep your request open');
+  });
+}
+
+test('G-ID-009-4: an answer without a clear result keeps the question and its key; offline it is not kept for later', async ({
+  page,
+  context,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { ...WAITS, question: QUESTION });
+  stub.questionAnswer = (route) => answer(route, 503, error('DATABASE_UNAVAILABLE'));
+  await open(page);
+  const question = page.getByTestId('keep-looking');
+  await page.getByTestId('keep-looking-yes').click();
+  await expect(question).toHaveAttribute('data-step', 'ask_unclear');
+  await expect(page.locator('#keep-looking-heading')).toBeFocused();
+  await checkAccessibility();
+  delete stub.questionAnswer;
+  await page.getByTestId('keep-looking-yes').click();
+  await expect(question).toHaveAttribute('data-step', 'thanks');
+  expect(stub.posted.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(stub.posted.map((p) => p.key)).size).toBe(1);
+
+  // a second question, answered without a connection
+  stub.posted.length = 0;
+  stub.question = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+  await readAgain(page);
+  await expect(question).toHaveAttribute('data-step', 'ask');
+  await context.setOffline(true);
+  await page.getByTestId('keep-looking-yes').click();
+  await expect(question).toHaveAttribute('data-step', 'ask_not_sent');
+  await expect(question).toContainText('Your answer was not sent');
+  await context.setOffline(false);
+  await readAgain(page);
+  await expect(page.getByTestId('request-title')).toBeVisible();
+  expect(stub.posted).toEqual([]);
 });

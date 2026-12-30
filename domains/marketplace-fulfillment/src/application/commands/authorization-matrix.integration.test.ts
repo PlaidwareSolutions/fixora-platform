@@ -421,6 +421,56 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       otherwise: 'TypeError',
     },
     {
+      // G-ID-009-4: the question follows the rule of a recorded try
+      command: 'askHomeowner',
+      make: manual,
+      run: (ctx, actor) =>
+        inTx((tx) =>
+          app.commands.askHomeowner(tx, { actor, operationId: op(), requestId: ctx.requestId }),
+        ),
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
+      // G-ID-009-4: the answer is the requester's own and nobody else's
+      command: 'answerHomeownerQuestion',
+      make: async () => {
+        const ctx = await manual();
+        await inTx((tx) =>
+          app.commands.askHomeowner(tx, {
+            actor: user(randomUUID()),
+            operationId: op(),
+            requestId: ctx.requestId,
+          }),
+        );
+        return ctx;
+      },
+      run: async (ctx, actor) => {
+        const { question } = await app.queries.getServiceRequest(ctx.requestId, {
+          userId: ctx.requester,
+          mayCancel: true,
+        });
+        return inTx((tx) =>
+          app.commands.answerHomeownerQuestion(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            questionId: question?.question_id ?? '',
+            answer: 'KEEP_LOOKING',
+          }),
+        );
+      },
+      expect: {
+        requester: 'ok',
+        otherHomeowner: NOT_PERMITTED,
+        offeredTech: NOT_PERMITTED,
+        otherTech: NOT_PERMITTED,
+        noRowUser: NOT_PERMITTED,
+        staff: NOT_PERMITTED,
+      },
+      otherwise: 'TypeError',
+    },
+    {
       // G-FUL-002-1 step 1: the command itself refuses a person with a tie to the job
       command: 'endVisitUnderWay',
       make: async () => {

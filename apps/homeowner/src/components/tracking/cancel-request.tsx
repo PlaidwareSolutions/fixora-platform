@@ -177,6 +177,7 @@ export function CancelRequest({
   underWay,
   reads,
   yields,
+  asked = 0,
   onForm,
   onSent,
   onLeft,
@@ -189,6 +190,8 @@ export function CancelRequest({
   readonly reads: { readonly failed: boolean; readonly running: boolean };
   /** A form of the visit was opened: this one closes. */
   readonly yields: boolean;
+  /** Counts the times the person asked for this form elsewhere on the page: each opens it. */
+  readonly asked?: number;
   /** Whether this form is open: if the request ends meanwhile, the page takes the focus. */
   readonly onForm: (open: boolean) => void;
   /** The send is over, whatever came of it: the request, read again, says what holds now. */
@@ -207,6 +210,12 @@ export function CancelRequest({
     onForm(next);
   };
   if (yields && open && state.phase === 'idle') setOpenHere(false);
+  const [askedSeen, setAskedSeen] = useState(asked);
+  if (asked !== askedSeen) {
+    setAskedSeen(asked);
+    setOpenHere(true);
+    setBack(false);
+  }
   const failed = state.phase === 'failed' ? state.outcome : undefined;
   const failure = failed?.failure;
   // the choice went away while the person was making it: said, not taken from under them

@@ -34,6 +34,7 @@ import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
 import { CancelRequest } from './cancel-request';
+import { KeepLooking } from './keep-looking';
 import { ReportedProblem } from './reported-problem';
 import { RequestSteps } from './request-steps';
 import {
@@ -334,12 +335,15 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         noAppointment: false,
         cancelReasons: [],
         closedByFixora: undefined,
+        questionId: undefined,
       },
     } as const;
   }, `request:${requestId}`);
   const [tick, setTick] = useState(0);
   const [cancelSent, setCancelSent] = useState(false);
   const [left, setLeft] = useState(0);
+  /** "No, cancel my request" to the question from Fixora opens the one form that cancels. */
+  const [cancelAsked, setCancelAsked] = useState(0);
   // one form at a time: the visit's own, or the one for the whole request
   const [form, setForm] = useState<'visit' | 'request' | undefined>(undefined);
   /** A form says that it closed: only its own turn ends, never that of the other one. */
@@ -453,6 +457,18 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
             : `read:${String(left)}`
         }
       />
+      <KeepLooking
+        requestId={requestId}
+        questionId={state.data.questionId}
+        waits={state.data.outcome === 'manual'}
+        mayCancel={state.data.cancelReasons.length > 0}
+        reads={{ failed: state.stale, running: reading }}
+        onNo={() => {
+          setCancelAsked((n) => n + 1);
+          onForm('request', true);
+        }}
+        onReadAgain={retry}
+      />
       {isActive(state.data.outcome) ? (
         <ServiceWork requestId={requestId} tick={tick} onWork={setWork}>
           {(workStarted) => (
@@ -496,6 +512,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           underWay={underWay}
           reads={{ failed: state.stale, running: reading }}
           yields={form === 'visit'}
+          asked={cancelAsked}
           onForm={(open) => {
             onForm('request', open);
           }}

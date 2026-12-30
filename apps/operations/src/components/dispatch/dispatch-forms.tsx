@@ -12,7 +12,7 @@ import {
   CONTACT_CHANNELS,
   CONTACT_OUTCOMES,
   type ContactOutcome,
-  type CustomerContact,
+  type CustomerQuestion,
   type CustomerWish,
   contactLabel,
   customerWish,
@@ -34,6 +34,7 @@ import {
   escalate,
   generateCandidates,
   offerJob,
+  askCustomer,
   recordContact,
   startMatching,
   takeOver,
@@ -401,6 +402,53 @@ function CodeSelect({
   );
 }
 
+export const ASK_CUSTOMER_TITLE = 'Ask the customer in the app';
+
+/** One question to the customer, on their own page of the request (G-ID-009-4). */
+function AskCustomerDecision({
+  context,
+  question,
+  wish,
+}: {
+  readonly context: DispatchContext;
+  readonly question: CustomerQuestion | undefined;
+  readonly wish: CustomerWish;
+}) {
+  const { deps, scope, requestId } = context;
+  const open = question?.open === true;
+  return (
+    <Decision
+      context={context}
+      id="ask-customer"
+      readBack
+      reportAs="ask_customer"
+      title={ASK_CUSTOMER_TITLE}
+      statement="This shows one question on the customer’s page of this request: do they still want us to keep looking? They can answer “yes”, or cancel the request. It is kept with your account and the time now, and cannot be taken back. No email or text message is sent, so they see it when they open the app. The request stays open, also when they do not answer."
+      valid={!open && wish !== 'unread'}
+      send={() => askCustomer(deps, scope, requestId)}
+      done={() =>
+        'The customer was asked in the app. Choose Refresh later to see if they answered.'
+      }
+    >
+      {open ? (
+        <p data-testid="question-waits">
+          A question is waiting for their answer, so you cannot ask again now. You can still try to
+          reach them another way.
+        </p>
+      ) : wish === 'unread' ? (
+        <p data-testid="question-unread">
+          This screen cannot read what the customer last said, so they cannot be asked here. Choose
+          Refresh to read it again.
+        </p>
+      ) : (
+        <p className="help">
+          This is not a try to reach them. If they do not answer, nothing happens by itself.
+        </p>
+      )}
+    </Decision>
+  );
+}
+
 export const RECORD_CONTACT_TITLE = 'Record a try to reach the customer';
 export const CLOSE_ASKED_TITLE = 'Close the request because the customer asked';
 
@@ -470,11 +518,11 @@ function RecordContactDecision({ context }: { readonly context: DispatchContext 
 /** Whether the request can be closed because the customer asked, and if not, what to do first. */
 const WISH: Readonly<Record<CustomerWish, string>> = Object.freeze({
   asked_to_close:
-    'The last time the customer was reached, they asked Fixora to close the request. That is the reason that is recorded.',
+    'The last thing the customer said was that Fixora should close the request. That is the reason that is recorded.',
   wants_to_go_on:
-    'The last time the customer was reached, they still wanted the work, so the request cannot be closed. If they ask you to close it now, record that first.',
-  not_reached_yet:
-    'No talk with the customer is recorded yet, so the request cannot be closed. When they ask you to close it, record that first.',
+    'The last thing the customer said was that they still want the work, so the request cannot be closed. If they ask you to close it now, record that first.',
+  not_said:
+    'It is not recorded yet what the customer wants, so the request cannot be closed. When they ask you to close it, record that first.',
   unread:
     'This screen cannot read what the customer last said, so the request cannot be closed here. Choose Refresh to read it again.',
 });
@@ -487,14 +535,13 @@ const WISH: Readonly<Record<CustomerWish, string>> = Object.freeze({
 function CloseAskedDecision({
   context,
   version,
-  contacts,
+  wish,
 }: {
   readonly context: DispatchContext;
   readonly version: number;
-  readonly contacts: readonly CustomerContact[] | undefined;
+  readonly wish: CustomerWish;
 }) {
   const { deps, scope, requestId } = context;
-  const wish = customerWish(contacts);
   return (
     <Decision
       context={context}
@@ -531,7 +578,8 @@ export function DispatchDecision({
   action,
   version,
   candidates,
-  contacts,
+  wish: wishSent,
+  question,
   workOrdersHidden = false,
 }: {
   readonly context: DispatchContext;
@@ -539,8 +587,9 @@ export function DispatchDecision({
   /** The version the server read for the request (the takeover sends it). */
   readonly version: number;
   readonly candidates: readonly MatchCandidate[];
-  /** The tries to reach the customer, as the server read them; `undefined` when it sent none. */
-  readonly contacts?: readonly CustomerContact[] | undefined;
+  /** What the customer said last, in the server's word; `undefined` when it sent none. */
+  readonly wish?: string | undefined;
+  readonly question?: CustomerQuestion | undefined;
   readonly workOrdersHidden?: boolean;
 }) {
   const { deps, scope, requestId } = context;
@@ -610,10 +659,16 @@ export function DispatchDecision({
       );
     case 'assign':
       return <AssignDecision context={context} candidates={candidates} />;
+    case 'ask_customer':
+      return (
+        <AskCustomerDecision context={context} question={question} wish={customerWish(wishSent)} />
+      );
     case 'record_contact':
       return <RecordContactDecision context={context} />;
     case 'close_asked':
-      return <CloseAskedDecision context={context} version={version} contacts={contacts} />;
+      return (
+        <CloseAskedDecision context={context} version={version} wish={customerWish(wishSent)} />
+      );
     case 'take_over':
       return (
         <Decision
