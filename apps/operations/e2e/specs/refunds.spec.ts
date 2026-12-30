@@ -3,6 +3,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import {
+  ME_ID,
   OTHER_STAFF_ID,
   PAYMENTS_ME,
   PaymentStub,
@@ -325,6 +326,35 @@ test('a refund that Fixora never asked for: found by a look at the list, refused
     'RECORD_FOUND_REFUND',
   ]);
   expect(bodies.map((b) => b.provider_read_id)).toEqual([undefined, named, named]);
+
+  // it fails at the provider afterwards, and the newest look shows that
+  const look = {
+    id: operationId(77),
+    operation_id: operationId(1),
+    refund_id: ps.payment(1).refunds[0]?.id ?? '',
+    read_at: '2026-12-21T10:00:00.000Z',
+    read_by_user_id: OTHER_STAFF_ID,
+    recorded_by_user_id: ME_ID,
+  };
+  ps.payment(1).failed_found_refunds = [look];
+  await page.reload();
+  const failed = page.locator('[data-action^="failed-found-refund-"]');
+  await expect(failed).toContainText('Take back the record of a refund that failed: $50.00');
+  await failed.getByLabel('Reason (required)').fill(REASON);
+  await failed.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(failed).toContainText('the one who recorded the refund must confirm it');
+  await axe(page);
+  await failed.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
+    'you recorded the refund that failed since',
+  );
+  ps.payment(1).failed_found_refunds = [{ ...look, recorded_by_user_id: OTHER_STAFF_ID }];
+  await failed.getByRole('button', { name: 'Review and confirm' }).click();
+  await failed.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(page.getByText('The record of $50.00 is taken back.')).toBeVisible();
+  await expect(page.getByText('its record was taken back').first()).toBeVisible();
+  expect(ps.payment(1).refunds.map((r) => r.taken_back)).toEqual([true]);
   expect(ps.violations).toEqual([]);
 });
 

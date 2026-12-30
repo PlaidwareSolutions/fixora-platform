@@ -75,6 +75,36 @@ describe('a refund that Fixora never asked for', () => {
     }
   });
 
+  it('G-COM-005-42: one that failed after it was recorded can be taken back, in every state', () => {
+    const recorded = refund({
+      status: 'COMPLETED',
+      completed_at: '2026-12-21T09:00:00.000Z',
+      in_question: true,
+    });
+    const failed = (more: Partial<StaffPaymentResponse> = {}) =>
+      payment({
+        state: 'REFUNDED',
+        refunds: [recorded],
+        failed_found_refunds: [
+          {
+            id: READ_ID,
+            operation_id: OPERATION_ID,
+            refund_id: REFUND_ID,
+            read_at: '2026-12-21T10:00:00.000Z',
+            read_by_user_id: PERSON_ID,
+            recorded_by_user_id: PERSON_ID,
+          },
+        ],
+        ...more,
+      });
+    const html = page(failed());
+    expect(html).toContain(`data-action="failed-found-refund-${READ_ID}"`);
+    expect(html).toContain('Take back the record of a refund that failed: $50.00');
+    expect(page(failed(), [])).not.toContain('failed-found-refund-');
+    // nothing is said without the refund itself
+    expect(page(failed({ refunds: [] }))).not.toContain('failed-found-refund-');
+  });
+
   it('offers the look at the list from the charge only when no refund on the page offers it', () => {
     const charge = intent({ command: 'CapturePayment' });
     const asked = { refund_list_operation_id: OPERATION_ID };

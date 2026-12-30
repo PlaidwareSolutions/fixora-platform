@@ -454,6 +454,22 @@ async function tellOfChargedHold(
   );
 }
 
+/** A report that a refund failed whose record was taken back for exactly that (G-COM-005-42): nothing is left to do. */
+export async function isSaidOfTakenOut(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  {
+    subject,
+    outcome,
+    providerReference,
+  }: Pick<PaymentProviderFact, 'subject' | 'outcome' | 'providerReference'>,
+  { provider }: { readonly provider: string },
+): Promise<boolean> {
+  if (subject !== 'REFUND' || outcome !== 'DECLINED' || providerReference === null) return false;
+  const named = { provider, providerReference };
+  return (await runtime.providerEvents.findFoundRefundOfReference(tx, named))?.isTakenOut === true;
+}
+
 /**
  * A refund that two people recorded without a request of Fixora, and that the provider reports as failed: the
  * payment is known, so it gets an item at once, under the request that was asked about when the refund was found.
@@ -476,6 +492,10 @@ async function tellOfFoundRefund(
   const intent = await runtime.intents.lockIntent(tx, recorded.operationId);
   if (intent === undefined) return undefined;
   await runtime.payments.lockPayment(tx, intent.paymentId);
+  // asked under the locks: its record may just have been taken back
+  if (await isSaidOfTakenOut(runtime, tx, { subject, outcome, providerReference }, event)) {
+    return undefined;
+  }
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   return (
     (await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind)) ??

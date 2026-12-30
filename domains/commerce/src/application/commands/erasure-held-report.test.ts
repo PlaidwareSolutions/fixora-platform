@@ -84,6 +84,7 @@ const COMMERCE_TABLES = [
   ['commerce.found_refunds', 'commerce-found-refund'],
   ['commerce.found_refund_records', 'commerce-found-refund-record'],
   ['commerce.found_refund_looks', 'commerce-found-refund-look'],
+  ['commerce.found_refund_take_backs', 'commerce-found-refund-take-back'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

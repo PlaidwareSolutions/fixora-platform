@@ -293,6 +293,7 @@ export async function readStaffPaymentFacts(
     ...facts,
     refundListToAsk,
     foundRefunds: await runtime.providerEvents.listFoundRefunds(tx, facts.payment.id),
+    failedFoundRefunds: await runtime.providerEvents.listFailedFoundLooks(tx, facts.payment.id),
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,

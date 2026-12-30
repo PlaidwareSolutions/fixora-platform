@@ -563,7 +563,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid, or about all refunds of this payment, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid, or about all refunds of this payment, or you recorded the refund that failed since, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',

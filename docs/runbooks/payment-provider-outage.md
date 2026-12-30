@@ -126,9 +126,13 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      confirmation to a colleague. Afterwards check the list again before a further refund. If the server refuses it
      because it is more than was charged, or the whole charge at once, leave the item open and tell the commerce
      lead. If the provider reports later that such a refund failed, the payment gets an item again and no further
-     refund goes out. Look at the refund at the provider. When it is paid there after all, check the list again; if it
-     really failed, tell the commerce lead: nothing in the app takes the record back yet. Do not pay it again by hand:
-     the failed one goes on counting, so the payment stays held all the same.
+     refund goes out. Check the list again. When it shows the refund as paid, close the item. When it shows it as
+     failed, the page offers "Take back the record of a refund that failed": **another** person than the one who
+     checked and the one who recorded it confirms that. No money moves. What the refund stood in for is owed again and
+     has an item. Close the alert, check the list once more, and then refund the money in the app. Until the record is
+     taken back, do not pay it again by hand: the failed one goes on counting, and the payment stays held all the
+     same. If the refund is only missing from the list, that proves nothing: tell the commerce lead. The same if the
+     provider shows it as paid once more after its record was taken back: nothing in the app ends that.
      Do not make refunds by hand at the provider: they skip the checks of Fixora.
    - **"Was asked for again: see the newer refund"**: the newer one is on its way, or owed itself. If somebody
      closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only

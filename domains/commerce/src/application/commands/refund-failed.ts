@@ -21,7 +21,8 @@ import type { CommerceRuntime } from './runtime.js';
  *   the same checks as any other, and a report that it was paid after all reaches a person.
  *
  * One that Fixora never asked for (`recordFoundRefund`) has no request, so the provider's whole list of refunds
- * answers for it (`foundRefundsSaidFailed`), and nothing takes the record back.
+ * answers for it (`foundRefundsSaidFailed`). When that shows it as failed, somebody else than whoever looked and whoever
+ * recorded it takes the record back (G-COM-005-42). It then has failed for good, and none of these rules is about it.
  */
 type Records = Pick<CommerceRuntime, 'providerEvents'>;
 type OfPayment = Pick<Payment, 'provider'>;

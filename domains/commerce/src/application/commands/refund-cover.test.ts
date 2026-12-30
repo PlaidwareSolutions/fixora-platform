@@ -77,6 +77,24 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
     expect(owed([older, { ...A, ...failed(3) }, again], { z: 'OWED' })).toEqual({ z: 0 });
   });
 
+  test('G-COM-005-42: one that was taken out gives exactly what it covered back', () => {
+    const out = (minor: number, until: number) =>
+      refund('h', 3, minor, { ...failed(until), isTakenOut: true });
+    // while it counted
+    const counted = refund('h', 3, 6_000, { paid: 3 });
+    expect(owed([A, B, counted], both)).toEqual({ a: 0, b: 1_000 });
+    expect(owed([A, B, out(6_000, 5)], both)).toEqual({ a: 4_500, b: 2_500 });
+    expect(owed([A, B, out(6_000, 5)], both, { paidOnly: true })).toEqual({ a: 4_500, b: 2_500 });
+    // one asked for in between took only what was left then, and one asked for since takes what is owed now
+    const between = refund('c', 4, 1_000, { paid: 4 });
+    expect(owed([A, B, out(6_000, 5), between], both)).toEqual({ a: 4_500, b: 1_500 });
+    const since = refund('d', 6, 5_000, { paid: 7 });
+    expect(owed([A, B, out(6_000, 5), between, since], both)).toEqual({ a: 0, b: 1_000 });
+    expect(owed([A, out(6_000, 5)], { a: 'OWED' }, { asking: 4_500n })).toEqual({ a: 0 });
+    // it is never owed itself, and nobody asks for another one in its place
+    expect(owed([out(6_000, 5), refund('e', 4, 1_000)], { e: 'OWED' })).toEqual({ e: 1_000 });
+  });
+
   test('the record is taken back, and it is sent again and declined: one that was paid beside it before is not for it', () => {
     const beside = refund('b', 3, 2_500, { paid: 4 });
     const old = { ...A, ...failed(6), takenBackAt: at(5) };

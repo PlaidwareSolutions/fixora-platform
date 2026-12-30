@@ -5,7 +5,11 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
-import { foundRefundsOf, listRequestApart } from '../../lib/payments/found-refund';
+import {
+  failedFoundRefundsOf,
+  foundRefundsOf,
+  listRequestApart,
+} from '../../lib/payments/found-refund';
 import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
 import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
@@ -62,7 +66,7 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
-import { FoundRefundActions } from './found-refunds';
+import { FoundRefundActions, TakeBackFoundRefundForm } from './found-refunds';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
 import type { PaymentContext } from './payment-forms';
@@ -328,6 +332,7 @@ export function PaymentBody({
     return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
   });
   const found = foundRefundsOf(payment);
+  const failedFound = failedFoundRefundsOf(payment);
   const listApart = listRequestApart(payment);
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
@@ -342,6 +347,7 @@ export function PaymentBody({
   const reads =
     refundReads +
     found.length +
+    failedFound.length +
     count([toRead?.check === true, toRead?.confirm !== undefined, listApart !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const kept = isHoldKept(payment);
@@ -426,6 +432,16 @@ export function PaymentBody({
                 context={context}
                 payment={payment}
                 found={one}
+              />
+            ))
+          : null}
+        {holds('ask')
+          ? failedFound.map((failed) => (
+              <TakeBackFoundRefundForm
+                key={`failed-found:${failed.look.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                failed={failed}
               />
             ))
           : null}

@@ -774,7 +774,9 @@ const UNPLACED_REFUND_REPORT = `f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
 const FOUND_RECORDS = `SELECT r.refund_id, r.payment_id, r.provider_reference, c.operation_id, c.started_at,
     (SELECT max(k.created_at) FROM commerce.found_refund_looks l
        JOIN commerce.refund_checks k ON k.id = l.refund_check_id
-      WHERE l.refund_id = r.refund_id) AS not_shown_paid_at
+      WHERE l.refund_id = r.refund_id) AS not_shown_paid_at,
+    EXISTS (SELECT 1 FROM commerce.found_refund_take_backs t
+      WHERE t.refund_id = r.refund_id) AS is_taken_out
   FROM commerce.found_refund_records r
   JOIN commerce.found_refunds f ON f.id = r.found_refund_id
   JOIN commerce.refund_checks c ON c.id = f.refund_check_id`;
@@ -785,8 +787,11 @@ interface FoundRecordRow extends QueryRow {
   readonly operation_id: string;
   readonly started_at: Date;
   readonly not_shown_paid_at: Date | null;
+  readonly is_taken_out: boolean;
 }
-const toFoundRecord = (row: FoundRecordRow): RecordedFoundRefund =>
+const toFoundRecord = (
+  row: FoundRecordRow,
+): RecordedFoundRefund & { readonly isTakenOut: boolean } =>
   Object.freeze({
     refundId: row.refund_id,
     paymentId: row.payment_id,
@@ -794,6 +799,7 @@ const toFoundRecord = (row: FoundRecordRow): RecordedFoundRefund =>
     operationId: row.operation_id,
     startedAt: row.started_at,
     notShownPaidAt: row.not_shown_paid_at,
+    isTakenOut: row.is_taken_out,
   });
 
 /** The captures whose charge a dispute's webhook named, of the same provider. */
@@ -1637,6 +1643,51 @@ export function createProviderEventRepository(): ProviderEventRepository {
       );
     },
 
+    async listFailedFoundLooks(tx: Transaction, paymentId) {
+      const operation = 'listFailedFoundLooks';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      // any newer check counts, also one that proved nothing: whoever confirms has seen the last word
+      const { rows } = await tx.query<
+        {
+          readonly id: string;
+          readonly refund_id: string;
+          readonly operation_id: string;
+          readonly provider_reference: string;
+          readonly read_by_user_id: string;
+          readonly recorded_by_user_id: string;
+          readonly started_at: Date;
+        } & QueryRow
+      >(
+        `SELECT l.id, l.refund_id, c.operation_id, r.provider_reference, l.read_by_user_id,
+                r.confirmed_by_user_id AS recorded_by_user_id, c.started_at
+           FROM commerce.found_refund_looks l
+           JOIN commerce.refund_checks c ON c.id = l.refund_check_id
+           JOIN commerce.found_refund_records r ON r.refund_id = l.refund_id
+          WHERE l.shown = 'FAILED'
+            AND c.id = (
+              SELECT last.id FROM commerce.refund_checks last WHERE last.payment_id = $1
+               ORDER BY last.started_at DESC, last.id DESC LIMIT 1)
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.found_refund_take_backs t WHERE t.refund_id = l.refund_id)
+          ORDER BY r.recorded_at, l.refund_id`,
+        [paymentId],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            id: row.id,
+            refundId: row.refund_id,
+            operationId: row.operation_id,
+            providerReference: row.provider_reference,
+            readByUserId: row.read_by_user_id,
+            recordedByUserId: row.recorded_by_user_id,
+            startedAt: row.started_at,
+          }),
+        ),
+      );
+    },
+
     async listFoundRefundRecords(tx: Transaction, paymentId) {
       const operation = 'listFoundRefundRecords';
       assertTransaction(tx, operation);
@@ -1645,7 +1696,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `${FOUND_RECORDS} WHERE r.payment_id = $1 ORDER BY r.recorded_at, r.refund_id`,
         [paymentId],
       );
-      return Object.freeze(rows.map(toFoundRecord));
+      return Object.freeze(rows.map(toFoundRecord).filter((one) => !one.isTakenOut));
     },
 
     async findFoundRefundOfReference(tx: Transaction, input) {
@@ -1673,8 +1724,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows.length > 0;
     },
 
-    async isRefundReportedFailed(tx: Transaction, input) {
-      const operation = 'isRefundReportedFailed';
+    async isRefundReported(tx: Transaction, as, input) {
+      const operation = 'isRefundReported';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
@@ -1683,8 +1734,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `SELECT 1 FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
           WHERE e.provider = $1 AND e.provider_object_reference = $2 AND f.subject = 'REFUND'
-            AND f.outcome = 'DECLINED' AND f.created_at >= $3 LIMIT 1`,
-        [input.provider, input.providerReference, input.since],
+            AND (f.outcome = 'DECLINED') = $4 AND f.created_at >= $3 LIMIT 1`,
+        [input.provider, input.providerReference, input.since, as === 'FAILED'],
       );
       return rows.length > 0;
     },

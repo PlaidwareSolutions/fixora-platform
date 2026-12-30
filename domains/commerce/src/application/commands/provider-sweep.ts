@@ -41,6 +41,7 @@ import {
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
+  isSaidOfTakenOut,
   tellOfKnownPayment,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
@@ -487,6 +488,7 @@ async function decide(
       kept.fact.reconciliationItemId ??
       (await tellOfKnownPayment(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
+    if (await isSaidOfTakenOut(runtime, tx, fact, kept.event)) return write('ALREADY_APPLIED');
     return awaiting('STILL_HELD');
   }
   const intent = await runtime.intents.lockIntent(tx, ask.operationId);

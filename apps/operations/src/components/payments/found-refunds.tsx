@@ -2,7 +2,11 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { type FoundRefund, canRecordFound } from '../../lib/payments/found-refund';
+import {
+  type FailedFoundRefund,
+  type FoundRefund,
+  canRecordFound,
+} from '../../lib/payments/found-refund';
 import { amountText, readAmount } from '../../lib/payments/money';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
 import { when } from '../review/labels';
@@ -72,6 +76,57 @@ function RecordFoundRefundForm({ context, payment, found }: Props) {
       <p data-testid={`found-refund-shown-${found.id}`}>
         The provider showed a refund of {shown} that Fixora never asked for. It may have been made
         by hand at the provider. Compare it there before you confirm.
+      </p>
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+/**
+ * One that was recorded that way and that the newest look at the list shows as failed (G-COM-005-42). The button is
+ * shown to everybody: the server refuses whoever looked and whoever recorded it.
+ */
+export function TakeBackFoundRefundForm({
+  context,
+  payment,
+  failed: { look, amount },
+}: {
+  readonly context: PaymentContext;
+  readonly payment: StaffPaymentResponse;
+  readonly failed: FailedFoundRefund;
+}) {
+  const id = `failed-found-refund-${look.id}`;
+  const reason = useReason(`${paymentScope(payment.id)}:${id}`);
+  const recorded = amountText(amount);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="take_back_found_refund"
+      title={`Take back the record of a refund that failed: ${recorded}`}
+      statement={`Asked ${when(look.read_at)}, the provider showed the refund of ${recorded} as failed. Fixora never asked for it, but it is recorded as given back. This takes that record back under your name: ${recorded} counts as not refunded, and a refund that it stood in for is owed to the customer again. Another staff member than the one who asked the provider and the one who recorded the refund must confirm it. ${MOVES_NO_MONEY} It cannot be undone. ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      valid={reason.valid && readAmount(amount) !== undefined}
+      send={() =>
+        reconcilePayment(
+          context.deps,
+          payment.id,
+          payment.version,
+          look.operation_id,
+          'TAKE_BACK_FOUND_REFUND',
+          reason.toSend,
+          look.id,
+        )
+      }
+      onOk={(data) => {
+        reason.set('');
+        return data.result === 'APPLIED'
+          ? `The record of ${recorded} is taken back. Check all refunds of this payment with the provider again; then the item can be closed, and the money can be refunded.`
+          : confirmed(data.result);
+      }}
+    >
+      <p data-testid={`failed-found-refund-shown-${look.id}`}>
+        The provider shows the refund of {recorded} as failed, so the customer did not get that
+        money. Compare it there before you confirm.
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
