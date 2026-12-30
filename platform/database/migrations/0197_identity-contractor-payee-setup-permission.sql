@@ -1,4 +1,4 @@
--- NNNN_identity-contractor-payee-setup-permission.sql (FIX-CON-013 Part 2)
+-- 0197_identity-contractor-payee-setup-permission.sql (FIX-CON-013 Part 2)
 -- owner: customer-identity
 --
 -- The permission Commerce declares for a contractor company that starts its own setup at the payment provider, or
