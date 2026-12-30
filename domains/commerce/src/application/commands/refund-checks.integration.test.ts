@@ -39,6 +39,7 @@ import {
   STAFF,
   TEST_FEE_BPS,
   clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -980,6 +981,21 @@ describe('a second refund of a payment', () => {
       await expect(askRefund(paymentId, STAFF)).resolves.toBeDefined();
     });
 
+    test('G-COM-005-39: a look that the version before the counter makes during a deploy ends the one before it, and offers nothing itself', async () => {
+      const of = await plainNo('declined');
+      const one = byHand();
+      await check(of, 'declined', [one]);
+      expect(await foundOf(of.paymentId)).toHaveLength(1);
+      for (const now of [[one], []]) {
+        await check(of, 'declined', now);
+        await inTx((tx) => keptByOldVersion(tx, of));
+        expect(await foundOf(of.paymentId)).toEqual([]);
+      }
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toHaveProperty('precondition');
+      await check(of, 'declined', [one]);
+      await record(of.paymentId);
+    });
+
     test('the same for a report that it failed, before it is recorded: refused', async () => {
       const of = await plainNo('declined');
       const one = byHand();
@@ -1453,11 +1469,14 @@ describe('a second refund of a payment', () => {
         );
       });
 
-    test('a check whose start has no number does not count beside a numbered report, whatever its time', async () => {
+    test('a check whose start has no number does not count, whatever its time, beside a report or alone', async () => {
       const of = await plainNo('declined');
+      await check(of, 'declined');
+      await inTx((tx) => keptByOldVersion(tx, of));
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
       await reportUnconnected();
       await check(of, 'declined');
-      await withoutNumber('refund_checks', 'started_no');
+      await inTx((tx) => keptByOldVersion(tx, of));
       await setBack(of);
       expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
       await check(of, 'declined');
@@ -1470,12 +1489,30 @@ describe('a second refund of a payment', () => {
       await withoutNumber('provider_call_intents', 'asked_no');
       await check(of, 'declined');
       await withoutNumber('refund_checks', 'started_no');
+      await withoutNumber('refund_checks', 'kept_no');
       await reportUnconnected();
       await withoutNumber('provider_event_facts', 'stored_no');
       expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
       await check(of, 'declined');
       expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
       await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
+    });
+
+    test('every change of a request takes a new number, also when the statement names none', async () => {
+      const of = await askRefund(await captured());
+      const change = async () =>
+        (
+          await inTx((tx) =>
+            tx.query<{ asked: string; changed: string }>(
+              `UPDATE commerce.provider_call_intents SET updated_at = now() WHERE operation_id = $1
+                RETURNING asked_no::text AS asked, changed_no::text AS changed`,
+              [of.ask.operationId],
+            ),
+          )
+        ).rows[0];
+      const [first, second] = [await change(), await change()];
+      expect(Number(first?.changed)).toBeGreaterThan(Number(first?.asked));
+      expect(Number(second?.changed)).toBeGreaterThan(Number(first?.changed));
     });
 
     test('no session keeps numbers for itself: what one connection takes later is always the higher number', async () => {

@@ -344,6 +344,11 @@ export interface ClosedCallRead {
   /** What came first, whatever the clock says (G-COM-005-39): the order of a report or an answer compares with it. */
   readonly readOrder: EventOrder;
   /**
+   * The provider's object that this read showed as not done, while nobody knows when the read began
+   * (`isStartUnknownSql`): then it establishes nothing, but nobody may count on that object either.
+   */
+  readonly maybeFailed: string | null;
+  /**
    * What it established, for a person to confirm (PC-5a option B: a read is never applied without
    * one); `null` when it established nothing, and when it shows that a hold is gone which was asked for or was
    * to be freed: that is no fact about what was asked, so the owning domain goes by `finding`.
@@ -369,6 +374,7 @@ interface ReadRow {
   readonly provider_occurred_at: Date | null;
   readonly started_at: Date;
   readonly started_order: number;
+  readonly maybe_failed: string | null;
   readonly showed: string | null;
   readonly charge_reference: string | null;
   readonly charge_currency: string | null;
@@ -417,6 +423,7 @@ export async function latestClosedCallRead(
     finding: read.finding,
     readAt: read.started_at,
     readOrder: read.started_order,
+    maybeFailed: read.maybe_failed,
     fact:
       read.finding === 'NOTHING' ||
       isReadForGone(call.operation) ||

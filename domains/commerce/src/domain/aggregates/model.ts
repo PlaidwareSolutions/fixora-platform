@@ -420,8 +420,11 @@ export interface RefundCheck {
   readonly refundsShown: RefundsShown;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
-  /** What came first, whatever the clock says (G-COM-005-39). */
-  readonly startedOrder: EventOrder;
+  /**
+   * What came first, whatever the clock says (G-COM-005-39). `null`: the version before the counter kept it during a
+   * deploy, so nobody knows. Then it proves nothing, and what it shows against the records still counts.
+   */
+  readonly startedOrder: EventOrder | null;
   /** Fixora's time (database clock) when the answer was kept. */
   readonly keptAt: Date;
   readonly keptOrder: EventOrder;
@@ -436,7 +439,8 @@ export interface RefundCheck {
  */
 export type RefundsShown = 'AS_RECORDED' | 'DIFFERENT' | 'NOT_WHOLE';
 
-export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt' | 'keptOrder'> {
+export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt' | 'keptOrder' | 'startedOrder'> {
+  readonly startedOrder: EventOrder;
   /** `null`: only the list was read, for a refund that is recorded as paid. */
   readonly providerReadId: string | null;
   readonly paymentId: string;
@@ -1107,6 +1111,11 @@ export interface ProviderEventFact {
   readonly recordedAt: Date;
 }
 
+/** A report as it was kept, with its order (G-COM-005-39). */
+export interface StoredEventFact extends ProviderEventFact {
+  readonly storedOrder: EventOrder;
+}
+
 /**
  * FIX-COM-004 Part 3 (plan P3-D4, P3-D5, P3-D8; migration 0113): what the provider sweep concluded
  * about one kept fact, written once. `restored` is `null` when nothing could be rebuilt (no receipt,
@@ -1176,7 +1185,7 @@ export interface UnplacedPayoutReport {
 /** A kept fact with its event, for the provider sweep. */
 export interface SweepFact {
   readonly event: ProviderEvent;
-  readonly fact: ProviderEventFact;
+  readonly fact: StoredEventFact;
   /** True once the sweep wrote its record of this fact. */
   readonly swept: boolean;
 }
@@ -1200,7 +1209,7 @@ export interface ProviderEventRepository {
     providerEventId: string,
   ): Promise<ProviderEvent | undefined>;
   /** FIX-COM-004 Part 2: written once per event, never changed (`COMMERCE_WRITE_CONFLICT` twice). */
-  recordProviderEventFact(tx: Transaction, input: ProviderEventFact): Promise<ProviderEventFact>;
+  recordProviderEventFact(tx: Transaction, input: ProviderEventFact): Promise<StoredEventFact>;
   /**
    * FIX-COM-004 Part 2 re-review MINOR-2: whether a confirmed webhook fact was applied to the step
    * Fixora asked under this operation id, when it was received or later by the provider sweep.
@@ -1294,7 +1303,7 @@ export interface ProviderEventRepository {
   loadProviderEventFact(
     tx: Transaction,
     providerEventId: string,
-  ): Promise<ProviderEventFact | undefined>;
+  ): Promise<StoredEventFact | undefined>;
   /**
    * FIX-COM-004 Part 3 (P3-D4): the kept facts the provider sweep has not concluded, `HELD` ones at
    * once and the others once recorded before `recordedBefore`, by the provider's `occurred_at` then
@@ -1342,7 +1351,7 @@ export interface ProviderEventRepository {
       readonly operationId: string;
       readonly providerReference: string;
     },
-  ): Promise<readonly ProviderEventFact[]>;
+  ): Promise<readonly StoredEventFact[]>;
   /**
    * G-COM-005-9: every provider report about the payout, with the request it is about, in the order
    * the provider says they happened, then in the order they were received. A report that names none of
@@ -1840,6 +1849,8 @@ export interface ProviderCallIntent {
   readonly updatedAt: Date;
   /** The order in which it was asked for (G-COM-005-39). */
   readonly askedOrder: EventOrder;
+  /** The order of `updatedAt`. */
+  readonly changedOrder: EventOrder;
 }
 
 export interface NewProviderCallIntent {

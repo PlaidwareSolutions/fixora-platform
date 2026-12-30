@@ -56,6 +56,36 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/payout-evaluation.ts',
 ]);
 
+/** Time windows, and the comparisons that docs/implementation/FIX-COM-005-plan.md lists under G-COM-005-39. */
+const TIMES_THAT_STAY: readonly string[] = [
+  'application/commands/earlier-requests.ts: item.updatedAt < call.answerPossibleUntil',
+  'application/commands/earlier-requests.ts: item.updatedAt > request.updatedAt',
+  'application/commands/every-hold.ts: item.updatedAt.getTime() >= lastAt',
+  'application/commands/not-taken.ts: read.startedAt > call.answerPossibleUntil',
+  'application/commands/not-taken.ts: read.startedAt >= until',
+  'application/commands/payout-commands.ts: request.updatedAt >= answer.savedAt',
+  'application/commands/provider-sweep.ts: kept.fact.recordedAt.getTime() >= decision.now.getTime(',
+  'application/commands/refund-checks.ts: c.startedAt > call.answerPossibleUntil',
+  'application/commands/refund-checks.ts: r.updatedAt < startedAt',
+  'application/commands/refund-checks.ts: refund.updatedAt < startedAt',
+  'application/commands/refund-news.ts: settledAt >= own.createdAt',
+  'application/commands/saved-answers.ts: answer.savedAt.getTime() < SAVED_ANSWERS_SETTINGS.givingUpMs',
+  'domain/state-machines/dispute-result.ts: report.receivedAt.getTime() < startedAt.getTime(',
+  'infrastructure/repositories/intent-repository.ts: i.resolved_at < $2',
+  'infrastructure/repositories/intent-repository.ts: i.resolved_at >= $1',
+  'infrastructure/repositories/intent-repository.ts: max(t.confirmed_at',
+  'infrastructure/repositories/kept-hold-repository.ts: max(r.confirmed_at',
+  'infrastructure/repositories/operation-repository.ts: recorded_at <= $1',
+  'infrastructure/repositories/operation-repository.ts: recorded_at <= $1',
+  'infrastructure/repositories/payout-release-repository.ts: i.detected_at >= r.resolved_at',
+  'infrastructure/repositories/payout-release-repository.ts: r.resolved_at < $1',
+  'infrastructure/repositories/records-repositories.ts: f.recorded_at < $1',
+  'infrastructure/repositories/records-repositories.ts: f.recorded_at < $1',
+  'infrastructure/repositories/records-repositories.ts: f.recorded_at <= i.detected_at',
+  'infrastructure/repositories/records-repositories.ts: held.requested_at <= i.resolved_at',
+  'infrastructure/repositories/records-repositories.ts: max(item.updated_at',
+];
+
 /** The index ranges inside the parentheses of every `.transaction(` call. */
 function transactionRanges(text: string): [number, number][] {
   const ranges: [number, number][] = [];
@@ -258,6 +288,38 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(recorder.text).not.toMatch(
       /approvedScopeOf|runtime\.(approvedScope|parties|memberships|policy)/,
     );
+  });
+});
+
+describe('G-COM-005-39: what came first is counted, and not read from a clock', () => {
+  const TIME =
+    '(?:created|updated|started|stored|closed|read|saved|confirmed|recorded|received|kept|notTaken|settled|detected|resolved)(?:At|_at)';
+  const COMPARED = new RegExp(
+    `[\\w.]*\\b${TIME}(?:\\.getTime\\(\\))?\\s*[<>]=?\\s*[\\w.$(]+|[\\w.]+(?:\\(\\))?\\s*[<>]=?\\s*[\\w.]*\\b${TIME}\\b|max\\([\\w.]*\\b${TIME}`,
+    'g',
+  );
+  const comparedIn = (text: string) => [...text.matchAll(COMPARED)].map(([found]) => found);
+  const base = fileURLToPath(new URL('../../', import.meta.url));
+  const found = readdirSync(base, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.ts') && !/\.(test|test-support)\.ts$/.test(name))
+    .flatMap((name) =>
+      comparedIn(stripComments(readFileSync(`${base}${name}`, 'utf8'))).map(
+        (one) => `${name}: ${one}`,
+      ),
+    )
+    .sort();
+
+  test('the probe is real: a report beside a read is found, in code and in SQL', () => {
+    expect(comparedIn('return read.readAt > receivedAt;')).toHaveLength(1);
+    expect(comparedIn('reported !== null && reported > read.startedAt')).toHaveLength(1);
+    expect(comparedIn('AND f.created_at >= $3')).toHaveLength(1);
+    expect(comparedIn('SELECT max(k.created_at) FROM')).toHaveLength(1);
+    expect(comparedIn('report.storedOrder >= read.readOrder')).toEqual([]);
+  });
+
+  test('no new comparison of these times: which of two things came first is asked of their orders', () => {
+    // each of these asks how long ago something was, or is named in the plan as one that stays a time
+    expect(found).toEqual(TIMES_THAT_STAY);
   });
 });
 

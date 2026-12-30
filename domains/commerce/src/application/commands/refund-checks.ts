@@ -171,7 +171,8 @@ const lastKept = (checks: readonly RefundCheck[]): EventOrder | null =>
  * clock, which can be set back (G-COM-005-39). A tie does not count.
  */
 const beganAfter = (check: RefundCheck, known: readonly (EventOrder | null)[]): boolean =>
-  known.every((order) => order === null || check.startedOrder > order);
+  check.startedOrder !== null &&
+  known.every((order) => order === null || Number(check.startedOrder) > order);
 
 /**
  * Who saw the provider's list agree with Fixora's records since it last did not; `undefined` when it never

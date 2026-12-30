@@ -52,6 +52,7 @@ export async function isRecordedRefundSaidFailed(
   if (refund.status !== 'COMPLETED' || refund.providerReference === null) return false;
   const read = await latestClosedCallRead(tx, operationId);
   if (showsRecordedFailed(read, refund)) return true;
+  if (read?.maybeFailed === refund.providerReference) return true;
   const reported = await runtime.providerEvents.latestRefundDecline(tx, {
     provider: payment.provider,
     providerReference: refund.providerReference,
@@ -104,7 +105,12 @@ export async function foundRefundsSaidFailed(
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   return failed.filter(
     ({ failedOrder }) =>
-      !checks.some((c) => c.refundsShown === 'AS_RECORDED' && c.startedOrder > failedOrder),
+      !checks.some(
+        (c) =>
+          c.refundsShown === 'AS_RECORDED' &&
+          c.startedOrder !== null &&
+          c.startedOrder > failedOrder,
+      ),
   );
 }
 

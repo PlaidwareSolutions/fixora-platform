@@ -1637,7 +1637,7 @@ Waits for the owner: OD-SEC-002-01. **To be counted, per person:** card pages as
 
 ### G-COM-005-39 The order of a refund's reports and checks rests on the database's clock (lead item; raised by the checks of #1150, 2026-12-29). **Built 2026-12-30 for test money.**
 
-Area: refunds and charges, the checks at the provider that people confirm. Whether a report is newer than such a check was decided by comparing two times of the database, and a clock that is set back can put the two in the wrong order. **Built 2026-12-30 (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, EO-1 to EO-5):** a counter of the database gives the order, and in doubt the check is needed again. **Still open before live keys:** the comparisons that stay on a clock are listed there by area, and the lead judges them. Owner: the lead.
+Area: refunds and charges, the checks at the provider that people confirm. Whether a report is newer than such a check was decided by comparing two times of the database, and a clock that is set back can put the two in the wrong order. **Built 2026-12-30 (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, EO-1 to EO-9):** a counter of the database gives the order, and in doubt the check is needed again. **Still open before live keys:** the comparisons that stay on a clock are listed there by area, and the lead judges them. Owner: the lead.
 
 ### G-COM-005-40 A refund that the provider cannot return to the card (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 

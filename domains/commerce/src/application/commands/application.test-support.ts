@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, money } from '@fixora/money';
 import type { Database, Transaction } from '@fixora/platform-database';
-import { rewriteCallAnswer, savesCallAnswer } from '@fixora/platform-payments/testing';
+import {
+  forgetTestReadStart,
+  postdateTestCallReads,
+  rewriteCallAnswer,
+  savesCallAnswer,
+} from '@fixora/platform-payments/testing';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import {
   NOOP_TELEMETRY,
@@ -774,10 +779,35 @@ export async function clockWasAhead(tx: Transaction, paymentId: string): Promise
       paymentId,
     ]);
   }
-  await tx.query(
-    `UPDATE platform.payment_closed_call_reads SET ${ahead(['started_at'])} WHERE operation_id IN
-       (SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1)`,
+  const asked = await tx.query<{ readonly operation_id: string }>(
+    'SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1',
     [paymentId],
   );
+  await postdateTestCallReads(
+    tx,
+    asked.rows.map((row) => row.operation_id),
+  );
+  await tx.query('SET LOCAL session_replication_role = DEFAULT');
+}
+
+/**
+ * Takes the number of its start from the newest check of this payment in each table (G-COM-005-39): so the version
+ * before the counter keeps one during a deploy. `operationId`: the newest read of that call instead.
+ */
+export async function keptByOldVersion(
+  tx: Transaction,
+  of: { readonly paymentId: string } | { readonly operationId: string },
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  if ('operationId' in of) await forgetTestReadStart(tx, of.operationId);
+  else {
+    for (const table of ['refund_checks', 'not_taken_reads', 'dispute_checks']) {
+      await tx.query(
+        `UPDATE commerce.${table} SET started_no = NULL WHERE kept_no =
+           (SELECT max(kept_no) FROM commerce.${table} WHERE payment_id = $1)`,
+        [of.paymentId],
+      );
+    }
+  }
   await tx.query('SET LOCAL session_replication_role = DEFAULT');
 }

@@ -82,6 +82,7 @@ import {
   racedDatabase,
   usd,
   asCarriedOver,
+  keptByOldVersion,
   failingDatabase,
   failingReads,
   pausedAfterAnswer,
@@ -9144,6 +9145,20 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           });
         },
       );
+
+      test('G-COM-005-39: found failed, and then found paid by the version before the counter during a deploy: nobody confirms the first, and nothing is sent again', async () => {
+        const { s, operationId, reference } = await handedOver();
+        await ask(s.payout.id, operationId, shows('DECLINED', reference));
+        await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+        await inTx((tx) => keptByOldVersion(tx, { operationId }));
+        await refusedBecause(s.payout.id, operationId, 'NOTHING_TO_CONFIRM');
+        await expect(retry(s.payout.id)).rejects.toBeDefined();
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+        // the next question settles it
+        await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+        await reconcile(s.payout.id, operationId, 'CONFIRM');
+        expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+      });
 
       test('an answer that does not count changes nothing, and replaces the one before it', async () => {
         const { s, operationId, reference } = await handedOver();

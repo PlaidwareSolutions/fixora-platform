@@ -850,6 +850,9 @@ describe('FIX-COM-001: the record repositories', () => {
         }),
       );
       expect(resolved).toMatchObject({ status: 'RESOLVED', version: 2, resolvedByUserId: staff });
+      // G-COM-005-39: nobody writes its number, so a closing by the version before the counter has one too
+      expect(resolved.closedOrder).toBeGreaterThan(item.openedOrder);
+      expect(item.openedOrder).toBeGreaterThan(0);
       expect(
         (
           await appRejection(

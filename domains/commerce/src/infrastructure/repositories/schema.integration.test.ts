@@ -784,6 +784,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'updated_at',
         // migration 0193: the order (G-COM-005-39)
         'asked_no',
+        'changed_no',
       ],
       // FIX-COM-004 Part 1 (migration 0082): references and instants only
       payout_claim_holds: [
@@ -853,6 +854,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'created_at',
         // migration 0193: the order (G-COM-005-39)
         'started_no',
+        'kept_no',
       ],
       dispute_check_returns: ['check_id', 'currency', 'amount_minor'],
       provider_event_fact_sweep_failures: [
