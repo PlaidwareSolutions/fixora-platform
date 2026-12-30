@@ -38,6 +38,8 @@ test('the home prompts a holder to look, and the page shows every list with the 
     list(page, 'ended-assignments').getByTestId('ended-assignments-empty'),
   ).toBeVisible();
   await expect(list(page, 'ended-assignments').getByTestId('close-reasons-none')).toHaveCount(0);
+  const failure = list(page, 'job-failures').locator('tbody tr');
+  await expect(failure.getByRole('cell').first()).toHaveText(/Withheld$/);
   await expect(list(page, 'job-failures').getByRole('link')).toHaveAttribute(
     'href',
     `/ops/cases/${CASE_ID}`,
@@ -65,7 +67,11 @@ test('a dispatcher goes on from a record to its request; the codes are one press
     'href',
     `/ops/dispatch/${uuid(301)}`,
   );
-  const code = needs.getByText('SERVICE_OPEN_WORK_ORDER_EXISTS', { exact: true }).first();
+  // an arrival for a changed visit, and a work order that could not be created
+  const rows = needs.locator('tbody tr');
+  await expect(rows.nth(0)).toContainText('The visit was changed or replaced');
+  await expect(rows.nth(1)).toContainText('Another work order of this request is still open');
+  const code = needs.getByText('VISIT_NOT_REACHED', { exact: true }).first();
   await expect(code).toBeHidden();
   await needs.getByText('Details for support').click();
   await expect(code).toBeVisible();

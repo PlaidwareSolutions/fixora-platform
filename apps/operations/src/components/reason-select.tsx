@@ -12,7 +12,7 @@ export function ReasonSelect({
   value,
   options,
   onChange,
-  hint = 'The reason is kept with the action, under your name.',
+  hint = 'The reason is kept with the action and with your account.',
 }: {
   readonly id: string;
   readonly value: string;

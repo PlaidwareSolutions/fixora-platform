@@ -273,8 +273,9 @@ function FindByEmail() {
         <ol>
           <li>Find their account here by the work email they sign in with.</li>
           <li>
-            Open the account and choose “Give a role”. An Ops agent works in Fixora operations. A
-            Platform admin also opens this application.
+            Open the account and, under “Give a role”, choose the role. An Ops agent works in Fixora
+            operations. A Platform admin also opens this application. Give a reason. The button then
+            reads “Propose giving a staff role”: press it.
           </li>
           <li>
             Ask another administrator to approve it on this page, under “Staff role changes waiting
@@ -298,7 +299,7 @@ function FindByEmail() {
           {answer.users.length > 0 ? null : (
             <p className="help" data-testid="no-account-help">
               Check that it is exactly the address the person signs in with. Without a match they
-              have no Fixora account yet, and one cannot be made on this page: ask your lead.
+              have no Fixora account yet, and one cannot be made on this page: ask an engineer.
             </p>
           )}
         </>
