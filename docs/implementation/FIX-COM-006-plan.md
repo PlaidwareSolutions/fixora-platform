@@ -533,17 +533,17 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 | TM-5 | The record holds Stripe's words for a kind, a status and an error code, nothing else | Printing answers |
 | TM-6 | The fixtures are compared with Stripe's answers by field and kind. A difference is corrected in the fixture by hand, with made-up ids (P2-3 item 1) | Storing real answers, also cleaned ones, in a public repository |
 
-**What the run can show.** The suite has 131 cases: one for its own table, and 130 for the 18 methods. Eight of them, for `replaceAuthorization` (G-HO-013-H5-1), were added after the second run recorded below; the third run has them.
+**What the run can show.** The suite has 138 cases: one for its own table, and 137 for the 19 methods. Eight of them, for `replaceAuthorization` (G-HO-013-H5-1), were added after the second run recorded below; the third run has them. Seven more, for `listHolds` (G-COM-005-15), came after the third run; the fourth run has them.
 
 | Made by | Cases | Which |
 | --- | ---: | --- |
-| `STRIPE` | 58 | Every other case, among them: a hold, a new hold in place of an earlier one and that new hold declined; a charge and a refund; a declined hold; a pending refund; the four releases; payouts that wait, are paid, are cancelled or lack the balance; disputes won and open; eight refused requests. An unclear outcome of a call that changes something is Stripe's refusal of a key that another request used |
-| `SPOILED` | 10 | `PROVIDER_REJECTED` of `createCustomerReference`, `replaceAuthorization`, `getPaymentStatus`, `listDisputes`, `listRefunds`, `findCustomerReferences`, `getPayeeStatus`, `createPayout`, `getPayoutStatus` and `findPayees`. Stripe refuses the adapter's request because the run added a field it does not know |
-| `LINE` | 27 | `PROVIDER_UNAVAILABLE` for all 18 methods (a refused connection). `PROVIDER_OUTCOME_UNKNOWN` for the seven reads and searches, the new company and its set-up page (the request reaches Stripe, its answer is thrown away) |
-| `ALTERED` | 29 | A real Stripe answer changed in one field on our side; Stripe did not send the outcome. `PROVIDER_INVALID_RESPONSE` for 17 methods (the whole answer replaced by an empty list). A hold, a new hold in its place, or a charge that waits, or states another amount; a refund that is refused at once or states another amount; a charge read while it waits; a restricted company; a payout paid at once or of another amount |
+| `STRIPE` | 61 | Every other case, among them: a hold, a new hold in place of an earlier one and that new hold declined; a charge and a refund; a declined hold; a pending refund; the four releases; payouts that wait, are paid, are cancelled or lack the balance; disputes won and open; eight refused requests. An unclear outcome of a call that changes something is Stripe's refusal of a key that another request used |
+| `SPOILED` | 11 | `PROVIDER_REJECTED` of `createCustomerReference`, `replaceAuthorization`, `getPaymentStatus`, `listDisputes`, `listRefunds`, `listHolds`, `findCustomerReferences`, `getPayeeStatus`, `createPayout`, `getPayoutStatus` and `findPayees`. Stripe refuses the adapter's request because the run added a field it does not know |
+| `LINE` | 29 | `PROVIDER_UNAVAILABLE` for all 19 methods (a refused connection). `PROVIDER_OUTCOME_UNKNOWN` for the eight reads and searches, the new company and its set-up page (the request reaches Stripe, its answer is thrown away) |
+| `ALTERED` | 30 | A real Stripe answer changed in one field on our side; Stripe did not send the outcome. `PROVIDER_INVALID_RESPONSE` for 18 methods (the whole answer replaced by an empty list). A hold, a new hold in its place, or a charge that waits, or states another amount; a refund that is refused at once or states another amount; a charge read while it waits; a restricted company; a payout paid at once or of another amount |
 | Not reachable | 6 | See the next table |
 
-If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `DECLINED` are `ALTERED` as well: then 56 and 31.
+If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `DECLINED` are `ALTERED` as well: then 59 and 32.
 
 **The declined new hold.** A card that Stripe refuses can hold no money first. The earlier payment of that case names such a card and was never confirmed. The adapter only reads the card from it, and the refusal of the new hold is Stripe's own.
 
@@ -605,6 +605,22 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 - **Beyond the suite, all five as expected**, as in the second run.
 - **Fixtures.** Every object seen agreed with its fixture in every field, and every error shape seen has one. The same two fixtures were never seen.
 - **What it does not show.** Everything named under the second run, and a new hold on the card of a hold that the provider ended by itself after seven days. That Stripe itself makes a new hold for another amount than asked was not seen either: that case is `ALTERED`. The box stayed open with this run; it was closed later the same day by the owner's decision (last section of this plan).
+
+**Fourth run (2026-12-30 UTC, head `5ac908e17`, Stripe API `2026-10-28.endive`; the whole suite with the seven cases of `listHolds`): no case failed.** 132 of 138 cases passed. It ends as `INCOMPLETE` again, for the same six cases. This is the run that counts. The adapter changed after a first one on `ed27e02ea` (2026-12-29: a key or an account that Stripe refuses, and an account answer that must name the account asked for), so it was repeated. Both runs agree case by case: the outcome, who made it, and Stripe's answers.
+
+| Result | Cases | What it shows |
+| --- | ---: | --- |
+| Passed, `STRIPE` | 59 | Stripe's own answer. New: a homeowner's list with one cancelled hold, with a cancelled one and one that stands, and an empty list |
+| Passed, `SPOILED` | 11 | As in the third run, and the refused list of holds |
+| Passed, `LINE` | 29 | As in the third run, and the list of holds with no connection and with its answer lost |
+| Passed, `ALTERED` | 32 | A real Stripe answer changed on our side. **Stripe did not send these outcomes.** New: an unreadable list of holds. Stripe had already paid the two test payouts again, so `getPayoutStatus: PENDING` and `DECLINED` are here and not under `STRIPE` (the table above counts them there: 61 and 30) |
+| Passed, the suite's own table | 1 | Nothing about Stripe |
+| Failed | 0 | |
+| Not reached | 6 | The same six cases, for the same reasons |
+
+- **Beyond the suite, all five as expected**, as in the runs before.
+- **Fixtures.** Every object seen agreed with its fixture in every field. The same two fixtures were never seen.
+- **What it does not show.** Everything named under the third run; a list of holds of more than one page; and a hold in it that the provider ended by itself.
 
 **Rollback:** revert; no data, setting or contract changes. The adapter would again fail to refund a charge without a fee.
 

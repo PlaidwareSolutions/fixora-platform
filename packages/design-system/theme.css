@@ -115,8 +115,10 @@ h3 {
   line-height: 1.2;
   letter-spacing: -0.03em;
 }
+/* enlarged text: a title grows as far as its longest word fits the smallest phone; a longer one breaks */
 h1 {
-  font-size: 1.75rem;
+  font-size: min(1.75rem, 13vw);
+  overflow-wrap: break-word;
 }
 h2 {
   font-size: 1.3125rem;
@@ -311,6 +313,8 @@ input[type='checkbox'] {
   }
   .has-dock {
     --dock: min(22rem, 100vw - 1.5rem);
+    /* the raised button: enlarged text never makes it wider than its own place in the bar */
+    --raised: min(3rem, calc(var(--dock) * 0.165));
   }
   .has-dock main,
   .has-dock:not(:has(.shell-footer)) main {
@@ -379,24 +383,24 @@ input[type='checkbox'] {
   }
   .has-dock li.dock[data-slot='3'] > a::before {
     position: absolute;
-    top: -1.25rem;
-    width: 3rem;
-    height: 3rem;
+    top: calc(var(--raised) / -2.4);
+    width: var(--raised);
+    height: var(--raised);
     background: #063f38;
-    mask: var(--icon) center / 1.625rem no-repeat;
+    mask: var(--icon) center / calc(var(--raised) * 0.5417) no-repeat;
   }
   .has-dock li.dock[data-slot='3']::before {
     content: '';
     position: absolute;
-    top: -1.25rem;
-    left: calc(50% - 1.5rem);
-    width: 3rem;
-    height: 3rem;
+    top: calc(var(--raised) / -2.4);
+    left: calc(50% - var(--raised) / 2);
+    width: var(--raised);
+    height: var(--raised);
     border-radius: 50%;
     background: linear-gradient(135deg, #b9ffec, #53e8bd, #31b398);
     /* the ring is the bar's own dark green: whatever scrolls behind never shows through it */
     box-shadow:
-      0 0 0 0.375rem #3f625b,
+      0 0 0 min(0.375rem, 6px) #3f625b,
       0 5px 12px rgb(1 57 50 / 0.4);
   }
   /* pointed at, or just tapped on a phone: the accent of the header would be dark on the dark bar */

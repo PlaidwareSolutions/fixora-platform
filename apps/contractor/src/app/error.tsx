@@ -20,7 +20,10 @@ export default function ErrorPage({
       <h1>Something went wrong</h1>
       <p>
         This page could not be shown. Try again. If it keeps happening,{' '}
-        <Link href={ROUTES.support}>contact Fixora support</Link>.
+        <Link className="in-text" href={ROUTES.support}>
+          contact Fixora support
+        </Link>
+        .
       </p>
       <p className="actions">
         <button type="button" onClick={reset}>

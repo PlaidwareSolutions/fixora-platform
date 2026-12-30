@@ -23,7 +23,12 @@ import {
   callPaymentProvider,
   claimPaymentCall,
 } from './calls.js';
-import { type NotTakenScope, paymentCallRepeatableUntil, readNothingTaken } from './not-taken.js';
+import {
+  type NotTakenScope,
+  paymentCallRepeatableUntil,
+  readHoldsSinceRequest,
+  readNothingTaken,
+} from './not-taken.js';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -335,6 +340,69 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
       db().transaction(() => readNothingTaken(db(), fake.providers, randomUUID(), CONTEXT, {})),
     ).rejects.toThrow(/inside a caller/);
     expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+  });
+
+  test('G-COM-005-15: the holds of the customer since the request, taken only whole and well formed', async () => {
+    const fake = createScriptedPaymentProvider();
+    const id = randomUUID();
+    await lost(fake, kindAt(0).call(id));
+    const read = () => readHoldsSinceRequest(db(), fake.providers, id, CONTEXT, 'cus_1');
+    const gone = { providerReference: 'pi_1', operationId: id, gone: true };
+    const stands = { providerReference: 'pi_2', operationId: null, gone: false };
+    fake.scripts.listHolds.script(
+      succeed({ complete: true, holds: [{ ...gone, extra: 'dropped' }, stands] }),
+      succeed({ complete: false, holds: [gone] }),
+    );
+    const before = Date.now() - 1_000;
+    const found = await read();
+    expect(found).toMatchObject({
+      listed: { complete: true, holds: [gone, stands] },
+      failureCode: null,
+    });
+    expect(found?.startedAt.getTime()).toBeGreaterThan(before);
+    expect(fake.sentInputs('listHolds')).toEqual([
+      { customerReference: 'cus_1', notBefore: expect.any(Date) as unknown },
+    ]);
+    expect(await read()).toMatchObject({ listed: { complete: false }, failureCode: null });
+    for (const answer of [
+      {},
+      { complete: true },
+      { complete: 'yes', holds: [gone] },
+      { complete: true, holds: [gone, gone] },
+      { complete: true, holds: [{ ...gone, gone: 'yes' }] },
+      { complete: true, holds: [{ ...gone, operationId: undefined }] },
+      { complete: true, holds: [{ operationId: null, gone: true }] },
+    ]) {
+      fake.scripts.listHolds.script(succeed(answer));
+      expect(await read()).toMatchObject({
+        listed: { complete: false },
+        failureCode: 'PROVIDER_INVALID_RESPONSE',
+      });
+    }
+    fake.scripts.listHolds.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listHolds'));
+    expect(await read()).toMatchObject({
+      listed: { complete: false },
+      failureCode: PROVIDER_UNAVAILABLE.code,
+    });
+  });
+
+  test('G-COM-005-15: the holds are asked for only for a first hold that is not on its way', async () => {
+    const fake = createScriptedPaymentProvider();
+    const read = (id: string) => readHoldsSinceRequest(db(), fake.providers, id, CONTEXT, 'cus_1');
+    expect(await read(randomUUID())).toBeUndefined();
+    const out = randomUUID();
+    await db().transaction((tx) =>
+      claimPaymentCall(tx, { provider: fake.providers.provider, call: kindAt(0).call(out) }),
+    );
+    expect(await read(out)).toBeUndefined();
+    const raise = randomUUID();
+    await lost(fake, kindAt(3).call(raise));
+    expect(await read(raise)).toBeUndefined();
+    await expect(
+      readHoldsSinceRequest(db(), fake.providers, out, CONTEXT, undefined as never),
+    ).rejects.toThrow(TypeError);
+    await expect(db().transaction(() => read(out))).rejects.toThrow(/inside a caller/);
+    expect(fake.scripts.listHolds.callCount).toBe(0);
   });
 
   test('until when it may be sent again counts from the first claim', async () => {
