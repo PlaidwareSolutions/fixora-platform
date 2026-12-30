@@ -117,7 +117,7 @@ HR = `hold-release.integration`, RH = `replacement-hold.integration`. The rows o
 - Where nobody can know, or a person must first agree a rule, three things must hold: the money stays blocked; the alert stays in sight and cannot be closed while nothing moves the payment; and the way out is owed before live keys.
 - The lost customer record and the lost contractor account are not named by the requirement and are not money, so the box does not need them. Their commands exist all the same.
 
-**Every kind that exists** (`RECONCILIATION_KINDS`, 28 since 2026-12-30), read from the code. "Close" is `ResolveReconciliationItem`.
+**Every kind that exists** (`RECONCILIATION_KINDS`, 30 since 2026-12-30), read from the code. "Close" is `ResolveReconciliationItem`.
 
 | Kind | What happened | The command that ends it | Proof |
 | --- | --- | --- | --- |

@@ -50,6 +50,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  settleOpenCaptures,
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
@@ -1552,6 +1553,8 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       };
 
       test('an item about pay that waits for a rule says nothing of the earlier hold either: that one gets an item of its own (FIX-COM-005 box 4)', async () => {
+        // the charges of earlier tests have no payout yet: the run below sees only this one
+        await inTx(settleOpenCaptures);
         await recordedByHand();
         // the work is done and its payout waits, so the refund leaves the company's pay to a rule that is missing
         await inTx((tx) =>
