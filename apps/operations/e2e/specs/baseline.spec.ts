@@ -205,12 +205,11 @@ for (const row of SCREENS) {
     }) => {
       const seen = record(page);
       const stubs = await openReady(page, row);
-      // the mark of the test version: once, and read without opening anything (rule R-1)
+      // the test version is said once, under "About this app" (rule R-1; owner decision 2026-12-26)
       const mark = page.getByTestId('r1-notice');
-      await expect(mark).toHaveCount(row.page === '/ops' ? 0 : 1);
-      if (row.page !== '/ops') {
-        await expect(mark.getByText('Test version: do not use with real data')).toBeVisible();
-      }
+      await expect(mark).toHaveCount(1);
+      const about = page.getByRole('main').getByTestId('about-app');
+      await expect(about.getByTestId('r1-notice')).toContainText('do not use with real data');
       await expectAccessible(page, 'ready');
       await expectKeyboard(page);
       await expectReflow(page);

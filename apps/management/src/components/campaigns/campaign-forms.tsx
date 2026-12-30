@@ -1,5 +1,6 @@
 'use client';
 
+import { ownZone } from '@fixora/staff-shell';
 import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   GrowthAudience,
@@ -75,7 +76,6 @@ export const MARKETING_OFF_TEXT =
 export const SECOND_PERSON_TEXT =
   'A second administrator, who wrote no part of it, must approve it before anything is scheduled.';
 
-/** A time as the server sent it, in UTC. */
 export const at = (value: string | null): string => whenText(value, 'not yet');
 
 export function CampaignOutcomeView({
@@ -557,8 +557,8 @@ export function ValidateForm({
 }
 
 /**
- * Approve and schedule (D-8; OD-W9-06): the validated version and the instant of its run, a UTC
- * date and time in the future. A power action. The screen offers it only to a person the campaign's
+ * Approve and schedule (D-8; OD-W9-06): the validated version and the instant of its run, a
+ * date and time in the future, typed in the zone of the person's own computer. A power action. The screen offers it only to a person the campaign's
  * record does not name; the server refuses every drafter again.
  */
 export function ApproveForm({
@@ -614,7 +614,7 @@ export function ApproveForm({
       <TextField
         id={`${id}-date`}
         type="date"
-        label="Date of the run (UTC)"
+        label="Date of the run (your time)"
         value={date}
         onChange={setDate}
         problem={problem}
@@ -622,11 +622,11 @@ export function ApproveForm({
       <TextField
         id={`${id}-time`}
         type="time"
-        label="Time of the run (UTC)"
+        label="Time of the run (your time)"
         value={time}
         onChange={setTime}
         problem={undefined}
-        hint="Both are in UTC, not your local time. The run must be in the future."
+        hint={`Both are times of your computer (${ownZone()}). The run must be in the future.`}
       />
     </ReasonCommand>
   );

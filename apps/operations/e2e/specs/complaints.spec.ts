@@ -95,7 +95,7 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
   await page.goto('/ops/complaints');
   await signInWithEmailCode(page);
   await expect(page.getByTestId('waiting-count')).toHaveText(
-    '2 cases open. The oldest was opened 21 Nov 2026, 10:00 UTC. A complaint can be open without a case, and is then not counted here.',
+    '2 cases open. The oldest was opened Nov 21, 2026, 4:00 AM CST. A complaint can be open without a case, and is then not counted here.',
   );
   await expect(page.getByRole('link', { name: 'Open the queue' })).toHaveAttribute(
     'href',
@@ -142,7 +142,7 @@ test('what customers reported: the full words, oldest first, paged by the server
   await expect(cards.nth(0).locator('.statement')).toHaveText(words, { useInnerText: true });
   await expect(cards.nth(0)).toContainText('Work order 00000601');
   await expect(cards.nth(0)).toContainText('Completed');
-  await expect(cards.nth(0)).toContainText('Reported 21 Nov 2026, 08:00 UTC');
+  await expect(cards.nth(0)).toContainText('Reported Nov 21, 2026, 2:00 AM CST');
   await expect(cards.nth(1)).toContainText('Customer review');
   await expect(page.getByTestId('reported-problems-rule')).toHaveText(
     'A problem stays on this list until the job itself is closed. Opening a complaint does not take it off, and no message is sent to the customer.',
@@ -180,19 +180,19 @@ test('a complaint from a reported problem: only the reference is filled in, and 
   // what was chosen for another job does not stay with the new one
   await reference.fill(workOrderId(1));
   await form.getByLabel('What it is about').selectOption('TECHNICIAN');
-  await form.getByLabel(/Category code/).fill('FIXTURE_RUDE');
+  await form.getByLabel('Category').selectOption('UNPROFESSIONAL_CONDUCT');
   await open(2).click();
   await expect(reference).toHaveValue(workOrderId(2));
   await expect(reference).toBeFocused();
   await expect(form.getByLabel('What it is about')).toHaveValue('');
-  await expect(form.getByLabel(/Category code/)).toHaveValue('');
+  await expect(form.getByLabel('Category')).toHaveValue('');
   // the complaint this job already has is shown before another is opened
   await expect(page.locator('[data-section="complaint-list"] tbody tr')).toHaveCount(1);
   expect(posts(cs)).toHaveLength(0);
 
   // while it is being confirmed, no other problem may change the job under the confirmation
   await form.getByLabel('What it is about').selectOption('WORK_ORDER');
-  await form.getByLabel(/Category code/).fill('FIXTURE_LATE');
+  await form.getByLabel('Category').selectOption('LATE_OR_NO_SHOW');
   await form.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(open(1)).toBeDisabled();
   await expect(problems(page).getByRole('status')).toContainText('Finish or go back');
@@ -203,7 +203,7 @@ test('a complaint from a reported problem: only the reference is filled in, and 
   await confirm(page, 'complaint-open');
   await expect(page.getByTestId('opened-complaint')).toBeVisible();
   expect(posts(cs).map((r) => r.body)).toEqual([
-    { work_order_id: workOrderId(2), subject_kind: 'WORK_ORDER', category_code: 'FIXTURE_LATE' },
+    { work_order_id: workOrderId(2), subject_kind: 'WORK_ORDER', category_code: 'LATE_OR_NO_SHOW' },
   ]);
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(problem(page, 2)).toBeVisible();
@@ -322,13 +322,13 @@ test('a code entered in another tab: the page returns after a refused opening or
   const open = panel(page, 'complaint-open');
   await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel('What it is about').selectOption('WORK_ORDER');
-  await open.getByLabel(/Category code/).fill('FIXTURE_LATE');
+  await open.getByLabel('Category').selectOption('LATE_OR_NO_SHOW');
   cs.complaintsRefused = err(403, 'AUTH_MULTI_FACTOR_REQUIRED');
   await confirm(page, 'complaint-open');
   await expect(enterCode).toBeVisible();
   cs.complaintsRefused = undefined;
   await enterCode.click();
-  await expect(open.getByLabel(/Category code/)).toHaveValue('FIXTURE_LATE');
+  await expect(open.getByLabel('Category')).toHaveValue('LATE_OR_NO_SHOW');
   // nothing is sent again by itself
   expect(posts(cs)).toHaveLength(1);
 
@@ -381,7 +381,8 @@ test('the complaints of a work order: what the server listed, the entries and ru
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav).toContainText('Complaints');
   await expect(nav).toContainText('Incidents');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   // nothing is read until a work order identifier is typed
   expect(cs.requestsTo(/^GET \/api\/v1\/manage\/complaints$/)).toHaveLength(0);
   await page.locator('#complaint-lookup').fill(workOrderId(1));
@@ -433,13 +434,13 @@ test('a complaint from open to closed through every step (AC-1): each request is
   const open = panel(page, 'complaint-open');
   await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel('What it is about').selectOption('TECHNICIAN');
-  await open.getByLabel(/Category code/).fill('FIXTURE_RUDE');
+  await open.getByLabel('Category').selectOption('UNPROFESSIONAL_CONDUCT');
   await confirm(page, 'complaint-open');
   await expect(page.getByTestId('opened-complaint')).toBeVisible();
   expect(posts(cs)[0]?.body).toEqual({
     work_order_id: workOrderId(1),
     subject_kind: 'TECHNICIAN',
-    category_code: 'FIXTURE_RUDE',
+    category_code: 'UNPROFESSIONAL_CONDUCT',
   });
   // the list shows the new complaint's work order
   await expect(page.locator('[data-section="complaint-list"] tbody tr')).toHaveCount(1);
@@ -481,13 +482,13 @@ test('no approved category list, then a code not on it: each refused with its ow
   const open = panel(page, 'complaint-open');
   await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel('What it is about').selectOption('WORK_ORDER');
-  await open.getByLabel(/Category code/).fill('FIXTURE_OTHER');
+  await open.getByLabel('Category').selectOption('OTHER');
   await confirm(page, 'complaint-open');
   await expect(page.locator('[data-refusal="categories_not_approved"]')).toBeVisible();
-  cs.categories = ['FIXTURE_LATE'];
+  cs.categories = ['LATE_OR_NO_SHOW'];
   await confirm(page, 'complaint-open');
   await expect(page.locator('[data-refusal="category_not_listed"]')).toBeVisible();
-  await expect(open.getByLabel(/Category code/)).toHaveValue('FIXTURE_OTHER');
+  await expect(open.getByLabel('Category')).toHaveValue('OTHER');
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   expect(cs.complaints).toHaveLength(0);
   // the same body is the same submission: one key for both tries
@@ -581,11 +582,11 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   await page.locator('#incident-lookup').fill(workOrderId(1));
   const rows = page.locator('[data-section="incident-list"] tbody tr');
   await expect(rows).toHaveCount(1);
-  await expect(rows.nth(0)).toContainText('Fixture water');
+  await expect(rows.nth(0)).toContainText('A leak or flooding during the service');
   await axe(page);
   const open = panel(page, 'incident-open');
   await open.getByLabel('Work order reference').fill(workOrderId(1));
-  await open.getByLabel(/Reason code/).fill('FIXTURE_INJURY');
+  await open.getByLabel('What happened').selectOption('PERSONAL_INJURY');
   await open.getByLabel('When it occurred').fill('2026-11-30T08:15');
   // before and after: nobody is told by the system, so the person at the screen must do it
   await open.getByRole('button', { name: 'Review and confirm' }).click();
@@ -599,11 +600,11 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   await expect(rows).toHaveCount(2);
   const body = posts(cs)[0]?.body as Record<string, string>;
   expect(Object.keys(body).sort()).toEqual(['occurred_at', 'reason_code', 'work_order_id']);
-  expect(body.reason_code).toBe('FIXTURE_INJURY');
+  expect(body.reason_code).toBe('PERSONAL_INJURY');
   expect(body.occurred_at).toMatch(/^2026-11-30T\d{2}:15:00\.000Z$/);
   await page.getByTestId('opened-incident').getByRole('link').click();
   await expect(page.getByTestId('incident-status')).toHaveText('Open');
-  await expect(page.locator('[data-section="incident"]')).toContainText('FIXTURE_INJURY');
+  await expect(page.locator('[data-section="incident"]')).toContainText('PERSONAL_INJURY');
   await expect(page.locator('[data-action]')).toHaveCount(0);
   await axe(page);
   noViolations(cs);
@@ -618,11 +619,11 @@ test('an incident refused for no reason list, an unknown work order and a future
   await enter(page, cs, '/ops/incidents');
   const open = panel(page, 'incident-open');
   await open.getByLabel('Work order reference').fill(workOrderId(1));
-  await open.getByLabel(/Reason code/).fill('FIXTURE_WATER');
+  await open.getByLabel('What happened').selectOption('WATER_DAMAGE');
   await open.getByLabel('When it occurred').fill('2026-11-30T08:15');
   await confirm(page, 'incident-open');
   await expect(page.locator('[data-refusal="reasons_not_approved"]')).toBeVisible();
-  cs.reasons = ['FIXTURE_WATER'];
+  cs.reasons = ['WATER_DAMAGE'];
   await open.getByLabel('Work order reference').fill(workOrderId(7));
   await confirm(page, 'incident-open');
   await expect(page.locator('[data-refusal="work_order_unknown"]')).toBeVisible();

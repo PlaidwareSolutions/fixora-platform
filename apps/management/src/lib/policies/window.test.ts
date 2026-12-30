@@ -37,8 +37,8 @@ describe('the effective window (FIX-MGMT-004 D-5)', () => {
     expect(windowOf({ from: '2027-01-01T09:00', to: '2027-01-01T09:01' }).ok).toBe(true);
   });
 
-  it('shows an instant in UTC', () => {
-    expect(instantText('2027-01-01T09:00:00.000Z')).toBe('1 Jan 2027, 09:00 UTC');
+  it('shows an instant as every staff screen does', () => {
+    expect(instantText('2027-01-01T09:00:00.000Z')).toBe('Jan 1, 2027, 3:00 AM CST');
     expect(instantText(null, 'no end')).toBe('no end');
   });
 });

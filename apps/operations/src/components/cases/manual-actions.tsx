@@ -32,7 +32,6 @@ import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
 import { SupportReference } from './case-notice';
-import { whenText } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { ReasonSelect } from '../reason-select';
 import { type CaseContext, applied } from './case-forms';
@@ -402,10 +401,17 @@ export function ManualActionsSection({
                   )}
                   <p className="row-note">
                     Proposed by {shortRef(a.proposed_by_user_id)}, <When iso={a.proposed_at} />
-                    {a.authorized_by_user_id === null || a.authorized_at === null
-                      ? ''
-                      : `; authorized by ${shortRef(a.authorized_by_user_id)}, ${whenText(a.authorized_at)}`}
-                    {a.finished_at === null ? '' : `; finished ${whenText(a.finished_at)}`}
+                    {a.authorized_by_user_id === null || a.authorized_at === null ? null : (
+                      <>
+                        ; authorized by {shortRef(a.authorized_by_user_id)},{' '}
+                        <When iso={a.authorized_at} />
+                      </>
+                    )}
+                    {a.finished_at === null ? null : (
+                      <>
+                        ; finished <When iso={a.finished_at} />
+                      </>
+                    )}
                   </p>
                   {context === undefined ? null : (
                     // a re-read that moves the action is a new panel: no confirmation survives it

@@ -669,7 +669,7 @@ describe('the lists and the notice', () => {
     const at = '2026-12-20T09:30:00.000Z';
     const full = shown({ reference: 'acct_a1/re_b2', amount: usd(1250), occurred_at: at });
     expect(full).toContain('<code>re_b2</code>, in the company account <code>acct_a1</code>');
-    expect(full).toContain('Reported amount: $12.50. Reported for 2026-12-20 09:30 UTC.');
+    expect(full).toContain('Reported amount: $12.50. Reported for Dec 20, 2026, 3:30 AM CST.');
     expect(shown({ reference: 'plain', amount: null, occurred_at: at })).toContain(
       'Look up at the provider: <code>plain</code>. It names no amount.',
     );

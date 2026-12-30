@@ -19,10 +19,10 @@ import {
 } from '../../lib/cases/audit-history';
 import type { CaseDeps } from '../../lib/cases/case-api';
 import type { CaseRefusal } from '../../lib/cases/refusals';
-import { readableCode, whenText } from '../../lib/words';
+import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { CaseNotice } from './case-notice';
-import { Cell, Loading, Records } from '../blocks';
+import { Cell, Loading, Records, When } from '../blocks';
 
 /**
  * The audit trails of the case workspace (FIX-OPSW-012 D-1 to D-5; OD-W8-08 A): the case's own
@@ -46,9 +46,6 @@ type TrailState =
       /** When the first page shown was read, by this browser's clock (review L-4). */
       readonly readAt: string;
     };
-
-/** An audit time to the second, as a person writes it. */
-const whenExact = (iso: string): string => whenText(iso, true);
 
 /** A read that threw instead of answering: shown as the service being unavailable. */
 const THREW: CaseRefusal = Object.freeze({ id: 'unavailable', effect: 'retry', reference: '' });
@@ -78,7 +75,9 @@ export function AuditRows({
     >
       {rows.map((row) => (
         <tr role="row" key={row.audit_id} data-audit={row.audit_id}>
-          <Cell label="When">{whenExact(row.occurred_at)}</Cell>
+          <Cell label="When">
+            <When iso={row.occurred_at} seconds />
+          </Cell>
           <Cell label="Action">
             <code>{shownField(row, 'action')}</code>
           </Cell>
@@ -222,7 +221,7 @@ export function AuditTrail({
                   ? '1 record shown'
                   : `${String(state.rows.length)} records shown`}
                 {state.nextAfter === null ? '; that is all' : '; older records follow'}, as read at{' '}
-                {whenExact(state.readAt)}.
+                <When iso={state.readAt} seconds />.
               </p>
             </>
           )}

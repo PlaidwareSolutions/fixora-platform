@@ -24,10 +24,10 @@ import { CLEAR_STATEMENT, OverrideHistory } from './block-panel';
 import { DocumentList, TypedDetail, evidenceRead } from './credential-evidence';
 import { CredentialNotice } from './credential-notice';
 import { CreateCompany, DUPLICATE_WARNING } from './company-create';
-import { CompanyBody, CompanyPage } from './company-page';
+import { CompanyBody } from './company-page';
 import type { DecisionContext } from './decision-forms';
 import { LinkPanel } from './invitation-panel';
-import { TechnicianWorkbench, WorkbenchBody } from './technician-workbench';
+import { WorkbenchBody } from './technician-workbench';
 
 /**
  * The workbench body for each status (FIX-OPSW-007 D-4 to D-12), rendered to static markup. What is
@@ -355,17 +355,6 @@ describe('the evidence read (review round item 1)', () => {
   });
 });
 
-describe('rule R-1 on the workbench (review round item 4)', () => {
-  it('the technician workbench shows the not-for-real-data notice', () => {
-    const markup = render(
-      testServices().services,
-      <TechnicianWorkbench technicianId="00000501-0000-4000-8000-000000000000" />,
-    );
-    expect(markup).toContain('data-testid="r1-notice"');
-    expect(markup).toContain('do not use this with real data');
-  });
-});
-
 describe('the onboarding legs around the review (Part 2)', () => {
   const contextOf = (services: ReturnType<typeof testServices>['services']): DecisionContext => ({
     deps: { drafts: services.drafts } as unknown as CredentialDeps,
@@ -504,10 +493,5 @@ describe('the onboarding legs around the review (Part 2)', () => {
     expect(alone).not.toContain('http');
     // never a link the page itself could follow, prefetch or leave in the history
     for (const markup of [whole, alone]) expect(markup).not.toContain('href');
-  });
-
-  it('the company page shows the not-for-real-data notice', () => {
-    const markup = render(testServices().services, <CompanyPage contractorId={CONTRACTOR_ID} />);
-    expect(markup).toContain('data-testid="r1-notice"');
   });
 });

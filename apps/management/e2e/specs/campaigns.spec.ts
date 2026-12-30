@@ -126,8 +126,8 @@ const controls = (page: Page): Promise<string[]> =>
 
 /** A day well in the future, as the date field takes it. */
 const FUTURE_DATE = `${String(new Date().getUTCFullYear() + 1)}-03-01`;
-/** The same day at 09:30, as a page writes it. */
-const FUTURE_TEXT = `1 Mar ${String(new Date().getUTCFullYear() + 1)}, 09:30 UTC`;
+/** The same day at 09:30 of the computer (Chicago), as a page writes it. */
+const FUTURE_TEXT = `Mar 1, ${String(new Date().getUTCFullYear() + 1)}, 9:30 AM CST`;
 
 /** A seeded draft with a version naming the seeded audience, validated by `ME_ID`. */
 async function validated(page: Page, campaigns: CampaignsStub): Promise<void> {
@@ -389,7 +389,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     expect(campaigns.commands()[5]?.path).toBe(`${BASE}/campaigns/${id}/schedule`);
     expect(campaigns.commands()[5]?.body).toEqual({
       campaign_version_id: versionId,
-      scheduled_for: `${FUTURE_DATE}T09:30:00.000Z`,
+      scheduled_for: `${FUTURE_DATE}T15:30:00.000Z`,
       expected_version: 3,
       reason: 'Read the audience, agreed',
     });

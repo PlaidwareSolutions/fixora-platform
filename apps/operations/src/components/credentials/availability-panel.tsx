@@ -1,5 +1,6 @@
 'use client';
 
+import { ownZone, whenText } from '@fixora/staff-shell';
 import { type FocusEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -19,7 +20,6 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { useNow } from '../../lib/use-now';
 import { CheckedField } from '../checked-field';
-import { whenText } from '../../lib/words';
 import { ReasonSelect } from '../reason-select';
 import { CredentialNotice } from './credential-notice';
 import { Decision, type DecisionContext, ONBOARDING_REPORTS } from './decision-forms';
@@ -29,7 +29,7 @@ import { Loading } from '../blocks';
  * When a technician can work (FIX-OPSW-007 AC-1; the last staff leg of the runbook). The technician
  * sets it in the technician app (OD-W4-11 A); staff read it here, and change it only when the
  * technician cannot. The change replaces the complete list at the version it was read at. Every time
- * is UTC, as in the technician app: no answer names a time zone.
+ * is in the zone of the staff member's own computer, shown and typed, with the zone beside it.
  */
 const span = (window: Window): string =>
   `${whenText(window.starts_at)} to ${whenText(window.ends_at)}`;
@@ -157,7 +157,7 @@ function ChangeAvailability({
         <CheckedField
           id={START_FIELD}
           type="datetime-local"
-          label="New time: start (UTC)"
+          label="New time: start (your time)"
           value={start}
           invalid={false}
           error=""
@@ -166,11 +166,11 @@ function ChangeAvailability({
         <CheckedField
           id="availability-end"
           type="datetime-local"
-          label="New time: end (UTC)"
+          label="New time: end (your time)"
           value={end}
           invalid={start !== '' && end !== '' && typed === undefined}
           error="The end must be after the start."
-          hint="Add the time to the list, or empty both fields, before you confirm."
+          hint={`These are times of your computer (${ownZone()}), so check them if the technician is in another time zone. Add the time to the list, or empty both fields, before you confirm.`}
           onChange={typeInto(setEnd)}
         />
       </div>

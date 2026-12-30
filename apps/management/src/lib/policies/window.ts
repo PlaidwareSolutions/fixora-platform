@@ -58,5 +58,5 @@ export function windowOf(window: WindowText, now: number = Date.now()): WindowPa
   return { ok: true, from, to };
 }
 
-/** An instant as the screen shows it: UTC, to the minute. */
+/** An instant as the screen shows it, to the minute. */
 export const instantText = whenText;

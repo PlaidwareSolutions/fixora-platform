@@ -54,6 +54,17 @@ export { SecondFactor } from './second-factor.js';
 export { SignInForm } from './sign-in-form.js';
 export { SignOutButton } from './sign-out-button.js';
 export { PageTitle } from './page-title.js';
+export { AboutThisApp } from './about-app.js';
+export {
+  type WhenOptions,
+  When,
+  clockText,
+  dayText,
+  instantOfLocal,
+  ownZone,
+  utcText,
+  whenText,
+} from './when.js';
 export { StateView } from './state-view.js';
 export { useAnnounced, useGiven } from './use-announced.js';
 export {

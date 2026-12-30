@@ -126,11 +126,9 @@ export function placeText(value: {
   return 'All markets';
 }
 
-/** A time as the server sent it, in UTC. */
 export const at = (value: string | null): string => whenText(value, 'not yet');
 
-export const periodText = (start: string, end: string): string =>
-  `${at(start).replace(/ UTC$/, '')} to ${at(end)}`;
+export const periodText = (start: string, end: string): string => `${at(start)} to ${at(end)}`;
 
 /** The newest version of a metric that is recorded, if any. */
 export function recordedVersion(

@@ -151,3 +151,11 @@ No critical, high or medium finding: bodies, paths, offers, keys, refusals, anal
 3. `COMPLAINT_TRANSITION_INVALID` keeps instead of re-reading: `refusals.test.ts` and `complaint-api.test.ts` fail (2).
 4. The step shown without `risk.complaint.advance`: `complaint-workbench.test.tsx` fails.
 
+
+## Dated note (2026-12-30): the lists to choose from, and the payout sentence
+
+Owner's standing instruction of 2026-12-30 for the staff screens.
+
+- **D-6.** The claim page now says: "While this claim is open, the payout of its work order waits. Any open claim holds it back." with a small (Placeholder) at the end. The rule itself (OD-W6-16) is unchanged.
+- **Category and reason (F8).** The complaint category and the incident reason are chosen from a list in words, no longer typed. No read gives the server's list to a screen, so `src/lib/risk-lists.ts` holds the two working lists the owner approved for Development and Staging on 2026-12-02 (`docs/runbooks/risk-working-lists.md`), and a test compares them with that page. The choice is marked (Placeholder). The server still decides: a code that is not on the active version is refused, with the same text as before. A record with a code that is not in this copy is shown word by word, with the code itself in the details.
+- **Limit (G-OPSW-009-4).** When another list is activated in a database, this copy must be changed with it. A read of the active list would remove the copy; it is not built.

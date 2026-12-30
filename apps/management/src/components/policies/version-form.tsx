@@ -1,6 +1,6 @@
 'use client';
 
-import type { DraftStore } from '@fixora/staff-shell';
+import { type DraftStore, ownZone } from '@fixora/staff-shell';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useDraft } from '../../lib/commands/use-draft';
@@ -736,8 +736,8 @@ export function VersionForm({
       <fieldset>
         <legend>When it is in force (optional)</legend>
         <p className="help">
-          Times are in your browser&apos;s time zone and sent in UTC. Leave both empty to take
-          effect when it is activated.
+          Both are times of your computer ({ownZone()}). Leave both empty to take effect when it is
+          activated.
         </p>
         <div className="fields">
           <div>
