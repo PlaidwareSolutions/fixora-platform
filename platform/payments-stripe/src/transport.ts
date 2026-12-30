@@ -137,10 +137,30 @@ export class StripeRequestMaybeSent extends Error {
   }
 }
 
+/**
+ * Stripe answers with an object, and an error status with an object that has an `error`. Anything else
+ * did not come from it, and the request was sent, so its outcome is unclear (SC-8).
+ */
+async function fromStripe(response: Response): Promise<Response> {
+  const text = await response.clone().text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return response; // no JSON at all: the SDK says so itself
+  }
+  if (typeof body !== 'object') throw new StripeRequestMaybeSent();
+  // the SDK looks for the `error` only, not at the status
+  if (!response.ok && !(body as { error?: unknown } | null)?.error) {
+    throw new StripeRequestMaybeSent();
+  }
+  return response;
+}
+
 function classifiedFetch(fetchFn: StripeFetch): StripeFetch {
   return async (url, init) => {
     try {
-      return await fetchFn(url, init);
+      return await fromStripe(await fetchFn(url, init));
     } catch (error) {
       if (failedBeforeSend(error)) throw new StripeRequestNotSent();
       // the SDK's own timeout aborts the fetch: kept as it is, so the SDK reports its timeout

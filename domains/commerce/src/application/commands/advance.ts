@@ -73,7 +73,7 @@ import {
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import {
   holdToReadOf,
-  isKeptHoldSaidCharged,
+  isHeldSaidCharged,
   isSaidChargedAfterTheEnd,
   readStandingOf,
   isSaidChargedWhileFreed,
@@ -1662,9 +1662,9 @@ export class CaptureRetryBlocked extends Error {
  * hold is younger than the provider's limit now, not only when the staff member pressed. A report that
  * names its attempt locks the payment before it is recorded, so it is either seen here or comes after
  * the claim. One that names only the hold joins no attempt; it locks the payment as well, before it is
- * committed, once Fixora knows whose hold it is (G-COM-005-24). The decided charge of a kept hold
- * (FIX-COM-005 box 4) asks the same with no attempt before it: a report of a charge, or a dispute, that came
- * since the second person confirmed stops it.
+ * committed, once Fixora knows whose hold it is (G-COM-005-24). The first charge asks the same with no attempt
+ * before it, an ordinary one (G-COM-005-24) and the decided one of a kept hold (FIX-COM-005 box 4): a report of
+ * a charge, or a dispute, that came since it was asked for stops it.
  */
 async function earlierAttemptsStillDeclined(
   runtime: CommerceRuntime,
@@ -1679,10 +1679,9 @@ async function earlierAttemptsStillDeclined(
   if (await isEndedPaymentCharged(runtime, tx, own)) throw new CaptureRetryBlocked();
   const earlier = await otherCaptureAttempts(runtime, tx, intent);
   const decided = intent.keptHoldDecisionId !== null;
-  if (earlier.length === 0 && !decided) return;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('advance: the intent names no payment');
-  if (decided && (await isEverSaidCharged(runtime, tx, payment))) throw new CaptureRetryBlocked();
+  if (await isEverSaidCharged(runtime, tx, payment)) throw new CaptureRetryBlocked();
   if (earlier.length === 0) return;
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   const standing = await readCaptureStanding(
@@ -1705,7 +1704,8 @@ async function earlierAttemptsStillDeclined(
 /**
  * FIX-COM-005 box 2: a charge or a raise that is sent once more goes out only while nothing says that the hold
  * was charged after all: no report, no answer, no read and no dispute. The provider would know the same id,
- * but what was reported is for a person to settle first. A first send is not asked here (G-COM-005-24).
+ * but what was reported is for a person to settle first. A raise asks at its first send too; the first send of a
+ * charge is asked by `earlierAttemptsStillDeclined` (G-COM-005-24).
  */
 async function noChargeSinceFirstTry(
   runtime: CommerceRuntime,
@@ -1719,8 +1719,9 @@ async function noChargeSinceFirstTry(
   ) {
     return;
   }
+  const raise = intent.providerOperation === 'adjustAuthorization';
   const call = await readPaymentCallStanding(tx, operationId);
-  if (call === undefined || call.attempts < 2) return;
+  if (!raise && (call === undefined || call.attempts < 2)) return;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('advance: the intent names no payment');
   const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
@@ -2294,7 +2295,7 @@ async function keepFalseChargeRead(
     if (intent.providerOperation !== 'authorize') return undefined;
     if (await isSaidChargedAfterTheEnd(runtime, tx, payment)) {
       if (read.finding !== 'DECLINED' && read.ofHold !== 'CHARGED') return undefined;
-    } else if (!(await isKeptHoldSaidCharged(runtime, tx, payment))) {
+    } else if (!(await isHeldSaidCharged(runtime, tx, payment))) {
       return undefined;
     }
   }

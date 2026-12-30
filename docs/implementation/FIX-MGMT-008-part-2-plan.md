@@ -12,13 +12,13 @@ Staff set the phone number, email address and hours that customers and companies
 | --- | --- | --- |
 | E-1 | A small store for settings the code declares; one exists, `SUPPORT_CONTACT` (ADR-0024, option C of OD-W9-19) | It is the smallest real value that is neither a policy, a flag nor process configuration |
 | E-2 | Draft, validation, approval by a second person, activation, or declined. Going back is a new version through the same steps | The objective of the requirement; the same shape as policies and flags |
-| E-3 | A contact marked as a placeholder must use a 555-01xx number and a reserved example domain, and such a contact must be marked | Nobody can ring or write to an example |
+| E-3 | A contact marked as a placeholder must use a 555-01xx number and a reserved example domain, and such a contact must be marked. A contact that is not marked may not say "placeholder" in its hours | Nobody can ring or write to an example |
 | E-4 | Production neither approves, activates nor shows a placeholder | The real contact is open (FD-15, OD-W11-09) |
-| E-5 | `/manage/config` can enter examples only | No owner approved a real contact. The server accepts an unmarked one, so the page is what changes when there is one |
+| E-5 | `/manage/config` can enter examples only | No owner approved a real contact. The server accepts an unmarked one, so the page is what changes when there is one (G-MGMT-008-3). Where examples are not accepted, the page offers nothing to set |
 | E-6 | Three permissions, `platform_admin` only (ADR-0012, note of 2026-12-29). Approval and activation need a recent sign-in | As for policy versions |
 | E-7 | The public read keeps its answer for 30 seconds in each process; HTTP stays `no-store` | A changed contact is seen soon, and many readers cost one database read. The rate limit is the edge class of the other public reads, whose numbers are open (OD-SEC-002-01) |
 | E-8 | The support pages show an example as plain text; phone and email are links only when the contact is no example, built from a value the page checks again | A tap on an example would ring nobody |
-| E-9 | No contact in use: "The support line is not open yet." A failed read: "We could not get our contact details just now", with "Try again" | "Not open" would be untrue when only the read failed |
+| E-9 | No contact in use: "The support line is not open yet." A failed read: "We could not get our contact details just now", with "Try again" | "Not open" would be untrue when only the read failed. A stored contact that the rules no longer accept is a failed read as well |
 | E-10 | The rest of each support page does not wait for the read | The page is useful without a contact |
 
 ## Demo values, to copy

@@ -15,6 +15,7 @@ import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/te
 import { KeptHoldForms } from './kept-hold';
 import type { PaymentContext } from './payment-forms';
 import { PaymentBody } from './payment-workbench';
+import { reportedWords } from './read-actions';
 
 /**
  * The decision about a kept hold on the payment's page (FIX-COM-005). What is sent is proved in the browser
@@ -239,6 +240,27 @@ describe('a charge that only a report tells of', () => {
     for (const html of [charged, held]) {
       expect(html).not.toContain('The payment stays ended');
       expect(html).not.toContain('enter a card again');
+    }
+  });
+
+  it('of a job that goes on: a charge that was asked for stays owed, and a hold that is gone ends the payment', () => {
+    const says = (state: 'AUTHORIZED' | 'CAPTURE_PENDING', shown: 'HELD' | 'GONE') => {
+      const of = reported('somebody-else', { state }, { shown });
+      const [request] = of.intents;
+      if (request === undefined) throw new Error('no request');
+      const { effect, applied } = reportedWords(of, request, '$300.00');
+      expect(effect).toContain(applied.replace('The report is set aside. ', ''));
+      return applied;
+    };
+    const later = 'the card can be charged when the work is completed';
+    const owed = 'The charge that was asked for is still owed';
+    expect(says('AUTHORIZED', 'HELD')).toContain(later);
+    expect(says('AUTHORIZED', 'HELD')).not.toContain(owed);
+    expect(says('CAPTURE_PENDING', 'HELD')).toContain(owed);
+    expect(says('CAPTURE_PENDING', 'HELD')).not.toContain(later);
+    for (const state of ['AUTHORIZED', 'CAPTURE_PENDING'] as const) {
+      expect(says(state, 'GONE')).toContain('so the payment ends without a charge');
+      expect(says(state, 'GONE')).toContain('enter a card again');
     }
   });
 
