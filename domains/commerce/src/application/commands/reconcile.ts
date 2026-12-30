@@ -995,7 +995,7 @@ async function confirmRead(
     intent.providerOperation === 'refund'
       ? await refundToConfirm(runtime, tx, input, read)
       : undefined;
-  const fact = ofRefund?.fact ?? shown;
+  const fact = ofRefund?.fact ?? read.fact;
   // a refund that was not paid was recorded so already; a hold that is gone ends its payment
   if (read.finding === 'DECLINED' && intent.providerOperation === 'capture') {
     return confirmHoldEnded(runtime, tx, input, read);

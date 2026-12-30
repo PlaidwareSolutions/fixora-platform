@@ -173,10 +173,10 @@ export async function notTakenStanding(
   // is no answer to this request
   const otherHold = intent.providerOperation === 'authorize' && intent.resolution !== null;
   const declined = otherHold || (await isDeclinedAfterDoubt(tx, intent));
-  if (otherHold) {
-    if (recorded.status === 'SUCCEEDED' || recorded.status === 'PENDING') return 'NO';
-  } else if (others.length > 0) {
+  if (others.length > 0) {
     // the money it is said to have moved is recorded for another refund, whatever its own call answered
+  } else if (otherHold) {
+    if (recorded.status === 'SUCCEEDED' || recorded.status === 'PENDING') return 'NO';
   } else if (recorded.status === 'NOT_APPLIED' || (isRefund && recorded.status === 'DECLINED')) {
     // open, it is sent again, or closed by the question itself; closed, it may be proven already
     if (intent.resolution === null) return 'NO';
