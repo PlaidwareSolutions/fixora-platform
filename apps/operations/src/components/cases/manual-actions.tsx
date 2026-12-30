@@ -91,6 +91,10 @@ const targetText = (action: OpsManualActionView): string =>
       : action.target_id
   }`;
 
+/** The reason as the list words it, in quotes; one that is on no list any more is read from its code. */
+const reasonWords = (kind: string, code: string): string =>
+  `“${kindEntry(kind)?.reasons?.find((o) => o.code === code)?.label ?? readableCode(code)}”`;
+
 const recordedSentence = (action: OpsManualActionView): string => {
   const parts = recordedInputText(action);
   return parts.length === 0 ? '' : ` Recorded with the proposal: ${parts.join('; ')}.`;
@@ -223,7 +227,7 @@ function ProposeKind({
       reportAs="propose"
       reports={STARTED_REPORTS}
       title="Propose a manual action"
-      statement={`Propose "${entry.label}" on ${subject}, with the reason ${listed ? reason : ''}.${recorded} ${entry.changes} Nothing changes until it is authorized and executed.`}
+      statement={`Propose "${entry.label}" on ${subject}, with the reason ${listed ? reasonWords(entry.kind, reason) : ''}.${recorded} ${entry.changes} Nothing changes until it is authorized and executed.`}
       valid={listed && targetValid && input !== undefined}
       send={() =>
         proposeAction(
@@ -314,7 +318,7 @@ function ActionSteps({
           reportAs="authorize"
           reports={STARTED_REPORTS}
           title={`Authorize "${label}" (${ref})`}
-          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, Fixora refuses the person who proposed it.`}
+          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${reasonWords(action.action_kind, action.reason_code)}.${recordedSentence(action)} Where a second person is required, Fixora refuses the person who proposed it.`}
           send={() => authorizeAction(context.deps, context.caseId, action.id, action.version)}
           done={() => `"${label}" is authorized. It waits to be executed.`}
         />

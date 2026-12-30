@@ -152,8 +152,8 @@ export function EvidencePanel({
     <section className="card" aria-labelledby="evidence-title" data-section="evidence">
       <h2 id="evidence-title">Evidence</h2>
       <p className="help">
-        Reading the evidence is audited and issues short-lived links. Do not copy a link, a file or
-        a transcript out of this application.
+        Fixora records who opens the evidence. Its links stop working after a short time. Do not
+        copy a link, a file or a transcript out of this application.
       </p>
       <button
         type="button"
