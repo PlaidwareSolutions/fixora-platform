@@ -1894,7 +1894,9 @@ export interface KeptHoldRepository {
   ): Promise<readonly PayeeReportedCharge[]>;
   /**
    * Jobs of this company whose pay waits because two people recorded a charge that is not the ordinary one, for a
-   * job that goes on or was completed (G-COM-005-16), newest first, at most `limit`.
+   * job that goes on or was completed (G-COM-005-16), newest first, at most `limit`. A charge beside another
+   * payment is there also when it was given back, after all the others: the reader asks whether the money is
+   * really back (`isGivenBack`), because a refund can fail after it was recorded as paid (G-COM-005-37).
    */
   listWaitingPayOfPayee(
     tx: Transaction,

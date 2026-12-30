@@ -36,6 +36,7 @@ import {
   STAFF,
   TEST_FEE_BPS,
   composeFor,
+  runtimeFor,
   followUpOf,
   newWorld,
   person,
@@ -732,6 +733,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       amount: Money,
       result: 'PAID' | 'LOST',
       actor = STAFF,
+      reference = `re_${randomUUID().slice(0, 12)}`,
     ) {
       const { version } = await paymentOf(of.id);
       const asked = followUpOf(
@@ -747,7 +749,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       );
       fake.scripts.refund.script(
         result === 'PAID'
-          ? answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, amount)
+          ? answer('SUCCEEDED', reference, amount)
           : scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'),
       );
       await app.providerCalls.advance(asked);
@@ -971,14 +973,59 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
     });
 
     /** An ended payment whose charge is recorded beside a newer one, which holds the card. */
-    async function besideAnother() {
-      const of = await ended();
+    async function besideAnother(job?: Job) {
+      const of = await ended('DECLINED', job);
       const next = await newPayment(of.job);
       const reference = await holdCard(of.job, next);
       await chargeReported(of);
       await recordCharge(of, of.job.price);
       return { of, next, reference };
     }
+    test('all of the second charge was given back and that refund is reported as failed: the pay waits again, before anybody settled it', async () => {
+      const { of } = await besideAnother();
+      expect(await payWaits(of)).toEqual([of.job.workOrderId]);
+      const reference = `re_${randomUUID().slice(0, 12)}`;
+      const rest = usd(of.job.price.amountMinor - 700n);
+      await refund(of, usd(700n), 'PAID');
+      const { operationId } = await refund(of, rest, 'PAID', STAFF, reference);
+      expect((await paymentOf(of.id)).state).toBe('REFUNDED');
+      expect(await payWaits(of)).toEqual([]);
+      await report({
+        subject: 'REFUND',
+        outcome: 'DECLINED',
+        providerReference: reference,
+        amount: rest,
+        occurredAt: AT,
+        operationId,
+      });
+      // the report alone moves nothing, and the money is not back
+      expect((await paymentOf(of.id)).state).toBe('REFUNDED');
+      expect(await payWaits(of)).toEqual([of.job.workOrderId]);
+    });
+
+    test('charges that were given back never take the place of one that waits: the list has a limit', async () => {
+      const { of } = await besideAnother();
+      const { payeeOrganizationId } = of.job;
+      const job = { ...seedJob(world), payeeOrganizationId };
+      const parties = world.parties.get(job.serviceRequestId);
+      if (parties === undefined) throw new Error('no parties');
+      world.parties.set(job.serviceRequestId, { ...parties, payeeOrganizationId });
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+      world.now = new Date(world.now.getTime() + 60_000);
+      const { of: newer } = await besideAnother(job);
+      const first = async () => {
+        const { keptHolds } = runtimeFor(db(), world, fake.providers);
+        const rows = await inTx((tx) =>
+          keptHolds.listWaitingPayOfPayee(tx, payeeOrganizationId, 1),
+        );
+        return rows.map((row) => row.workOrderId);
+      };
+      expect(await first()).toEqual([job.workOrderId]);
+      await refund(newer, usd(700n), 'PAID');
+      await refund(newer, usd(job.price.amountMinor - 700n), 'PAID');
+      expect(await first()).toEqual([of.job.workOrderId]);
+    });
+
     /** The homeowner disputes a charge: `ends` names the outcome as the provider reports it. */
     function disputeOf(of: Waiting, amount = of.job.price, receipt = true) {
       const reference = `dp_${randomUUID().slice(0, 12)}`;

@@ -1286,6 +1286,7 @@ AUTHORIZED -> AUTH_FAILED
 
 - **A report alone changes nothing.** It opens a `PROVIDER_ANSWER_CONFLICT` item, as before. While that is not settled, no other refund of the payment is sent, also when the alert about it was closed before (`EARLIER_REFUND_NOT_CHECKED`): staff check the refund with the provider first.
 - **Section 8.** Until it is settled, the payer and staff read `in_question` on the refund. The payer's page says that Fixora is checking the refund, never that the money went back. The payer reads the same while a refund that was taken back is said to be paid after all. Staff also see when the last read shows the refund as failed, and who asked for it (`refund_failed`).
+  The company reads that its pay for the job waits (`pay_waiting`) from the report on, when that refund was of a charge beside the job's own payment: the homeowner does not have that money back.
 - **Section 7: `READ` asks for the provider's record of exactly that refund. `CONFIRM` of that read takes the recorded refund back.** It is refused:
   - to the person who asked for the read (`SECOND_PERSON_NEEDED`), and to the payer and the members of the paid company, as every `ReconcilePayment`;
   - when the read does not show this very refund as failed (`NOTHING_TO_CONFIRM`), or a newer read exists (`READ_REPLACED`);

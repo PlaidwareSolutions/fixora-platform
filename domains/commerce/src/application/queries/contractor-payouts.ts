@@ -135,7 +135,10 @@ async function unfinishedJobsOf(
   return Object.freeze(jobs);
 }
 
-/** One row for each job. A charge beside another payment that a lost dispute gave back holds nothing up. */
+/**
+ * One row for each job, newest first. A charge beside another payment holds nothing up once the homeowner
+ * certainly has it back, by refunds or by a lost dispute; one refund that failed since, and it does again.
+ */
 async function payWaitingOf(
   runtime: ContractorPayoutsRuntime,
   tx: Transaction,
@@ -157,7 +160,7 @@ async function payWaitingOf(
       Object.freeze({ work_order_id: row.workOrderId, since: row.since.toISOString() }),
     );
   }
-  return Object.freeze([...waiting.values()]);
+  return Object.freeze([...waiting.values()].sort((a, b) => b.since.localeCompare(a.since)));
 }
 
 export async function getContractorPayouts(

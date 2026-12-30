@@ -509,16 +509,18 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
          FROM commerce.false_charge_reviews r
          JOIN commerce.payments p ON p.id = r.payment_id
         WHERE p.payee_organization_id = $1 AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
-          -- a charge beside another payment stops that one only until all of it was given back, and not when that
-          -- one was charged before: the company's pay for it goes its ordinary way
-          AND (r.job = 'APPROVED_PRICE' OR (r.job = 'OTHER_PAYMENT' AND p.state <> 'REFUNDED'
+          -- a charge beside another payment stops that one, but not when that one was charged before: the
+          -- company's pay for it goes its ordinary way
+          AND (r.job = 'APPROVED_PRICE' OR (r.job = 'OTHER_PAYMENT'
             AND NOT EXISTS (
               SELECT 1 FROM commerce.payments o
                WHERE o.work_order_id = p.work_order_id AND NOT o.beside_live
                  AND o.state = ANY($3::text[]))))
           AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = p.id)
         GROUP BY p.id
-        ORDER BY since DESC, p.id LIMIT $2`,
+        -- one that reads as given back waits only when a refund of it failed since (G-COM-005-37), which the reader
+        -- finds out: so it comes last, and never takes the place of one that waits for certain
+        ORDER BY (NOT p.beside_live OR p.state <> 'REFUNDED') DESC, since DESC, p.id LIMIT $2`,
       [payeeOrganizationId, limit, [...PAYMENT_STATES_CHARGED]],
     );
     return Object.freeze(
