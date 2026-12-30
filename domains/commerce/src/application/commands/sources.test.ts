@@ -219,9 +219,9 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
       /const \{ operation \} = prepared\.request;\s*const withheld =\s*operation === 'refund' \|\| prepared\.freesReplaced\s*\? undefined\s*: operation === 'releaseAuthorization'\s*\? await withholdIfJobNotEnded\([^;]*\)\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*\}\s*if \(replayed !== undefined\) \{\s*outcome = replayed;\s*\} else if \(prepared\.kind === 'CALL' && providers !== undefined && !onlyReads\) \{\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
     // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the time since the first try (G-COM-005-25), then the earlier charges, then
-    // that a refund is of no disputed payment and not sent by whoever dealt with a dispute of it (G-COM-002-26, G-COM-005-34), then the refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for; G-COM-005-13: that every earlier refund was checked
+    // that a refund is of no disputed payment and not sent by whoever dealt with a dispute of it (G-COM-002-26, G-COM-005-34), then the refunds this one replaces; G-COM-005-40: that no record of money given back another way waits; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for; G-COM-005-13: that every earlier refund was checked
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(runtime, tx, operationId\);\s*await noChargeSinceFirstTry\(runtime, tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId, sentAgainBy\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*await withholdBehindUncheckedRefund\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(runtime, tx, operationId\);\s*await noChargeSinceFirstTry\(runtime, tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId, sentAgainBy\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await noOutsideRecordOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('OUTSIDE_RECORD_WAITING'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*await withholdBehindUncheckedRefund\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -275,7 +275,7 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
     expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
     expect(askers('closedCallLastShown').sort()).toEqual(everyKind);
     // whether a hold was shown as charged is asked in one place too, for every request about it
-    expect(askers('closedCallShowedCharge')).toEqual(['commands/capture-attempts.ts']);
+    expect(askers('closedCallShowedCharge')).toEqual(['commands/holds.ts']);
     // the other one asks whether an unclear report is there at all
     expect(askers('hasReportedRefund').sort()).toEqual([
       'commands/earlier-requests.ts',
@@ -289,6 +289,7 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
       'commands/not-taken.ts',
       'commands/refund-attempts.ts',
       'commands/refund-checks.ts',
+      'commands/refund-found.ts',
       'commands/refund-unpaid.ts',
       'commands/refund-withdraw.ts',
     ]);

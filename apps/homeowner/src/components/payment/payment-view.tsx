@@ -2,7 +2,8 @@ import Link from 'next/link';
 import type { Ref } from 'react';
 
 import { COMMAND_WORDS } from '../../lib/payment/commands';
-import { formatAmount } from '../../lib/payment/money';
+import { dayText } from '../../lib/calendar/days';
+import { formatAmount, howMuchBack } from '../../lib/payment/money';
 import type {
   AuthorizedScopeView,
   PaymentView,
@@ -15,6 +16,7 @@ import {
   DIFFERENCE_COPY,
   type Offer,
   PAST_COPY,
+  OTHER_HOLD_AFTER_CHARGE,
   RAN_OUT_COPY,
   RECORDED_HOLD,
   STATUS_COPY,
@@ -45,6 +47,8 @@ const when = (instant: string): string =>
     timeStyle: 'short',
     timeZone: 'UTC',
   }) + ' UTC';
+
+const DAY: Intl.DateTimeFormatOptions = { dateStyle: 'medium' };
 
 export function DraftWording() {
   return (
@@ -115,20 +119,47 @@ export function StaleNote({ onRetry }: { readonly onRetry: () => unknown }) {
   );
 }
 
+/** Money of a refund that came another way than to the card; empty when none did. No full stop at the end. */
+const otherWayWords = ({ otherWay }: RefundView): string =>
+  otherWay.length === 0
+    ? ''
+    : `. Fixora gave you ${otherWay
+        .map(
+          ({ amount, day }) => `${formatAmount(amount)} back another way on ${dayText(day, DAY)}`,
+        )
+        .join(' and ')}`;
+
+/** Whether all of it came another way than to the card. */
+const isAllBack = ({ amount, otherWay }: RefundView): boolean =>
+  howMuchBack(
+    amount,
+    otherWay.map((one) => one.amount),
+  ) === 'all';
+
 /** One refund in the homeowner's words. Nothing is promised once staff closed it, or while the bank decides a dispute. */
 function refundWords(refund: RefundView, disputed: boolean): string {
+  const otherWay = otherWayWords(refund);
   if (refund.inQuestion) {
-    return 'refund: a person at Fixora is checking whether it went through';
+    return `refund: a person at Fixora is checking whether it went through${otherWay}`;
   }
   if (refund.completed && refund.completedAt !== null) {
-    return `refunded, ${when(refund.completedAt)}`;
+    return `refunded, ${when(refund.completedAt)}${otherWay}`;
   }
-  if (refund.notPaid === null) return 'refund asked; waiting for the card provider';
-  if (disputed || refund.notPaid === 'CLOSED') return 'refund did not go through';
-  return refund.stillOwed === null
-    ? 'refund did not go through. Fixora still owes you this money.'
-    : `refund did not go through. Another refund gave you back a part of it. Fixora still owes you ${formatAmount(refund.stillOwed)}.`;
+  if (refund.notPaid === null) return `refund asked; waiting for the card provider${otherWay}`;
+  if (disputed || refund.notPaid === 'CLOSED') {
+    const rest = refund.covered && !isAllBack(refund) ? '. Another refund is for the rest' : '';
+    return `refund did not go through${otherWay}${rest}`;
+  }
+  if (refund.stillOwed === null) {
+    return `refund did not go through${otherWay}. Fixora still owes you this money.`;
+  }
+  const part = otherWay === '' ? '. Another refund gave you back a part of it' : otherWay;
+  return `refund did not go through${part}. Fixora still owes you ${formatAmount(refund.stillOwed)}.`;
 }
+
+/** Nothing on the page says what comes next, so the way to ask stands beside it. */
+const isLeftOpen = (refund: RefundView): boolean =>
+  !refund.completed && refund.notPaid === 'CLOSED' && !refund.covered && !isAllBack(refund);
 
 function Refunds({
   payment: { refunds, state, bankReturn },
@@ -143,8 +174,7 @@ function Refunds({
       {refunds.map((refund, index) => (
         <li key={index} data-testid="payment-refund">
           {formatAmount(refund.amount)} {refundWords(refund, byBank || state === 'DISPUTED')}
-          {/* nothing here says what comes next, so the way to ask stands beside it */}
-          {!refund.completed && refund.notPaid === 'CLOSED' ? (
+          {isLeftOpen(refund) ? (
             <>
               . <Support inText />
             </>
@@ -399,6 +429,9 @@ export function StatusSection({
         </p>
       ) : null}
       {payment === null ? null : <Charged payment={payment} />}
+      {isNewHold && payment.capture !== null ? (
+        <p data-testid="payment-other-hold">{OTHER_HOLD_AFTER_CHARGE}</p>
+      ) : null}
       {payment === null ? null : <Refunds payment={payment} />}
       {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (

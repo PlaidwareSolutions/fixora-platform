@@ -258,3 +258,7 @@ Every page of both staff apps was read as its accessibility tree: headings, land
 - **Smaller:** the chosen filter says so; two tables got a caption; a list no longer has the same name as the part around it; "Open by reference" says that a link follows; an empty cell says "None" once.
 
 Not changed: the payment pages write dates as "2026-12-21 10:00 UTC", the others as "21 Dec 2026, 10:00 UTC".
+
+## Dated note (2026-12-30): one way to write a time
+
+Owner's standing instruction of 2026-12-30 for the staff screens: every staff screen shows the time of the person's own computer, with the short name of its zone ("Dec 21, 2026, 4:00 AM CST"); the UTC time is the title of the element. One helper of the staff shell writes it for both apps (`packages/staff-shell/src/when.tsx`). What is sent to the server and what is stored stay UTC. The two forms named at the end of section 11 are gone, on the payment pages too. There a time inside a sentence has no title with the UTC time yet.

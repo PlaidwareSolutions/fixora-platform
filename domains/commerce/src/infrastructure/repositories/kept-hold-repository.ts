@@ -258,14 +258,12 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
       DecisionRow & {
         readonly work_order_id: string;
         readonly payment_state: PaymentState;
-        readonly payment_currency: string;
-        readonly captured_minor: string | null;
+        readonly charged: boolean;
         readonly with_person: boolean;
       }
     >(
-      `SELECT ${COLUMNS}, p.work_order_id, p.state AS payment_state, p.currency AS payment_currency,
-              (SELECT t.amount_minor::text FROM commerce.payment_captures t
-                WHERE t.payment_id = p.id ORDER BY t.captured_at, t.id LIMIT 1) AS captured_minor,
+      `SELECT ${COLUMNS}, p.work_order_id, p.state AS payment_state,
+              EXISTS (SELECT 1 FROM commerce.payment_captures t WHERE t.payment_id = p.id) AS charged,
               EXISTS (SELECT 1 FROM commerce.provider_call_intents i
                        WHERE i.kept_hold_decision_id = d.id
                          AND i.resolution = 'RECONCILIATION') AS with_person
@@ -290,8 +288,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
           decision: toDecision(row),
           workOrderId: row.work_order_id,
           paymentState: row.payment_state,
-          captured:
-            row.captured_minor === null ? null : amountOf(row.captured_minor, row.payment_currency),
+          charged: row.charged,
           withPerson: row.with_person,
         }),
       ),
@@ -367,16 +364,31 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     return rowCount === 1;
   },
 
-  async falseChargeReadAt(tx: Transaction, paymentId) {
-    const operation = 'falseChargeReadAt';
+  async listFalseChargeReads(tx: Transaction, paymentId) {
+    const operation = 'listFalseChargeReads';
     assertTransaction(tx, operation);
     assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
-    const { rows } = await tx.query<{ readonly read_at: Date | null } & QueryRow>(
-      `SELECT max(read_at) AS read_at FROM commerce.false_charge_reviews
-        WHERE payment_id = $1 AND result = 'FALSE' AND confirmed_at IS NOT NULL`,
+    const { rows } = await tx.query<
+      {
+        readonly provider_read_id: string;
+        readonly operation_id: string;
+        readonly read_at: Date;
+      } & QueryRow
+    >(
+      `SELECT provider_read_id, operation_id, read_at FROM commerce.false_charge_reviews
+        WHERE payment_id = $1 AND result = 'FALSE' AND confirmed_at IS NOT NULL
+        ORDER BY read_at, provider_read_id`,
       [paymentId],
     );
-    return rows[0]?.read_at ?? null;
+    return Object.freeze(
+      rows.map((row) =>
+        Object.freeze({
+          providerReadId: row.provider_read_id,
+          operationId: row.operation_id,
+          readAt: row.read_at,
+        }),
+      ),
+    );
   },
 
   async recordedChargeJob(tx: Transaction, paymentId) {
@@ -391,6 +403,19 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
       [paymentId],
     );
     return rows[0]?.job ?? null;
+  },
+
+  async recordedChargeRequest(tx: Transaction, paymentId) {
+    const operation = 'recordedChargeRequest';
+    assertTransaction(tx, operation);
+    assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+    const { rows } = await tx.query<{ readonly operation_id: string } & QueryRow>(
+      `SELECT operation_id FROM commerce.false_charge_reviews
+        WHERE payment_id = $1 AND result = 'CHARGED' AND confirmed_at IS NOT NULL
+        ORDER BY confirmed_at DESC LIMIT 1`,
+      [paymentId],
+    );
+    return rows[0]?.operation_id ?? null;
   },
 
   async listRecordedCharges(tx: Transaction, input) {
@@ -454,14 +479,11 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     );
     const { rows } = await tx.query<
       {
-        readonly payment_id: string;
         readonly work_order_id: string;
-        readonly currency: string;
-        readonly amount_minor: string;
         readonly captured_at: Date;
       } & QueryRow
     >(
-      `SELECT p.id AS payment_id, p.work_order_id, p.currency, c.amount_minor::text AS amount_minor, c.captured_at
+      `SELECT p.work_order_id, c.captured_at
          FROM commerce.false_charge_reviews r
          JOIN commerce.payments p ON p.id = r.payment_id
          JOIN commerce.payment_captures c ON c.payment_id = p.id
@@ -478,9 +500,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     return Object.freeze(
       rows.map((row) =>
         Object.freeze({
-          paymentId: row.payment_id,
           workOrderId: row.work_order_id,
-          captured: amountOf(row.amount_minor, row.currency),
           capturedAt: row.captured_at,
         }),
       ),

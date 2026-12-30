@@ -27,6 +27,8 @@ import type {
   PaymentFactSubject,
   PaymentGateway,
   PaymentStatusQuery,
+  PayoutListAnswer,
+  PayoutListItem,
   RefundInput,
   HoldListAnswer,
   HoldListItem,
@@ -47,6 +49,7 @@ import {
   composite,
   idempotencyKey,
   isAccountId,
+  namedRequestOf,
   parseComposite,
   parseObjectId,
 } from './references.js';
@@ -248,8 +251,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  */
 export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
 
-/** How many pages of 100 disputes or refunds of one charge are read before the list counts as unread. */
-const MAX_CHARGE_LIST_PAGES = 10;
+/** How many pages of 100 items are read before a list that must be whole counts as unread. */
+const MAX_LIST_PAGES = 10;
 
 /** What a list about one charge is asked with. */
 interface OfCharge {
@@ -1273,7 +1276,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     const readPages = async (): Promise<{ readonly pages: number; items: readonly T[] } | null> => {
       const items: T[] = [];
       let after: string | undefined;
-      for (let pages = 1; pages <= MAX_CHARGE_LIST_PAGES; pages += 1) {
+      for (let pages = 1; pages <= MAX_LIST_PAGES; pages += 1) {
         const page = await send(operation, context, () =>
           list(
             {
@@ -1633,6 +1636,46 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
       }
       return payoutRead(only, account);
+    },
+
+    /**
+     * SC-7, addition of 2026-12-29 (G-COM-005-19). Read to its end as `listDisputes` is. A payout below
+     * zero is Stripe's own collection from the company: listed without an amount, as is one in another
+     * currency, because neither is a payment Fixora asked for.
+     */
+    async listPayouts(
+      input: { readonly payeeReference: string; readonly notBefore: Date },
+      context: ProviderCallContext,
+    ): Promise<PayoutListAnswer> {
+      const operation = 'listPayouts';
+      if (!payoutsEnabled) throw failure('PROVIDER_REJECTED', operation);
+      const account = input.payeeReference;
+      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
+      const created = createdSince(input.notBefore, operation);
+      const payouts = await wholeListOf(
+        operation,
+        account,
+        { created },
+        context,
+        (query, stripeAccount) => stripe.payouts.list(query, { stripeAccount }),
+        (payout): PayoutListItem => {
+          const named = namedRequestOf(payout);
+          if (!Number.isSafeInteger(payout.amount) || typeof payout.currency !== 'string') {
+            throw failure('PROVIDER_INVALID_RESPONSE', operation);
+          }
+          const amount = fromStripeAmount(payout.amount, payout.currency);
+          return {
+            providerReference: referenceOf(account, payout, PAYOUT, operation),
+            status: payoutStatus(payout, operation),
+            amount: amount !== null && amount.amountMinor > 0n ? amount : null,
+            occurredAt: createdAt(payout, operation),
+            operationId: named !== null && UUID.test(named) ? named : null,
+          };
+        },
+      );
+      return payouts === null
+        ? Object.freeze({ complete: false })
+        : Object.freeze({ complete: true, payouts });
     },
 
     async findPayees(

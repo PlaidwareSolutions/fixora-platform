@@ -36,6 +36,7 @@ import {
   confirmCapture,
   confirmReplacedHoldRelease,
   isHoldLapsed,
+  isHoldReplaced,
   latestHold,
   openDispute,
   prepareAuthorizationAdjustment,
@@ -304,6 +305,7 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
       askedUnder: OPERATION_ID,
       authorizations: [HELD_1, HELD_2],
       replacedAuthorizationId: AUTH_1,
+      chargedReference: null,
       fact: confirmed({
         subject: 'AUTHORIZATION_RELEASE',
         amount: PRICE_1.amount,
@@ -371,6 +373,17 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
     expect(refusal(() => confirm({}, { replacedAuthorizationId: AUTH_2 }))).toMatchObject({
       details: { precondition: 'HOLD_NOT_CURRENT' },
     });
+  });
+
+  test.each([
+    ['nothing was charged: the newest one counts', null, [true, false]],
+    ['the earlier one was charged: the newest one is freed', 'pi_TEST_1', [false, true]],
+    ['the newest one was charged: the earlier one is freed', 'pi_TEST_2', [true, false]],
+  ] as const)('RH-14: which of two holds is freed: %s', (_name, charged, freed) => {
+    const both = [HELD_1, HELD_2];
+    expect([AUTH_1, AUTH_2].map((id) => isHoldReplaced(both, id, charged))).toEqual(freed);
+    // a hold that Fixora does not know is never freed
+    expect(isHoldReplaced([HELD_1], AUTH_2, charged)).toBe(false);
   });
 
   test('freed: the replaced hold, whole, and never the one that counts', () => {
@@ -754,6 +767,43 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
       });
     expect(refusal(() => complete(false)).code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
     expect(applied(complete(true)).change).toMatchObject({ state: 'DISPUTED' });
+  });
+
+  test('G-COM-002-26: two people record a refund beside a dispute; the payment stays DISPUTED, and the whole charge in one step stays blocked', () => {
+    const asked = refund(usd(4_000n));
+    const complete = (
+      amount: bigint,
+      confirmedByTwo: boolean,
+      others: readonly ReturnType<typeof refund>[] = [],
+    ) =>
+      completeRefund(payment('DISPUTED'), {
+        appliedAt: APPLIED_AT,
+        askedUnder: OPERATION_ID,
+        captures: [capture()],
+        refunds: [asked, ...others],
+        refundId: asked.id,
+        fact: confirmed({
+          subject: 'REFUND',
+          amount: usd(amount),
+          askedAmount: usd(4_000n),
+        }),
+        confirmer: STAFF,
+        confirmedByTwo,
+      });
+    expect(refusal(() => complete(4_000n, false)).code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+    expect(applied(complete(4_000n, true))).toMatchObject({
+      change: { state: 'DISPUTED' },
+      transitions: [],
+    });
+    expect(refusal(() => complete(10_000n, true)).details).toMatchObject({
+      precondition: 'FULL_REFUND_FROM_CAPTURED',
+    });
+    // beside one that was recorded before, the rest may follow, as on a partially refunded payment
+    const before = refund(usd(1_000n), 'COMPLETED', REFUND_2);
+    expect(applied(complete(9_000n, true, [before])).change).toMatchObject({ state: 'DISPUTED' });
+    expect(refusal(() => complete(10_001n, true)).details).toMatchObject({
+      rule: 'REFUND_EXCEEDS_REFUNDABLE',
+    });
   });
 
   test('the resolution of an open dispute leaves the payment DISPUTED; a repeated resolution is already applied', () => {

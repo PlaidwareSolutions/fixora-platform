@@ -169,6 +169,7 @@ Box 2 says that "the screen assumes no second-person rule for money", and D-9 th
 | A refund that the provider paid with another amount than asked | `refund-actions.tsx` (`ConfirmPaidForm`) | who asked the provider | `refunds.spec.ts` "the provider paid another amount than asked: ..." |
 | A refund that failed after it was recorded as paid | `refund-actions.tsx` (`ConfirmFailedForm`) | who asked the provider | `refunds.spec.ts` "a refund that failed after it was recorded as paid: ..." |
 | The next refund after one that paid nothing, new or sent again | `payment-workbench.tsx`, `refund-actions.tsx` | who confirmed that it paid nothing | `refunds.spec.ts` "D-9: whoever confirmed that a refund paid nothing sees the button too, ..." (two) |
+| Money of a refund given back another way (G-COM-005-40) | `refund-outside.tsx` | never hidden: who wrote it down | `refunds.spec.ts` "money given back another way is written down by one person, ..." |
 | A payout: released, retried, sent again, started anew | `payout-workbench.tsx` | who helped to set up the company | `payments.spec.ts` "D-9: whoever helped to set up the company sees the button too, ..." (four) |
 
 - **The server's rule is unchanged:** no server file is touched. Its own refusals are proven in Commerce: `not-taken`, `hold-release`, `ended-charge`, `payouts`, `kept-holds`, `refund-checks`, `refund-failed` and `hold-in-doubt` (`*.integration.test.ts`).

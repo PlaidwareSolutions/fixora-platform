@@ -14,7 +14,6 @@ import { type OpsQueue, useQueueDeps } from '../../lib/queues/use-queue-data';
 import { takeFocus } from '../../lib/use-confirm-focus';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import type { Loaded } from '../../lib/use-read';
-import { whenText } from '../../lib/words';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { IncidentNotice, LastRead } from './incident-notice';
@@ -193,7 +192,7 @@ export function ReviewTile({
             </span>
             {age === undefined ? null : (
               <span className="row-note" data-testid="review-count-read">
-                Read {whenText(age, true)}
+                Read <When iso={age} seconds />
               </span>
             )}
           </>

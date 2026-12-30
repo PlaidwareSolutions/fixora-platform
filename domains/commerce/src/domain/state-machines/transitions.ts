@@ -32,6 +32,7 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'endUnchargedPayment',
   'completeRefund',
   'takeBackRefund',
+  'recordFoundRefund',
   'openDispute',
   'requestAuthorizationRelease',
   'confirmAuthorizationRelease',
@@ -86,6 +87,9 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     // G-COM-005-37: the refund failed at the provider after it was recorded, and two people took it back
     row('REFUNDED', 'takeBackRefund', 'PARTIALLY_REFUNDED'),
     row('PARTIALLY_REFUNDED', 'takeBackRefund', 'CAPTURED'),
+    // a refund that Fixora never asked for, found in the provider's list by one person and confirmed by another
+    row('CAPTURED', 'recordFoundRefund', 'PARTIALLY_REFUNDED'),
+    row('PARTIALLY_REFUNDED', 'recordFoundRefund', 'REFUNDED'),
     row('CAPTURED', 'openDispute', 'DISPUTED'),
     // G-COM-005-16: only a charge that two people took into the record (`openDispute`, `recordedCharge`)
     row('PARTIALLY_REFUNDED', 'openDispute', 'DISPUTED'),
@@ -155,6 +159,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   endUnchargedPayment: Object.freeze(['ReconcilePayment', 'ResolveReconciliationItem']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
   takeBackRefund: Object.freeze(['ReconcilePayment']),
+  recordFoundRefund: Object.freeze(['ReconcilePayment']),
   openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
   requestAuthorizationRelease: Object.freeze(['ReleaseAuthorization', 'FreeKeptHold']),
   confirmAuthorizationRelease: Object.freeze([
@@ -241,7 +246,9 @@ export function isLegalMove<State extends string, Operation extends string>(
  * earlier charge that took nothing (FIX-COM-005 box 4; before one it is the arrow `requestCapture`).
  *
  * Not in this list, because it is no rule of the state alone: a refund of a `DISPUTED` payment whose charge two
- * people took into the record, once every dispute of it has ended (`PrepareRefundInput.returned`; G-COM-005-16).
+ * people took into the record, once every dispute of it has ended (`PrepareRefundInput.returned`; G-COM-005-16),
+ * and the record of a refund, or that it failed afterwards, that two people confirm on any `DISPUTED` payment
+ * (`completeRefund`, `takeBackRefund`; G-COM-002-26).
  */
 export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
@@ -254,6 +261,7 @@ export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   retryDeclinedCapture: Object.freeze(['CAPTURE_PENDING'] as const),
   requestKeptHoldCharge: Object.freeze(['CAPTURE_PENDING'] as const),
   retryDeclinedRefund: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
+  giveBackOutside: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
   withdrawUnsentRefund: Object.freeze([
     'CAPTURED',
     'PARTIALLY_REFUNDED',

@@ -51,7 +51,7 @@ describe('the problems customers reported', () => {
     expect(markup).not.toContain('<img');
     expect(markup).toContain('Work order 00000601');
     expect(markup).toContain('Customer review');
-    expect(markup).toContain('1 Dec 2026, 10:00 UTC');
+    expect(markup).toContain('Dec 1, 2026, 4:00 AM CST');
     expect(markup).not.toContain('<button');
   });
 

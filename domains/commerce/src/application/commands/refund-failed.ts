@@ -1,7 +1,12 @@
 import type { Transaction } from '@fixora/platform-database';
 import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
 
-import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
+import type {
+  RecordedFoundRefund,
+  Payment,
+  ProviderCallIntent,
+  Refund,
+} from '../../domain/aggregates/model.js';
 import { paidRefundOf } from './refund-paid.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -14,6 +19,9 @@ import type { CommerceRuntime } from './runtime.js';
  *   one confirms that read, and only then the record is taken back (`reconcile.ts`). A report alone moves nothing;
  * - from then on it is a refund that took nothing (`ProviderCallIntent.notTakenAt`): owed, asked for again under
  *   the same checks as any other, and a report that it was paid after all reaches a person.
+ *
+ * One that Fixora never asked for (`recordFoundRefund`) has no request, so the provider's whole list of refunds
+ * answers for it (`foundRefundsSaidFailed`), and nothing takes the record back.
  */
 type Records = Pick<CommerceRuntime, 'providerEvents'>;
 type OfPayment = Pick<Payment, 'provider'>;
@@ -49,6 +57,74 @@ export async function isRecordedRefundSaidFailed(
   return !(shownPaid && read !== undefined && read.readAt > reported);
 }
 
+/**
+ * A refund that Fixora never asked for, that was recorded as paid, and of which something said later that it is not:
+ * a report of the provider that it failed, or a look at the whole list that does not show it as paid.
+ */
+export interface FailedFoundRefund extends RecordedFoundRefund {
+  /** The newest of these. */
+  readonly failedAt: Date;
+}
+
+/** Every one of the payment, also when the list showed it as paid again since. */
+export async function foundRefundsEverFailed(
+  runtime: Records,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<readonly FailedFoundRefund[]> {
+  const failed: FailedFoundRefund[] = [];
+  for (const one of await runtime.providerEvents.listFoundRefundRecords(tx, payment.id)) {
+    const reportedAt = await runtime.providerEvents.latestRefundDeclineAt(tx, {
+      provider: payment.provider,
+      providerReference: one.providerReference,
+    });
+    // a report before the look that found it says nothing: that look showed it as paid
+    const reported = reportedAt !== null && reportedAt >= one.startedAt ? reportedAt : null;
+    const [failedAt] = [reported, one.notShownPaidAt]
+      .filter((at) => at !== null)
+      .sort((a, b) => b.getTime() - a.getTime());
+    if (failedAt !== undefined) failed.push({ ...one, failedAt });
+  }
+  return failed;
+}
+
+/**
+ * Those of them for which that is the last word: nobody asked for the provider's whole list since and saw it agree
+ * with Fixora's records, this refund among them. Whoever closes an item changes nothing about it.
+ */
+export async function foundRefundsSaidFailed(
+  runtime: Records,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<readonly FailedFoundRefund[]> {
+  const failed = await foundRefundsEverFailed(runtime, tx, payment);
+  if (failed.length === 0) return failed;
+  const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
+  return failed.filter(
+    ({ failedAt }) =>
+      !checks.some((c) => c.refundsShown === 'AS_RECORDED' && c.startedAt > failedAt),
+  );
+}
+
+/** The same, or a person has not yet closed the alert that told of it. */
+export async function foundRefundsInQuestion(
+  runtime: Records & Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<readonly string[]> {
+  const last = new Set(
+    (await foundRefundsSaidFailed(runtime, tx, payment)).map((one) => one.refundId),
+  );
+  for (const { refundId, operationId } of await foundRefundsEverFailed(runtime, tx, payment)) {
+    if (last.has(refundId)) continue;
+    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+    if (items.some((i) => i.status === 'OPEN' && i.kind === 'PROVIDER_ANSWER_CONFLICT')) {
+      last.add(refundId);
+    }
+  }
+  return [...last];
+}
+
 /** The refunds that are recorded as paid and said to have failed since: nobody can count on that money. */
 export async function refundsSaidFailed(
   runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
@@ -58,6 +134,8 @@ export async function refundsSaidFailed(
 ): Promise<ReadonlySet<string>> {
   const found = new Set<string>();
   if (!refunds.some((r) => r.status === 'COMPLETED')) return found;
+  for (const { refundId } of await foundRefundsSaidFailed(runtime, tx, payment))
+    found.add(refundId);
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   for (const refund of refunds) {
     const intent = intents.find((i) => i.refundId === refund.id);

@@ -2342,6 +2342,108 @@ describe('G-COM-005-13: every refund of one charge, whoever asked for it', () =>
   });
 });
 
+describe('G-COM-005-19: every payout of one account since a request (SC-7, addition of 2026-12-29)', () => {
+  const NOT_BEFORE = new Date('2026-12-01T12:00:00.000Z');
+  const SINCE = String(NOT_BEFORE.getTime() / 1000 - 300);
+  const QUERY = { payeeReference: ACCOUNT, notBefore: NOT_BEFORE };
+  const payout = (n: number, changes: Record<string, unknown> = {}) => ({
+    id: `po_Fx${String(n).padStart(10, '0')}`,
+    object: 'payout',
+    status: 'paid',
+    amount: 500,
+    currency: 'usd',
+    created: 1764590400 + n,
+    metadata: {},
+    ...changes,
+  });
+  const page = (hasMore: unknown, ...data: unknown[]) =>
+    ok({ object: 'list', data, has_more: hasMore });
+  const item = (n: number, changes: Record<string, unknown> = {}) => ({
+    providerReference: `${ACCOUNT}/po_Fx${String(n).padStart(10, '0')}`,
+    status: 'SUCCEEDED',
+    amount: money(500n, 'USD'),
+    occurredAt: new Date((1764590400 + n) * 1000),
+    operationId: null,
+    ...changes,
+  });
+  const read = (replies: Reply[], query = QUERY, payouts: 'enabled' | 'withheld' = 'enabled') => {
+    const p = ports(replies, { payouts });
+    return { ...p, answer: p.payouts.listPayouts(query, CONTEXT) };
+  };
+
+  test('one read of the account, from five minutes before the request; each says which request it names', async () => {
+    const p = read([
+      page(
+        false,
+        payout(1, { metadata: { fixora_operation_id: OP } }),
+        payout(2, { status: 'in_transit' }),
+        payout(3, { status: 'failed', metadata: { fixora_operation_id: 'edited by hand' } }),
+        payout(4, { status: 'canceled', metadata: null }),
+        // Stripe's own collection from the company, and one in another currency: no payment Fixora asked for
+        payout(5, { amount: -900 }),
+        payout(6, { currency: 'eur' }),
+      ),
+    ]);
+    expect(await p.answer).toEqual({
+      complete: true,
+      payouts: [
+        item(1, { operationId: OP }),
+        item(2, { status: 'PENDING' }),
+        item(3, { status: 'DECLINED' }),
+        item(4, { status: 'DECLINED' }),
+        item(5, { amount: null }),
+        item(6, { amount: null }),
+      ],
+    });
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/payouts',
+      account: ACCOUNT,
+      idempotencyKey: null,
+      query: { 'created[gte]': SINCE, limit: '100' },
+      form: {},
+    });
+  });
+
+  test('two pages are read twice, and count only when nothing changed between', async () => {
+    const same = [page(true, payout(2)), page(false, payout(1))];
+    const whole = read([...same, ...same]);
+    expect(await whole.answer).toEqual({ complete: true, payouts: [item(2), item(1)] });
+    expect(whole.sent[1]?.query).toEqual({
+      'created[gte]': SINCE,
+      limit: '100',
+      starting_after: 'po_Fx0000000002',
+    });
+    const changed = [page(true, payout(2)), page(false, payout(1, { status: 'failed' }))];
+    expect(await read([...same, ...changed]).answer).toEqual({ complete: false });
+  });
+
+  test('a list that does not end counts as unread', async () => {
+    const pages = Array.from({ length: 10 }, (_, n) => page(true, payout(n + 1)));
+    expect(await read(pages).answer).toEqual({ complete: false });
+  });
+
+  test.each<readonly [string, unknown]>([
+    ['a status this version does not know', payout(1, { status: 'a_new_status' })],
+    ['no amount', payout(1, { amount: null })],
+    ['no currency', payout(1, { currency: null })],
+    ['an object that is no payout', payout(1, { id: 're_Fx0000000001' })],
+  ])('%s: a failure, never a list', async (_name, data) => {
+    expect(await failureCode(read([page(false, data)]).answer)).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
+  test('refused before anything is sent: payouts switched off, no account, no time', async () => {
+    for (const p of [
+      read([], QUERY, 'withheld'),
+      read([], { ...QUERY, payeeReference: 'cus_Fx0000000001' }),
+      read([], { ...QUERY, notBefore: undefined as never }),
+    ]) {
+      expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toEqual([]);
+    }
+  });
+});
+
 describe('G-COM-005-15: every hold of one customer, whoever asked for it', () => {
   const NOT_BEFORE = new Date('2026-12-01T12:00:00.000Z');
   const QUERY = { customerReference: `${ACCOUNT}/cus_Fx0000000001`, notBefore: NOT_BEFORE };

@@ -63,6 +63,9 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'escalateManualDispatch',
   'assignTechnician',
   'takeOverServiceRequest',
+  // G-FUL-002-1, Q7a: a try to reach the customer, and the close they asked for
+  'recordHomeownerContact',
+  'closeServiceRequestBeforeWork',
   // FIX-OPSW-006 Part 2: the dispatch case link (Operations staff route)
   'createOpsCase',
   // FIX-OPSW-002: the Operations queues and the take (Operations staff routes)
@@ -133,6 +136,9 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'refundPayment',
   'retryDeclinedRefund',
   'withdrawUnsentRefund',
+  'proposeRefundOutside',
+  'confirmRefundOutside',
+  'withdrawRefundOutside',
   'getKeptHoldOptions',
   'freeKeptHold',
   'proposeKeptHoldCharge',

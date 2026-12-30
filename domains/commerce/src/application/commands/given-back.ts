@@ -7,7 +7,11 @@ import {
   mostReturned,
   returnedByDisputes,
 } from '../../domain/state-machines/dispute-result.js';
-import { capturedAmount, refundedAmount } from '../../domain/state-machines/payment-operations.js';
+import {
+  capturedAmount,
+  outsideTotal,
+  refundedAmount,
+} from '../../domain/state-machines/payment-operations.js';
 import { refundsSaidFailed } from './refund-failed.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -45,7 +49,7 @@ export async function disputeReturnOf(
 
 /**
  * What the homeowner has back for certain: only a refund that the provider confirmed and did not report as failed
- * since (G-COM-005-37), and never a guess. At most
+ * since (G-COM-005-37) and what two people recorded as given back another way (G-COM-005-40), never a guess. At most
  * what was charged, whatever the bank gave back.
  */
 export async function certainlyBack(
@@ -59,6 +63,7 @@ export async function certainlyBack(
   const back = sum(payment.currency, [
     ...(returned === null ? [] : [returned]),
     ...refunds.filter((r) => r.status === 'COMPLETED' && !failed.has(r.id)).map(refundedAmount),
+    outsideTotal(payment.currency, refunds),
   ]);
   const captured = capturedAmount(payment, await runtime.payments.listCaptures(tx, payment.id));
   return compare(back, captured) > 0 ? captured : back;
@@ -99,7 +104,7 @@ const CHARGED_NOT_DISPUTED: readonly Payment['state'][] = [
  * says nothing about the payment. Of a recorded charge (G-COM-005-16) that is every report. Of an ordinary one
  * (G-COM-005-34) it is every report while the payment does not read `DISPUTED`, as long as the provider
  * confirmed one: such a dispute was refused by the rules, always so after a part was refunded. An ordinary
- * payment that reads `DISPUTED` keeps its own rule: it has no refund at all.
+ * payment that reads `DISPUTED` keeps its own rule: no refund of it is asked for or sent.
  */
 async function countedReports(
   runtime: ChargeRecords,
@@ -143,6 +148,7 @@ export async function leftAsideForDisputes(
   const taken = sum(payment.currency, [
     most,
     ...refunds.filter((r) => r.status === 'COMPLETED').map(refundedAmount),
+    outsideTotal(payment.currency, refunds),
   ]);
   const captured = capturedAmount(payment, await runtime.payments.listCaptures(tx, payment.id));
   return compare(captured, taken) > 0 ? most : null;
@@ -218,7 +224,7 @@ export async function dealtWithRefusedDispute(
 /**
  * For a refund: `returned`, what the ended disputes of the charge gave back, or the most they can have given back
  * (`leftAsideForDisputes`); nothing when nobody can tell either. A
- * `DISPUTED` payment has a refund only with it, so only a recorded charge has one. Every other rule of a refund holds as for any payment.
+ * `DISPUTED` payment is refunded only with it, so only a recorded charge is. Every other rule of a refund holds as for any payment.
  */
 export async function returnedOf(
   runtime: ChargeRecords,
