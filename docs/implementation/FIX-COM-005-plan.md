@@ -645,7 +645,7 @@ Tests: RC = `refund-checks.integration.test.ts`.
 
 **Open, by area.**
 
-- A raise that did arrive, but whose answer and report were both lost, stays open until the provider reports it or its hold ends.
+- A raise that did arrive, but whose answer and report were both lost, stays open until the provider reports it or its hold ends. **It cannot happen today (2026-12-30):** raises are withheld in every environment by reviewed code, a raise is refused before anything is sent, and approved extra work is held with a new hold, which is looked for by its operation id among the customer's holds (not yet seen in the provider's test mode). The way out and the cases that must be shown first are the condition for switching raises on (G-HO-013-H5-2).
 - A raise that the provider **refused** because its hold is gone leaves the payment as it was. While the job goes on at the new price, nothing ends that payment yet: the hold is not charged, and no new card is asked for.
 - A payout that never arrived has its own rules (G-COM-005-9, G-COM-005-19). The same pattern can serve it.
 - ~~A refund paid with another amount than asked, or shown under a reference that another refund holds.~~ Closed by the next part.
