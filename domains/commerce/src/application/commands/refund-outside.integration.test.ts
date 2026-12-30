@@ -643,6 +643,37 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(await refused(propose(waiting))).toEqual({ precondition: 'REFUND_NOT_OWED' });
   });
 
+  test('the payer is refused as the payer before anything else is said, also about a refund that does not exist', async () => {
+    const of = await declined();
+    const unknown = { ...of, refundId: randomUUID() };
+    expect((await appRejection(propose(unknown))).code).toBe('COMMERCE_REFUND_NOT_FOUND');
+    expect((await appRejection(propose(unknown, 5_000, payerOf(of.paymentId)))).code).toBe(
+      'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+  });
+
+  test('a refund that was closed before it was sent is owed, and still not written down: it can be sent', async () => {
+    const of = await askRefund(await captured());
+    const itemId = randomUUID();
+    await inTx(async (tx) => {
+      await tx.query(
+        `INSERT INTO commerce.reconciliation_items
+           (id, kind, payment_id, currency, difference_minor, detected_at)
+         VALUES ($1, 'PROVIDER_CALL_NOT_SENT', $2, 'USD', 0, $3)`,
+        [itemId, of.paymentId, world.now],
+      );
+      await tx.query(
+        `UPDATE commerce.provider_call_intents
+            SET resolution = 'RECONCILIATION', resolved_at = $3, reconciliation_item_id = $2
+          WHERE operation_id = $1`,
+        [of.ask.operationId, itemId, world.now],
+      );
+    });
+    expect(await refundOf(of)).toMatchObject({ not_paid: 'OWED' });
+    expect(await refused(propose(of))).toEqual({ precondition: 'REFUND_NEVER_SENT' });
+    expect(await recordsOf(of)).toEqual([]);
+  });
+
   test('whoever confirmed that the refund took nothing does not write this down, and another person does', async () => {
     const of = await paid();
     await failedLater(of);
