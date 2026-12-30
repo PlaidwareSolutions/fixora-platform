@@ -2,7 +2,7 @@ import type { Money } from '@fixora/money';
 import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 
-import { isProviderReference } from './answers.js';
+import { isProviderReference, readHoldListAnswer } from './answers.js';
 import {
   PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
   assertDatabase,
@@ -10,13 +10,14 @@ import {
   isPaymentCallInLease,
 } from './calls.js';
 import {
+  type HoldListAnswer,
   MONEY_OPERATION_SUBJECT,
   type ProviderReference,
   type StatusAnswer,
   type StatusReadScope,
 } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
-import { readBoundStatus } from './reads.js';
+import { guarded, readBoundStatus } from './reads.js';
 import { type CallRow, amountsOf, sameMoney } from './record.js';
 import { READ_CALL_SQL, READ_STARTED_SQL, REPEATABLE_UNTIL_SQL } from './sql.js';
 
@@ -67,6 +68,12 @@ function assertOperationId(operationId: unknown, where: string): void {
   if (typeof operationId !== 'string' || !UUID.test(operationId)) {
     throw new TypeError(`${where}: operationId must be a lower-case uuid`);
   }
+}
+
+async function databaseTime(tx: Transaction, where: string): Promise<Date> {
+  const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
+  if (started === undefined) throw new Error(`${where}: no database time`);
+  return new Date(started.started_at);
 }
 
 /** Asks for the one thing that proves it; `undefined` for a request this does not serve. */
@@ -168,9 +175,7 @@ export async function readNothingTaken(
     if (row === undefined || (await isPaymentCallInLease(tx, operationId))) return undefined;
     const { asked } = await amountsOf(tx, operationId);
     if (asked === null) throw new Error(`${where}: the call has no recorded ask`);
-    const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
-    if (started === undefined) throw new Error(`${where}: no database time`);
-    return { row, asked, startedAt: new Date(started.started_at) };
+    return { row, asked, startedAt: await databaseTime(tx, where) };
   });
   if (begun === undefined) return undefined;
   const { row, asked, startedAt } = begun;
@@ -194,6 +199,71 @@ export async function readNothingTaken(
       nothingTaken: false,
       holdGone: false,
       showsRequest: false,
+      startedAt,
+      failureCode: error.code,
+    });
+  }
+}
+
+export interface HoldsRead {
+  /** Every hold of the customer since the request; not complete when the provider did not answer. */
+  readonly listed: HoldListAnswer;
+  /** The database's clock, before the provider was asked. */
+  readonly startedAt: Date;
+  /** The stable code of a read the provider did not answer; `null` when it answered. */
+  readonly failureCode: string | null;
+}
+
+/**
+ * Every hold that the provider keeps of one customer since this request for a hold, a first or a new one, was made
+ * (FIX-COM-005 box 4; G-COM-005-15), for a request about which more than one hold, or none that can be read, was
+ * named. Nothing moves, and no fact comes of it: the owning domain judges the list. `undefined`: no such
+ * call for a hold is recorded, or it is still out.
+ */
+export async function readHoldsSinceRequest(
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  operationId: string,
+  context: ProviderCallContext,
+  customerReference: ProviderReference,
+): Promise<HoldsRead | undefined> {
+  const where = 'readHoldsSinceRequest';
+  assertDatabase(database, where);
+  assertRegistered(providers, where);
+  assertOperationId(operationId, where);
+  if (!isProviderReference(customerReference)) {
+    throw new TypeError(`${where}: the holds are read by the reference of their customer`);
+  }
+  if (isInsideTransaction()) {
+    throw new TypeError(`${where}: must not run inside a caller's transaction`);
+  }
+  const begun = await database.transaction(async (tx) => {
+    const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+    if (row?.operation !== 'authorize' && row?.operation !== 'replaceAuthorization') {
+      return undefined;
+    }
+    if (await isPaymentCallInLease(tx, operationId)) {
+      return undefined;
+    }
+    return { row, startedAt: await databaseTime(tx, where) };
+  });
+  if (begun === undefined) return undefined;
+  const { row, startedAt } = begun;
+  if (row.provider !== providers.provider) {
+    throw new TypeError(`${where}: the providers are not those of the call`);
+  }
+  try {
+    const listed = await guarded(
+      providers.provider,
+      'listHolds',
+      () => providers.gateway.listHolds({ customerReference, notBefore: row.claimed_at }, context),
+      readHoldListAnswer,
+    );
+    return Object.freeze({ listed, startedAt, failureCode: null });
+  } catch (error) {
+    if (!isProviderFailure(error)) throw error;
+    return Object.freeze({
+      listed: Object.freeze({ complete: false as const }),
       startedAt,
       failureCode: error.code,
     });

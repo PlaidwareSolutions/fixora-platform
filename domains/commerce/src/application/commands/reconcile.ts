@@ -1,4 +1,4 @@
-import type { Transaction } from '@fixora/platform-database';
+import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import {
   type ClosedCallRead,
@@ -81,6 +81,7 @@ import {
   recordedChargeFor,
 } from './false-charge.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
+import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 import { reasonText } from './reason-text.js';
@@ -266,6 +267,10 @@ async function confirmHoldGone(
   // no known order of reports puts the doubt after the read (its open item keeps them); if one did, nobody kept
   // the read for two people, so it is read again
   if (readBy === null && (await holdInDoubt(runtime, tx, intent)) !== undefined) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  // another hold was reported that names no request: this one that is gone says nothing about it (G-COM-005-15)
+  if (await isStrayHoldReported(runtime, tx, payment, intent)) {
     throw notApplicable('REPORT_DISAGREES');
   }
   if (intent.resolution === null) {
@@ -1669,6 +1674,10 @@ export async function resolveReconciliationItemCommand(
       request?.providerOperation === 'refund'
         ? await closeRefundItem(runtime, tx, request, personActor(actor), resolve)
         : { closed: await resolve(), openedItemIds: [] };
+    // G-COM-005-15: the item tells of a report that came while the person was closing it
+    if (request !== undefined && (await isClosedBeforeNews(runtime, tx, request, item.id))) {
+      throw new AppError(VERSION_CONFLICT, { details: { current_version: item.version } });
+    }
     if (request !== undefined && leaves !== 'FREE' && leaves !== 'STUCK') {
       // G-COM-005-14: the doubt is settled, and the declined charge still needs somebody
       await openUnlinkedItem(runtime, tx, request, leaves, { actor: personActor(actor) });

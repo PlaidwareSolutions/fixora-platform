@@ -1966,4 +1966,37 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       await told();
     });
   });
+
+  test('a second hold of the applied request, told of after the end: the regular check tells staff, not the payment (G-COM-005-15)', async () => {
+    const of = await ended();
+    const first = (await paymentOf(of.id)).intents.find((i) => i.command === 'AuthorizePayment');
+    expect(first?.resolution).toBe('APPLIED');
+    const before = await itemsOf(of.id);
+    const reference = `pi_${randomUUID().slice(0, 12)}`;
+    await report({
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: reference,
+      amount: of.job.price,
+      occurredAt: AT,
+      operationId: first?.operation_id ?? '',
+    });
+    for (const hours of [1, 2, 30]) {
+      await app.jobs.reconcileProviderFacts({
+        now: new Date(Date.now() + hours * 3_600_000),
+      });
+    }
+    const told = await inTx((tx) =>
+      tx.query(
+        `SELECT i.kind, i.status FROM commerce.reconciliation_items i
+           JOIN commerce.provider_events e ON e.id = i.provider_event_id
+          WHERE e.provider_object_reference = $1`,
+        [reference],
+      ),
+    );
+    expect(told.rows).toEqual([{ kind: 'UNMATCHED_AUTHORIZATION', status: 'OPEN' }]);
+    // known gap: nothing on the payment says so, and a new card is not stopped
+    expect(await itemsOf(of.id)).toEqual(before);
+    await holdCard(of.job, await newPayment(of.job));
+  });
 });
