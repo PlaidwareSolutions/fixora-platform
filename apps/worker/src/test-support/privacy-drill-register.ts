@@ -194,9 +194,23 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     read_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
   }),
+  'commerce.found_refunds': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
+  'commerce.found_refund_looks': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
+  'commerce.found_refund_records': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
   'commerce.refund_take_backs': linked(PAYMENT, COMMERCE, {
     read_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
+  }),
+  'commerce.refund_outside_decisions': linked('a refund of a payment', COMMERCE, {
+    proposed_by_user_id: STAFF,
+    decided_by_user_id: STAFF,
+  }),
+  'commerce.refund_outside_records': linked(PAYMENT, COMMERCE, {
+    reference: 'what staff find a payment by, never who it went to',
+    proposed_by_user_id: STAFF,
   }),
   'commerce.refunds': linked(PAYMENT, COMMERCE),
   'commerce.unreadable_provider_events': none(

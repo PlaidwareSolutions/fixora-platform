@@ -17,6 +17,7 @@ import {
   type ShownFailed,
   type ShownPaid,
   alreadyListed,
+  settleFirst,
 } from '../../lib/payments/refund-offer';
 import { when } from '../review/labels';
 import {
@@ -62,6 +63,14 @@ function SendAgainForm({
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const shown = amountText(refund.amount);
   const declined = request.provider_answer.status === 'DECLINED';
+  const first = settleFirst(payment);
+  if (first !== undefined) {
+    return (
+      <p data-testid={`${id}-waits`}>
+        The refund of {nameOf(refund)} cannot be sent again yet. {first}
+      </p>
+    );
+  }
   return (
     <PaymentCommand
       context={context}
@@ -226,13 +235,14 @@ function ConfirmFailedForm({
 }
 
 /** The refund itself is recorded as paid. What is asked is whether the provider keeps the same refunds as Fixora. */
-function RefundListForm({
+export function RefundListForm({
   context,
   payment,
-  refund,
   request,
-}: RefundProps & { readonly request: PaymentIntent }) {
-  const id = `refund-list-${refund.id}`;
+}: Omit<RefundProps, 'refund'> & { readonly request: PaymentIntent }) {
+  // the charge, when Fixora never asked for a refund of this payment
+  const about = request.refund_id ?? request.operation_id;
+  const id = `refund-list-${about}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   return (
     <PaymentCommand
@@ -240,7 +250,7 @@ function RefundListForm({
       id={id}
       reportAs="check_refund_list"
       title="Check all refunds of this payment with the provider"
-      statement={`The provider’s list of refunds of this payment once did not match the refunds shown here. This asks the provider for the list again. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the list matches now, another staff member than you can ask for a further refund. If it still does not match, an item is opened: tell the commerce lead. ${NEEDS_SIGN_IN}`}
+      statement={`The provider’s list of refunds of this payment did not match the refunds shown here, or the provider reported one that is not shown here. This asks the provider for the list again. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the list matches now, another staff member than you can ask for a further refund. A refund that Fixora never asked for is then shown here, and another staff member than you can record it. If the list does not match for another reason, an item is opened: tell the commerce lead. ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() =>
         reconcilePayment(
@@ -257,7 +267,7 @@ function RefundListForm({
         return READ_ASKED;
       }}
     >
-      <p data-testid={`refund-list-found-${refund.id}`}>
+      <p data-testid={`refund-list-found-${about}`}>
         A further refund of this payment can be made once the list matches and another staff member
         than the one who asks for it has seen that. This stays here until two people have seen it.
       </p>
@@ -288,7 +298,9 @@ export function RefundActions({
         <ConfirmFailedForm key={failed.read.id} {...props} request={request} failed={failed} />
       ) : null}
       {mayReconcile && check ? <CheckForm {...props} request={request} /> : null}
-      {mayReconcile && list ? <RefundListForm {...props} request={request} /> : null}
+      {mayReconcile && list ? (
+        <RefundListForm context={props.context} payment={props.payment} request={request} />
+      ) : null}
       {mayRefund && again ? <SendAgainForm {...props} request={request} /> : null}
       {mayRefund && withdraw ? <WithdrawForm {...props} /> : null}
     </>

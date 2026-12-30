@@ -200,10 +200,14 @@ export interface RefundView {
   readonly completedAt: string | null;
   /** It did not go through, and no later refund covers it. `OWED`: Fixora still has to give it back. */
   readonly notPaid: 'OWED' | 'CLOSED' | null;
+  /** Another refund gives this money back, or what is left of it. */
+  readonly covered: boolean;
   /** What the card provider said about it disagrees with Fixora's record: a person checks it (G-COM-005-37). */
   readonly inQuestion: boolean;
   /** Only while it is owed, once another refund gave back a part of it: what is left. */
   readonly stillOwed: Money | null;
+  /** What Fixora gave back for it another way than to the card, which two people recorded (G-COM-005-40). */
+  readonly otherWay: readonly { readonly amount: Money; readonly day: string }[];
 }
 
 export interface PaymentView {
@@ -287,6 +291,19 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     if (amount === undefined || stillOwed === undefined || !isInstant(requestedAt)) return bad;
     if (status !== 'REQUESTED' && status !== 'COMPLETED') return bad;
     if (completedAt !== null && !isInstant(completedAt)) return bad;
+    // absent: nothing was given back another way, or an API older than this page
+    const rawOtherWay = own(item, 'given_back_outside') ?? [];
+    if (!Array.isArray(rawOtherWay)) return bad;
+    const otherWay: RefundView['otherWay'][number][] = [];
+    for (const one of rawOtherWay as unknown[]) {
+      if (!isRecord(one)) return bad;
+      const given = readAmount(own(one, 'amount'), currency);
+      const day = own(one, 'given_back_on');
+      if (given === undefined || typeof day !== 'string' || !isInstant(`${day}T00:00:00.000Z`)) {
+        return bad;
+      }
+      otherWay.push(Object.freeze({ amount: given, day }));
+    }
     refunds.push(
       Object.freeze({
         amount,
@@ -295,8 +312,10 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
         completedAt: completedAt,
         // absent: paid, on its way, or an API older than this page
         notPaid: notPaid === 'OWED' || notPaid === 'CLOSED' ? notPaid : null,
+        covered: own(item, 'covered') === true,
         inQuestion: own(item, 'in_question') === true,
         stillOwed,
+        otherWay: Object.freeze(otherWay),
       }),
     );
   }
