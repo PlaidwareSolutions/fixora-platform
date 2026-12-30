@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode, RefCallback } from 'react';
 
 import type { LabelPicture } from '../../lib/label-photo/picture';
 import type {
@@ -138,11 +138,13 @@ export function LabelPhotoView({
   /** Numbers the person typed: they stay, and the panel says so before "Use these numbers". */
   readonly typed?: Readonly<Partial<Record<LabelNumber, string | undefined>>>;
   readonly busy: boolean;
-  readonly headingRef?: Ref<HTMLHeadingElement>;
+  /** What the focus goes to in this state. */
+  readonly headingRef?: RefCallback<HTMLElement>;
   readonly actions: LabelPhotoActions;
 }) {
+  // the key makes other words another element: the focus then really moves, and a screen reader reads it
   const heading = (text: string) => (
-    <h3 ref={headingRef} tabIndex={-1}>
+    <h3 key={text} ref={headingRef} tabIndex={-1}>
       {text}
     </h3>
   );
@@ -161,7 +163,13 @@ export function LabelPhotoView({
 
   if (phase.kind === 'not_available') {
     return (
-      <p className="notice" data-testid="label-photo" data-phase={phase.kind}>
+      <p
+        ref={headingRef}
+        tabIndex={-1}
+        className="notice"
+        data-testid="label-photo"
+        data-phase={phase.kind}
+      >
         Photos of labels cannot be read right now. Please type the numbers.
       </p>
     );

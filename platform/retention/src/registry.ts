@@ -781,6 +781,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What a staff member asked the payment provider for when it created a payee company's provider account, recorded before the call under its operation id, with who asked and its resolution; no reference, address or bank field (no row deleted).",
   ),
+  commerceRecord(
+    'commerce-payee-setup-person',
+    'commerce.payee_setup_people',
+    'CONFIDENTIAL',
+    "Which staff members had a hand in setting up a payee company's account at the payment provider, and since when, so that none of them releases its payouts (no row deleted).",
+  ),
   // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
   commerceRecord(
     'commerce-check-failure',
@@ -842,6 +848,24 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce.payee_status_items',
     'CONFIDENTIAL',
     'Which payee company an item about its account status concerns: ids, the provider key and an instant only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-unreadable-provider-event',
+    'commerce.unreadable_provider_events',
+    'CONFIDENTIAL',
+    'An authentic payment provider event Fixora could not read: its id, type and account and the item that tells a person, never its content (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-confirmation',
+    'commerce.refund_confirmations',
+    'CONFIDENTIAL',
+    'What the payment provider really gave back for a refund that two staff members settled: the amount, who asked, who confirmed, by which read, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-take-back',
+    'commerce.refund_take_backs',
+    'CONFIDENTIAL',
+    'A refund recorded as paid that failed at the payment provider afterwards: the two staff members who took the record back, by which read, and when. Ids and instants only (no row deleted).',
   ),
   Object.freeze({
     id: 'commerce-aggregate-operation',

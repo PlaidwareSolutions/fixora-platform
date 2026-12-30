@@ -32,7 +32,7 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
-import { tookNothing } from './capture-attempts.js';
+import { isReplacedHoldRelease, tookNothing } from './capture-attempts.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import { readReleaseStanding } from './hold-release.js';
@@ -275,16 +275,19 @@ export async function onAppliedIntent(
  * G-COM-002-2: the provider confirms a hold after Fixora ended its payment because the request was not
  * taken or never sent. The homeowner may have a second hold by now, and the open item says that nothing
  * is held, so a person gets an item of its own. The hold is never recorded, so it is never charged.
+ * The same for a new hold in place of an earlier one (ADR-0023 RH-11): it stays on the card beside the
+ * hold that counts.
  */
 const contradictsUntaken = (
   intent: ProviderCallIntent,
   kind: string | undefined,
   fact: PaymentProviderFact,
 ): boolean =>
-  intent.providerOperation === 'authorize' &&
+  (intent.providerOperation === 'authorize' ||
+    intent.providerOperation === 'replaceAuthorization') &&
   fact.outcome === 'CONFIRMED' &&
-  kind !== undefined &&
-  UNTAKEN_ITEM_KINDS.has(kind);
+  // or two people confirmed that it took nothing, whatever its item was opened for
+  ((kind !== undefined && UNTAKEN_ITEM_KINDS.has(kind)) || intent.notTakenByUserId !== null);
 
 /**
  * G-COM-004-1 step 3 (ADR-0023 RH-9): the provider refused the request to free a hold, and later
@@ -306,12 +309,14 @@ async function freedAfterRefusal(
   run: AdvanceRun,
 ): Promise<Settled | undefined> {
   if (intent.providerOperation !== 'releaseAuthorization') return undefined;
+  const replaced = isReplacedHoldRelease(intent);
   if (fact.outcome !== 'CONFIRMED' || fact.needsConfirmation) return undefined;
   if (fact.origin.kind !== 'PROVIDER_EVENT') return undefined;
   const call = await readPaymentCall(tx, intent.operationId);
   if (call?.status !== 'NOT_APPLIED' || call.retryable) return undefined;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
-  if (payment?.state !== 'VOID_PENDING' && payment?.state !== 'VOIDED') return undefined;
+  if (payment === undefined) return undefined;
+  if (!replaced && payment.state !== 'VOID_PENDING' && payment.state !== 'VOIDED') return undefined;
   if (!(await readReleaseStanding(runtime, tx, payment)).chargeRuledOut) return undefined;
   let applied;
   try {
@@ -322,8 +327,8 @@ async function freedAfterRefusal(
     if (asksReconciliation(error)) return undefined;
     throw error;
   }
-  // the same news once more
-  if (applied === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
+  // the same news once more, or a replaced hold: its payment does not wait for it
+  if (replaced || applied === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
   if (applied === 'DIFFERS') throw new Error('freedAfterRefusal: an APPLY answered as a COMPARE');
   await handOver(runtime, tx, intent.command, applied.transitions, run.actor, applied.facts);
   await auditAppliedAnswer(runtime, tx, intent, payment, run.actor);
@@ -361,8 +366,12 @@ export async function onIntentWithPerson(
     fact.outcome !== 'DECLINED' &&
     (linked?.kind === 'PROVIDER_DECLINED' ||
       (linked?.kind === 'PROVIDER_NOT_APPLIED' && (await tookNothing(tx, intent)) === 'REJECTED'));
+  // G-COM-005-37: two people took the record back, so there may be no item that the request itself names
+  const takenBack = intent.providerOperation === 'refund' && intent.notTakenAt !== null;
   const refundAfterDecline =
-    intent.providerOperation === 'refund' && fact.outcome !== 'DECLINED' && linked !== undefined;
+    intent.providerOperation === 'refund' &&
+    fact.outcome !== 'DECLINED' &&
+    (linked !== undefined || takenBack);
   if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
   const untaken = contradictsUntaken(intent, linked?.kind, fact);
   if (refundAfterDecline || untaken) {
@@ -387,6 +396,8 @@ export async function onIntentWithPerson(
   if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {
     return settled('KEPT', linked.id);
   }
+  // the same news once more, after two people acted on it
+  if (fact.outcome === 'DECLINED' && takenBack && linked === undefined) return settled('KEPT');
   const itemId = await openUnlinkedItem(
     runtime,
     tx,
@@ -422,6 +433,8 @@ export async function tellOfChargedHold(
   const hold = { provider: event.provider, providerReference };
   const operationId =
     (await findCallOfAnswer(tx, { ...hold, operation: 'authorize' })) ??
+    // ADR-0023 RH-14: a hold that took the place of an earlier one, by the same rule
+    (await findCallOfAnswer(tx, { ...hold, operation: 'replaceAuthorization' })) ??
     (await runtime.providerEvents.findHoldRequestOfReference(tx, hold));
   if (operationId === undefined) return undefined;
   if (disputed && !(await mayMeetACharge(runtime, tx, operationId))) return undefined;

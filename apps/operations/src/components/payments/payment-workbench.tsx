@@ -13,7 +13,6 @@ import {
   PAYMENT_STATE,
   PAYOUT_STATE,
   disputeText,
-  OWED_REFUND_ITEM,
   itemText,
   requestInWords,
 } from '../../lib/payments/labels';
@@ -25,6 +24,7 @@ import {
   callOffer,
   isUnsentRefund,
   canClose,
+  kindOf,
   requestsOf,
   canCheckDisputes,
   moneyOffer,
@@ -36,11 +36,13 @@ import {
   paymentScope,
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
+import { newHoldItem } from '../../lib/payments/new-hold';
 import { readOffer } from '../../lib/payments/read-offer';
 import {
-  isOwedRefundItem,
+  isRefundJudgedBy,
   isWithBank,
   refundInWords,
+  refundItemText,
   refundOffer,
 } from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
@@ -85,9 +87,11 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
         <li key={item.id} data-item={item.id} data-status={item.status}>
           {isLostCustomerRecord(item)
             ? CUSTOMER_ITEM.label
-            : isOwedRefundItem(payment, item)
-              ? OWED_REFUND_ITEM.label
-              : itemText(payment, item).label}{' '}
+            : (
+                refundItemText(payment, item) ??
+                newHoldItem(payment, item) ??
+                itemText(payment, item)
+              ).label}{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -219,7 +223,7 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
         <ul className="plain-rows">
           {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
-              To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
+              To {COMMAND_LABEL[kindOf(intent)]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
               {!isNotTaken(intent)
                 ? ''
@@ -324,7 +328,12 @@ export function PaymentBody({
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
   const refundReads = count(
-    refunds.flatMap(({ offer }) => [offer.check, offer.list, offer.confirm !== undefined]),
+    refunds.flatMap(({ offer }) => [
+      offer.check,
+      offer.list,
+      offer.confirm !== undefined,
+      offer.failed !== undefined,
+    ]),
   );
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
@@ -344,6 +353,7 @@ export function PaymentBody({
       ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
+  const judged = isRefundJudgedBy(payment, userId);
   return (
     <Bench facts={<Money payment={payment} />}>
       <section className="card" aria-labelledby="items-title" data-section="items">
@@ -410,6 +420,7 @@ export function PaymentBody({
             refund={refund}
             offer={offer}
             mayRefund={holds('refundAgain')}
+            judged={judged}
             mayReconcile={holds('ask')}
           />
         ))}
@@ -473,9 +484,17 @@ export function PaymentBody({
             held={held}
           />
         ) : null}
+        {judged && holds('refund') ? (
+          <p data-testid="refund-judged-by-you">
+            Another staff member must ask for the next refund of this payment. You confirmed that an
+            earlier one paid nothing, and whoever confirms that does not also send the money. The
+            colleague who asked the provider about it can do it. Give them the address of this page.
+          </p>
+        ) : null}
         {held === undefined &&
         asker !== undefined &&
         moneyAction === 'refund' &&
+        !judged &&
         holds('refund') ? (
           <RefundForm key={payment.version} context={context} payment={payment} asker={asker} />
         ) : null}

@@ -25,7 +25,9 @@ import {
   detectMissing,
   detectSource,
   detectToolLists,
+  detectUnproven,
 } from './detect.mjs';
+import { UNPROVEN_CASES_PATH, unprovenCaseNames } from '../unproven-payment-cases.mjs';
 
 export const REGISTER_PATH = 'scripts/release-gates/register.json';
 export const CHECKLIST_PATH = 'docs/execution/wave-11/paid-pilot-readiness-checklist.md';
@@ -37,6 +39,7 @@ export const CONFIG_PATHS = Object.freeze({
   r2: 'deploy/cloudflare/r2/production.json',
   baseline: 'platform/security/edge/baseline.json',
   promotions: 'deploy/railway/promotions/production',
+  unproven: UNPROVEN_CASES_PATH,
 });
 
 /** The classes of the register (plan D-4). Only a `gate` holds the pilot back by being found. */
@@ -102,6 +105,16 @@ function readJson(root, path) {
   }
 }
 
+/** The unproven payment cases. A list that is not sound is exit 2: it could hide a case. */
+function readUnproven(root) {
+  const list = readJson(root, CONFIG_PATHS.unproven);
+  try {
+    return unprovenCaseNames(list);
+  } catch (error) {
+    throw new CheckError(`${CONFIG_PATHS.unproven} is not sound: it ${error.message}`);
+  }
+}
+
 /** Everything in the tree that looks like a gate: source finds (with `text`) and settings (`path`). */
 export function findAll(root) {
   const isSource = (path) => SOURCE_FILE.test(path) && !TEST_FILE.test(path);
@@ -123,6 +136,7 @@ export function findAll(root) {
     ...detectConfig(CONFIG_PATHS.cloudflare, readJson(root, CONFIG_PATHS.cloudflare)),
     ...detectConfig(CONFIG_PATHS.r2, readJson(root, CONFIG_PATHS.r2)),
     ...detectBaseline(CONFIG_PATHS.baseline, readJson(root, CONFIG_PATHS.baseline)),
+    ...detectUnproven(CONFIG_PATHS.unproven, readUnproven(root)),
   ];
   const approvals = walk(root, CONFIG_PATHS.promotions, (path) => path.endsWith('.json'));
   if (approvals.length === 0) {

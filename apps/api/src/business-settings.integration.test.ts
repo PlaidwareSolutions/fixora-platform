@@ -165,6 +165,15 @@ describe('FIX-MGMT-008 the business setting routes', () => {
       [{ phone: '+19992345678' }, 'phone'],
       [{ email: 'support@fixora.example?subject=x' }, 'email'],
       [{ hours: 'See https://fixora.example' }, 'hours'],
+      [
+        {
+          phone: '+19992345678',
+          email: 'help@fixora.zz',
+          hours: '9 am to 5 pm (Placeholder)',
+          placeholder: false,
+        },
+        'hours',
+      ],
     ] as const) {
       const refused = await h().draft(h().author.principal, {
         kind: 'change',
@@ -279,5 +288,19 @@ describe('FIX-MGMT-008 the business setting routes in Production', () => {
       [id],
     );
     expect((await h.contact()).data).toEqual({ support_contact: null });
+  });
+
+  test('a stored contact the rules no longer accept is an error, not "no contact"', async () => {
+    const h = running;
+    if (h === undefined) throw new Error('api not started');
+    await h.api.admin.rows(
+      'ALTER TABLE platform.business_settings DISABLE TRIGGER ALL, DROP CONSTRAINT business_settings_value_check',
+    );
+    await h.api.admin.rows(
+      "UPDATE platform.business_settings SET value = jsonb_set(value, '{phone}', '\"911\"') RETURNING version",
+    );
+    const read = await h.contact();
+    expect(read.status).toBe(500);
+    expect(JSON.stringify(read.body)).not.toMatch(/support_contact|911|not valid/);
   });
 });
