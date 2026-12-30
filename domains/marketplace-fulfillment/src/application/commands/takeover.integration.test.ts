@@ -214,6 +214,8 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
       version: stored.version,
       // G-FUL-002-1 (Q7a): when staff tried to reach the homeowner; nobody tried here
       homeowner_contacts: [],
+      // G-ID-009-4: what they said last; a question asked in the app would be named too
+      homeowner_wish: 'NOT_SAID',
     });
     // a read writes nothing
     const before = await fingerprint(visit.requestId);
@@ -228,8 +230,12 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     // now it is listed, and the list and the single read say the same
     const after = await app.queries.getDispatchRequest(visit.requestId);
     expect(after).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'STAFF_TAKEOVER' });
-    // the list gives the same facts; only the single read adds the tries to reach the homeowner
-    expect({ ...(await listed()), homeowner_contacts: [] }).toEqual(after);
+    // the list gives the same facts; only the single read adds what is known of the homeowner's wish
+    expect({
+      ...(await listed()),
+      homeowner_contacts: [],
+      homeowner_wish: 'NOT_SAID',
+    }).toEqual(after);
   });
 
   test('FIX-OPSW-006: the single read refuses an unknown request and an id that is not one', async () => {

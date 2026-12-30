@@ -110,7 +110,7 @@ describe('payment refusals (D-8)', () => {
   });
   it('the refusals of closing an unmatched report are read from the command', () => {
     // INTENT_OPEN: the item of a company's onboarding request that is still unclear (G-COM-002-11 b)
-    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED', 'INTENT_OPEN']);
+    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED', 'ANSWER_EXPECTED', 'INTENT_OPEN']);
   });
   it.each([
     ...listOf(COMMON, 'PRECONDITIONS').map(
@@ -147,7 +147,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(19);
+    expect(applicable).toHaveLength(20);
   });
 
   const bodyOf = (code: string, details: Record<string, string>): string =>
@@ -289,6 +289,14 @@ describe('a refusal about a lost record (section 4c)', () => {
     const failure = api('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'INTENT_OPEN' });
     expect(bodyOf(paymentRefusalOf(failure))).toMatch(
       /lost customer record or a company’s account, look for that record.*did not take the request, send it again first/,
+    );
+  });
+
+  it('an answer that may still arrive: wait and close it later, and no way out is named that is not there', () => {
+    const failure = api('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'ANSWER_EXPECTED' });
+    expect(bodyOf(paymentRefusalOf(failure))).toMatch(/then try to close the item again/);
+    expect(bodyOf(paymentRefusalOf(failure))).not.toMatch(
+      /look for that record|send it again first/,
     );
   });
 

@@ -1420,10 +1420,11 @@ test('the customer changed their mind: the close is off again, also when a colle
     outcome: 'WANTS_TO_GO_ON',
     recorded_at: '2026-11-20T12:00:00.000Z',
   });
+  record.wish = 'WANTS_TO_GO_ON';
   record.version += 1;
   await confirm(page, 'close-asked');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
-  await expect(page.getByTestId('customer-wish')).toContainText('they still wanted the work');
+  await expect(page.getByTestId('customer-wish')).toContainText('they still want the work');
   await expect(closeButton(page)).toBeDisabled();
   expect(record.state).toBe('MANUAL_DISPATCH');
   expect(ds.requestsTo(/\/close-before-work$/)).toHaveLength(1);
@@ -1518,6 +1519,94 @@ test('a try whose answer was lost is written once and shown; the next real one o
   await recordTry(page, 'Phone call', 'Not reached');
   await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(2);
   expect(ds.find(requestId(1))?.contacts).toHaveLength(2);
+  noViolations(ds);
+});
+
+test('the customer is asked in the app (G-ID-009-4): one question at a time, no answer changes nothing, and a yes takes the wish to close back', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { contacts: askedToClose() })];
+  await enter(page, ds, workbench(1));
+  const ask = panel(page, 'ask-customer');
+  const askButton = ask.getByRole('button', { name: 'Review and confirm' });
+  const told = page.getByTestId('app-question');
+  await expect(told).toHaveCount(0);
+  await askButton.click();
+  await expect(page.getByTestId('ask-customer-statement')).toContainText(
+    'No email or text message is sent',
+  );
+  await axe(page);
+  await ask.getByRole('button', { name: 'Go back' }).click();
+  expect(ds.requestsTo(/\/homeowner-question$/)).toHaveLength(0);
+  await confirm(page, 'ask-customer');
+  await decided(page, 'The customer was asked in the app.');
+  await expect(told).toContainText('No answer yet.');
+  await expect(page.getByTestId('question-waits')).toBeVisible();
+  await expect(askButton).toBeDisabled();
+  // their page says that the request stays open, so it cannot be closed under them
+  await expect(closeButton(page)).toBeDisabled();
+  await expect(page.getByTestId('customer-wish')).toContainText(
+    'If they tell you again to close it',
+  );
+  await axe(page);
+
+  ds.customerSaysYes(requestId(1));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(told).toContainText('yes, keep looking');
+  await expect(page.getByTestId('customer-wish')).toContainText('they still want the work');
+  await expect(closeButton(page)).toBeDisabled();
+  await expect(askButton).toBeEnabled();
+  expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
+  expect(ds.requestsTo(/\/homeowner-question$/).map((r) => r.body)).toEqual([{}]);
+  noViolations(ds);
+});
+
+test('a colleague asked meanwhile: the close is refused, and the wish recorded again ends the question and closes', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { contacts: askedToClose() })];
+  await enter(page, ds, workbench(1));
+  const record = ds.find(requestId(1));
+  if (record === undefined) throw new Error('no request');
+  await expect(closeButton(page)).toBeEnabled();
+  // under the version this page read, so that the question itself is what refuses
+  record.question = { asked_at: '2026-11-20T12:00:00.000Z', answered_at: null, open: true };
+  await confirm(page, 'close-asked');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'question_open');
+  await expect(refusal(page)).toContainText('nothing was closed');
+  await expect(closeButton(page)).toBeDisabled();
+  expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
+  await recordTry(page, 'Phone call', 'Reached: they asked Fixora to close the request');
+  await expect(closeButton(page)).toBeEnabled();
+  await confirm(page, 'close-asked');
+  await expect.poll(() => ds.find(requestId(1))?.state).toBe('CANCELLED');
+  noViolations(ds);
+});
+
+test('the question refused: a colleague asked first, and words nobody approved yet', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  await enter(page, ds, workbench(1));
+  const said = panel(page, 'ask-customer').locator('[data-refusal]');
+  ds.wordsApproved = false;
+  await confirm(page, 'ask-customer');
+  await expect(said).toHaveAttribute('data-refusal', 'question_not_approved');
+  await expect(said).toContainText('the customer was not asked');
+  ds.wordsApproved = true;
+  const record = ds.find(requestId(1));
+  if (record === undefined) throw new Error('no request');
+  record.question = { asked_at: '2026-11-20T12:00:00.000Z', answered_at: null, open: true };
+  record.version += 1;
+  await confirm(page, 'ask-customer');
+  await expect(said).toHaveAttribute('data-refusal', 'question_open');
+  await expect(page.getByTestId('app-question')).toContainText('No answer yet.');
   noViolations(ds);
 });
 
