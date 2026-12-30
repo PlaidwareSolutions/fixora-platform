@@ -7,6 +7,7 @@ import type {
   NewPayoutReleaseIntent,
   PayeeProviderReference,
   PayeeReferenceRepository,
+  PayeeSetupPerson,
   PayoutReleaseIntent,
   PayoutReleaseIntentRepository,
 } from '../../domain/aggregates/model.js';
@@ -151,7 +152,78 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
       ).rows[0];
       return row === undefined ? undefined : toReference(row);
     },
+
+    async recordPayeeSetupPerson(tx: Transaction, input) {
+      const operation = 'recordPayeeSetupPerson';
+      requireSetupPerson(tx, operation, input);
+      assertThat(isDate(input.at), operation, 'at', 'a valid Date');
+      await write(
+        tx,
+        `INSERT INTO commerce.payee_setup_people
+           (payee_organization_id, provider, user_id, first_at)
+         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+        [input.payeeOrganizationId, input.provider, input.userId, input.at],
+      );
+    },
+
+    async listPayeeSetupPeople(tx: Transaction, input) {
+      const operation = 'listPayeeSetupPeople';
+      assertTransaction(tx, operation);
+      const { rows } = await tx.query<{ readonly user_id: string } & QueryRow>(
+        `SELECT user_id FROM commerce.payee_setup_people
+         WHERE payee_organization_id = $1 AND provider = $2 ORDER BY first_at, user_id`,
+        [input.payeeOrganizationId, input.provider],
+      );
+      return Object.freeze(rows.map((row) => row.user_id));
+    },
+
+    async isPayeeSetupPerson(tx: Transaction, input) {
+      requireSetupPerson(tx, 'isPayeeSetupPerson', input);
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.payee_setup_people
+         WHERE payee_organization_id = $1 AND provider = $2 AND user_id = $3`,
+        [input.payeeOrganizationId, input.provider, input.userId],
+      );
+      return rows.length > 0;
+    },
+
+    async hasSentPayoutTo(tx: Transaction, input) {
+      requireSetupPerson(tx, 'hasSentPayoutTo', input);
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.payout_release_intents i
+          WHERE i.payee_organization_id = $1 AND i.provider = $2
+            AND (i.asked_by_user_id = $3 OR EXISTS (
+              SELECT 1 FROM commerce.payout_release_repeats r
+               WHERE r.operation_id = i.operation_id AND r.asked_by_user_id = $3)) LIMIT 1`,
+        [input.payeeOrganizationId, input.provider, input.userId],
+      );
+      return rows.length > 0;
+    },
+
+    async lockPayeePeople(tx: Transaction, { payeeOrganizationId, provider }) {
+      const operation = 'lockPayeePeople';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      await tx.query('SELECT commerce.lock_payee_people($1::uuid, $2)', [
+        payeeOrganizationId,
+        provider,
+      ]);
+    },
   });
+}
+
+function requireSetupPerson(
+  tx: Transaction,
+  operation: string,
+  input: Omit<PayeeSetupPerson, 'at'>,
+): void {
+  assertTransaction(tx, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  for (const field of ['payeeOrganizationId', 'userId'] as const) {
+    assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+  }
+  assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
 }
 
 // the release intent ------------------------------------------------------------------------------

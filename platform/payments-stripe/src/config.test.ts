@@ -5,11 +5,13 @@ import { describe, expect, test } from 'vitest';
 
 import {
   LIVE_KEY_ENVIRONMENTS,
+  liveKeyRefusal,
   type PaymentsConfig,
   paymentApiSettingsFrom,
   paymentWorkerSettingsFrom,
   paymentsSection,
 } from './config.js';
+import { UNPROVEN_PAYMENT_CASES } from './unproven-cases.js';
 
 /**
  * FIX-COM-006 Part 2 (plan P2-3 item 3; ADR-0021 SC-10; OD-W6-09): the `payments` section. Key
@@ -159,6 +161,24 @@ describe('the payments section (P2-D9)', () => {
         expect.objectContaining({ key: 'PAYMENT_PUBLISHABLE_KEY', code: 'CONFIG_INVALID' }),
       );
     }
+  });
+
+  test('a live key needs its environment named and every payment case proven, both', () => {
+    const one = UNPROVEN_PAYMENT_CASES.slice(0, 1);
+    expect(liveKeyRefusal('production', ['production'], [])).toBeNull();
+    expect(liveKeyRefusal('production', [], [])).toContain('OD-W6-09');
+    expect(liveKeyRefusal('production', ['production'], one)).toContain('1 payment cases');
+    expect(liveKeyRefusal('staging', ['production'], [])).toContain('OD-W6-09');
+    // with the list as it is, naming the environment opens nothing
+    expect(liveKeyRefusal('production', ['production'])).toContain('unproven-cases.json');
+  });
+
+  test('the refusal of a live key says that payment cases are unproven', () => {
+    const live = config({ PAYMENT_PROVIDER_SECRET: new SecretValue(key('rk', 'live')) });
+    const said = findings(() => paymentWorkerSettingsFrom(live, 'production')).find(
+      (one) => one.key === 'PAYMENT_PROVIDER_SECRET',
+    );
+    expect(said?.message).toContain(`${String(UNPROVEN_PAYMENT_CASES.length)} payment cases`);
   });
 
   test('Production refuses to start with a provider and names each test key, never a value', () => {

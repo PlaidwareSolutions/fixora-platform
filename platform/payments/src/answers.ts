@@ -18,6 +18,8 @@ import {
   type PaymentDisputeStanding,
   type PaymentEntry,
   type PaymentFactSubject,
+  type HoldListAnswer,
+  type HoldListItem,
   type PayoutListAnswer,
   type PayoutListItem,
   type RefundListAnswer,
@@ -334,6 +336,21 @@ export function readPayoutListAnswer(value: unknown): PayoutListAnswer {
   });
   if (new Set(payouts.map((p) => p.providerReference)).size !== payouts.length) return invalid();
   return Object.freeze({ complete: true, payouts: Object.freeze(payouts) });
+}
+
+/** A list of holds; one that names a hold twice, or does not say what one is, is unusable. */
+export function readHoldListAnswer(value: unknown): HoldListAnswer {
+  const answer = record(value);
+  if (answer.complete === false) return Object.freeze({ complete: false });
+  if (answer.complete !== true || !Array.isArray(answer.holds)) return invalid();
+  const holds = answer.holds.map((item: unknown): HoldListItem => {
+    const { providerReference, operationId, gone } = record(item);
+    if (typeof gone !== 'boolean') return invalid();
+    if (operationId !== null && typeof operationId !== 'string') return invalid();
+    return Object.freeze({ providerReference: reference(providerReference), operationId, gone });
+  });
+  if (new Set(holds.map((h) => h.providerReference)).size !== holds.length) return invalid();
+  return Object.freeze({ complete: true, holds: Object.freeze(holds) });
 }
 
 /** The `PROVIDER_INVALID_RESPONSE` failure for an unusable answer, with static labels only. */

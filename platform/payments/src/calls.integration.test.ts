@@ -255,6 +255,10 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       operation: 'adjustAuthorization',
       input: { ...ask, authorizationReference: ref },
     }),
+    replaceAuthorization: (ask) => ({
+      operation: 'replaceAuthorization',
+      input: { ...ask, replacedAuthorizationReference: ref, customerReference: ref },
+    }),
     releaseAuthorization: (ask) => ({
       operation: 'releaseAuthorization',
       input: { ...ask, authorizationReference: ref },
@@ -2254,7 +2258,13 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       await inTx((tx) => completeWithConflict(tx, c.dispatched));
       // G-COM-005-13: with the amount, which the call's record does not show either
       const own = [
-        { state: 'SUCCEEDED', conflict: true, providerReference: c.reference, amount: USD(1_200n) },
+        {
+          state: 'SUCCEEDED',
+          conflict: true,
+          providerReference: c.reference,
+          amount: USD(1_200n),
+          savedAt: expect.any(Date) as Date,
+        },
       ];
       expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
       await inTx((tx) => markAnswerCompared(tx, c.operationId));
@@ -2958,6 +2968,46 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         providerReference: 'pi_wrong',
         subject: 'CAPTURE',
       });
+    });
+
+    test('G-COM-005-37: a recorded refund is read by its own reference, and one that failed counts with whatever amount', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const operationId = randomUUID();
+      fake.scripts.refund.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: 're_first',
+          amount,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await run(fake, {
+        operation: 'refund',
+        input: { operationId, captureReference: 'pi_held', amount },
+      });
+      const other = USD(ASKED - 1n);
+      for (const [answered, finding] of [
+        [shows('DECLINED', 're_recorded', amount, 'REFUND'), 'DECLINED'],
+        [shows('DECLINED', 're_recorded', other, 'REFUND'), 'DECLINED'],
+        [shows('DECLINED', 're_recorded', null, 'REFUND'), 'DECLINED'],
+        // another refund, or paid with another amount, is no finding
+        [shows('DECLINED', 're_first', amount, 'REFUND'), 'NOTHING'],
+        [shows('SUCCEEDED', 're_recorded', other, 'REFUND'), 'NOTHING'],
+      ] as const) {
+        fake.scripts.getPaymentStatus.script(answered);
+        expect(
+          await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+            refundReference: 're_recorded',
+          }),
+        ).toMatchObject({ finding });
+        expect(fake.sentInputs('getPaymentStatus').at(-1)).toMatchObject({
+          providerReference: 're_recorded',
+        });
+      }
+      await expect(
+        readClosedCall(db(), fake.providers, operationId, CONTEXT, { refundReference: '' }),
+      ).rejects.toThrow(TypeError);
     });
 
     test('G-COM-004-1: for a refused release the hold is read for being gone, or charged with exactly the held amount; only the charge gives a fact', async () => {

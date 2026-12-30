@@ -1110,6 +1110,8 @@ Based on the design adopted on 2026-12-25 (register, G-COM-002-20). Recommended 
 | P22-D7 | The item's company comes from the report. The list names it, and its members cannot close the item | Closing it lets a payout to that company go |
 | P22-D8 | The rule of G-COM-005-23 is built in the same pull request | Without it, a payout whose releaser closed the item could not be sent by anybody until the 23 hours end |
 
-**Tests:** `payouts.integration.test.ts`, "G-COM-002-20 part 3", and the tables "every order of up to three reports", in which a report without a request now comes from the company's account; `records-repository.integration.test.ts` (migration 0180); the payments port and the Stripe verifier.
+**Tests:** `payouts.integration.test.ts`, "G-COM-002-20 part 3", and the tables "every order of up to three reports", in which a report without a request now comes from the company's account; `records-repository.integration.test.ts` (migration 0187); the payments port and the Stripe verifier.
 
-**Limits.** Reports recorded before migration `0180` name no company and hold nothing. A payout somebody makes in Stripe's dashboard holds that company's repeated payouts until a person has looked. FIX-COM-002 stays IN PROGRESS.
+**Limits.** Reports recorded before migration `0187` name no company and hold nothing. A payout somebody makes in Stripe's dashboard holds that company's repeated payouts until a person has looked. FIX-COM-002 stays IN PROGRESS.
+
+**Wording.** The staff texts of this part (the item `UNMATCHED_PAYOUT`, the refusals `PAYOUT_REPORT_UNMATCHED` and `JUDGED_AT_UNKNOWN_TIME`, and the note on the payout page) are plain wording for staff only. Taken as approved under the part-owner's standing instruction for routine items. No customer reads them.

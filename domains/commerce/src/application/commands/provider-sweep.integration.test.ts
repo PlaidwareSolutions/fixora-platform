@@ -32,11 +32,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  CommerceApplication,
-  CommerceOutbox,
-  CommerceOutboxEventInput,
-} from '../../contracts/application.js';
+import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -62,6 +58,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -651,7 +648,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       [],
     );
     expect(sends()).toBe(sent);
-    // G-COM-005-29: no command moves this hold, so the alert that shows it cannot be closed
+    // G-COM-005-29: only two people end this, after a read, so the alert that shows it cannot be closed
     const item = (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items[0];
     const closing = await appRejection(
       inTx((tx) =>

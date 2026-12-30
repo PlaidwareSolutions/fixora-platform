@@ -117,6 +117,21 @@ export interface AdjustAuthorizationInput {
 }
 
 /**
+ * ADR-0023 RH-11 (G-HO-013-H5-1): a second hold, for the full new total, that takes the place of an
+ * earlier one. It frees and changes nothing: the earlier hold is released by a call of its own, once this
+ * one is confirmed.
+ */
+export interface ReplaceAuthorizationInput {
+  readonly operationId: string;
+  /** The hold whose place it takes. Its card is used again when no other one is named. */
+  readonly replacedAuthorizationReference: ProviderReference;
+  readonly customerReference: ProviderReference;
+  /** Another card the homeowner entered; absent for the card of the earlier hold. */
+  readonly paymentMethodReference?: ProviderReference;
+  readonly amount: Money;
+}
+
+/**
  * ADR-0023 RH-1, RH-4: releases an existing hold, whole and once; nothing is charged. It has no
  * smaller form: `amount` is the hold as Fixora recorded it (raises included), kept as the ask the
  * provider's answer is compared with, never an instruction to release a part.
@@ -172,7 +187,7 @@ export type StatusQuery =
 export interface StatusReadScope {
   readonly accountReference?: ProviderReference;
   readonly paymentReference?: ProviderReference;
-  /** For a first hold: the customer it was asked for, whose holds a provider can list (G-COM-002-16). */
+  /** For a first hold or a replacement: the customer it was asked for, whose holds a provider can list (G-COM-002-16). */
   readonly customerReference?: ProviderReference;
 }
 
@@ -181,6 +196,8 @@ export const PAYMENT_FACT_SUBJECTS = Object.freeze([
   'AUTHORIZATION',
   // review C3: a raised hold is its own subject, so it can never be offered as a first hold
   'AUTHORIZATION_ADJUSTMENT',
+  // ADR-0023 RH-11: a second hold that takes the place of an earlier one is neither
+  'AUTHORIZATION_REPLACEMENT',
   // ADR-0023: a hold that ended without a charge
   'AUTHORIZATION_RELEASE',
   'CAPTURE',
@@ -220,6 +237,7 @@ export interface PaymentDisputeDetail {
 export const FIXORA_INITIATED_SUBJECT_OPERATION = Object.freeze({
   AUTHORIZATION: 'authorize',
   AUTHORIZATION_ADJUSTMENT: 'adjustAuthorization',
+  AUTHORIZATION_REPLACEMENT: 'replaceAuthorization',
   AUTHORIZATION_RELEASE: 'releaseAuthorization',
   CAPTURE: 'capture',
   REFUND: 'refund',
@@ -236,6 +254,7 @@ export type PaymentStatusQuery = StatusQuery & {
   readonly subject:
     | 'AUTHORIZATION'
     | 'AUTHORIZATION_ADJUSTMENT'
+    | 'AUTHORIZATION_REPLACEMENT'
     | 'AUTHORIZATION_RELEASE'
     | 'CAPTURE'
     | 'REFUND'
@@ -350,6 +369,20 @@ export type PayoutListAnswer =
   | { readonly complete: false }
   | { readonly complete: true; readonly payouts: readonly PayoutListItem[] };
 
+/** One hold as the provider keeps it, whoever asked for it (G-COM-005-15). */
+export interface HoldListItem {
+  readonly providerReference: ProviderReference;
+  /** The request of Fixora that the hold itself names; `null` when it names none. */
+  readonly operationId: string | null;
+  /** The hold was cancelled or ran out, and nothing was ever charged on it. Anything unclear is `false`. */
+  readonly gone: boolean;
+}
+
+/** Every hold of one customer since a time. `complete` as in `DisputeListAnswer`: otherwise it proves nothing. */
+export type HoldListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly holds: readonly HoldListItem[] };
+
 /**
  * A read for a person's use (ADR-0019, amendment 2026-12-24, part B; ADR-0021 SC-7): the objects of a
  * kind created since `notBefore` that carry this operation id. The provider's lists have no filter for
@@ -371,6 +404,11 @@ export interface CreatedRecord {
 export interface PaymentGateway {
   /** The static label of the provider, a lower-case path segment (`webhookPath`'s grammar). */
   readonly provider: string;
+  /**
+   * Whether an existing hold can be raised here. `false`: `adjustAuthorization` is refused before any send,
+   * so a new total needs `replaceAuthorization`.
+   */
+  readonly raisesHolds: boolean;
   createCustomerReference(
     input: CreateCustomerReferenceInput,
     context: ProviderCallContext,
@@ -382,6 +420,10 @@ export interface PaymentGateway {
   authorize(input: AuthorizeInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   adjustAuthorization(
     input: AdjustAuthorizationInput,
+    context: ProviderCallContext,
+  ): Promise<MoneyCallAnswer>;
+  replaceAuthorization(
+    input: ReplaceAuthorizationInput,
     context: ProviderCallContext,
   ): Promise<MoneyCallAnswer>;
   releaseAuthorization(
@@ -401,6 +443,14 @@ export interface PaymentGateway {
     input: { readonly captureReference: ProviderReference },
     context: ProviderCallContext,
   ): Promise<RefundListAnswer>;
+  /**
+   * Reads every hold of one customer that was made since `notBefore`, also one that names no request of
+   * Fixora. It never makes, changes or cancels one.
+   */
+  listHolds(
+    input: { readonly customerReference: ProviderReference; readonly notBefore: Date },
+    context: ProviderCallContext,
+  ): Promise<HoldListAnswer>;
   /** The customers on this payee's account that carry the operation id. */
   findCustomerReferences(
     input: CreatedRecordQuery & { readonly payeeReference: ProviderReference },
@@ -506,12 +556,14 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'createPaymentEntry',
   'authorize',
   'adjustAuthorization',
+  'replaceAuthorization',
   'releaseAuthorization',
   'capture',
   'refund',
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
+  'listHolds',
   'findCustomerReferences',
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([
@@ -536,6 +588,7 @@ export const MUTATING_OPERATIONS = Object.freeze([
   'createPaymentEntry',
   'authorize',
   'adjustAuthorization',
+  'replaceAuthorization',
   'releaseAuthorization',
   'capture',
   'refund',
@@ -552,6 +605,7 @@ export const MONEY_OPERATION_SUBJECT: Readonly<
   Record<
     | 'authorize'
     | 'adjustAuthorization'
+    | 'replaceAuthorization'
     | 'releaseAuthorization'
     | 'capture'
     | 'refund'
@@ -561,6 +615,7 @@ export const MONEY_OPERATION_SUBJECT: Readonly<
 > = Object.freeze({
   authorize: 'AUTHORIZATION',
   adjustAuthorization: 'AUTHORIZATION_ADJUSTMENT',
+  replaceAuthorization: 'AUTHORIZATION_REPLACEMENT',
   releaseAuthorization: 'AUTHORIZATION_RELEASE',
   capture: 'CAPTURE',
   refund: 'REFUND',
@@ -592,6 +647,7 @@ export interface MutatingInputs {
   readonly createPaymentEntry: CreatePaymentEntryInput;
   readonly authorize: AuthorizeInput;
   readonly adjustAuthorization: AdjustAuthorizationInput;
+  readonly replaceAuthorization: ReplaceAuthorizationInput;
   readonly releaseAuthorization: ReleaseAuthorizationInput;
   readonly capture: CaptureInput;
   readonly refund: RefundInput;
@@ -605,6 +661,7 @@ export interface MutatingAnswers {
   readonly createPaymentEntry: PaymentEntry;
   readonly authorize: MoneyCallAnswer;
   readonly adjustAuthorization: MoneyCallAnswer;
+  readonly replaceAuthorization: MoneyCallAnswer;
   readonly releaseAuthorization: ReleaseAuthorizationAnswer;
   readonly capture: MoneyCallAnswer;
   readonly refund: MoneyCallAnswer;

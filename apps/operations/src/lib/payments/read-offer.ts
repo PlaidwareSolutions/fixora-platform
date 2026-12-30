@@ -49,6 +49,37 @@ const newest = (intents: readonly PaymentIntent[]): PaymentIntent | undefined =>
 const wasSent = ({ provider_answer: { status } }: ProviderRequest): boolean =>
   status !== 'NOT_ASKED';
 
+/** Only a look at every hold of the customer settles this request (`not-taken.ts`, G-COM-005-15). */
+const asksEveryHold = ({ intents }: StaffPaymentResponse, { operation_id }: ProviderRequest) =>
+  intents.some((i) => i.operation_id === operation_id && i.not_taken?.every_hold === true);
+
+const DOUBT: ReadonlySet<string> = new Set(['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_CALL_MISMATCH']);
+
+/**
+ * A payment waits for its hold, and the provider’s words about it do not fit together: its answer and its report
+ * disagree, or the number of the request had carried another one (G-COM-005-29).
+ */
+export const isHoldInDoubt = (payment: StaffPaymentResponse): boolean =>
+  payment.state === 'AUTHORIZATION_PENDING' &&
+  payment.reconciliation_items.some(({ kind }) => DOUBT.has(kind));
+
+/** The server says that no read at the provider settles this one, so nothing is offered (G-COM-005-29). */
+export const isBeyondReading = (payment: StaffPaymentResponse): boolean =>
+  payment.reported_charge !== null && payment.reported_charge.operation_id === null;
+
+/**
+ * The number of this request had already carried another one, so this one was never sent (G-COM-005-29). What the
+ * provider answered under the number is about that other request.
+ */
+export const isNumberUsed = (
+  payment: Pick<StaffPaymentResponse, 'reconciliation_items'>,
+  { reconciliation_item_id: linked }: Pick<ProviderRequest, 'reconciliation_item_id'>,
+): boolean =>
+  linked !== null &&
+  payment.reconciliation_items.some(
+    ({ id, kind }) => id === linked && kind === 'PROVIDER_CALL_MISMATCH',
+  );
+
 function subjectOf(
   payment: StaffPaymentResponse,
 ): Pick<ReadOffer, 'subject' | 'request'> | undefined {
@@ -75,8 +106,9 @@ function subjectOf(
   );
   if (request === undefined) return undefined;
   const { status, amount } = request.provider_answer;
-  // a hold of exactly the amount asked is not the wrong one
-  const asAsked = status === 'CONFIRMED' && isSameAmount(amount, request.amount);
+  // a hold of exactly the amount asked is not the wrong one, unless something else contradicts it
+  const asAsked =
+    status === 'CONFIRMED' && isSameAmount(amount, request.amount) && !isHoldInDoubt(payment);
   return asAsked ? undefined : { subject: 'hold', request };
 }
 
@@ -92,7 +124,10 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
       subject,
       request,
       check: true,
-      confirm: shown === null ? undefined : (request.provider_read ?? undefined),
+      confirm:
+        shown === null || asksEveryHold(payment, request)
+          ? undefined
+          : (request.provider_read ?? undefined),
     };
   }
   // applied, or its call may still answer
@@ -102,7 +137,10 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
   const read = request.provider_read;
   const check = request.resolution !== null;
   // the provider said that it was charged: a read that shows it gone does not take that back
-  const contradicts = subject === 'release' && status === 'DECLINED' && read?.found === 'DECLINED';
+  const contradicts =
+    (subject === 'release' && status === 'DECLINED' && read?.found === 'DECLINED') ||
+    // one hold that is gone says nothing about another one (G-COM-005-15)
+    asksEveryHold(payment, request);
   const confirm =
     read !== null && SETTLES[subject].includes(read.found) && !contradicts ? read : undefined;
   return check || confirm !== undefined ? { subject, request, check, confirm } : undefined;
@@ -159,6 +197,7 @@ export function readInWords(
   const { found } = intent.provider_read;
   if (subject !== undefined) return FOUND[subject][found];
   if (intent.command === 'CapturePayment') return FOUND.charge[found];
-  if (intent.command === 'ReleaseAuthorization') return FOUND.release[found];
+  if (intent.command === 'ReleaseAuthorization' || intent.command === 'ReleaseReplacedHold')
+    return FOUND.release[found];
   return intent.command === 'AuthorizePayment' ? FOUND.hold[found] : undefined;
 }

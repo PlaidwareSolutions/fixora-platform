@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 
 import { money } from '@fixora/money';
-import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, isAccessRefused, isProviderFailure } from '@fixora/platform-adapters';
 import {
   type CaptureInput,
   type CreateCustomerReferenceInput,
@@ -354,6 +354,114 @@ describe('authorize (SC-2 direct charge, SC-6, SC-8)', () => {
   });
 });
 
+describe('replaceAuthorization (G-HO-013-H5-1: a second hold in place of an earlier one)', () => {
+  const REPLACE = {
+    operationId: OP,
+    replacedAuthorizationReference: `${ACCOUNT}/pi_Fx0000000001`,
+    customerReference: AUTHORIZE.customerReference,
+    amount: USD(15_000n),
+  };
+  const old = (fields: Record<string, unknown> = {}) =>
+    ok(object('payment_intent_requires_capture', fields));
+  const second = () =>
+    ok(
+      object('payment_intent_requires_capture', {
+        id: 'pi_Fx0000000002',
+        amount: 15_000,
+        amount_capturable: 15_000,
+      }),
+    );
+
+  test('reads the card of the earlier hold, then makes a hold of its own; the earlier one is not touched', async () => {
+    const p = ports([old(), second()], { holdRaises: 'withheld' });
+    expect(await p.gateway.replaceAuthorization(REPLACE, CONTEXT)).toMatchObject({
+      status: 'SUCCEEDED',
+      providerReference: `${ACCOUNT}/pi_Fx0000000002`,
+      amount: USD(15_000n),
+    });
+    expect(
+      p.sent.map(({ method, path, account, idempotencyKey }) => [
+        method,
+        path,
+        account,
+        idempotencyKey,
+      ]),
+    ).toEqual([
+      ['GET', '/v1/payment_intents/pi_Fx0000000001', ACCOUNT, null],
+      ['POST', '/v1/payment_intents', ACCOUNT, `fixora.v1.replaceAuthorization.${OP}`],
+    ]);
+    expect(p.sent[1]?.form).toEqual({
+      amount: '15000',
+      currency: 'usd',
+      customer: 'cus_Fx0000000001',
+      payment_method: 'pm_Fx0000000001',
+      'allowed_payment_method_types[0]': 'card',
+      capture_method: 'manual',
+      confirm: 'true',
+      off_session: 'true',
+      'metadata[fixora_operation_id]': OP,
+    });
+  });
+
+  test('another card that was entered is used as it is, and the earlier hold is not read', async () => {
+    const p = ports([second()]);
+    await p.gateway.replaceAuthorization(
+      { ...REPLACE, paymentMethodReference: `${ACCOUNT}/pm_Fx0000000007` },
+      CONTEXT,
+    );
+    expect(only(p.sent).form.payment_method).toBe('pm_Fx0000000007');
+  });
+
+  test('a declined second hold is DECLINED and names the second one, never the first', async () => {
+    const p = ports([old(), error('card_declined')]);
+    expect(await p.gateway.replaceAuthorization(REPLACE, CONTEXT)).toMatchObject({
+      status: 'DECLINED',
+      providerReference: `${ACCOUNT}/pi_Fx0000000009`,
+    });
+  });
+
+  test.each<[string, Reply, string]>([
+    ['is of another customer', old({ customer: 'cus_Fx0000000008' }), 'PROVIDER_REJECTED'],
+    ['names no card', old({ payment_method: null }), 'PROVIDER_REJECTED'],
+    [
+      'was declined, and names its card in the refusal only',
+      old({
+        status: 'requires_payment_method',
+        payment_method: null,
+        last_payment_error: { code: 'card_declined', payment_method: { id: 'pm_Fx0000000001' } },
+      }),
+      'PROVIDER_REJECTED',
+    ],
+    ['is another object', old({ id: 'pi_Fx0000000005' }), 'PROVIDER_REJECTED'],
+    ['cannot be read now', error('rate_limited'), 'PROVIDER_UNAVAILABLE'],
+  ])('an earlier hold that %s: no hold is asked for', async (_, reply, code) => {
+    // a read is repeated by the client; none of its answers leads to a hold
+    const p = ports([reply, reply, reply, reply]);
+    expect(await failureCode(p.gateway.replaceAuthorization(REPLACE, CONTEXT))).toBe(code);
+    expect(p.sent.filter(({ method }) => method !== 'GET')).toEqual([]);
+  });
+
+  test('a hold, a customer or a card of another account is refused before any send', async () => {
+    const p = ports([]);
+    for (const over of [
+      { replacedAuthorizationReference: 'acct_Fx0000000002/pi_Fx0000000001' },
+      { customerReference: 'acct_Fx0000000002/cus_Fx0000000001' },
+      { paymentMethodReference: 'acct_Fx0000000002/pm_Fx0000000001' },
+      { replacedAuthorizationReference: 'pi_Fx0000000001' },
+    ]) {
+      expect(
+        await failureCode(p.gateway.replaceAuthorization({ ...REPLACE, ...over }, CONTEXT)),
+      ).toBe('PROVIDER_REJECTED');
+    }
+    expect(p.sent).toHaveLength(0);
+  });
+
+  test('the ports say whether a hold can be raised', () => {
+    expect(ports([], { holdRaises: 'withheld' }).gateway.raisesHolds).toBe(false);
+    expect(ports([], { holdRaises: 'enabled' }).gateway.raisesHolds).toBe(true);
+  });
+});
+
 describe('two statuses of a hold that Stripe names and Fixora has no rule for', () => {
   const HOLD = `${ACCOUNT}/pi_Fx0000000001`;
   const RAISE = { operationId: OP, authorizationReference: HOLD, amount: USD(15_000n) };
@@ -365,6 +473,20 @@ describe('two statuses of a hold that Stripe names and Fixora has no rule for', 
     test.each<[string, (p: ReturnType<typeof ports>) => Promise<unknown>]>([
       ['a hold', (p) => p.gateway.authorize(AUTHORIZE, CONTEXT)],
       ['a raise', (p) => p.gateway.adjustAuthorization(RAISE, CONTEXT)],
+      [
+        'a second hold',
+        (p) =>
+          p.gateway.replaceAuthorization(
+            {
+              operationId: OP,
+              replacedAuthorizationReference: `${ACCOUNT}/pi_Fx0000000009`,
+              customerReference: AUTHORIZE.customerReference,
+              paymentMethodReference: 'pm_Fx0000000001',
+              amount: USD(12_550n),
+            },
+            CONTEXT,
+          ),
+      ],
       ['a charge', (p) => p.gateway.capture(CHARGE, CONTEXT)],
       [
         'a release',
@@ -1092,6 +1214,48 @@ describe('an answer that Stripe cannot have given is unclear for every kind of c
   });
 });
 
+describe('every call ends, also when the answer never does', () => {
+  test('a body that stops half way is unclear at the deadline, after one send', async () => {
+    // the timers of the SDK only: the streams of the answer keep running
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let sends = 0;
+      const { gateway } = createStripePaymentProviders({
+        secretKey: KEY,
+        fetch: (_url, { signal }) => {
+          sends += 1;
+          const body = new ReadableStream({
+            start(stream) {
+              stream.enqueue(new TextEncoder().encode('{"id":'));
+              // as the real fetch does: the deadline ends the body too
+              signal?.addEventListener('abort', () => {
+                stream.error(signal.reason);
+              });
+            },
+          });
+          return Promise.resolve(new Response(body, { status: 200 }));
+        },
+        payeeOnboarding: null,
+        payouts: 'withheld',
+        holdRaises: 'withheld',
+      });
+      let ended = false;
+      const code = failureCode(
+        gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT),
+      ).finally(() => {
+        ended = true;
+      });
+      await vi.advanceTimersByTimeAsync(STRIPE_REQUEST_TIMEOUT_MS - 1);
+      expect(ended).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await code).toBe('PROVIDER_OUTCOME_UNKNOWN');
+      expect(sends).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', () => {
   const stripes = { error: { type: 'invalid_request_error', message: 'fixture message' } };
   const statuses = [400, 401, 402, 403, 404, 429];
@@ -1144,6 +1308,40 @@ describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', 
           status,
           'PROVIDER_OUTCOME_UNKNOWN',
         ]);
+      }
+    },
+  );
+
+  /** What a failure says besides its code: that the key or the account was refused (G-COM-002-5). */
+  const refusalOf = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'answered',
+      (caught: unknown) => [isProviderFailure(caught) && caught.code, isAccessRefused(caught)],
+    );
+  const wrongAccount = { error: { type: 'invalid_request_error', code: 'account_invalid' } };
+  const reads: typeof calls = [
+    [
+      'getPaymentStatus',
+      (p) =>
+        p.gateway.getPaymentStatus(
+          { subject: 'CAPTURE', providerReference: CAPTURE.authorizationReference },
+          CONTEXT,
+        ),
+    ],
+    ['getPayeeStatus', (p) => p.payouts.getPayeeStatus({ payeeReference: 'acct_1' }, CONTEXT)],
+  ];
+  test.each([...reads, ...calls])(
+    '%s: a wrong key and a wrong account stay unclear, and are marked as refused; nothing else is',
+    async (_call, run) => {
+      const answered = (status: number, body: unknown, requestId: string | null = null) =>
+        refusalOf(run(ports([{ status, body, requestId }])));
+      expect(await answered(401, stripes)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', true]);
+      expect(await answered(403, wrongAccount)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', true]);
+      for (const status of [400, 402, 404, 429, 500, 503]) {
+        expect(await answered(status, stripes)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', false]);
+      }
+      for (const body of [{ error: { type: 'forbidden' } }, { error: 'blocked' }, undefined]) {
+        expect(await answered(403, body)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', false]);
       }
     },
   );
@@ -1944,6 +2142,22 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     }
   });
 
+  test('payee status: only an answer that names the account asked for counts', async () => {
+    for (const body of [
+      {},
+      { message: 'fixture message' },
+      { object: 'list', data: [], has_more: false },
+      object('account', { id: undefined }),
+      object('account', { id: 'acct_Fx0000000002' }),
+    ]) {
+      const p = ports([ok(body, DATE)]);
+      expect(
+        await failureCode(p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT)),
+        JSON.stringify(body),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+    }
+  });
+
   test('payee status: active, pending with requirements due, restricted when disabled', async () => {
     const cases: readonly [Record<string, unknown>, string][] = [
       [{}, 'ACTIVE'],
@@ -1951,7 +2165,7 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       [{ charges_enabled: false }, 'PENDING'],
       [{ payouts_enabled: false }, 'PENDING'],
       // an answer that does not say what is due is never "nothing is due"
-      [{ requirements: null }, 'PENDING'],
+      [{ requirements: { currently_due: null, disabled_reason: null } }, 'PENDING'],
       [
         { requirements: { currently_due: [], disabled_reason: 'requirements.past_due' } },
         'RESTRICTED',
@@ -1968,6 +2182,36 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
         path: `/v1/accounts/${ACCOUNT}`,
         account: null,
       });
+    }
+  });
+
+  test('an answer that is not this account, or leaves out what its status is read from, is no status', async () => {
+    const due = { currently_due: [], disabled_reason: null };
+    const answers: readonly [string, Record<string, unknown>][] = [
+      ['an empty object', {}],
+      ['a message', { message: 'fixture message' }],
+      ['another account', object('account', { id: 'acct_Fx0000000002' })],
+      ['no id', object('account', { id: undefined })],
+      ['a deleted account', { id: ACCOUNT, object: 'account', deleted: true }],
+      ['another kind of object', object('account', { object: 'balance_settings' })],
+      ['nothing on charges', object('account', { charges_enabled: undefined })],
+      ['a word on charges', object('account', { charges_enabled: 'true' })],
+      ['nothing on payouts', object('account', { payouts_enabled: null })],
+      ['no requirements', object('account', { requirements: null })],
+      ['empty requirements', object('account', { requirements: {} })],
+      [
+        'not what is due',
+        object('account', { requirements: { ...due, currently_due: undefined } }),
+      ],
+      ['not why', object('account', { requirements: { ...due, disabled_reason: undefined } })],
+    ];
+    for (const [name, body] of answers) {
+      const p = ports([ok(body)]);
+      const code = await failureCode(
+        p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT),
+      );
+      expect([name, code]).toEqual([name, 'PROVIDER_INVALID_RESPONSE']);
+      expect(p.sent).toHaveLength(1);
     }
   });
 
@@ -2194,6 +2438,89 @@ describe('G-COM-005-19: every payout of one account since a request (SC-7, addit
       read([], { ...QUERY, payeeReference: 'cus_Fx0000000001' }),
       read([], { ...QUERY, notBefore: undefined as never }),
     ]) {
+      expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toEqual([]);
+    }
+  });
+});
+
+describe('G-COM-005-15: every hold of one customer, whoever asked for it', () => {
+  const NOT_BEFORE = new Date('2026-12-01T12:00:00.000Z');
+  const QUERY = { customerReference: `${ACCOUNT}/cus_Fx0000000001`, notBefore: NOT_BEFORE };
+  const id = (n: number) => `pi_Fx${String(n).padStart(10, '0')}`;
+  const intent = (n: number, status: unknown = 'canceled', over: object = {}) =>
+    object('payment_intent_requires_capture', { id: id(n), status, metadata: {}, ...over });
+  const page = (hasMore: unknown, ...data: unknown[]) =>
+    ok({ object: 'list', data, has_more: hasMore });
+  const item = (n: number, gone = true, operationId: string | null = null) => ({
+    providerReference: `${ACCOUNT}/${id(n)}`,
+    operationId,
+    gone,
+  });
+  const read = (replies: Reply[], query: object = QUERY) => {
+    const p = ports(replies);
+    return { ...p, answer: p.gateway.listHolds(query as typeof QUERY, CONTEXT) };
+  };
+
+  test('one read of the customer since the request; a hold that names no request is in it', async () => {
+    const p = read([
+      page(false, intent(1), intent(2, 'canceled', { metadata: { fixora_operation_id: OP } })),
+    ]);
+    expect(await p.answer).toEqual({ complete: true, holds: [item(1), item(2, true, OP)] });
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/payment_intents',
+      account: ACCOUNT,
+      idempotencyKey: null,
+      query: {
+        customer: 'cus_Fx0000000001',
+        limit: '100',
+        'created[gte]': String(Math.floor(NOT_BEFORE.getTime() / 1000) - 300),
+      },
+      form: {},
+    });
+    expect(await read([page(false)]).answer).toEqual({ complete: true, holds: [] });
+  });
+
+  test.each<readonly [string, object]>([
+    ['still held', intent(1, 'requires_capture')],
+    ['charged', intent(1, 'succeeded', { amount_received: 12_550 })],
+    ['being charged', intent(1, 'processing')],
+    ['waiting for a card', intent(1, 'requires_payment_method')],
+    ['waiting for the bank', intent(1, 'requires_action')],
+    ['a status this version does not know', intent(1, 'expired')],
+    ['cancelled, but money was received', intent(1, 'canceled', { amount_received: 1 })],
+    ['cancelled, without a word about money', intent(1, 'canceled', { amount_received: null })],
+  ])('%s: never shown as gone', async (_name, data) => {
+    expect(await read([page(false, data)]).answer).toEqual({
+      complete: true,
+      holds: [item(1, false)],
+    });
+  });
+
+  test('two pages are read twice, and count only when nothing changed between', async () => {
+    const same = [page(true, intent(2)), page(false, intent(1))];
+    expect(await read([...same, ...same]).answer).toEqual({
+      complete: true,
+      holds: [item(2), item(1)],
+    });
+    const changed = [page(true, intent(2)), page(false, intent(1, 'requires_capture'))];
+    expect(await read([...same, ...changed]).answer).toEqual({ complete: false });
+  });
+
+  test('a page that fails, or an object that is no hold: a failure, never a list', async () => {
+    const half = read([page(true, intent(2)), error('server_error')]);
+    expect(await failureCode(half.answer)).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    const wrong = read([page(false, { ...intent(1), id: 're_Fx0000000001' })]);
+    expect(await failureCode(wrong.answer)).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
+  test('without a customer or a time it is refused before anything is sent', async () => {
+    for (const bad of [
+      { ...QUERY, customerReference: `${ACCOUNT}/pi_Fx0000000001` },
+      { ...QUERY, notBefore: undefined },
+    ]) {
+      const p = read([], bad);
       expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
       expect(p.sent).toEqual([]);
     }

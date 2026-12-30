@@ -28,6 +28,7 @@ import {
   evaluatePayout,
   isReason,
   readOpenItems,
+  readUnreadableReports,
   readPayment,
   readPayout,
   reasonToSend,
@@ -112,6 +113,18 @@ const waiting = (state: 'RELEASE_PENDING' | 'HOLD' = 'RELEASE_PENDING') =>
   );
 
 describe('the reads', () => {
+  it('the reports nobody could read, from the first page or from the next', async () => {
+    const page = { events: [], total: 0, next_after: null };
+    const { deps, seen } = await setup([ok(page), ok(page)]);
+    expect((await readUnreadableReports(deps, ITEM_ID, null)).ok).toBe(true);
+    expect((await readUnreadableReports(deps, ITEM_ID, 'evt_1')).ok).toBe(true);
+    const url = `${BASE}/reconciliation-items/${ITEM_ID}/unreadable-events`;
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([
+      `GET ${url}`,
+      `GET ${url}?after=evt_1`,
+    ]);
+  });
+
   it('the open items, one payment and one payout', async () => {
     const { deps, seen } = await setup([
       ok({ items: [], truncated: false }),

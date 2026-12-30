@@ -15,7 +15,8 @@ import { type Reply, error, object, ok, recorder } from './recorder.test-support
  * The Stripe adapter against the shared port suite, the one the scripted fake passes in
  * `platform/payments/src/port-suite.test.ts` (FIX-COM-006 box 4). No network: each outcome is an
  * answer of `fixtures/*.json`, written from Stripe's published shapes and replayed through the real
- * SDK client. **It is not a run against Stripe's test mode**, which box 4 also asks for.
+ * SDK client. **It is not a run against Stripe's test mode**, which box 4 asks for: that is
+ * `test-support/test-mode-run.ts`, and the cases it could not reach are in `unproven-cases.json`.
  */
 const ACCOUNT = 'acct_Fx0000000001';
 const PI = 'payment_intent_requires_capture';
@@ -102,8 +103,23 @@ const payoutList = (count: number): Reply =>
     ].slice(0, count),
   });
 
+/** Stripe's list of a customer's holds: the first is cancelled, the next still stands. */
+const holdList = (count: number): Reply =>
+  ok({
+    object: 'list',
+    has_more: false,
+    data: [
+      object('payment_intent_requires_capture', { status: 'canceled' }),
+      object('payment_intent_requires_capture', { id: 'pi_Fx0000000002' }),
+    ].slice(0, count),
+  });
+
 /** Stripe's card error, naming the same intent the good answers name. */
 const DECLINED_FOR_THE_HOLD = error('capture_card_declined');
+
+/** The second hold, an intent of its own. */
+const replacement = (fields: Record<string, unknown> = {}) =>
+  object(PI, { id: 'pi_Fx0000000002', amount: 15_000, amount_capturable: 15_000, ...fields });
 
 /** One reply for each outcome that differs by method; the failures every method shares follow. */
 const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>> = {
@@ -128,6 +144,23 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     PENDING: ok(object('payment_intent_incremented', { status: 'processing' })),
     DECLINED: DECLINED_FOR_THE_HOLD,
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_incremented', { status: 'other' })),
+  },
+  replaceAuthorization: {
+    SUCCEEDED: ok(replacement()),
+    OTHER_AMOUNT: ok(replacement({ amount_capturable: OTHER })),
+    PENDING: ok(replacement({ status: 'processing' })),
+    DECLINED: {
+      status: 402,
+      body: {
+        error: {
+          type: 'card_error',
+          code: 'card_declined',
+          message: 'fixture message, never read',
+          payment_intent: replacement({ status: 'requires_payment_method' }),
+        },
+      },
+    },
+    PROVIDER_INVALID_RESPONSE: ok(replacement({ status: 'other' })),
   },
   releaseAuthorization: {
     SUCCEEDED: ok(released),
@@ -168,6 +201,12 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     FOUND: refundList(1),
     SEVERAL: refundList(2),
     NOT_FOUND: refundList(0),
+    PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
+  },
+  listHolds: {
+    FOUND: holdList(1),
+    SEVERAL: holdList(2),
+    NOT_FOUND: holdList(0),
     PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
   },
   findCustomerReferences: searchReplies('customer', 'cus'),
@@ -229,17 +268,20 @@ function prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest {
 }
 
 function portsWith(method: PortMethod, reply: Reply): PortUnderTest {
-  // a new company also has its payouts held and asks for the address of its set-up page
+  // a new company also has its payouts held and asks for the address of its set-up page; a new hold first
+  // reads the card of the earlier one
   const held = ok(object('balance_settings_manual'));
   const replies =
     method === 'onboardPayee'
       ? [reply, held, ok(object('account_link'))]
       : method === 'createOnboardingAddress'
         ? [held, reply]
-        : // a refund first reads whether the charge has a fee to give back
-          method === 'refund'
-          ? [ok(object('payment_intent_captured')), reply]
-          : [reply];
+        : method === 'replaceAuthorization'
+          ? [ok(object(PI)), reply]
+          : // a refund first reads whether the charge has a fee to give back
+            method === 'refund'
+            ? [ok(object('payment_intent_captured')), reply]
+            : [reply];
   const wire = recorder(...replies);
   const ports = createStripePaymentProviders({
     secretKey: 'rk_test_fixture1234',
@@ -272,6 +314,7 @@ const references = {
   customer: `${ACCOUNT}/cus_Fx0000000001`,
   paymentMethod: 'pm_Fx0000000001',
   authorization: `${ACCOUNT}/pi_Fx0000000001`,
+  replacement: `${ACCOUNT}/pi_Fx0000000002`,
   capture: `${ACCOUNT}/pi_Fx0000000001`,
   refund: `${ACCOUNT}/re_Fx0000000001`,
   payout: `${ACCOUNT}/po_Fx0000000001`,
@@ -298,7 +341,7 @@ describe('a success in another currency is an answer the adapter cannot read, ne
       );
     });
     test(`${currency}: every method that states an amount`, () => {
-      expect(cases).toHaveLength(8);
+      expect(cases).toHaveLength(9);
     });
     for (const { name, run } of cases) test(`${currency}: ${name}`, run);
   }
