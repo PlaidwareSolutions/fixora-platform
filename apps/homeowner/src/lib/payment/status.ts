@@ -61,7 +61,7 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
   AUTH_FAILED: {
     // also a payment that was held and then ended (G-COM-005-14)
     title: 'No card is authorized',
-    text: 'Fixora holds no amount on your card for this payment. Fixora has recorded no charge. You can try again with a card.',
+    text: 'Fixora holds no amount on your card for this payment. Fixora has recorded no charge.',
     support: true,
   },
   CAPTURE_PENDING: {
@@ -328,6 +328,48 @@ export function offerOf(data: ServicePayment): Offer {
   if (data.payment.state === 'CREATED') return 'authorize';
   if (data.payment.state === 'AUTH_FAILED') return 'retry';
   return 'none';
+}
+
+/** What the person can do now, or that there is nothing to do, said below the status. Drafts (OD-W6-12). */
+export const NEXT_COPY = Object.freeze({
+  retry:
+    'You can try again with the same card or with another one. If a card is not accepted, your bank can tell you why.',
+  held: 'For the payment, there is nothing more for you to do now. If your card is charged, this page shows it.',
+  charged: 'For the payment, there is nothing more for you to do.',
+});
+
+/** `null`: another part of the page says what comes next, or nobody can tell yet. */
+export function nextStep(data: ServicePayment): string | null {
+  if (data.kind !== 'payment' || data.payment === null || besideOwed(data)) return null;
+  const { payment, raise } = data;
+  if (offerOf(data) === 'retry') return NEXT_COPY.retry;
+  if (payment.release !== null) return null;
+  const key = copyKey(payment);
+  if (key === 'AUTHORIZED') return raise === null ? NEXT_COPY.held : null;
+  const isOrdinary = differenceWords(payment) === null && payment.unfinishedCharge === null;
+  return key === 'CAPTURED' && isOrdinary ? NEXT_COPY.charged : null;
+}
+
+/** Whether something is still to be authorized. After that the page shows the work and its price. */
+export function isToAuthorize(
+  data: Extract<ServicePayment, { readonly kind: 'payment' }>,
+): boolean {
+  const { payment, raise } = data;
+  if (payment === null || raise !== null) return true;
+  return payment.release === null && ['CREATED', 'AUTH_FAILED'].includes(payment.state);
+}
+
+/**
+ * Whether the page shows what became of a request that was sent at `sent`: then "asked, nothing is confirmed
+ * yet" is no longer true, and the status alone speaks.
+ */
+export function isAnswered(
+  data: ServicePayment,
+  sent: { readonly paymentId: string; readonly version: number },
+): boolean {
+  if (data.kind !== 'payment' || data.payment?.id !== sent.paymentId) return false;
+  if (data.payment.version <= sent.version || data.moving === true) return false;
+  return !data.payment.waiting && data.raise?.standing !== 'WAITING';
 }
 
 export interface RaiseCopy {

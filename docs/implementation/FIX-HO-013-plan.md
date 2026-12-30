@@ -334,3 +334,17 @@ What the register names under G-HO-013-H5-1 as still open.
 | S-5 | "Nothing was sent. The payment or its price changed in the meantime. Check what this page shows now, then try again." It is true also when the new read failed. Draft wording | "this page now shows what Fixora holds" |
 
 Tests: `hold-raise.integration` (the gap itself: it failed before the change, for the hold and for the raise), `commerce-routes.integration`, `commands.test`, and in the browser `ho-013-payment-states.spec`.
+
+## 14. The page says what comes next (2026-12-30)
+
+Found by walking the page on a phone, against the real server with the scripted provider. Presentation only: no read, request, route or rule changes.
+
+| What the homeowner saw | Now |
+| --- | --- |
+| "Nothing is confirmed until the card provider answers" stayed at the top after the answer was shown, above "Your card is authorized" as well as above "No card is authorized" | It goes once the page shows the answer to that request (`isAnswered`): the same payment, a newer version, nothing waiting |
+| A held card and a charged card did not say whether something is left to do | One line below the status (`nextStep`). It is left out where another part of the page says what comes next, or nobody can tell yet |
+| After a refused card: "You can try again with a card", also where the page offered none because the job had ended | Said only where the page offers another try, with what to do when a card is not accepted |
+| "What you are authorizing" stood above a card that was held or charged | "The work and its price" once nothing is left to authorize |
+| Times in UTC | In the reader's own time zone, named, as on the page of the work |
+
+The new sentences are drafts on the OD-W6-12 list. Tests: `status.test.ts` ("the next step is always said ..."), `ho-013-payment-live.spec.ts`.

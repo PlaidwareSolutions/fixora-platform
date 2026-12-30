@@ -263,6 +263,9 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     });
     await expect(title(page)).toHaveText('Your card is authorized', { timeout: 30_000 });
     await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.50');
+    // the answer is shown, so "nothing is confirmed yet" is gone, and the page says that nothing is left to do
+    await expect(page.getByTestId('payment-notice')).toHaveCount(0);
+    await expect(page.getByTestId('payment-next')).toContainText('nothing more for you to do now');
     await checkAccessibility();
     expect(await paymentOf(job)).toMatchObject({
       state: 'AUTHORIZED',
@@ -286,6 +289,8 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     await expect(title(page)).toHaveText('No card is authorized', { timeout: 30_000 });
     const first = await paymentOf(job);
     expect(first).toMatchObject({ state: 'AUTH_FAILED', authorizations: [] });
+    await expect(page.getByTestId('payment-notice')).toHaveCount(0);
+    await expect(page.getByTestId('payment-next')).toContainText('or with another one');
 
     const other = card();
     form.use(other);
