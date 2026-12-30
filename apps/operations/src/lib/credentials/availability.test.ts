@@ -18,7 +18,7 @@ const day = (n: number, seconds = '00'): Window => ({
 const none = readWindowChanges('');
 
 describe('a typed time', () => {
-  it('is the time of the computer (Winnipeg here), sent as an instant, and must end after it starts', () => {
+  it('is the time of the computer (US Central here), sent as an instant, and must end after it starts', () => {
     expect(windowOf('2026-12-28T09:00', '2026-12-28T17:00')).toEqual(day(28));
     expect(windowOf('2026-12-28T15:00', '2026-12-28T15:00')).toBeUndefined();
     expect(windowOf('2026-12-28T15:00', '2026-12-27T23:00')).toBeUndefined();
