@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode, useEffect, useRef } from 'react';
+import { useConfirmFocus } from '@fixora/staff-shell';
+import type { ReactNode } from 'react';
 
 import type { Refusal } from '../../lib/commands/refusals';
 import type { ActionState } from '../../lib/commands/use-action';
@@ -89,7 +90,7 @@ export function ActionPanel({
   readonly one?: OnePanel | undefined;
   readonly action: Pick<
     ActionState<Refusal<string>>,
-    'confirming' | 'busy' | 'setConfirming' | 'clearRefusal'
+    'confirming' | 'busy' | 'refusal' | 'setConfirming' | 'clearRefusal'
   >;
   readonly onConfirm: () => void;
   readonly children?: ReactNode;
@@ -100,16 +101,12 @@ export function ActionPanel({
   const incomplete = !valid && blockedBy === undefined;
   const Heading = level === 2 ? 'h2' : level === 3 ? 'h3' : level === 5 ? 'h5' : 'h4';
   const { open, onToggle } = usePanelOpen(id, one);
-  const statementRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const wasConfirming = useRef(false);
-  // keyboard and screen-reader users keep their place: the statement takes focus when it opens, and
-  // "Review and confirm" takes it back when the person goes back
-  useEffect(() => {
-    if (action.confirming) statementRef.current?.focus();
-    else if (wasConfirming.current && !action.busy) triggerRef.current?.focus();
-    wasConfirming.current = action.confirming;
-  }, [action.confirming, action.busy]);
+  // the answer is shown, and scrolled to, at the top of the screen: the focus comes back without a scroll
+  const { step, trigger } = useConfirmFocus<HTMLDivElement>(
+    action.confirming,
+    action.busy || blocked === 'reading',
+    { id, refused: action.refusal !== undefined, still: true },
+  );
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
       <details open={open} onToggle={onToggle}>
@@ -120,12 +117,7 @@ export function ActionPanel({
           <fieldset disabled={action.confirming || action.busy}>{children}</fieldset>
           {action.confirming ? (
             <div role="group" aria-label={`Confirm: ${title}`}>
-              <div
-                className="statement"
-                data-testid={`${id}-statement`}
-                ref={statementRef}
-                tabIndex={-1}
-              >
+              <div className="statement" data-testid={`${id}-statement`} ref={step} tabIndex={-1}>
                 {statement}
                 <ConfirmationFacts id={id} reason={reason} power={power} />
               </div>
@@ -148,7 +140,7 @@ export function ActionPanel({
           ) : (
             <div className="actions">
               <button
-                ref={triggerRef}
+                ref={trigger}
                 type="button"
                 disabled={disabled || !valid || blockedBy !== undefined}
                 aria-label={`Review and confirm: ${title}`}

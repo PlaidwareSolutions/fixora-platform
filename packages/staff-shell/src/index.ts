@@ -56,3 +56,10 @@ export { SignOutButton } from './sign-out-button.js';
 export { PageTitle } from './page-title.js';
 export { StateView } from './state-view.js';
 export { useAnnounced, useGiven } from './use-announced.js';
+export {
+  focusIsOwed,
+  nothingFocused,
+  takeFocus,
+  useConfirmFocus,
+  useFocusIsOwed,
+} from './use-confirm-focus.js';

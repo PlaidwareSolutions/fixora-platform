@@ -320,6 +320,43 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     expect(posts(gs)).toEqual([]);
   });
 
+  test('after a change the focus stays in the form, and a person who moved on is not moved', async ({
+    page,
+  }) => {
+    const gs = new GeographyStub();
+    await enter(page, gs);
+    await ready(page);
+    const region = page.locator(`[data-region="${REGION_ID}"]`);
+    const form = panel(page, `region-name-${REGION_ID}`);
+    gs.listDelayMs = 700;
+
+    // the name is saved, so the button has nothing to change: the line of the form has the focus
+    await region.getByLabel('Name of region "Fixture region"').fill('Renamed region');
+    await review(page, `region-name-${REGION_ID}`);
+    await form.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await expect(page.getByTestId('outcome')).toContainText('It is now "Renamed region"');
+    await expect(region.getByRole('heading', { level: 3, name: 'Renamed region' })).toBeVisible();
+    await expect(form.locator('summary').first()).toBeFocused();
+    await expect(page.getByTestId('outcome')).toBeInViewport();
+
+    // the button of the next form can be used again: it has the focus
+    const state = panel(page, `region-state-${REGION_ID}`);
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await expect(region.getByTestId('region-status')).toHaveText('Open');
+    await expect(state.getByRole('button', { name: 'Review and confirm' })).toBeFocused();
+
+    // typed on in another form, which is a new one once the region is read again
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    const name = region.getByLabel('Name of region "Renamed region"');
+    await name.fill('Next name');
+    await expect(region.getByTestId('region-status')).toHaveText('Closed');
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('Next name');
+    expect(gs.violations).toEqual([]);
+  });
+
   test('a person admitted to the shell without geography.read sees the refusal and no read is sent', async ({
     page,
   }) => {

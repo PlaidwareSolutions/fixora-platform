@@ -1,6 +1,12 @@
 'use client';
 
-import { StateView, useAnnounced, useGiven } from '@fixora/staff-shell';
+import {
+  StateView,
+  focusIsOwed,
+  useAnnounced,
+  useFocusIsOwed,
+  useGiven,
+} from '@fixora/staff-shell';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { readableCode, whenText } from '../lib/words';
@@ -40,7 +46,8 @@ const inField = (): boolean => document.activeElement?.matches('input, select, t
  * `Done` on the page of one record. The command may have taken its own panel away (a closed case has
  * none), and a person who works by keyboard would be left at the top of the document. So once the
  * record is read again and nothing has the focus, the message takes it. A panel that is still there
- * has it back by then, on its button or on its heading (`useConfirmFocus`), and nobody is moved.
+ * takes it back, on its button or on its heading (`useConfirmFocus`), and nobody is moved. A panel may
+ * wait longer than the record does, for a read of its own; the message waits until that is over.
  *
  * It is said once: by the focus when it takes it, else by the status, whose words are kept from a
  * screen reader until that is known. A person who looks at the page sees them at once.
@@ -64,17 +71,19 @@ export function DoneHere({
   >(undefined);
   const by = said?.answer === message ? said.by : undefined;
   const given = useGiven(by === 'status' ? message : undefined);
+  const owed = useFocusIsOwed();
   useEffect(() => {
-    if (!settled || by !== undefined) return;
+    if (!settled || by !== undefined || (owed && !far)) return;
     let live = true;
     queueMicrotask(() => {
-      if (!live) return;
+      // owed since the page was drawn: this runs again when it no longer is
+      if (!live || (!far && focusIsOwed())) return;
       setSaid({ answer: message, by: (far ? !inField() : nothingFocused()) ? 'focus' : 'status' });
     });
     return () => {
       live = false;
     };
-  }, [message, settled, by, far]);
+  }, [message, settled, by, far, owed]);
   useEffect(() => {
     if (by === 'focus') box.current?.focus();
   }, [message, by]);

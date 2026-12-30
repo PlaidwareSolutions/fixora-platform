@@ -31,7 +31,7 @@ If the homeowner reports a gas smell, smoke, fire, water near electricity or any
    | a required document is missing or out of date | Ask the company for the document. Verify it on the technician's page only when you have checked it. Never verify a document to fill a job (Placeholder) |
    | does not do this trade | Nothing, unless the skills on the technician's page are wrong. Correct them only when the company confirms it |
    | does not work in this area | Nothing. Look at the next person |
-   | Fixora's rules do not allow it for this job | Nothing. Do not look for a way around it (Placeholder). If you think it is wrong, tell your lead |
+   | Fixora's rules do not allow it for this job | Nothing. Do not look for a way around it (Placeholder). If you think it is wrong, tell your lead (Placeholder) |
 
    If the reason of the request itself is **"The booked times are over or missing"**, no technician can be matched to it. Go to step 5.
 4. **Read the list again** ("Read the list again") after any change, and otherwise every 10 minutes (Placeholder). A list is only true at the moment it was read.
@@ -41,11 +41,11 @@ If the homeowner reports a gas smell, smoke, fire, water near electricity or any
    - Never promise a time, a technician, a price, money back or compensation. (Placeholder)
 6. **Write it down.** On the case use "Add an internal note": what you tried, whom you asked, what you told the homeowner, and when. No card numbers, no door codes. (Placeholder)
 7. **After 30 minutes (Placeholder), hand it on.** On the case choose "Escalate", and tell the operations lead on duty (Placeholder) yourself as well. Say the short number of the request, what you tried and what the homeowner knows. The request is yours until the lead says they have it.
-8. **At the end of your shift** never leave the request without a person. Assign the case to the colleague who takes over, and tell them.
+8. **At the end of your shift** never leave the request without a person. Assign the case to the colleague who takes over, and tell them. (Placeholder)
 
 ## What you must not do
 
-The rules marked (Placeholder) here and in the steps are good sense, not yet decided by the owner. Follow them until the owner has set them. The others are what Fixora itself does.
+The rules marked (Placeholder) here and in the steps are good sense, not yet decided by the owner. Follow them until the owner has set them. The two in this list without the mark follow from what Fixora itself does.
 
 - Do not assign a technician who cannot take the job in the hope that it works out. Fixora checks again and refuses it.
 - Do not send anybody outside Fixora, and do not give the homeowner a technician's private number, or the other way round. (Placeholder)
@@ -55,7 +55,7 @@ The rules marked (Placeholder) here and in the steps are good sense, not yet dec
 
 | Missing | What to do meanwhile |
 | --- | --- |
-| Staff cannot close a request because nobody is available | Only the homeowner can cancel it. If they want it closed and cannot do it, tell your lead |
+| Staff cannot close a request because nobody is available | Only the homeowner can cancel it. If they want it closed and cannot do it, tell your lead (Placeholder) |
 | No page of Operations records that you called the homeowner, or closes a request because they asked or could not be reached. The service itself can do both | Write an internal note on the case; your lead asks the engineer when a request must be closed |
 | The lead, the waiting times and the words to the homeowner are not decided | Use the (Placeholder) values above for practice only |
 

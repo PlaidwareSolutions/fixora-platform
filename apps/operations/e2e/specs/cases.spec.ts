@@ -1,9 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
-import { type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 
 import { expectAccessible } from '../baseline-checks';
 import { CASE_AGENT_ME, CASE_ID, CaseStub, OTHER_ID, ADMIN_ID, AGENT_ID } from '../case-stub';
-import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { expectConsoleErrors, holdReads, signInWithEmailCode, stub, test } from '../fixtures';
 
 /**
  * The case workspace in a real browser (FIX-OPSW-010 D-1 to D-7): the case as the server answered,
@@ -251,6 +251,93 @@ test('after a note the person is still at the form, by mouse and by keyboard, an
   const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   expect(seen).toContain('true');
   expect(seen.at(-1)).toBe('null');
+});
+
+test('a person who moved on while a note was being sent stays where they are', async ({ page }) => {
+  const cs = new CaseStub();
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await enter(page, cs);
+  const note = panel(page, 'note');
+  const send = async (text: string): Promise<() => void> => {
+    await note.getByLabel('Note (staff only)').fill(text);
+    await note.getByRole('button', { name: 'Review and confirm' }).click();
+    const letGo = await holdReads(page, '/notes', 'POST');
+    await note.getByRole('button', { name: /^Confirm: / }).click();
+    await expect(note.getByText('Sending.')).toBeVisible();
+    return letGo;
+  };
+  const stays = async (place: Locator, before: number, text: string): Promise<void> => {
+    await expect(page.getByTestId('notes')).toContainText(text);
+    // the page is read: the message has decided, and left the person alone
+    await expect(page.getByTestId('done').locator('span:not([aria-hidden])')).toHaveCount(1);
+    await expect(place).toBeFocused();
+    await expect(page.getByTestId('done')).toHaveRole('status');
+    expect(Math.abs((await scrolled()) - before)).toBeLessThan(200);
+  };
+  const scrolled = () => page.evaluate(() => window.scrollY);
+
+  // to a field of another form
+  const reason = panel(page, 'escalate').getByLabel('Reason');
+  let letGo = await send('While I choose a reason.');
+  await reason.focus();
+  await reason.selectOption('SAFETY_CONCERN');
+  let before = await scrolled();
+  expect(before).toBeGreaterThan(200);
+  letGo();
+  await stays(reason, before, 'While I choose a reason.');
+  await expect(reason).toHaveValue('SAFETY_CONCERN');
+
+  // to the button of another form, which the read switches off for a moment
+  const other = panel(page, 'escalate').getByRole('button', { name: 'Review and confirm' });
+  letGo = await send('While I am at a button.');
+  await other.focus();
+  before = await scrolled();
+  letGo();
+  await stays(other, before, 'While I am at a button.');
+
+  // to a question of another form: it is asked again at the new version, so its button is the place
+  letGo = await send('While I am asked.');
+  await other.press('Enter');
+  await panel(page, 'escalate')
+    .getByRole('button', { name: /^Confirm: / })
+    .focus();
+  before = await scrolled();
+  letGo();
+  await stays(other, before, 'While I am asked.');
+});
+
+test('a person who is typing while the case is rebuilt goes on typing at the same place', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await enter(page, cs);
+  const field = panel(page, 'note').getByLabel('Note (staff only)');
+  await panel(page, 'escalate').getByLabel('Reason').selectOption('SAFETY_CONCERN');
+  await panel(page, 'escalate').getByRole('button', { name: 'Review and confirm' }).click();
+  const letGo = await holdReads(page, '/escalations', 'POST');
+  await panel(page, 'escalate')
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+  await field.fill('Called the , no answer.');
+  await field.evaluate((el: HTMLTextAreaElement) => {
+    el.setSelectionRange(11, 11);
+    Object.assign(window, { was: el });
+  });
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.type('comp', { delay: 20 });
+  const typing = page.keyboard.type('any that owns the van', { delay: 60 });
+  letGo();
+  await typing;
+  await expect(page.getByTestId('case-state')).toHaveText('Escalated');
+  await expect(field).toBeFocused();
+  // the field is another element now, and nobody noticed
+  expect(await field.evaluate((el) => el !== (window as unknown as { was: Element }).was)).toBe(
+    true,
+  );
+  await expect(field).toHaveValue('Called the company that owns the van, no answer.');
+  await expect(page.getByTestId('done')).toHaveRole('status');
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(100);
 });
 
 test('a refused note keeps its draft; a resend after the fix is accepted once', async ({
