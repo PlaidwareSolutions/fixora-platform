@@ -5,6 +5,7 @@ import {
   amountText,
   amountToSend,
   formatAmount,
+  isLessThan,
   isNoAmount,
   readTypedAmount,
 } from './money';
@@ -35,6 +36,15 @@ describe('the money the payment screens show and send (FIX-OPSW-008 D-7)', () =>
   it('knows an amount of zero', () => {
     expect(isNoAmount({ amount_minor: 0, currency: 'USD' })).toBe(true);
     expect(isNoAmount({ amount_minor: 1, currency: 'USD' })).toBe(false);
+  });
+
+  it('says one amount is lower only when both can be read and share a currency', () => {
+    const lower = { amount_minor: 100, currency: 'USD' };
+    const higher = { amount_minor: 101, currency: 'USD' };
+    expect(isLessThan(lower, higher)).toBe(true);
+    expect(isLessThan(higher, higher)).toBe(false);
+    expect(isLessThan({ amount_minor: 100, currency: 'EUR' }, higher)).toBe(false);
+    expect(isLessThan(null, higher)).toBe(false);
   });
 
   it('reads a typed amount exactly and sends it in the smallest unit', () => {

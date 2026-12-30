@@ -2,7 +2,7 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
+import { amountText, isLessThan, isSameAmount, readAmount } from '../../lib/payments/money';
 import {
   type ReadOffer,
   isEarlierHold,
@@ -243,7 +243,7 @@ export function reportedWords(
     return {
       shown: `this hold was charged: ${charged}`,
       title: `Confirm that the hold was charged: ${charged}`,
-      found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.${isLess(amount, asked) ? ` That is less than the approved ${hold}: once this is recorded, the rest is not charged.` : ''}`,
+      found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.${isLessThan(amount, asked) ? ` That is less than the approved ${hold}: once this is recorded, the rest is not charged.` : ''}`,
       effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it.${others}${(toSettle ?? 0) > 1 ? ' The request made another hold too: an item about that one stays open, and it is checked next.' : ''} It does not give the money back. After that, refund the customer what they do not owe: what is above ${hold}, or all of it if the job has another payment by now or nothing should have been charged, a part first and then the rest. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
       applied: `The charge is recorded. Refund the customer now what they do not owe. For all of it: a part first, then the rest. ${PAY_WAITS}`,
     };
@@ -316,15 +316,6 @@ export function reportedWords(
     applied: `The report is set aside. ${next}`,
   };
 }
-
-/** Whether less was charged than Fixora had asked for, in the same currency. */
-const isLess = (
-  charged: { readonly amount_minor: number; readonly currency: string } | null,
-  asked: { readonly amount_minor: number; readonly currency: string },
-): boolean =>
-  charged !== null &&
-  charged.currency === asked.currency &&
-  charged.amount_minor < asked.amount_minor;
 
 /** The new hold was never recorded, because it was made for another amount than asked. */
 const isWrongNewHold = (payment: StaffPaymentResponse, request: ReadOffer['request']): boolean =>

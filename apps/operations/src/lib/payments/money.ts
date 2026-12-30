@@ -62,6 +62,14 @@ export function isSameAmount(a: unknown, b: unknown): boolean {
   return one !== undefined && one.currency === other?.currency && equals(one, other);
 }
 
+/** True for two readable amounts of the same currency of which the first is lower. */
+export function isLessThan(a: unknown, b: unknown): boolean {
+  const one = readAmount(a);
+  const other = readAmount(b);
+  if (one === undefined || one.currency !== other?.currency) return false;
+  return compare(one, other) < 0;
+}
+
 /**
  * Whether these amounts leave anything of a charge: compared, and never shown. One that cannot be read counts as
  * something left, so that the server decides.
