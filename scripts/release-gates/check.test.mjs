@@ -59,8 +59,9 @@ const railway = (extra = {}) => ({
     },
   ],
 });
+const PM_ROW = '| PM-01 | seam | Permanent |\n';
 const checklist = (first = 'blocking', second = 'blocking') =>
-  `| ID | What | State |\n| --- | --- | --- |\n| RG-01 | code | ${first} |\n| RG-02 | set | ${second} |\n`;
+  `| ID | What | State |\n| --- | --- | --- |\n| RG-01 | code | ${first} |\n| RG-02 | set | ${second} |\n${PM_ROW}`;
 
 let root;
 const put = (path, content) => {
@@ -168,7 +169,7 @@ describe('release gate check', () => {
     open.services[0].region = 'somewhere';
     open.services[0].variables.PAYMENT_PROVIDER = 'real';
     put(CONFIG_PATHS.railway, open);
-    put(CHECKLIST_PATH, '| none |\n');
+    put(CHECKLIST_PATH, PM_ROW);
     put(REGISTER_PATH, { entries: register().entries.slice(0, 1) });
     const { code, text } = run();
     assert.equal(code, 0, text);
@@ -185,6 +186,11 @@ describe('release gate check', () => {
     ['new placeholder wording', 'const text = `Placeholder wording for the receipt`;'],
     ['a draft sentence with the quiet mark', '<p>Contact us here. (Placeholder)</p>'],
     ['a new deferred decision', "status: 'deferred',"],
+    ['a value named as a placeholder', 'const NEW_LIMIT_PLACEHOLDER = 5;'],
+    ['a value named as a placeholder in small letters', 'const newLimitPlaceholder = 5;'],
+    ['a refusal outside one environment', "throw new Error('refused outside Development');"],
+    ['a new empty table', 'export const LIMITS: Limits = Object.freeze({});'],
+    ['a new refusal until somebody decides', 'throw new AppError(TAX_RATE_UNDECIDED);'],
     ['a new list nobody configured', 'taxCodes: deps.taxCodes ?? UNCONFIGURED,'],
     ['a new refusal until approval', 'throw new AppError(TAX_TEXT_NOT_APPROVED);'],
     ['a new refusal until the owner approves', 'throw new AppError(TAX_OWNER_APPROVAL_REQUIRED);'],
@@ -284,12 +290,12 @@ describe('release gate check', () => {
       const set = railway({ PAYMENT_PROVIDER: 'real' });
       set.services[0].region = 'somewhere';
       put(CONFIG_PATHS.railway, set);
-      put(CHECKLIST_PATH, '| none |\n');
+      put(CHECKLIST_PATH, PM_ROW);
       put(REGISTER_PATH, { entries: register().entries.slice(0, 1) });
     });
 
     it('blocks on a disagreement alone', () => {
-      put(CHECKLIST_PATH, '| RG-09 | made up | blocking |\n');
+      put(CHECKLIST_PATH, `${PM_ROW}| RG-09 | made up | blocking |\n`);
       const { code, open, unregistered, stale, drift } = runJson();
       assert.deepEqual([open, unregistered, stale, drift.length], [[], [], [], 1]);
       assert.equal(code, 1);
@@ -326,6 +332,122 @@ describe('release gate check', () => {
     assert.match(text, /RG-09 is in the checklist and not in the register/);
     put(CHECKLIST_PATH, checklist() + checklist());
     assert.match(runJson().drift.join('\n'), /RG-01 has 2 rows/);
+  });
+
+  it('finds a refusal behind a local variable or a small function that tests the environment', () => {
+    for (const [test, use] of [
+      ["const local = env === 'development';", 'if (photo && !local) stop();'],
+      ["const live: boolean = env === 'production';", 'if (live) stop();'],
+      ["const isLive = (env) => env === 'production';", 'if (isLive(env)) stop();'],
+      [
+        "function isLive(env) { return env === 'production'; }",
+        'return isLive(env) ? null : open;',
+      ],
+    ]) {
+      put('domains/x/src/added.ts', `${test}\nconst other = 1;\n${use}\n`);
+      assert.deepEqual(
+        runJson().unregistered.map(({ line }) => line),
+        [1, 3],
+        use,
+      );
+    }
+    // an argument of a call names nothing, and a name that is only read decides nothing
+    const quiet = "const log = createLog(env === 'production');\nif (log) log.write();\n";
+    put('domains/x/src/added.ts', quiet);
+    assert.deepEqual(
+      runJson().unregistered.map(({ line }) => line),
+      [1],
+    );
+  });
+
+  describe('an entry that is not a gate', () => {
+    const FILE = 'domains/x/src/added.ts';
+    const neutral = (text) => {
+      const { entries } = register();
+      entries.push({
+        id: 'N-01',
+        class: 'neutral',
+        title: 't',
+        why: 'w',
+        code: [{ file: FILE, text }],
+      });
+      put(REGISTER_PATH, { entries });
+    };
+
+    it('needs exactly one row in the checklist, and the checklist invents none', () => {
+      const text = "const LOG = env === 'production';";
+      put(FILE, `${text}\n`);
+      neutral(text);
+      assert.deepEqual(runJson().drift, ['N-01 has no row in the checklist']);
+      put(CHECKLIST_PATH, `${checklist()}| N-01 | log | Neutral |\n`);
+      assert.deepEqual(runJson().drift, []);
+      put(CHECKLIST_PATH, `${checklist()}| N-01 | log |\n| N-01 | log |\n| PR-09 | made up |\n`);
+      assert.deepEqual(runJson().drift, [
+        'N-01 has 2 rows in the checklist',
+        'PR-09 is in the checklist and not in the register',
+      ]);
+    });
+
+    for (const [name, text, rest] of [
+      ['on one line', "if (env === 'production') throw new Error('no');", ''],
+      [
+        'in the block after it',
+        "if (env === 'production') {",
+        '  const a = 1;\n  return null;\n}\n',
+      ],
+      ['on the next line', "if (env !== 'development')", '  return undefined;\n'],
+      ['in its words', "const TEXT = 'Production does not allow this: refused.';", ''],
+    ]) {
+      it(`is not neutral when it refuses by environment ${name}, row or not`, () => {
+        put(FILE, `${text}\n${rest}`);
+        neutral(text);
+        put(CHECKLIST_PATH, `${checklist()}| N-01 | log | Neutral |\n`);
+        const { code, drift } = runJson();
+        assert.equal(code, 1);
+        assert.deepEqual(drift, [`N-01 is neutral, and ${FILE}:1 refuses by environment`]);
+      });
+    }
+
+    it('may name an environment, and may be followed by a refusal of something else', () => {
+      const text = "if (env === 'production') log();";
+      put(FILE, `${text}\nif (value === undefined) throw new Error('no value');\n`);
+      neutral(text);
+      put(CHECKLIST_PATH, `${checklist()}| N-01 | log | Neutral |\n`);
+      assert.deepEqual(runJson().drift, []);
+    });
+  });
+
+  describe('the counts of the checklist', () => {
+    const counted = (total, section) =>
+      `## 1. Short\n\n${total}\n\n## 3. Gates\n\n${section}\n\n${checklist()}`;
+    const TOTAL =
+      'Of the 2 lines below, **0 are met, 2 are blocking and 0 were not checked**. Another 0 are rules.';
+    const SECTION = '0 met, 2 blocking, 0 not checked.';
+
+    it('agree with its rows', () => {
+      put(CHECKLIST_PATH, counted(TOTAL, SECTION));
+      assert.deepEqual(runJson().drift, []);
+    });
+
+    it('block when a section or the total is wrong or missing', () => {
+      for (const section of [SECTION.replace('2', '1'), '']) {
+        put(CHECKLIST_PATH, counted(TOTAL, section));
+        assert.match(
+          runJson().drift.join('\n'),
+          /^the count of "3\. Gates" is wrong: .* 2 blocking/,
+        );
+      }
+      for (const total of [
+        TOTAL.replace('2 are', '1 are'),
+        TOTAL.replace('2 lines', '3 lines'),
+        '',
+      ]) {
+        put(CHECKLIST_PATH, counted(total, SECTION));
+        const { code, drift } = runJson();
+        assert.equal(code, 1);
+        assert.match(drift.join('\n'), /^the total of section 1 is wrong: .* 2 blocking/);
+      }
+    });
   });
 
   it('keeps blocking on a gate the checklist records as waived: a waiver is not met', () => {

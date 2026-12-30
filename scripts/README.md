@@ -381,7 +381,8 @@ Lists every gate that still refuses Production and every placeholder still unset
 source, `deploy/`, the edge baseline and the tools' environment lists (`detect.mjs`), and compares
 each find with `register.json` and with the paid-pilot checklist
 (`docs/execution/wave-11/paid-pilot-readiness-checklist.md`). A find nobody registered, a register
-entry that matches nothing and a checklist row that disagrees all block. It is read only, contacts
+entry that matches nothing and a checklist row that disagrees all block. So does a wrong count in the
+checklist. It is read only, contacts
 nothing, needs no secret and prints no code line or value. Its exit code is not a CI check, because open
 gates block it. `register-current.test.mjs` is (`pnpm workspace:test`): it runs the same check over this
 repository and fails on a line nobody registered, a stale entry or a checklist row that disagrees, never
@@ -390,13 +391,17 @@ on an open gate. The other tests use their own small trees.
 **When it reports a line that is not in the register:** add a site (file and exact line without
 comments, or a setting name) to an entry, or a new entry. The class decides what it means:
 
-| Class        | Meaning                                                                     | Blocks |
-| ------------ | --------------------------------------------------------------------------- | ------ |
-| `gate`       | Refuses or is unset until a person decides; needs one `RG-nn` checklist row | yes    |
-| `permanent`  | One of the two refusals of outline section 5; no other file may use it      | no     |
-| `protection` | Stricter in Production on purpose, and meant to stay                        | no     |
-| `outside`    | The repository cannot show it, such as an approved policy version           | no     |
-| `neutral`    | Matches a search word and refuses nobody                                    | no     |
+| Class        | Meaning                                                                   | Blocks |
+| ------------ | ------------------------------------------------------------------------- | ------ |
+| `gate`       | Refuses or is unset until a person decides; its checklist row has a state | yes    |
+| `permanent`  | One of the two refusals of outline section 5; no other file may use it    | no     |
+| `protection` | Stricter in Production on purpose, and meant to stay                      | no     |
+| `outside`    | The repository cannot show it, such as an approved policy version         | no     |
+| `neutral`    | Matches a search word and refuses nobody                                  | no     |
+
+Every entry has exactly one row in the checklist: a gate in section 3, any other class in section 14.
+A line that refuses by environment cannot be `neutral`; the check says so. It follows a local variable
+or small function that holds an environment test inside one file, not across files.
 
 A site marked `support` belongs to a gate and does not hold it open by itself. **When a gate is
 lifted,** the same change removes or reclassifies its entry and updates the checklist row with the

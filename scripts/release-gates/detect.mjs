@@ -145,9 +145,11 @@ const SOURCE_RULES = Object.freeze([
   ['environment', /(['"`])(?:development|staging)\1\s*(?:as\s+\w+\s*)?[!=]==?/g],
   ['environment', /\[\s*(['"`])(?:development|staging)\1[^\]]*\]/g],
   ['environment', /\bcase\s+(['"`])(?:development|staging)\1/g],
+  // a message that says so: "refused outside PUBLIC_APP_ENV=development"
+  ['environment', /\boutside\s+(?:\w+\s*=\s*)?['"`]?(?:development|staging)\b/gi],
   [
     'empty-switch',
-    /\b(?:const|let)\s+[A-Z][A-Z0-9_]*\s*(?::[^=;]*(?:=>[^=;]*)?)?=\s*(?:null|undefined|false|''|""|\[\s*\]|Object\.freeze\(\s*\[\s*\](?:\s+as\s+[^)]*)?\s*\)|new\s+Set(?:<[^>]*>)?\(\s*(?:\[\s*\])?\s*\))(?:\s+as\s+\w+)?\s*;/g,
+    /\b(?:const|let)\s+[A-Z][A-Z0-9_]*\s*(?::[^=;]*(?:=>[^=;]*)?)?=\s*(?:null|undefined|false|''|""|\[\s*\]|Object\.freeze\(\s*(?:\[\s*\]|\{\s*\})(?:\s+as\s+[^)]*)?\s*\)|\{\s*\}|new\s+Set(?:<[^>]*>)?\(\s*(?:\[\s*\])?\s*\))(?:\s+as\s+\w+)?\s*;/g,
   ],
   ['stub', /\b(?:refusing|unavailable|unresolved|unconfigured)[A-Z]\w*/g],
   ['stub', /\b(?:REFUSING|UNRESOLVED)_[A-Z_]+/g],
@@ -160,9 +162,13 @@ const SOURCE_RULES = Object.freeze([
     'placeholder',
     /not[ _-]for[ _-]release|pending counsel|interim wording|\(placeholder\)|placeholder[ _-]?(?:text|wording|purpose|governance)/gi,
   ],
+  // a value named as a placeholder, whatever the value is
+  ['placeholder', /\b(?:const|let)\s+(?:[A-Z][A-Z0-9_]*)?PLACEHOLDER(?![a-z])\w*/g],
+  ['placeholder', /\b(?:const|let)\s+\w*[pP]laceholder(?!s)\w*\s*(?::[^=;]*)?=\s*[-\d'"`]/g],
   // the refusal itself, where it is thrown: something has no approval yet
   ['approval', /\bAppError\(\s*[A-Z][A-Z0-9_]*_(?:NOT_APPROVED|OWNER_APPROVAL_REQUIRED)\b/g],
   ['undecided', /\bunresolved\(/g],
+  ['undecided', /\bAppError\(\s*[A-Z][A-Z0-9_]*_(?:UNDECIDED|UNCONFIGURED|NOT_CONFIGURED)\b/g],
   // the safety check is told how many answers there are, not what they say (G-HO-004-1)
   ['answer-count', /\bintakeAnswerCount:\s*\w+(?:\.\w+)*\.length\b/g],
   ['deferred', /\bstatus:\s*(['"`])deferred\1/g],
@@ -181,7 +187,39 @@ const POLICY_NAME = /\bname:\s*(['"`])[a-z][a-z-]*(?:\.[a-z-]+)+\1/g;
 /** Every place in one source file that a rule matches: one finding per line, with its rules. */
 export function detectSource(file, text) {
   const rules = POLICY_FILE.test(file) ? [...SOURCE_RULES, ['policy', POLICY_NAME]] : SOURCE_RULES;
-  return detectWith(rules, file, text);
+  return detectWith((code) => [...rules, ...namedEnvironmentRule(code)], file, text);
+}
+
+/** The assignment of a constant or a small function whose value is a test for an environment. */
+const ENVIRONMENT_NAME =
+  /\b(?:const|let)\s+(\w+)\s*(?::[^=;{]*)?=([^;{]*?)(?:[!=]==?\s*(['"`])(?:development|staging|production)\3|(['"`])(?:development|staging|production)\4\s*[!=]==?)/g;
+const ENVIRONMENT_FUNCTION =
+  /\bfunction\s+(\w+)\s*\([^)]*\)[^{]*\{\s*return\s+[^;{]*?[!=]==?\s*(['"`])(?:development|staging|production)\2/g;
+
+/**
+ * A rule for the lines that decide something by a name that holds an environment test, so a refusal
+ * does not disappear behind `const development = env === 'development'`. A test that is only an
+ * argument of a call (`createReporter(env === ... )`) names nothing. Names are followed inside one
+ * file; a test another file exports is a limit (plan section 5).
+ */
+function namedEnvironmentRule(code) {
+  const names = new Set([
+    ...[...code.matchAll(ENVIRONMENT_NAME)]
+      .filter(([, , before]) => !/\w\s*\([^)]*$/.test(before))
+      .map(([, name]) => name),
+    ...[...code.matchAll(ENVIRONMENT_FUNCTION)].map(([, name]) => name),
+  ]);
+  if (names.size === 0) return [];
+  const any = [...names].join('|');
+  return [
+    [
+      'environment',
+      new RegExp(
+        `!\\s*\\(?\\s*(?:${any})\\b(?!\\.)|(?<![.\\w])(?:${any})(?:\\([^()]*\\))?\\s*(?:&&|\\|\\||\\?(?!\\.))|(?:&&|\\|\\||\\bif\\s*\\()\\s*(?:${any})\\b(?!\\.)`,
+        'g',
+      ),
+    ],
+  ];
 }
 
 /** A list of environments in a repository tool that leaves Production out, or refuses it by name. */
@@ -195,10 +233,51 @@ export function detectToolLists(file, text) {
   );
 }
 
-function detectWith(rules, file, text) {
+/** Words of a refusal, and the empty answers a refusing branch returns. */
+const REFUSAL =
+  /\bthrow\b|\brefus|\bnot (?:accepted|allowed|permitted|available)\b|\breturn\s+(?:null|undefined|false|\[\s*\]|(['"`])(?:unavailable|withheld|disabled|none)\1)/i;
+const ALL_ENVIRONMENTS = /development\b[\s\S]*\bstaging\b[\s\S]*\bproduction\b/;
+
+/** The end of the bracket that opens at `at`; the text's end when it never closes. */
+function closing(code, at, open, close) {
+  let depth = 0;
+  for (let index = at; index < code.length; index += 1) {
+    if (code[index] === open) depth += 1;
+    else if (code[index] === close) {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
+  }
+  return code.length;
+}
+
+/**
+ * Whether the statement that begins on a line refuses: its own words, and the whole branch when it is
+ * an `if`. A message about a value that is none of the three environments refuses no environment.
+ */
+function refuses(code, start, line) {
+  let statement = line;
+  const condition = /\bif\s*\(/.exec(line);
+  if (condition !== null) {
+    const after = closing(code, start + condition.index + condition[0].length - 1, '(', ')');
+    const block = /^\s*\{/.exec(code.slice(after, after + 200));
+    const semicolon = code.indexOf(';', after);
+    const end =
+      block !== null
+        ? closing(code, after + block[0].length - 1, '{', '}')
+        : semicolon === -1
+          ? code.length
+          : semicolon;
+    statement = code.slice(start, Math.max(end, start + line.length));
+  }
+  return REFUSAL.test(statement) && !ALL_ENVIRONMENTS.test(line);
+}
+
+function detectWith(rulesFor, file, text) {
   const code = stripComments(text).replace(ENVIRONMENT_UNION, (union) =>
     union.replace(/[^\n]/g, ' '),
   );
+  const rules = typeof rulesFor === 'function' ? rulesFor(code) : rulesFor;
   const starts = lineStarts(code);
   const lines = code.split('\n');
   const found = new Map();
@@ -222,6 +301,7 @@ function detectWith(rules, file, text) {
       file: entry.file,
       line: entry.line,
       rules: [...entry.rules],
+      refuses: refuses(code, starts[at] ?? 0, lines[at] ?? ''),
       text: normalize(lines[at] ?? ''),
     }));
 }

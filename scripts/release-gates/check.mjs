@@ -232,11 +232,15 @@ export function compare({ source, settings }, register) {
   return { states: [...states.values()], unregistered, stale };
 }
 
+const cellsOf = (line) => line.split(/(?<!\\)\|/).map((cell) => cell.trim());
+const STATE = /^(?:met|blocking|not checked|waived in writing|adopted by the lead)$/i;
+const COUNTED = Object.freeze(['met', 'blocking', 'not checked', 'adopted by the lead']);
+
 /** The rows of the checklist's gate table: `| RG-nn | ... | state | ... |`. */
 export function checklistRows(markdown) {
   const rows = new Map();
   for (const line of markdown.split('\n')) {
-    const cells = line.split(/(?<!\\)\|/).map((cell) => cell.trim());
+    const cells = cellsOf(line);
     if (!/^RG-\d{2}$/.test(cells[1] ?? '')) continue;
     const state = cells.find((cell) =>
       /^(?:met|blocking|not checked|waived in writing)$/i.test(cell),
@@ -270,6 +274,84 @@ export function checklistDrift(rows, states) {
   return drift;
 }
 
+/** How often each entry that is not a gate has a row of its own (checklist section 14). */
+export function otherRows(markdown) {
+  const rows = new Map();
+  for (const line of markdown.split('\n')) {
+    const id = cellsOf(line)[1] ?? '';
+    if (/^(?:PM|PR|OUT|N)-\d{2}$/.test(id)) rows.set(id, (rows.get(id) ?? 0) + 1);
+  }
+  return rows;
+}
+
+/**
+ * Nothing leaves the count unseen: every entry that is not a gate has one row in the checklist too,
+ * and a refusal by environment is never called neutral.
+ */
+export function otherDrift(rows, states) {
+  const drift = [];
+  const others = states.filter(({ entry }) => entry.class !== 'gate');
+  for (const { entry, found } of others) {
+    const count = rows.get(entry.id) ?? 0;
+    if (count === 0) drift.push(`${entry.id} has no row in the checklist`);
+    else if (count > 1) drift.push(`${entry.id} has ${String(count)} rows in the checklist`);
+    if (entry.class !== 'neutral') continue;
+    for (const { file, line, rules, refuses } of found) {
+      if (refuses && rules.includes('environment')) {
+        drift.push(`${entry.id} is neutral, and ${file}:${String(line)} refuses by environment`);
+      }
+    }
+  }
+  const known = new Set(others.map(({ entry }) => entry.id));
+  for (const id of rows.keys()) {
+    if (!known.has(id)) drift.push(`${id} is in the checklist and not in the register`);
+  }
+  return drift;
+}
+
+/** The checklist's own totals against its rows: one count line in each section, one in section 1. */
+export function countDrift(markdown) {
+  const drift = [];
+  const total = Object.fromEntries(COUNTED.map((state) => [state, 0]));
+  const same = (stated, counted) =>
+    COUNTED.every((state) => (stated[state] ?? 0) === counted[state]);
+  const words = (counted) =>
+    COUNTED.map((state) => `${String(counted[state])} ${state}`).join(', ');
+  const sections = markdown.split(/^(?=## )/m).filter((section) => section.startsWith('## '));
+  for (const section of sections) {
+    const counted = Object.fromEntries(COUNTED.map((state) => [state, 0]));
+    for (const line of section.split('\n')) {
+      const state = cellsOf(line).find((cell) => STATE.test(cell));
+      if (line.startsWith('|') && state !== undefined) counted[state.toLowerCase()] += 1;
+    }
+    if (COUNTED.every((state) => counted[state] === 0)) continue;
+    for (const state of COUNTED) total[state] += counted[state];
+    const [title] = section.split('\n');
+    const line =
+      /^(\d+) met, (\d+) blocking, (\d+) not checked(?:, (\d+) adopted by the lead)?\.$/m.exec(
+        section,
+      );
+    const stated = Object.fromEntries(
+      COUNTED.map((state, index) => [state, Number(line?.[index + 1] ?? 0)]),
+    );
+    if (line === null || !same(stated, counted)) {
+      drift.push(`the count of "${title.slice(3)}" is wrong: its rows are ${words(counted)}`);
+    }
+  }
+  if (sections.length === 0) return drift;
+  const line =
+    /Of the (\d+) lines below, \*\*(\d+) are met, (\d+) are blocking and (\d+) were not checked\*\*\. Another (\d+) /.exec(
+      markdown,
+    );
+  const [all, ...rest] = (line ?? []).slice(1).map(Number);
+  const stated = Object.fromEntries(COUNTED.map((state, index) => [state, rest[index]]));
+  const sum = COUNTED.reduce((before, state) => before + total[state], 0);
+  if (!same(stated, total) || all !== sum) {
+    drift.push(`the total of section 1 is wrong: the rows are ${words(total)}`);
+  }
+  return drift;
+}
+
 /** The whole check over one tree. Throws `CheckError` when it cannot read what it needs. */
 export function runCheck(root) {
   const register = readJson(root, REGISTER_PATH);
@@ -278,7 +360,12 @@ export function runCheck(root) {
     throw new CheckError(`${REGISTER_PATH} is not sound: ${problems.join('; ')}`);
   }
   const { states, unregistered, stale } = compare(findAll(root), register);
-  const drift = checklistDrift(checklistRows(read(root, CHECKLIST_PATH)), states);
+  const checklist = read(root, CHECKLIST_PATH);
+  const drift = [
+    ...checklistDrift(checklistRows(checklist), states),
+    ...otherDrift(otherRows(checklist), states),
+    ...countDrift(checklist),
+  ];
   const open = states.filter(({ entry, open: isOpen }) => entry.class === 'gate' && isOpen);
   const blocked = open.length + unregistered.length + stale.length + drift.length > 0;
   return { states, open, unregistered, stale, drift, blocked };
