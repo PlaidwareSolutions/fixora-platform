@@ -169,7 +169,7 @@ test('a credential reject records the credential and its version, shown at every
   await form.getByLabel('Credential version').fill('3');
   await review.click();
   await expect(page.getByTestId('propose-statement')).toContainText(
-    `Propose "Reject a credential" on Credential ${CREDENTIAL}, with the reason DOCUMENT_EXPIRED. Recorded with it: Credential version: 3.`,
+    `Propose "Reject a credential" on Credential ${CREDENTIAL}, with the reason “Document expired”. Recorded with it: Credential version: 3.`,
   );
   await form.getByRole('button', { name: 'Confirm: Propose a manual action' }).click();
   await expect(actionState(page)).toHaveText('Proposed: waiting to be authorized.');
@@ -180,7 +180,7 @@ test('a credential reject records the credential and its version, shown at every
   // the person who authorizes sees what was recorded, in the statement they confirm
   await actionPanel(page, 'authorize').getByRole('button', { name: 'Review and confirm' }).click();
   await expect(actionPanel(page, 'authorize')).toContainText(
-    `on Credential ${CREDENTIAL}, with the reason DOCUMENT_EXPIRED. Recorded with the proposal: Credential version: 3.`,
+    `on Credential ${CREDENTIAL}, with the reason “Document expired”. Recorded with the proposal: Credential version: 3.`,
   );
   await actionPanel(page, 'authorize')
     .getByRole('button', { name: /^Confirm: / })
@@ -242,7 +242,7 @@ test('an assign records the technician; a change of kind carries nothing typed t
   await expect(form.getByLabel('Technician reference')).toHaveValue(TECHNICIAN);
   await review.click();
   await expect(page.getByTestId('propose-statement')).toContainText(
-    `Propose "Assign a technician" on Service request ${SUBJECT.slice(0, 8)}, the record this case is about, with the reason TECHNICIAN_UNRESPONSIVE. Recorded with it: Technician reference: ${TECHNICIAN}.`,
+    `Propose "Assign a technician" on Service request ${SUBJECT.slice(0, 8)}, the record this case is about, with the reason “Technician unresponsive”. Recorded with it: Technician reference: ${TECHNICIAN}.`,
   );
   await form.getByRole('button', { name: 'Confirm: Propose a manual action' }).click();
   await expect(page.getByTestId('action-input')).toHaveText(

@@ -15,6 +15,8 @@ import {
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
+  accessRefusedFailure,
+  isAccessRefused,
   isProviderFailure,
   isProviderLabel,
   providerFailure,
@@ -152,6 +154,18 @@ describe('providerFailure', () => {
     const explicit = providerFailure(PROVIDER_REJECTED, { ...labels, cause: undefined });
     expect('cause' in explicit).toBe(true);
     expect(explicit.cause).toBeUndefined();
+  });
+
+  test('a refused key or account is told by its cause only: the code and what is serialised stay the same', () => {
+    const refused = accessRefusedFailure(labels);
+    const plain = providerFailure(PROVIDER_OUTCOME_UNKNOWN, labels);
+    expect(isAccessRefused(refused)).toBe(true);
+    expect(refused.code).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    expect(JSON.stringify(refused)).toBe(JSON.stringify(plain));
+    const vendor = providerFailure(PROVIDER_REJECTED, { ...labels, cause: new Error(VENDOR_TEXT) });
+    for (const other of [plain, vendor, refused.cause, { cause: refused.cause }, null]) {
+      expect(isAccessRefused(other)).toBe(false);
+    }
   });
 
   test('is what the taxonomy sees: toAppError keeps it, workers read retryable, handlers read status', () => {

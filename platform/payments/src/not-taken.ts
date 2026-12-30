@@ -2,16 +2,22 @@ import type { Money } from '@fixora/money';
 import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 
-import { isProviderReference } from './answers.js';
+import { isProviderReference, readHoldListAnswer } from './answers.js';
 import {
   PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
   assertDatabase,
   assertTransaction,
   isPaymentCallInLease,
 } from './calls.js';
-import type { ProviderReference, StatusAnswer, StatusReadScope } from './ports.js';
+import {
+  type HoldListAnswer,
+  MONEY_OPERATION_SUBJECT,
+  type ProviderReference,
+  type StatusAnswer,
+  type StatusReadScope,
+} from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
-import { readBoundStatus } from './reads.js';
+import { guarded, readBoundStatus } from './reads.js';
 import { type CallRow, amountsOf, sameMoney } from './record.js';
 import { READ_CALL_SQL, READ_STARTED_SQL, REPEATABLE_UNTIL_SQL } from './sql.js';
 
@@ -22,7 +28,8 @@ import { READ_CALL_SQL, READ_STARTED_SQL, REPEATABLE_UNTIL_SQL } from './sql.js'
  *
  * - a first hold: no hold of the customer since the request was made carries its id, in a list that was read
  *   to its end (never a search, which can lag behind);
- * - a refund: the same for the refunds of the charge;
+ * - a refund: the same for the refunds of the charge. One that carries its id and failed or was cancelled proves
+ *   it too, and so does one the owning domain recorded for another refund (`recordedElsewhere`);
  * - a charge: the hold is still on the card and was not charged. A hold is charged at most once;
  * - a raise: the hold still has the amount it had before; or it is gone and was never charged, so the raise
  *   keeps nothing on the card, whether it arrived or not (`holdGone`).
@@ -36,6 +43,8 @@ export interface NotTakenScope extends StatusReadScope {
   readonly holdReference?: ProviderReference;
   /** A raise: the amount of that hold before it. */
   readonly heldAmount?: Money;
+  /** A refund: what the owning domain recorded as other refunds of the charge. */
+  readonly recordedElsewhere?: readonly ProviderReference[];
 }
 
 export interface NotTakenRead {
@@ -61,6 +70,12 @@ function assertOperationId(operationId: unknown, where: string): void {
   }
 }
 
+async function databaseTime(tx: Transaction, where: string): Promise<Date> {
+  const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
+  if (started === undefined) throw new Error(`${where}: no database time`);
+  return new Date(started.started_at);
+}
+
 /** Asks for the one thing that proves it; `undefined` for a request this does not serve. */
 function proofOf(
   row: CallRow,
@@ -77,14 +92,27 @@ function proofOf(
       readonly showsRequest: (answer: StatusAnswer) => boolean;
     }
   | undefined {
-  const { holdReference, heldAmount, ...byId } = scope;
-  if (row.operation === 'authorize' || row.operation === 'refund') {
-    const subject = row.operation === 'refund' ? ('REFUND' as const) : ('AUTHORIZATION' as const);
+  const { holdReference, heldAmount, recordedElsewhere = [], ...byId } = scope;
+  if (
+    row.operation === 'authorize' ||
+    row.operation === 'replaceAuthorization' ||
+    row.operation === 'refund'
+  ) {
+    const subject = MONEY_OPERATION_SUBJECT[row.operation] as
+      'AUTHORIZATION' | 'AUTHORIZATION_REPLACEMENT' | 'REFUND';
     const query = { operationId: row.operation_id, ...byId, notBefore: row.claimed_at };
+    const proves = (answer: StatusAnswer): boolean =>
+      answer.found
+        ? // an id on two refunds is an answer nobody can read, so this is the only one
+          row.operation === 'refund' &&
+          answer.subject === 'REFUND' &&
+          (answer.status === 'DECLINED' ||
+            (answer.status === 'SUCCEEDED' && recordedElsewhere.includes(answer.providerReference)))
+        : answer.nothingTaken === true;
     return {
       ask: (providers, context) => readBoundStatus(providers, subject, query, context),
-      proves: (answer) => !answer.found && answer.nothingTaken === true,
-      showsRequest: (answer) => answer.found,
+      proves,
+      showsRequest: (answer) => answer.found && !proves(answer),
     };
   }
   if (row.operation !== 'capture' && row.operation !== 'adjustAuthorization') return undefined;
@@ -147,9 +175,7 @@ export async function readNothingTaken(
     if (row === undefined || (await isPaymentCallInLease(tx, operationId))) return undefined;
     const { asked } = await amountsOf(tx, operationId);
     if (asked === null) throw new Error(`${where}: the call has no recorded ask`);
-    const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
-    if (started === undefined) throw new Error(`${where}: no database time`);
-    return { row, asked, startedAt: new Date(started.started_at) };
+    return { row, asked, startedAt: await databaseTime(tx, where) };
   });
   if (begun === undefined) return undefined;
   const { row, asked, startedAt } = begun;
@@ -173,6 +199,71 @@ export async function readNothingTaken(
       nothingTaken: false,
       holdGone: false,
       showsRequest: false,
+      startedAt,
+      failureCode: error.code,
+    });
+  }
+}
+
+export interface HoldsRead {
+  /** Every hold of the customer since the request; not complete when the provider did not answer. */
+  readonly listed: HoldListAnswer;
+  /** The database's clock, before the provider was asked. */
+  readonly startedAt: Date;
+  /** The stable code of a read the provider did not answer; `null` when it answered. */
+  readonly failureCode: string | null;
+}
+
+/**
+ * Every hold that the provider keeps of one customer since this request for a hold, a first or a new one, was made
+ * (FIX-COM-005 box 4; G-COM-005-15), for a request about which more than one hold, or none that can be read, was
+ * named. Nothing moves, and no fact comes of it: the owning domain judges the list. `undefined`: no such
+ * call for a hold is recorded, or it is still out.
+ */
+export async function readHoldsSinceRequest(
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  operationId: string,
+  context: ProviderCallContext,
+  customerReference: ProviderReference,
+): Promise<HoldsRead | undefined> {
+  const where = 'readHoldsSinceRequest';
+  assertDatabase(database, where);
+  assertRegistered(providers, where);
+  assertOperationId(operationId, where);
+  if (!isProviderReference(customerReference)) {
+    throw new TypeError(`${where}: the holds are read by the reference of their customer`);
+  }
+  if (isInsideTransaction()) {
+    throw new TypeError(`${where}: must not run inside a caller's transaction`);
+  }
+  const begun = await database.transaction(async (tx) => {
+    const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+    if (row?.operation !== 'authorize' && row?.operation !== 'replaceAuthorization') {
+      return undefined;
+    }
+    if (await isPaymentCallInLease(tx, operationId)) {
+      return undefined;
+    }
+    return { row, startedAt: await databaseTime(tx, where) };
+  });
+  if (begun === undefined) return undefined;
+  const { row, startedAt } = begun;
+  if (row.provider !== providers.provider) {
+    throw new TypeError(`${where}: the providers are not those of the call`);
+  }
+  try {
+    const listed = await guarded(
+      providers.provider,
+      'listHolds',
+      () => providers.gateway.listHolds({ customerReference, notBefore: row.claimed_at }, context),
+      readHoldListAnswer,
+    );
+    return Object.freeze({ listed, startedAt, failureCode: null });
+  } catch (error) {
+    if (!isProviderFailure(error)) throw error;
+    return Object.freeze({
+      listed: Object.freeze({ complete: false as const }),
       startedAt,
       failureCode: error.code,
     });

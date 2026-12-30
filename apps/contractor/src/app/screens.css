@@ -5,6 +5,8 @@
 .state:has(> .icon-chip) {
   position: relative;
   padding: 1.125rem 1.25rem 1.125rem 4.875rem;
+  /* with text at 200% on the smallest phone the room beside the picture is narrower than a word */
+  overflow-wrap: anywhere;
 }
 .state > .icon-chip {
   position: absolute;
@@ -45,7 +47,7 @@ main div:has(> .reauth) .state[data-state='session_expired']:not(.reauth) {
   margin-top: 0.75rem;
 }
 /* a lone link in its paragraph is a full touch target */
-main p > a:only-child:not(.button) {
+main p > a:only-child:not(.button, .in-text) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

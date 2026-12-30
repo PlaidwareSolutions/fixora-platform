@@ -15,11 +15,12 @@ import {
 import { COMPLAINT_STEP_KEY, complaintOffer } from '../../lib/complaints/offer';
 import { useComplaint } from '../../lib/complaints/use-complaint-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { readableCode } from '../../lib/words';
 import { ClaimCommand, type ClaimContext } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { shortRef } from '../review/labels';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
-import { Coded, Done, Empty, Fact, Loading, When } from '../blocks';
+import { DoneHere, type DoneMessage, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -32,7 +33,7 @@ import { useSecondFactor } from '../use-second-factor';
  */
 
 const NO_EFFECT =
-  'Nothing else changes: no finding, outcome, block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule).';
+  'Nothing else changes: no finding, outcome, block, suspension, eligibility effect, payout hold or notification follows.';
 
 export const COMPLAINT_STEP_STATEMENT: Readonly<Record<ComplaintStep, string>> = Object.freeze({
   triage: `This records that the complaint is triaged. ${NO_EFFECT}`,
@@ -82,10 +83,7 @@ export function ComplaintBody({
                 {COMPLAINT_STATUS[complaint.status]}
               </Fact>
               <Fact label="About">{SUBJECT_KIND[complaint.subject_kind]}</Fact>
-              <Fact label="Category">
-                <Coded code={complaint.category_code} />
-                <span className="row-note">category list {complaint.policy_version}</span>
-              </Fact>
+              <Fact label="Category">{readableCode(complaint.category_code)}</Fact>
               <Fact label="Opened">
                 <When iso={complaint.opened_at} />
               </Fact>
@@ -100,9 +98,18 @@ export function ComplaintBody({
               </Fact>
             </dl>
             <p className="hint">
-              A complaint holds no text, severity or party: only what it is about and its category.
-              Nothing follows from it on this screen (the placeholder rule).
+              Fixora keeps only what a complaint is about and its category. What the customer wrote
+              is not here, and nothing else changes when you move it to its next step.
             </p>
+            <details className="support">
+              <summary>Details for support</summary>
+              <dl className="facts">
+                <Fact label="Category code">
+                  <code>{complaint.category_code}</code>
+                </Fact>
+                <Fact label="Category list">{complaint.policy_version}</Fact>
+              </dl>
+            </details>
           </section>
         </div>
         <div className="bench-main">
@@ -148,7 +155,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
   const shell = useShell();
   const { reporter } = useServices();
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
   const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
@@ -167,7 +174,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
           deps,
           scope: complaintScope(complaintId),
           onDone: (message) => {
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefetch: refresh,
@@ -201,7 +208,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
           Actions are switched off; the complaint is read again when you are back online.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
           That is not a complaint reference.

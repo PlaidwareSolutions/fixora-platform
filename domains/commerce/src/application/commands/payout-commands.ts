@@ -147,6 +147,11 @@ export interface StaffPayoutDto extends PayoutDto {
    */
   readonly way_out: 'SEND_SAME_AGAIN' | null;
   /**
+   * G-COM-005-23: why nobody is offered `way_out`: whoever released the payout closed an item about it before
+   * closings kept their moment. `null` otherwise.
+   */
+  readonly way_out_refused: 'JUDGED_AT_UNKNOWN_TIME' | null;
+  /**
    * The same hint for what else moves a stuck payout: `StartPayoutAgain` (`START_NEW`), or
    * `ReconcilePayout` (`ASK_PROVIDER`: it can be read; `CONFIRM_FOUND`: what the latest read found can
    * be confirmed too). A field of its own: a published list of values does not grow (FIX-API-002).
@@ -158,6 +163,8 @@ export interface StaffPayoutDto extends PayoutDto {
    * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
    */
   readonly unmatched_dispute_open: boolean;
+  /** OD-COM-002-06: who had a hand in setting up the company's account. None of them sends this payout. */
+  readonly set_up_by_user_ids: readonly string[];
 }
 
 /** Ids, amounts, states and Fixora times: never a provider or payee reference. */
@@ -215,13 +222,16 @@ async function waysOut(
   tx: Transaction,
   payout: Payout,
   last: PayoutReleaseIntent | undefined,
-): Promise<Pick<StaffPayoutDto, 'way_out' | 'stuck_step'>> {
-  if (!('refusal' in (await mayRepeat(runtime, tx, payout, last)))) {
-    return { way_out: 'SEND_SAME_AGAIN', stuck_step: null };
+): Promise<Pick<StaffPayoutDto, 'way_out' | 'way_out_refused' | 'stuck_step'>> {
+  const again = await mayRepeat(runtime, tx, payout, last);
+  if (!('refusal' in again)) {
+    return { way_out: 'SEND_SAME_AGAIN', way_out_refused: null, stuck_step: null };
   }
+  const way_out_refused =
+    again.refusal === 'JUDGED_AT_UNKNOWN_TIME' ? ('JUDGED_AT_UNKNOWN_TIME' as const) : null;
   const startNew = await mayStartAgain(runtime, tx, payout, last);
   const stuck_step = startNew ? 'START_NEW' : await stuckReadStep(runtime, tx, payout, last);
-  return { way_out: null, stuck_step };
+  return { way_out: null, way_out_refused, stuck_step };
 }
 
 export async function getPayoutAsStaff(
@@ -262,6 +272,7 @@ export async function getPayoutAsStaff(
       release_requests: Object.freeze(requests),
       ...(await waysOut(runtime, tx, payout, intents.at(-1))),
       unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
+      set_up_by_user_ids: await runtime.payeeReferences.listPayeeSetupPeople(tx, payout),
     });
   });
 }
@@ -698,6 +709,40 @@ const START_AGAIN: ReleaseAsk = Object.freeze({
   action: 'payout.release.start-again',
 });
 
+/**
+ * OD-COM-002-06 (test money; the safe answer): whoever had a hand in setting up the company's account may have
+ * entered its bank account, so another person sends the money. The schema refuses it too. The lock is the one of
+ * `recordSetupPerson`, so a setup by the same person is seen here or refused there.
+ */
+export async function requireNotSetUpBy(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  { payeeOrganizationId, provider }: Payout,
+  { userId }: UserActor,
+): Promise<void> {
+  await runtime.payeeReferences.lockPayeePeople(tx, { payeeOrganizationId, provider });
+  if (
+    await runtime.payeeReferences.isPayeeSetupPerson(tx, { payeeOrganizationId, provider, userId })
+  ) {
+    throw precondition('PAYEE_SET_UP_BY_YOU');
+  }
+}
+
+/** The same just before the send, for the one who released and the one who repeated: `true` sends nothing. */
+export async function wasSetUpBySender(
+  runtime: Pick<PayoutRuntime, 'payeeReferences'>,
+  tx: Transaction,
+  { payeeOrganizationId, provider, askedByUserId, repeat }: PayoutReleaseIntent,
+): Promise<boolean> {
+  const people = await runtime.payeeReferences.listPayeeSetupPeople(tx, {
+    payeeOrganizationId,
+    provider,
+  });
+  return [askedByUserId, repeat?.askedByUserId].some(
+    (userId) => userId !== undefined && people.includes(userId),
+  );
+}
+
 /** The ask of a release, a retry and a start again: the same checks, the same record before any call. */
 async function askRelease(
   runtime: PayoutRuntime,
@@ -716,13 +761,11 @@ async function askRelease(
     if ((await organizationsOf(runtime, actor.userId)).includes(payout.payeeOrganizationId)) {
       throw notParticipant();
     }
-    // the homeowner who pays for the job does not send its payout again, as in ReconcilePayout
-    if (
-      ask === START_AGAIN &&
-      (await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId
-    ) {
+    // nor the homeowner who pays for the job, as in ReconcilePayout
+    if ((await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId) {
       throw notParticipant();
     }
+    await requireNotSetUpBy(runtime, tx, payout, actor);
     if (payout.provider !== providers.provider) {
       throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }

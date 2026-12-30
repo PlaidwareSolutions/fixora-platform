@@ -7,7 +7,14 @@ import type {
   ProviderCallIntent,
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
-import { isCaptureAttempt, isChargeReported, itemsAbout, tookNothing } from './capture-attempts.js';
+import {
+  isCaptureAttempt,
+  isChargeReported,
+  isReplacedHoldRelease,
+  itemsAbout,
+  releaseSaidCharged,
+  tookNothing,
+} from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -95,11 +102,12 @@ export async function closingOfChargeItem(
  * Whether `item` is the last thing that shows this request to a person. Read under the request's lock:
  *
  * - a hold that the provider made for another amount than asked;
- * - a hold whose id already carried another request, or whose answer and report disagree: no command
- *   moves it (G-COM-005-29);
+ * - a hold whose id already carried another request, or whose answer and report disagree: only two people
+ *   end it, after a read at the provider, and in some cases nobody can (G-COM-005-29);
  * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
  * - a release of the hold that ended without freeing it, while the payment waits for it: Fixora asks once,
  *   so nothing else shows it (G-COM-004-1);
+ * - a replaced hold that the provider says was charged, because the new one can then not be charged;
  * - a charge, as `closingOfChargeItem` says.
  *
  * A raise is not among them, and no refund is: while an item about a refund is open, nothing more of that
@@ -120,6 +128,10 @@ export async function isLastSignOfStuckRequest(
   const last = !about.some((other) => other.status === 'OPEN' && other.id !== item.id);
   // also after the payment ended: no new card is held while the charge stands (G-COM-005-15)
   if (await isHoldReportedCharged(runtime, tx, intent)) return last;
+  // the hold that a new one took the place of was charged: the new one is never charged then (ADR-0023 RH-14)
+  if (last && isReplacedHoldRelease(intent)) {
+    return releaseSaidCharged(runtime, tx, payment, intent);
+  }
   if (last && intent.providerOperation === 'releaseAuthorization') {
     return payment.state === 'VOID_PENDING';
   }

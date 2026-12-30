@@ -8,9 +8,8 @@ export function NotForRealData() {
     <details className="more test-version" data-testid="r1-notice">
       <summary>Test version: do not use with real data</summary>
       <p>
-        Not released: do not use this with real data. Staff multi-factor is not enforced on the
-        review routes and the staff session transport is not decided (rule R-1). Placeholder text,
-        not for release.
+        This version is still being tested, so do not use this with real data. Enter made-up people,
+        homes and jobs only. (Placeholder)
       </p>
     </details>
   );

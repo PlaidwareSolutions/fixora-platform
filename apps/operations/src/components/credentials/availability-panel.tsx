@@ -116,7 +116,7 @@ function ChangeAvailability({
       reportAs="override_availability"
       reports={ONBOARDING_REPORTS}
       title="Change when the technician can work"
-      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}${over.length === 0 ? '' : `Already over: ${over.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. ${reason === undefined ? '' : `Reason: ${reason.label} (${reason.code}). `}The change is recorded with your account, the times before and after, and the reason.`}
+      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}${over.length === 0 ? '' : `Already over: ${over.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. ${reason === undefined ? '' : `Reason: ${reason.label}. `}The change is recorded with your account, the times before and after, and the reason.`}
       // a time that is typed but not in the list would be lost without a word
       valid={changed && !tooMany && !typing && reason !== undefined}
       onReview={readClock}
@@ -198,7 +198,7 @@ function ChangeAvailability({
         value={reasonCode}
         options={TECHNICIAN_AVAILABILITY_REASONS}
         onChange={setReasonCode}
-        hint="Choose why you change the times and the technician does not. The reason is recorded and audited with the change; Fixora refuses any other reason."
+        hint="Choose why you change the times and the technician does not. The reason is kept with the change, under your name."
       />
     </Decision>
   );
@@ -220,7 +220,8 @@ function Availability({
   if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} reads="unsaid" />;
   const { windows } = state.data;
   // a list older than the technician just read is on its way out: no change may start from it
-  const behind = busy || state.data.version < version;
+  // (after a failed read none is on its way: the panel is switched off, and nobody waits for it)
+  const behind = busy || (state.stale === undefined && state.data.version < version);
   return (
     <ShellContext.Provider
       value={{

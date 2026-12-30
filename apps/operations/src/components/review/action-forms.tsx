@@ -328,6 +328,14 @@ export function ConcludeAction(props: ActionProps) {
   );
 }
 
+/** How often the case went back to the household, in words. */
+const timesSentBack = (times: number): string =>
+  times === 0
+    ? 'It has not been sent back yet.'
+    : times === 1
+      ? 'It has been sent back once already.'
+      : `It has been sent back ${String(times)} times already.`;
+
 export function SendBackAction(props: ActionProps) {
   const { entry, deps } = props;
   const action = useReviewAction(props, REVIEW_COMPLETED_REPORTS);
@@ -336,7 +344,7 @@ export function SendBackAction(props: ActionProps) {
     <ActionPanel
       id="send-back"
       title="Send back for more evidence"
-      statement={`The case goes back to the household for more evidence, and the safety check runs again at the next submit. It has been sent back ${String(entry.evidence_returns_used)} time(s) already; Fixora refuses a return beyond its limit. This cannot be undone.`}
+      statement={`The case goes back to the household for more evidence, and the safety check runs again at the next submit. ${timesSentBack(entry.evidence_returns_used)} Fixora refuses a return beyond its limit. This cannot be undone.`}
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
       onConfirm={() => {
@@ -357,8 +365,8 @@ export function SendBackAction(props: ActionProps) {
       }}
     >
       <p>
-        Sent back {entry.evidence_returns_used} time(s) already. The limit is Fixora&apos;s and is
-        not shown here.
+        {timesSentBack(entry.evidence_returns_used)} Fixora allows only so many returns and refuses
+        one more.
       </p>
       <div className="field wide">
         <label htmlFor="send-back-notes">

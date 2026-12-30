@@ -289,6 +289,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
           actor: user(job.payerUserId),
           paymentId,
           expectedVersion,
+          scopeVersionId: job.serviceRequestId,
           paymentMethodReference: 'pm_test_1',
         }),
       );

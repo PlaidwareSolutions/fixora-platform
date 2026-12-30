@@ -92,7 +92,11 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
             {holdsAny(shell.permissions ?? [], CLAIM_READ_PERMISSION) ? (
               <>
                 {' '}
-                A claim on its work order may name it: <Link href="/ops/claims">the claims</Link>.
+                A claim on its work order may name it:{' '}
+                <Link className="in-text" href="/ops/claims">
+                  the claims
+                </Link>
+                .
               </>
             ) : null}
           </p>

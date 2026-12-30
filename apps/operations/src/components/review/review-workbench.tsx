@@ -25,7 +25,7 @@ import { EvidencePanel } from './evidence-panel';
 import { holdLabels, shortRef, startedBy } from './labels';
 import { ReviewNotice } from './review-notice';
 import { SafetyAnswersPanel } from './safety-answers';
-import { Done, Empty, Fact, Loading, When } from '../blocks';
+import { DoneHere, type DoneMessage, Empty, Fact, Loading, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
 
@@ -136,27 +136,13 @@ function LeftReview({
   );
 }
 
-/** The review ended here: the button that ended it is gone, so its answer takes a focus that was lost. */
-function Ended({ children }: { readonly children: string }) {
-  const part = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (document.activeElement === null || document.activeElement === document.body)
-      part.current?.focus();
-  }, []);
-  return (
-    <div ref={part} role="group" aria-label="What you did last" tabIndex={-1}>
-      <Done>{children}</Done>
-    </div>
-  );
-}
-
 export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const { state, refresh, busy, offline } = useReviewLists({ withHeld: false });
   const deps = useReviewDeps();
   const { drafts, reporter } = useServices();
   const shell = useShell();
   const { userId } = shell;
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
   const [left, setLeft] = useState<Refusal | undefined>(undefined);
   const [last, setLast] = useState<LastSend | undefined>(undefined);
@@ -199,7 +185,8 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
     return (
       <>
         <PageHead title="AI review" back={{ href: '/ops/ai-review', label: 'Back to the queue' }} />
-        <Ended>{done}</Ended>
+        {/* the review ended here: the button that ended it is gone */}
+        <DoneHere message={done} settled />
       </>
     );
   }
@@ -269,7 +256,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
             userId={userId}
             onDone={(message) => {
               drafts.clearScope(`review-${entry.review_id}`);
-              setDone(message);
+              setDone({ text: message });
               refresh();
             }}
             onRefetch={refresh}
@@ -347,8 +334,8 @@ export function WorkbenchBody({
         </div>
         <div className="bench-main">
           <p className="notice" data-testid="not-shown-yet">
-            The model output and the property context are not available to a reviewer yet. The
-            statements on this page describe what Fixora does; the wording is not final.
+            The model output and the property context are not available to a reviewer yet. Decide
+            from the evidence and the safety questions on this page.
           </p>
           <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
           <section className="card deeds" aria-labelledby="actions-title" data-section="actions">

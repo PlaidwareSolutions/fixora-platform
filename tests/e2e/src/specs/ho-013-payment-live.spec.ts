@@ -18,6 +18,7 @@ import {
   holdsAsked,
   mintPlatformAdmin,
   mintPrincipal,
+  newHoldsAsked,
   raisesAsked,
   retireSchedulingFixture,
   seedVisit,
@@ -352,8 +353,13 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     });
     expect(await raisesAsked(hold)).toEqual([String(NEW_TOTAL)]);
 
-    await answerNextPayment({ answer: 'raise', hold, amount_minor: NEW_TOTAL });
-    await expect(ask).toHaveText('Try again');
+    // G-HO-013-H5-1: the bank will not raise it, so a new hold is offered, and what the bank may show is said
+    await expect(page.getByTestId('payment-raise-text')).toContainText(
+      'Your bank may show both holds for a short time.',
+    );
+    await expect(page.getByTestId('payment-raise-other-card')).toBeVisible();
+    await answerNextPayment({ answer: 'new-hold', amount_minor: NEW_TOTAL });
+    await expect(ask).toHaveText('Use the card of your earlier hold');
     await ask.evaluate((button: HTMLElement) => {
       button.click();
       button.click();
@@ -362,14 +368,16 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
       timeout: 30_000,
     });
     await expect(page.getByTestId('payment-earlier-hold')).toHaveText('$125.50');
+    // the hold and the offer to hold are of one moment, also when the hold is made while the page reads
     await expect(raise).toHaveCount(0);
     await checkAccessibility();
     const now = await paymentOf(job);
     expect(now.state).toBe('AUTHORIZED');
     expect(now.capture ?? null).toBeNull();
     expect(now.authorizations.map((one) => one.amount)).toEqual([usd(PRICE), usd(NEW_TOTAL)]);
-    // the refused request and the one that held: the two taps asked once
-    expect(await raisesAsked(hold)).toEqual([String(NEW_TOTAL), String(NEW_TOTAL)]);
+    // the refused raise and the new hold on the same card: the two taps asked once
+    expect(await raisesAsked(hold)).toEqual([String(NEW_TOTAL)]);
+    expect(await newHoldsAsked(hold)).toEqual([{ amount: String(NEW_TOTAL), method: null }]);
   });
 
   test('H-5: when the answer about the new total is lost, the page shows the first hold only and offers no second request, also after a reload', async ({

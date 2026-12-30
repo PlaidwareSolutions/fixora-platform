@@ -19,7 +19,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   FollowUp,
@@ -43,6 +42,7 @@ import {
   seedJob,
   seedProfile,
   settleOpenCaptures,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { TAKEN_BACK_SETTLES_MS } from './hold-release.js';
 
@@ -1677,6 +1677,22 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           }
         });
 
+        test('G-COM-005-34 (b): the list lacks the dispute: what is in no dispute can be refunded, and the newer payment still waits', async () => {
+          const { of, next } = await besideAnother();
+          const tell = disputeOf(of, usd(700n));
+          await tell('OPENED');
+          await closeAll(of);
+          expect(await check(of, [])).toBe('MISSING_DISPUTE');
+          const rest = usd(of.job.price.amountMinor - 700n);
+          expect((await refundRefusal(of, usd(rest.amountMinor + 1n), OTHER_STAFF)).rule).toBe(
+            'REFUND_EXCEEDS_REFUNDABLE',
+          );
+          await refund(of, rest, 'PAID', OTHER_STAFF);
+          // nobody knows that the homeowner has the other 700 back, so no other card is charged
+          expect((await differenceOf(of))?.dispute_undecided).toBe(true);
+          expect(await chargeRefused(next)).toBe('CHARGE_REPORTED');
+        });
+
         test('a report that comes after the check: nobody knows again until the next check', async () => {
           const { of, next, tell } = await notRecorded('REFUSED');
           await check(of, [[tell.reference, 'LOST', usd(700n)]]);
@@ -1933,5 +1949,38 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       await refund({ id: next }, usd(700n), 'PAID');
       await told();
     });
+  });
+
+  test('a second hold of the applied request, told of after the end: the regular check tells staff, not the payment (G-COM-005-15)', async () => {
+    const of = await ended();
+    const first = (await paymentOf(of.id)).intents.find((i) => i.command === 'AuthorizePayment');
+    expect(first?.resolution).toBe('APPLIED');
+    const before = await itemsOf(of.id);
+    const reference = `pi_${randomUUID().slice(0, 12)}`;
+    await report({
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: reference,
+      amount: of.job.price,
+      occurredAt: AT,
+      operationId: first?.operation_id ?? '',
+    });
+    for (const hours of [1, 2, 30]) {
+      await app.jobs.reconcileProviderFacts({
+        now: new Date(Date.now() + hours * 3_600_000),
+      });
+    }
+    const told = await inTx((tx) =>
+      tx.query(
+        `SELECT i.kind, i.status FROM commerce.reconciliation_items i
+           JOIN commerce.provider_events e ON e.id = i.provider_event_id
+          WHERE e.provider_object_reference = $1`,
+        [reference],
+      ),
+    );
+    expect(told.rows).toEqual([{ kind: 'UNMATCHED_AUTHORIZATION', status: 'OPEN' }]);
+    // known gap: nothing on the payment says so, and a new card is not stopped
+    expect(await itemsOf(of.id)).toEqual(before);
+    await holdCard(of.job, await newPayment(of.job));
   });
 });

@@ -351,7 +351,10 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   await expect(answer).not.toContainText(/is kept|send it again only|read the record/);
   await claimsNothingOfTheText(page);
   await axe(page);
+  const reads = queueReads(rs);
   await page.getByRole('button', { name: 'Refresh' }).click();
+  // the list is read without the case before the case is put back below
+  await expect.poll(() => queueReads(rs)).toBeGreaterThan(reads);
   await expect(page.getByTestId('not-in-queue')).toBeVisible();
   await expect(answer).toBeVisible();
   await claimsNothingOfTheText(page);
@@ -373,7 +376,7 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   answerIt();
   await expect(page.getByTestId('done')).toContainText('The result was recorded');
   // the part that waited is gone, and the focus is on what became of it, not at the top of the page
-  await expect(page.getByRole('group', { name: 'What you did last' })).toBeFocused();
+  await expect(page.getByRole('group', { name: 'The result was recorded' })).toBeFocused();
   const sent = rs.requestsTo(/conclude-with-result$/);
   expect(sent).toHaveLength(4);
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
@@ -772,13 +775,13 @@ test('send back for more evidence: the request, and the server refusing it at it
     review(2, { hold_reasons: HELD_PERSON, returns: 2 }),
   ];
   await enter(page, rs, open(1));
-  await expect(panel(page, 'send-back')).toContainText('Sent back 0 time(s) already');
+  await expect(panel(page, 'send-back')).toContainText('It has not been sent back yet.');
   await confirm(page, 'send-back', 'Send back for more evidence');
   await expect(page.getByTestId('done')).toContainText('sent back for more evidence');
   const first = rs.requestsTo(/\/complete$/);
   expect(first[0]?.body).toEqual({ expected_version: 7, outcome: 'MORE_EVIDENCE_REQUIRED' });
   await page.goto(open(2));
-  await expect(panel(page, 'send-back')).toContainText('Sent back 2 time(s) already');
+  await expect(panel(page, 'send-back')).toContainText('It has been sent back 2 times already.');
   const form = panel(page, 'send-back');
   await form.getByLabel(/Private note/).fill('kept note');
   await press(form, 'Review and confirm').click();

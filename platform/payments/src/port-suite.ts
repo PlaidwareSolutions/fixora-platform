@@ -13,6 +13,7 @@ import {
   isProviderReference,
   readCustomerReferenceAnswer,
   readDisputeListAnswer,
+  readHoldListAnswer,
   readRefundListAnswer,
   readMoneyCallAnswer,
   readOnboardingAddress,
@@ -33,9 +34,14 @@ import {
 } from './ports.js';
 
 /**
- * The one suite every payment provider passes (FIX-COM-006, box 4: "the adapter passes the same port
- * suite as the fake"). TEST-ONLY, on `@fixora/platform-payments/testing`. It names no vendor and no
- * test framework: a provider's test file turns each case into a test.
+ * The one suite every payment provider passes (FIX-COM-006, box 4: an adapter passes every case its
+ * provider's test mode can give; the others are named exceptions). TEST-ONLY, on
+ * `@fixora/platform-payments/testing`. It names no vendor and no test framework: a provider's test file
+ * turns each case into a test.
+ *
+ * A new case here also needs a new recorded run in Stripe's test mode, or an entry in the list of the
+ * unproven cases (`platform/payments-stripe/src/unproven-cases.json`): that list's test runs against a
+ * stand-in and cannot see a real run.
  *
  * A provider's side (`PortUnderTest`) only prepares its ports to give the outcome a case names. What
  * is asked, and what must then come back, is written here once: the port's own validators accept the
@@ -48,7 +54,7 @@ import {
  * its cases; and the first case compares the table with the methods the provider's objects really
  * have, so it does not pass without them either.
  */
-type MethodsOf<Port> = Exclude<keyof Port, 'provider'>;
+type MethodsOf<T> = Exclude<keyof T, 'provider' | 'raisesHolds'>;
 export type PortMethod = MethodsOf<PaymentGateway> | MethodsOf<MarketplacePayoutProvider>;
 
 /** What a provider can be made to do. `ANSWERED`: the call has one good answer and no status. */
@@ -97,6 +103,8 @@ export interface PortSuiteHost {
     readonly customer: string;
     readonly paymentMethod: string;
     readonly authorization: string;
+    /** The hold that a replacement of `authorization` makes: another object. */
+    readonly replacement: string;
     readonly capture: string;
     readonly refund: string;
     readonly payout: string;
@@ -111,6 +119,7 @@ const USD = (minor: bigint): Money => money(minor, 'USD');
 export const PORT_SUITE_AMOUNTS = Object.freeze({
   authorize: USD(12_550n),
   adjustAuthorization: USD(15_000n),
+  replaceAuthorization: USD(15_000n),
   releaseAuthorization: USD(15_000n),
   capture: USD(14_000n),
   platformFee: USD(2_100n),
@@ -129,7 +138,7 @@ const CONTEXT: ProviderCallContext = Object.freeze({
 
 type References = PortSuiteHost['references'];
 /** Which reference a money answer or a status read must name. */
-type Acted = 'authorization' | 'capture' | 'refund' | 'payout';
+type Acted = 'authorization' | 'replacement' | 'capture' | 'refund' | 'payout';
 interface MethodCases {
   readonly call: (
     ports: PortUnderTest,
@@ -288,6 +297,30 @@ function refundListAnswers(): MethodCases['answers'] {
   return { FOUND: read('SUCCEEDED'), SEVERAL: read('SUCCEEDED', 'PENDING'), NOT_FOUND: read() };
 }
 
+/**
+ * Every hold of one customer (G-COM-005-15), read to its end. A payment can end on this answer, so a hold
+ * that may still stand is never left out and never shown as gone.
+ */
+function holdListAnswers(): MethodCases['answers'] {
+  const read =
+    (...gone: readonly boolean[]) =>
+    (answer: unknown, references: References) => {
+      const valid = readHoldListAnswer(answer);
+      assert.ok(valid.complete, 'the list was read to its end');
+      // every hold, not their order: a provider may list the newest one first
+      assert.deepEqual(
+        valid.holds.map((one) => one.gone).sort(),
+        [...gone].sort(),
+        'every hold, each as the provider shows it',
+      );
+      if (gone.length > 0) {
+        const read = valid.holds.find((one) => one.providerReference === references.authorization);
+        assert.equal(read?.gone, gone[0], 'the hold that was read');
+      }
+    };
+  return { FOUND: read(true), SEVERAL: read(true, false), NOT_FOUND: read() };
+}
+
 /** A provider may decline without making an object, so only a decline may name none. */
 function assertReference(stated: string | null, expected: string, status: MoneyCallStatus): void {
   if (status === 'DECLINED' && stated === null) return;
@@ -340,6 +373,19 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
       ),
     answers: moneyAnswers(AMOUNTS.adjustAuthorization, 'authorization'),
   },
+  replaceAuthorization: {
+    call: ({ gateway }, { authorization, customer }, id) =>
+      gateway.replaceAuthorization(
+        {
+          ...id,
+          replacedAuthorizationReference: authorization,
+          customerReference: customer,
+          amount: AMOUNTS.replaceAuthorization,
+        },
+        CONTEXT,
+      ),
+    answers: moneyAnswers(AMOUNTS.replaceAuthorization, 'replacement'),
+  },
   releaseAuthorization: {
     call: ({ gateway }, { authorization }, id) =>
       gateway.releaseAuthorization(
@@ -379,6 +425,11 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
   listRefunds: {
     call: ({ gateway }, { capture }) => gateway.listRefunds({ captureReference: capture }, CONTEXT),
     answers: refundListAnswers(),
+  },
+  listHolds: {
+    call: ({ gateway }, { customer }) =>
+      gateway.listHolds({ customerReference: customer, notBefore: CLAIMED_AT }, CONTEXT),
+    answers: holdListAnswers(),
   },
   findCustomerReferences: {
     call: ({ gateway }, { payee }, id) =>
@@ -433,7 +484,10 @@ const FAILURES: readonly ProviderFailureCode[] = Object.freeze([
   'PROVIDER_INVALID_RESPONSE',
 ]);
 
-const methodsOf = (port: object): string[] => Object.keys(port).filter((key) => key !== 'provider');
+const methodsOf = (port: object): string[] =>
+  Object.entries(port)
+    .filter(([, value]) => typeof value === 'function')
+    .map(([key]) => key);
 
 /** The suite for one provider: a name and a check for each case. */
 export function paymentPortSuite(

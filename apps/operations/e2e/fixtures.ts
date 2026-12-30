@@ -157,15 +157,19 @@ export async function signInWithEmailCode(page: Page): Promise<void> {
 
 /**
  * Holds the reads whose path ends so until the returned function lets them go; they are then answered
- * as the stub says at that moment. Later reads are not held.
+ * as the stub says at that moment. Later reads are not held. With `POST`: the same for a command.
  */
-export async function holdReads(page: Page, end: string): Promise<() => void> {
+export async function holdReads(
+  page: Page,
+  end: string,
+  method: 'GET' | 'POST' = 'GET',
+): Promise<() => void> {
   const waiting: (() => void)[] = [];
   let held = true;
   await page.route(
     (url) => url.pathname.endsWith(end),
     async (route) => {
-      if (held && route.request().method() === 'GET')
+      if (held && route.request().method() === method)
         await new Promise<void>((resolve) => {
           waiting.push(resolve);
         });

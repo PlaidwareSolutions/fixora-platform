@@ -20,12 +20,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  CommerceApplication,
-  FollowUp,
-  PaymentCommandData,
-  PayoutFollowUp,
-} from '../../contracts/application.js';
+import type { FollowUp, PaymentCommandData, PayoutFollowUp } from '../../contracts/application.js';
 import type { Payout } from '../../domain/aggregates/model.js';
 import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import {
@@ -52,6 +47,7 @@ import {
   seedProfile,
   usd,
   seedPayeeReference,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**

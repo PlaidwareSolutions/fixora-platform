@@ -121,6 +121,7 @@ import {
   createServiceTechnicianAdapter,
   createServiceTradeAdapter,
 } from '../composition/service-execution.js';
+import { watchProviderReads } from '../composition/provider-read-alert.js';
 import {
   createServiceExecutionVisitWork,
   createServiceExecutionWorkOrderCounts,
@@ -626,6 +627,8 @@ export interface StartIdentityApiOptions {
    * as in a real environment: creating an invitation then fails closed.
    */
   readonly organizationInvitationLifetimeMs?: number;
+  /** FIX-ID-010: a test wording for `voice_input`; absent, it is not offered (the shipped state). */
+  readonly voiceInputWordingVersion?: string;
   /** FIX-ID-007: a controllable clock for the identity application (invitation expiry). */
   readonly clock?: () => Date;
   /** FIX-ID-006 Part C: the export storage of the identity application; absent, the export is unavailable (the production default). */
@@ -845,6 +848,9 @@ export async function startIdentityApi(
       : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
+    ...(options.voiceInputWordingVersion === undefined
+      ? {}
+      : { voiceInputWordingVersion: options.voiceInputWordingVersion }),
   });
   // FIX-ID-007: the Supply confirmation on the decision pool, counted and switchable to a failure
   const confirmation = composeOrganizationConfirmation({ decisionDatabase: decision });
@@ -1357,7 +1363,13 @@ export async function startIdentityApi(
             outbox,
             ...(options.commerce.providers === undefined
               ? {}
-              : { providers: options.commerce.providers }),
+              : {
+                  providers: watchProviderReads(options.commerce.providers, {
+                    database: faults,
+                    logger,
+                    telemetry: riskTelemetry,
+                  }),
+                }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               // on the decision pool, as the bootstrap's `fulfillmentForService` (P1): a hold and a

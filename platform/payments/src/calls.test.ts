@@ -115,6 +115,16 @@ function request(operation: MutatingOperation): PaymentCallRequest {
         operation,
         input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
       };
+    case 'replaceAuthorization':
+      return {
+        operation,
+        input: {
+          operationId,
+          replacedAuthorizationReference: 'pi_1',
+          customerReference: 'cus_1',
+          amount: USD(150n),
+        },
+      };
     case 'releaseAuthorization':
       return {
         operation,
@@ -350,6 +360,7 @@ describe('only registered providers are ever called (review C2)', () => {
       getPayeeStatus: () => Promise.resolve({ status: 'ACTIVE', occurredAt: AT }),
       listDisputes: () => Promise.resolve({ complete: true, disputes: [] }),
       listRefunds: () => Promise.resolve({ complete: true, refunds: [] }),
+      listHolds: () => Promise.resolve({ complete: true, holds: [] }),
     };
     const database = { transaction: () => Promise.reject(new Error('no statement')) } as never;
     const pair = { provider: 'scripted', gateway: shaped, payouts: shaped } as never;
