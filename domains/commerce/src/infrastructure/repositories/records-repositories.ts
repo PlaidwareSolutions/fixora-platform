@@ -1742,11 +1742,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
             AND NOT EXISTS (
               SELECT 1 FROM commerce.refund_checks c
                WHERE c.payment_id = r.payment_id AND c.refunds_shown <> 'NOT_WHOLE'
-                 AND c.started_at > paid.at
-                 AND NOT EXISTS (
-                   SELECT 1 FROM commerce.found_refund_looks l
-                    WHERE l.refund_check_id = c.id AND l.refund_id = r.refund_id
-                      AND l.shown = 'PAID'))
+                 AND c.started_at > paid.at)
           ORDER BY r.recorded_at, r.refund_id`,
         [paymentId],
       );

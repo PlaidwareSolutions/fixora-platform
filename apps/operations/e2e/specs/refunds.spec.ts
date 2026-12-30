@@ -337,7 +337,22 @@ test('a refund that Fixora never asked for: found by a look at the list, refused
     recorded_by_user_id: ME_ID,
   };
   ps.payment(1).failed_found_refunds = [look];
+  // the same look shows another one: it waits for the one that failed
+  const second = operationId(78);
+  ps.payment(1).found_refunds = [
+    {
+      id: second,
+      operation_id: operationId(1),
+      amount: usd(4000),
+      read_at: look.read_at,
+      read_by_user_id: OTHER_STAFF_ID,
+    },
+  ];
   await page.reload();
+  await expect(page.getByTestId(`found-refund-later-${second}`)).toContainText(
+    'First take back the record of the one that failed',
+  );
+  await expect(page.locator(`[data-action="found-refund-${second}"]`)).toHaveCount(0);
   const failed = page.locator('[data-action^="failed-found-refund-"]');
   await expect(failed).toContainText('Take back the record of a refund that failed: $50.00');
   await failed.getByLabel('Reason (required)').fill(REASON);
@@ -354,6 +369,7 @@ test('a refund that Fixora never asked for: found by a look at the list, refused
   await expect(failed).toHaveCount(0);
   await expect(page.getByText('The record of $50.00 is taken back.')).toBeVisible();
   await expect(page.getByText('its record was taken back').first()).toBeVisible();
+  await expect(page.locator(`[data-action="found-refund-${second}"]`)).toContainText('$40.00');
   expect(ps.payment(1).refunds.map((r) => r.taken_back)).toEqual([true]);
   expect(ps.violations).toEqual([]);
 });

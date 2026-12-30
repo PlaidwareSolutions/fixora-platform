@@ -113,6 +113,9 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
       // the second one went against `b`; what is left of it against `a`
       const both5 = [A, B, out('f', 3, 5), second(4, 3_000)];
       expect(owed(both5, both)).toEqual({ a: 4_000, b: 0 });
+      // two that failed one after the other: what it covers of the first is gone for the second
+      const small = refund('h', 4, 2_500, { ...found, ...failed(7), isTakenOut: true });
+      expect(owed([A, B, out('f', 3, 6), small, second(5)], both)).toEqual({ a: 0, b: 2_500 });
       // one that Fixora was asked for in between is still beside it
       const asked = refund('c', 4, 4_500, { paid: 4 });
       expect(owed([A, out('f', 3, 5), asked], { a: 'OWED' })).toEqual({ a: 4_500 });
