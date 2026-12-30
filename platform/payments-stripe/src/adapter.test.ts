@@ -1092,6 +1092,48 @@ describe('an answer that Stripe cannot have given is unclear for every kind of c
   });
 });
 
+describe('every call ends, also when the answer never does', () => {
+  test('a body that stops half way is unclear at the deadline, after one send', async () => {
+    // the timers of the SDK only: the streams of the answer keep running
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let sends = 0;
+      const { gateway } = createStripePaymentProviders({
+        secretKey: KEY,
+        fetch: (_url, { signal }) => {
+          sends += 1;
+          const body = new ReadableStream({
+            start(stream) {
+              stream.enqueue(new TextEncoder().encode('{"id":'));
+              // as the real fetch does: the deadline ends the body too
+              signal?.addEventListener('abort', () => {
+                stream.error(signal.reason);
+              });
+            },
+          });
+          return Promise.resolve(new Response(body, { status: 200 }));
+        },
+        payeeOnboarding: null,
+        payouts: 'withheld',
+        holdRaises: 'withheld',
+      });
+      let ended = false;
+      const code = failureCode(
+        gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT),
+      ).finally(() => {
+        ended = true;
+      });
+      await vi.advanceTimersByTimeAsync(STRIPE_REQUEST_TIMEOUT_MS - 1);
+      expect(ended).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await code).toBe('PROVIDER_OUTCOME_UNKNOWN');
+      expect(sends).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', () => {
   const stripes = { error: { type: 'invalid_request_error', message: 'fixture message' } };
   const statuses = [400, 401, 402, 403, 404, 429];
@@ -1951,7 +1993,7 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       [{ charges_enabled: false }, 'PENDING'],
       [{ payouts_enabled: false }, 'PENDING'],
       // an answer that does not say what is due is never "nothing is due"
-      [{ requirements: null }, 'PENDING'],
+      [{ requirements: { currently_due: null, disabled_reason: null } }, 'PENDING'],
       [
         { requirements: { currently_due: [], disabled_reason: 'requirements.past_due' } },
         'RESTRICTED',
@@ -1968,6 +2010,36 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
         path: `/v1/accounts/${ACCOUNT}`,
         account: null,
       });
+    }
+  });
+
+  test('an answer that is not this account, or leaves out what its status is read from, is no status', async () => {
+    const due = { currently_due: [], disabled_reason: null };
+    const answers: readonly [string, Record<string, unknown>][] = [
+      ['an empty object', {}],
+      ['a message', { message: 'fixture message' }],
+      ['another account', object('account', { id: 'acct_Fx0000000002' })],
+      ['no id', object('account', { id: undefined })],
+      ['a deleted account', { id: ACCOUNT, object: 'account', deleted: true }],
+      ['another kind of object', object('account', { object: 'balance_settings' })],
+      ['nothing on charges', object('account', { charges_enabled: undefined })],
+      ['a word on charges', object('account', { charges_enabled: 'true' })],
+      ['nothing on payouts', object('account', { payouts_enabled: null })],
+      ['no requirements', object('account', { requirements: null })],
+      ['empty requirements', object('account', { requirements: {} })],
+      [
+        'not what is due',
+        object('account', { requirements: { ...due, currently_due: undefined } }),
+      ],
+      ['not why', object('account', { requirements: { ...due, disabled_reason: undefined } })],
+    ];
+    for (const [name, body] of answers) {
+      const p = ports([ok(body)]);
+      const code = await failureCode(
+        p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT),
+      );
+      expect([name, code]).toEqual([name, 'PROVIDER_INVALID_RESPONSE']);
+      expect(p.sent).toHaveLength(1);
     }
   });
 

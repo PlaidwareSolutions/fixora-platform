@@ -414,6 +414,24 @@ function paidOutByHand(payouts: unknown): boolean {
 }
 
 /**
+ * Whether the answer is the account that was asked for, with every field its status is read from. One
+ * that says less, or is about another account, tells nothing about this one: it is no answer, and never
+ * "not finished". A field Stripe states as `null` is stated.
+ */
+function isAccountAnswer(answer: Obj, asked: string): boolean {
+  const { requirements } = answer;
+  return (
+    answer.object === 'account' &&
+    answer.id === asked &&
+    typeof answer.charges_enabled === 'boolean' &&
+    typeof answer.payouts_enabled === 'boolean' &&
+    isRecord(requirements) &&
+    (requirements.currently_due === null || Array.isArray(requirements.currently_due)) &&
+    (requirements.disabled_reason === null || typeof requirements.disabled_reason === 'string')
+  );
+}
+
+/**
  * SC-7 (amendment of 2026-12-29). A new account is switched off with `requirements.past_due` before
  * anybody has typed anything: while the company has not sent its details, that reason means "not
  * finished", not a restriction. After the sign-up Stripe checks what the company sent, for seconds or
@@ -1397,6 +1415,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const account = await send(operation, context, () =>
         stripe.accounts.retrieve(input.payeeReference),
       );
+      if (!isAccountAnswer(account, input.payeeReference)) {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
       return Object.freeze({
         status: payeeStatus(account),
         occurredAt: answeredAt(account, clock),
