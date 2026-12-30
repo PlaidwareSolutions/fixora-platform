@@ -457,7 +457,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-42: who took such a record back (0193), CONFIDENTIAL
     // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
     // G-COM-005-41: the fee as the provider showed it beside a check (0192), CONFIDENTIAL
-    expect(comments).toHaveLength(52);
+    // FIX-COM-005 box 4: what two people settled about an alert outside Fixora (0196), CONFIDENTIAL
+    expect(comments).toHaveLength(53);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
