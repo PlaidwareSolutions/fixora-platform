@@ -1459,6 +1459,28 @@
       ]
     },
     {
+      "id": "RG-38",
+      "class": "gate",
+      "title": "The question to a waiting customer has no approved words",
+      "who": "Owner",
+      "stage": "paid pilot",
+      "why": "G-ID-009-4. Staff can ask a customer in the app if Fixora should keep looking. The words are placeholders, so the server refuses the question where no placeholder is accepted, as in Production (QUESTION_WORDING_NOT_SET). Until the owner approves them, staff reach the customer another way.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{again} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "Your request stays open. <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{said.text} <Placeholder status=\"not-for-release\" />"
+        }
+      ]
+    },
+    {
       "id": "PR-01",
       "class": "protection",
       "title": "A Production process refuses to start on a database ahead of its build",
