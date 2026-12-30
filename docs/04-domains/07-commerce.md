@@ -1428,3 +1428,8 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - `AuthorizePayment` and `AdjustAuthorization` carry the approved scope version that the payer read with its price (`scope_version_id`). When another one stands, the answer is `VERSION_CONFLICT` and nothing is asked. The payment's own version does not tell, because approving extra work does not change the payment.
 - **The API.** `authorizePaymentV2` and `adjustAuthorizationV2` require it. The first versions are retired in place and hold nothing.
 - The amount is still read by the server and never sent. `CreatePayment` holds nothing and names no scope.
+
+# Amendment 2026-12-30: a payment is shown as of one moment (section 8)
+
+- `GetPayment`, `GetRefund`, the staff view and, for a held payment, `GetPaymentStatus` read a payment with several statements. When the payment, one of its requests or, for staff, one of its items moved meanwhile, everything is read once more under the payment's lock. So a query never shows the state from before a provider's answer beside what the answer brought.
+- An unchanged payment is not locked. Commands are not changed: they read after they locked or saved the payment.

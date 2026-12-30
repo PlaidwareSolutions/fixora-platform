@@ -21,7 +21,8 @@ import {
   toStaffRefundDto,
   toStaffPaymentDto,
 } from './dto.js';
-import { type StaffPaymentRuntime, readPaymentFacts, readStaffPaymentFacts } from './facts.js';
+import type { StaffPaymentRuntime } from './facts.js';
+import { heldPaymentNow, paymentFactsNow, staffPaymentFactsNow } from './one-moment.js';
 
 /**
  * The Part 1 queries of specification section 8 (FIX-COM-002 plan section 3): each runs in its own
@@ -48,11 +49,13 @@ export async function getPayment(
 ): Promise<PaymentDto> {
   assertViewer(viewer);
   const id = readId(paymentId, 'payment_id');
-  return requireDatabase(runtime).transaction(async (tx) => {
-    const facts = await readPaymentFacts(runtime, tx, id);
-    if (facts.payment.payerUserId !== viewer.userId) throw notParticipant();
-    return toPaymentDto(facts);
-  });
+  return requireDatabase(runtime).transaction(async (tx) =>
+    toPaymentDto(
+      await paymentFactsNow(runtime, tx, id, ({ payment }) => {
+        if (payment.payerUserId !== viewer.userId) throw notParticipant();
+      }),
+    ),
+  );
 }
 
 /** `GetPayment`, the staff view: with the fee split, the intents, the items and the payouts. */
@@ -62,7 +65,7 @@ export async function getPaymentAsStaff(
 ): Promise<StaffPaymentDto> {
   const id = readId(paymentId, 'payment_id');
   return requireDatabase(runtime).transaction(async (tx) =>
-    toStaffPaymentDto(await readStaffPaymentFacts(runtime, tx, id)),
+    toStaffPaymentDto(await staffPaymentFactsNow(runtime, tx, id)),
   );
 }
 
@@ -88,14 +91,15 @@ export async function getPaymentStatus(
     const own = payments
       .filter((p) => !p.besideLive)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
-    const main = own.find((p) => p.state !== 'AUTH_FAILED') ?? own[0];
-    const offer =
-      main === undefined
-        ? null
-        : await holdOfferOf(runtime, tx, {
-            payment: main,
-            actor: { type: 'user', userId: viewer.userId },
-          });
+    const found = own.find((p) => p.state !== 'AUTH_FAILED') ?? own[0];
+    const actor = { type: 'user', userId: viewer.userId } as const;
+    // only a held payment has an offer, and its hold may be made while the offer is worked out
+    const { payment: main, result: offer } =
+      found?.state === 'AUTHORIZED'
+        ? await heldPaymentNow(runtime, tx, found, (payment) =>
+            holdOfferOf(runtime, tx, { payment, actor }),
+          )
+        : { payment: found, result: null };
     const newHold = offer?.replacement ?? null;
     return Object.freeze({
       work_order_id: id,
@@ -134,12 +138,11 @@ export async function getRefund(
   const id = readId(paymentId, 'payment_id');
   const refund = readId(refundId, 'refund_id');
   return requireDatabase(runtime).transaction(async (tx) => {
-    const payment = await runtime.payments.loadPayment(tx, id);
-    if (payment === undefined) throw notParticipant();
-    if (viewer.kind === 'payer' && payment.payerUserId !== viewer.userId) throw notParticipant();
-    const found = (await runtime.payments.listRefunds(tx, id)).find((r) => r.id === refund);
+    const facts = await paymentFactsNow(runtime, tx, id, ({ payment }) => {
+      if (viewer.kind === 'payer' && payment.payerUserId !== viewer.userId) throw notParticipant();
+    });
+    const found = facts.refunds.find((r) => r.id === refund);
     if (found === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
-    const facts = await readPaymentFacts(runtime, tx, id);
     if (viewer.kind === 'staff') return toStaffRefundDto(found, facts);
     return toPayerRefundDto(found, facts);
   });
