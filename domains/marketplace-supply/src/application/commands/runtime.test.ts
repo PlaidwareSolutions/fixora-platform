@@ -105,6 +105,25 @@ describe('FIX-SUP-002 command helpers', () => {
     ).toBeNull();
   });
 
+  test('G-OPS-006-4: the scope of whoever proposed or approved the decision is read too, once each', async () => {
+    const asked: string[] = [];
+    const runtime = runtimeWith({
+      deciderScope: {
+        contractorIdsOf: (userId: string) => {
+          asked.push(userId);
+          return userId === ACTOR.userId ? Promise.resolve([]) : Promise.resolve([ID]);
+        },
+      },
+    });
+    const other = '0b9d2c5e-6f51-4a0e-9d55-0c2f6f0f7a11';
+    expect(await deciderFor(runtime, ACTOR, [other, ACTOR.userId, other])).toEqual({
+      userId: ACTOR.userId,
+      contractorIds: [],
+      alsoDecidedBy: [{ userId: other, contractorIds: [ID] }],
+    });
+    expect(asked).toEqual([ACTOR.userId, other]);
+  });
+
   test('a body is closed: an unknown key, an array or a scalar is refused', () => {
     expect(() => readBody({ a: 1 }, ['a'])).not.toThrow();
     expect(() => readBody(undefined, [])).not.toThrow();
