@@ -128,6 +128,14 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     ).toContain(
       'The job is in Mountain Time (America/Denver); the form says what your window is there.',
     );
+    // another name for the same clock: nothing to say, so nothing is promised
+    expect(
+      html({
+        phase: 'ready',
+        appointment: appt({ allowed: ['RESCHEDULE'], timeZone: 'America/Chicago' }),
+        form: 'reschedule',
+      }),
+    ).not.toContain('The job is in');
     expect(out).toContain('type="datetime-local"');
     expect(out).toContain('nothing changes until it confirms');
   });

@@ -531,6 +531,57 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await checkAccessibility();
   });
 
+  test.describe('a device that travels', () => {
+    // the test sets the zone itself, more than once
+    test.use({ timezoneId: undefined });
+    test('the device changes its zone while the new window is typed: the form names the new zone, and no window goes out in a zone it did not name', async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+        reschedule: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
+      });
+      const cdp = await page.context().newCDPSession(page);
+      const travel = (timezoneId: string) =>
+        cdp.send('Emulation.setTimezoneOverride', { timezoneId });
+      const zone = page.getByTestId('reschedule-zone');
+      const moved = page.getByTestId('reschedule-zone-moved');
+      await travel('America/Winnipeg');
+      await page.goto(`/schedule/${APPT}`);
+      await page.getByTestId('reschedule').click();
+      await expect(zone).toHaveText('Central Time (America/Winnipeg)');
+      await expect(moved).toHaveText('');
+      await page.getByLabel('New start').fill('2030-02-01T10:00');
+      await page.getByLabel('New end').fill('2030-02-01T12:00');
+      // back on the page in another zone: the form says so, and the person stays in their field
+      await travel('America/New_York');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(zone).toHaveText('Eastern Time (America/New_York)');
+      await expect(moved).toContainText('Check them');
+      await expect(page.getByLabel('New end')).toBeFocused();
+      // and where the page did not notice before the send
+      await travel('America/Denver');
+      await page.getByTestId('send-reschedule').click();
+      await expect(page.getByTestId('reschedule-problem')).toContainText('nothing was sent');
+      await expect(zone).toHaveText('Mountain Time (America/Denver)');
+      await expect(page.getByLabel('New start')).toHaveValue('2030-02-01T10:00');
+      expect(posts).toEqual([]);
+      expect(await storedIntents(page)).toBeNull();
+      await checkAccessibility();
+      // the person has seen the zone: now it is sent, read in that zone
+      await page.getByTestId('send-reschedule').click();
+      await expect.poll(() => posts.length).toBe(1);
+      expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+        starts_at: '2030-02-01T17:00:00.000Z',
+        ends_at: '2030-02-01T19:00:00.000Z',
+      });
+    });
+  });
+
   test('a response with no allowance offers no action, whatever the state (reads only)', async ({
     page,
     signInAs,
