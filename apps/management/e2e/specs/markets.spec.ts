@@ -372,6 +372,75 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     expect(gs.violations).toEqual([]);
   });
 
+  for (const after of [0, 20, 60, undefined]) {
+    const when =
+      after === undefined ? 'nobody enters a field' : `a field entered ${String(after)} ms`;
+    test(`${when} after the answer: the page does not go on moving`, async ({ page }) => {
+      const gs = new GeographyStub();
+      await enter(page, gs);
+      await ready(page);
+      // the region is read again, and its forms built anew, while the page is watched
+      gs.listDelayMs = 700;
+      await page.setViewportSize({ width: 1280, height: 500 });
+      await openPanel(page, `region-name-${REGION_ID}`);
+      await review(page, `region-state-${REGION_ID}`);
+      const field = page.getByLabel('Name of region "Fixture region"');
+      const seen = await field.evaluate(
+        async ({ id: name }, [id, wait]) => {
+          // looked up each time: the form is a new one after the read
+          const top = (): number =>
+            document.getElementById(name)?.getBoundingClientRect().top ?? NaN;
+          const frame = (): Promise<unknown> => new Promise((next) => requestAnimationFrame(next));
+          const confirm = [...document.querySelectorAll('button')].find(
+            (one) =>
+              one.closest('[data-action]')?.getAttribute('data-action') === id &&
+              one.textContent.startsWith('Confirm: '),
+          );
+          // the moment of the answer itself, not the next look at the page
+          const answered = new Promise<void>((resolve) => {
+            const watch = new MutationObserver(() => {
+              if (document.querySelector('[data-testid="outcome"]') === null) return;
+              watch.disconnect();
+              resolve();
+            });
+            watch.observe(document.body, { childList: true, subtree: true });
+          });
+          confirm?.click();
+          await answered;
+          if (wait === undefined) {
+            for (let n = 0; n < 4; n += 1) await frame();
+          } else {
+            if (wait > 0) await new Promise((next) => setTimeout(next, wait));
+            document.getElementById(name)?.focus();
+            await frame();
+          }
+          const before = top();
+          let most = 0;
+          // longer than a smooth scroll and the read take
+          for (const end = performance.now() + 1_500; performance.now() < end; await frame())
+            most = Math.max(most, Math.abs(top() - before));
+          return most;
+        },
+        [`region-state-${REGION_ID}`, after] as const,
+      );
+      // at rest: nothing is left to pull at a mouse, a finger, a key or the person's own scroll
+      expect(seen).toBeLessThanOrEqual(2);
+      const outcome = page.getByTestId('outcome');
+      await expect(outcome).toHaveAttribute('role', 'status');
+      await expect(outcome).toContainText('The region is open');
+      if (after === undefined) {
+        await expect(outcome).toBeInViewport();
+      } else {
+        await expect(field).toBeFocused();
+        await expect(field).toBeInViewport();
+        // still there for the person who goes up to it
+        await outcome.scrollIntoViewIfNeeded();
+        await expect(outcome).toBeInViewport();
+      }
+      expect(gs.violations).toEqual([]);
+    });
+  }
+
   test('a person admitted to the shell without geography.read sees the refusal and no read is sent', async ({
     page,
   }) => {

@@ -1,11 +1,17 @@
 import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import {
   type ConsentKey,
   type ConsentType,
   isConsentType,
+  isWordingBound,
 } from '../../domain/aggregates/consent-ledger.js';
+import {
+  IDENTITY_CONSENT_NOT_OFFERED,
+  IDENTITY_CONSENT_WORDING_NOT_CURRENT,
+} from '../../domain/errors/identity-errors.js';
 import type { ConsentOperation } from '../../domain/state-machines/consent.js';
 import { isVersionIdentifier } from '../../domain/value-objects/identifiers.js';
 import {
@@ -24,7 +30,7 @@ import { appendCommandEvents } from './identity-events.js';
 
 /**
  * `GrantConsent` and `WithdrawConsent` (FIX-ID-002 decisions D6 and D11; FD-14 statement 1;
- * AC-06): one of the five consent types per call, on the acting user's own account at scope
+ * AC-06): one of the FD-14 consent types per call, on the acting user's own account at scope
  * `homeowner_account` with no household (scoped consents arrive with their flows), with an optional
  * `policy_or_terms_version` identifier stored as data (FD-14 F-1, OD-ID-001-01). A repeat (granting
  * an effective consent, withdrawing a withdrawn one) is the only no-op of this domain (D6): the
@@ -32,6 +38,12 @@ import { appendCommandEvents } from './identity-events.js';
  * refused a repeat as it is refused the first request, and then the current state is returned with
  * no new record and no audit row. Withdrawing marketing consent disables every marketing preference
  * in the same transaction (invariant 4), and the audit summary lists them.
+ *
+ * **`voice_input`** (FIX-ID-010 D-4 to D-6) is bound to its wording: a grant is refused while the
+ * composition names no current wording, and must name exactly the current one. A grant of a newer
+ * wording over an older one is a change, decided by the state machine under the user-row lock. Its
+ * withdrawal is always open: a version the client sends with it is ignored, whatever it is, and the
+ * record names the wording of the grant that is withdrawn.
  */
 
 export const ACCOUNT_CONSENT_SCOPE = 'homeowner_account';
@@ -50,7 +62,7 @@ export const CONSENT_WITHDRAW = declareIdentityPermission({
 
 export interface ConsentCommandInput {
   readonly actor: UserActor;
-  /** The path parameter: one of the five FD-14 consent types. */
+  /** The path parameter: one of the FD-14 consent types. */
   readonly consentType: string;
   /** `{ policy_or_terms_version? }`. */
   readonly body?: unknown;
@@ -84,11 +96,22 @@ function consentCommand(
       const body = readBody(input.body, ['policy_or_terms_version']);
       const invalid: string[] = [];
       if (consentType === undefined) invalid.push('consent_type');
-      const version = body.policy_or_terms_version;
+      const bound = consentType !== undefined && isWordingBound(consentType);
+      // never refuse a withdrawal over the wording it names (D-5)
+      const version =
+        bound && operation === 'WithdrawConsent' ? undefined : body.policy_or_terms_version;
       if (version !== undefined && !isVersionIdentifier(version)) {
         invalid.push('policy_or_terms_version');
       }
       if (invalid.length > 0 || consentType === undefined) throw requestInvalid(invalid);
+      if (bound && operation === 'GrantConsent') {
+        if (runtime.voiceInputWordingVersion === undefined) {
+          throw new AppError(IDENTITY_CONSENT_NOT_OFFERED);
+        }
+        if (version !== runtime.voiceInputWordingVersion) {
+          throw new AppError(IDENTITY_CONSENT_WORDING_NOT_CURRENT);
+        }
+      }
       const key: ConsentKey = Object.freeze({
         userId: actor.userId,
         consentType: consentType satisfies ConsentType,
