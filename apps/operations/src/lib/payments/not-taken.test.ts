@@ -83,7 +83,11 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
       command: 'AdjustAuthorization',
       provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
     });
-    const words = notTakenWords(pending, { possible_from: FROM, read: read(false) }, (at) => at);
+    const words = notTakenWords(
+      pending,
+      { possible_from: FROM, every_hold: false, read: read(false) },
+      (at) => at,
+    );
     expect(words.ask).toContain('If the hold keeps the higher amount');
     expect(words.ask).toContain(`from ${FROM} on`);
     expect(words.noProof).toContain('proves nothing while the request is pending');
