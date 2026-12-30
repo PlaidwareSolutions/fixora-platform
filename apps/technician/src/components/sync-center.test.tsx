@@ -120,7 +120,7 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
     });
     expect(out).toContain('Not sent to Fixora yet');
     expect(out).toContain('data-testid="sync-waiting-text">Water stain behind the heater<');
-    expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
+    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
     expect(out).toContain('data-testid="sync-send-now"');
     expect(out).toContain('may or may not');
     expect(out).toContain(`href="/jobs/${REQUEST}/findings"`);

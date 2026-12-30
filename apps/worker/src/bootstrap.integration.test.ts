@@ -614,6 +614,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // G-COM-005-40: money of a refund given back another way, and who confirmed it
         'commerce-refund-outside-record',
         'commerce-refund-outside-decision',
+        // G-COM-005-41: Fixora's fee as the provider showed it
+        'commerce-refund-fee-reading',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',
