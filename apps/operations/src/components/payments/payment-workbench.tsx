@@ -462,7 +462,6 @@ export function PaymentBody({
                 payment={payment}
                 refund={refund}
                 offer={offer}
-                judged={judged}
               />
             ))
           : null}

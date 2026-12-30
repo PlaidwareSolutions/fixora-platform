@@ -308,10 +308,12 @@ describe('the buttons on the page', () => {
     expect(actions(owed())).toEqual([`refund-check-${REFUND_ID}`, FORM]);
     expect(owed()).toContain('At most $50.00');
     const mine = owed(PERSON_ID);
-    expect(actions(mine)).toEqual([`refund-check-${REFUND_ID}`, WITHDRAW, FORM]);
-    expect(mine).toContain('another staff member must confirm it');
     const theirs = owed(READ_ID);
-    expect(actions(theirs)).toEqual([`refund-check-${REFUND_ID}`, CONFIRM, WITHDRAW, FORM]);
+    // everybody sees the same: the page compares nobody with whoever wrote it down (D-9)
+    for (const one of [mine, theirs]) {
+      expect(actions(one)).toEqual([`refund-check-${REFUND_ID}`, CONFIRM, WITHDRAW, FORM]);
+      expect(one).toContain('Whoever wrote this record down cannot confirm it');
+    }
     expect(theirs).toContain('BOOK-17');
     expect(theirs).toContain('Confirm that the customer got $20.00 another way');
     // only for whoever may refund, and never beside a refund that is still unanswered
@@ -320,12 +322,6 @@ describe('the buttons on the page', () => {
     const held = actions(owed(READ_ID, BOTH, true));
     expect(held).toContain(WITHDRAW);
     for (const id of [CONFIRM, FORM]) expect(held).not.toContain(id);
-    // whoever confirmed that it paid nothing may confirm the record, and may not write one down
-    const judged = page({
-      ...closed('UNKNOWN', { not_taken_by_user_id: PERSON_ID }),
-      refunds: [refund({ not_paid: 'OWED' })],
-    });
-    expect(judged).not.toContain('refund-given-back');
   });
 
   it('while a record waits, both refund forms name it instead, also once its refund is not owed', () => {

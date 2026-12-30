@@ -434,21 +434,22 @@ function owedRefund(written?: { readonly cents: number; readonly by: string }): 
   return ps;
 }
 
-test('money given back another way is written down by one person, who cannot confirm it', async ({
+test('money given back another way is written down by one person, whose own confirmation the server refuses in words (D-9)', async ({
   page,
 }) => {
+  expectConsoleErrors(REFUSED_STATUS);
   const ps = owedRefund();
   await open(page, ps);
   const form = panel(page, 'given-back');
-  const review = form.getByRole('button', { name: 'Review and confirm' });
+  const look = form.getByRole('button', { name: 'Review and confirm' });
   await form.getByLabel('Amount the customer got (USD)').fill('60.00');
   await expect(form).toContainText('Write $50.00 or less');
   await form.getByLabel('Amount the customer got (USD)').fill('50.00');
   await form.getByLabel('Day the customer got it').fill('2026-12-22');
   await form.getByLabel('Reference of that payment').fill('BOOK-17');
-  await expect(review).toBeDisabled();
+  await expect(look).toBeDisabled();
   await form.getByLabel('Reason (required)').fill(REASON);
-  await review.click();
+  await look.click();
   const statement = page.getByTestId(`refund-given-back-${REFUND}-statement`);
   await expect(statement).toContainText('the customer got $50.00 on 2026-12-22');
   await expect(statement).toContainText('This moves no money');
@@ -457,8 +458,9 @@ test('money given back another way is written down by one person, who cannot con
   await confirm(page, 'given-back');
   await expect(page.getByTestId('done')).toContainText('another staff member must confirm it');
   await expect(page.getByTestId(`refund-given-back-waiting-${REFUND}`)).toContainText('BOOK-17');
-  await expect(page.getByTestId(`refund-given-back-second-person-${REFUND}`)).toBeVisible();
-  await expect(panel(page, 'given-back-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('needs-another-person')).toContainText(
+    'Whoever wrote this record down cannot confirm it',
+  );
   // no refund is sent beside it
   await expect(page.getByTestId('payment-refund-waits')).toContainText(
     '$50.00 another way on 2026-12-22',
@@ -467,7 +469,14 @@ test('money given back another way is written down by one person, who cannot con
   // nothing counts yet
   await expect(page.getByTestId('refunds')).toContainText('the customer still has to get it');
   await axe(page);
-  expect(posts(ps)).toEqual([
+  await review(page, 'given-back-confirm');
+  await confirm(page, 'given-back-confirm');
+  await expect(refusal(page)).toContainText('Another staff member must do this');
+  await expect(panel(page, 'given-back-confirm').getByLabel('Reason (required)')).toHaveValue(
+    REASON,
+  );
+  expect(ps.payment(1).refunds[0]).not.toHaveProperty('given_back_outside');
+  expect(posts(ps).slice(0, 1)).toEqual([
     [
       `${REFUND_PATH}/outside-records`,
       {
@@ -542,7 +551,6 @@ for (const { cents, left } of [
   }) => {
     const ps = owedRefund({ cents, by: OTHER_STAFF_ID });
     await open(page, ps);
-    await expect(page.getByTestId(`refund-given-back-second-person-${REFUND}`)).toHaveCount(0);
     const statement = await review(page, 'given-back-confirm');
     await expect(statement).toContainText('reference BOOK-17');
     await expect(statement).toContainText('It cannot be undone');

@@ -822,7 +822,8 @@ export class PaymentStub {
       if (this.chargeShown === 'equal') this.setUpPayout(payment);
       return answer;
     }
-    if ((name === 'refund' || name === 'refund-retry') && this.judgedByMe(payment)) {
+    const asksForMoney = ['refund', 'refund-retry', 'refund-given-back'].includes(name);
+    if (asksForMoney && this.judgedByMe(payment)) {
       return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'SECOND_PERSON_NEEDED' });
     }
     if (name === 'refund') {
