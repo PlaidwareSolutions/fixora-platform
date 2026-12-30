@@ -70,6 +70,7 @@ import { LIST_UNCOMPARED_ANSWERS_SQL } from './sql.js';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
+  setTestPaymentCall,
   createScriptedPaymentProvider,
   fail,
   paymentWebhookData,
@@ -2029,6 +2030,15 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       };
       const strange = (status: Status, amount = ASKED) => one('po_x', status, null, amount);
 
+      // too soon after the last attempt: one whose answer was lost may still make a payout
+      expect(await list([one('po_b', 'SUCCEEDED'), one('po_a', 'DECLINED')])).toBe('NOTHING true');
+      expect(await list([one('po_a', 'DECLINED')])).toBe('NOTHING false');
+      expect(await latest(operationId)).toMatchObject({ finding: 'NOTHING', fact: null });
+      expect(await row(operationId)).toEqual(before);
+      kept.length = 0;
+      await db().transaction((tx) => setTestPaymentCall(tx, operationId, 'LONG_AGO'));
+      const aged = await row(operationId);
+
       // found by the request's id, although nobody named it
       expect(await list([one('po_b', 'SUCCEEDED'), one('po_a', 'DECLINED')])).toBe('PAID true');
       expect(kept).toEqual(['PAID po_b']);
@@ -2038,9 +2048,14 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         fact: { providerReference: 'po_b', outcome: 'CONFIRMED', needsConfirmation: true },
       });
       expect(await list([one('po_a', 'DECLINED'), one('po_b', 'DECLINED')])).toBe('FAILED false');
-      // named for the request by a report, while the payout's own data says nothing or something else
+      // named for the request by a report, while the payout's own data says nothing
       expect(await list([one('po_a', 'SUCCEEDED', null)], ['po_a'])).toBe('PAID true');
-      expect(await list([one('po_a', 'DECLINED', randomUUID())], ['po_a'])).toBe('FAILED false');
+      // or names another request: nobody can say whose it is, whatever the others show
+      const other = randomUUID();
+      expect(await list([one('po_a', 'DECLINED', other)], ['po_a'])).toBe('NOTHING false');
+      expect(
+        await list([one('po_a', 'DECLINED'), one('po_b', 'SUCCEEDED', other)], ['po_a', 'po_b']),
+      ).toBe('NOTHING true');
 
       // no proof: a list half read, no payout of the request, a named one missing, one still under way,
       // two that were paid, and a payment of another amount
@@ -2063,7 +2078,18 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await list([failed, strange('PENDING')])).toBe('NOTHING false');
       expect(await list([one('po_a', 'SUCCEEDED'), strange('SUCCEEDED')])).toBe('NOTHING true');
       expect(await list([failed, strange('DECLINED')])).toBe('FAILED false');
+      // of another amount: it settles nothing by itself, and the read keeps how many there are
       expect(await list([failed, strange('SUCCEEDED', ASKED + 1n)])).toBe('FAILED false');
+      expect(await latest(operationId)).toMatchObject({ finding: 'FAILED', unnamedPayouts: 1 });
+      const another = { ...strange('PENDING', 2n), providerReference: 'po_z' };
+      expect(
+        await list([one('po_a', 'SUCCEEDED'), strange('SUCCEEDED', ASKED + 1n), another]),
+      ).toBe('PAID true');
+      expect(await latest(operationId)).toMatchObject({ finding: 'PAID', unnamedPayouts: 2 });
+      expect(await list([one('po_a', 'SUCCEEDED', null)], ['po_a'])).toBe('PAID true');
+      expect(await latest(operationId)).toMatchObject({ unnamedPayouts: 0 });
+      expect(await list(null)).toBe('NOTHING false');
+      expect(await latest(operationId)).toMatchObject({ unnamedPayouts: null });
       // one of another Fixora request is not
       expect(await list([failed, one('po_y', 'SUCCEEDED', randomUUID())])).toBe('FAILED false');
 
@@ -2081,7 +2107,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         finding: 'NOTHING',
         failureCode: 'PROVIDER_UNAVAILABLE',
       });
-      expect(await row(operationId)).toEqual(before);
+      expect(await row(operationId)).toEqual(aged);
       expect(await ask(randomUUID())).toEqual({ kind: 'NOT_ACCEPTED' });
       await expect(ask(operationId, 0)).rejects.toThrow(TypeError);
       await expect(db().transaction(() => ask())).rejects.toThrow(/transaction/);

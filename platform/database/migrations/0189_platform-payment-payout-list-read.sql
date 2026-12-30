@@ -7,14 +7,22 @@
 -- finding counts only until the request is sent once more.
 -- Such a read may find no payout of the request at all. Its list of payouts is then empty, and it found
 -- NOTHING; a read of named payouts still needs at least one.
--- Expand only: one nullable column, and two checks replaced by wider ones. Every row written under the old
+-- The list can also show payouts that name no request, which somebody may have made by hand. The read keeps how
+-- many of them did not fail, so the person who confirms is told.
+-- Expand only: two nullable columns, and two checks replaced by wider ones. Every row written under the old
 -- checks is valid under the new ones; no row is changed. The table stays append only.
--- Live before any code that writes the new column.
+-- Live before any code that writes the new columns.
 -- Only SQL valid on PostgreSQL 16 and 18.
 
 ALTER TABLE platform.payment_payout_reads
   ADD COLUMN attempts_listed integer
     CONSTRAINT payment_payout_reads_attempts_listed_check CHECK (attempts_listed > 0),
+  ADD COLUMN unnamed_payouts integer
+    CONSTRAINT payment_payout_reads_unnamed_payouts_check CHECK (unnamed_payouts >= 0),
+  ADD CONSTRAINT payment_payout_reads_unnamed_listed_check CHECK (
+    (unnamed_payouts IS NULL OR attempts_listed IS NOT NULL)
+    AND (attempts_listed IS NULL OR finding = 'NOTHING' OR unnamed_payouts IS NOT NULL)
+  ),
   DROP CONSTRAINT payment_payout_reads_asked_references_check,
   ADD CONSTRAINT payment_payout_reads_asked_references_check CHECK (
     cardinality(asked_references) = 0
@@ -44,3 +52,4 @@ ALTER TABLE platform.payment_payout_reads
   );
 
 COMMENT ON COLUMN platform.payment_payout_reads.attempts_listed IS 'INTERNAL: how often the request had been sent when a read looked at the whole payout list of the account; NULL for a read of the named payouts only.';
+COMMENT ON COLUMN platform.payment_payout_reads.unnamed_payouts IS 'INTERNAL: how many payouts of that list name no request of Fixora and did not fail; NULL when the whole list was not read to its end.';

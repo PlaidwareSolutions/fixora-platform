@@ -290,6 +290,15 @@ const settlesStuck = (request: ReleaseRequest): string =>
     ? ' The payout then counts as failed, and the open items of this request are closed under your name. Another staff member can then ask to send it again: the server refuses that from you.'
     : ' The payout then counts as paid, and the open items of this request are closed under your name.';
 
+/** Payouts of the company that name no request of Fixora: said before a person confirms (G-COM-005-19). */
+function unnamedInWords(request: ReleaseRequest): string | undefined {
+  const count = request.provider_read?.unnamed_payouts;
+  if (count === undefined) return undefined;
+  return count === 1
+    ? 'The company’s account at the provider also has 1 payout that names no request of Fixora and did not fail. Somebody may have made it by hand. Look at it in the provider’s dashboard before you confirm: it may be this money, sent in another amount.'
+    : `The company’s account at the provider also has ${String(count)} payouts that name no request of Fixora and did not fail. Somebody may have made them by hand. Look at them in the provider’s dashboard before you confirm: one may be this money, sent in another amount.`;
+}
+
 const PRESS_REFRESH = ' Press Refresh in a moment.';
 
 /** The same when two people settle a request whose reports contradict each other (G-COM-005-19). */
@@ -316,6 +325,7 @@ function SettleForm({
   const reason = useReason(`${payoutScope(payout.id)}:${id}`);
   const settled = useExceptionReport();
   const found = confirm === undefined ? undefined : releaseInWords(request, confirm);
+  const unnamed = confirm === 'read' ? unnamedInWords(request) : undefined;
   const stuck = undecided || isReadable(payout);
   const settles = undecided ? settlesUndecided : settlesStuck;
   return (
@@ -355,6 +365,7 @@ function SettleForm({
       {confirm === undefined ? null : (
         <p data-testid="provider-found">{found ?? ANSWER_UNREADABLE}</p>
       )}
+      {unnamed === undefined ? null : <p data-testid="unnamed-payouts">{unnamed}</p>}
       {undecided && confirm !== undefined ? (
         <NeedsAnotherPerson who="Whoever asked the provider" />
       ) : null}

@@ -413,6 +413,7 @@ test('contradicting reports about a paid payout: one person asks, and the server
   expectConsoleErrors(REFUSED_STATUS);
   const ps = await undecided(page, 'PAID', null, (s) => {
     s.readFinds = 'FAILED';
+    s.unnamedPayouts = 1;
   });
   await expect(page.getByTestId(UNDECIDED)).toContainText('contradict each other');
   await expect(page.getByTestId('no-action')).toHaveCount(0);
@@ -420,6 +421,7 @@ test('contradicting reports about a paid payout: one person asks, and the server
   await axe(page);
   await press(page, ASK);
   await expect(panel(page, CONFIRM)).toContainText('this payout as FAILED');
+  await expect(page.getByTestId('unnamed-payouts')).toContainText('1 payout that names no request');
   await expect(panel(page, CONFIRM)).toContainText('Whoever asked the provider cannot confirm it');
   await axe(page);
   await press(page, CONFIRM);

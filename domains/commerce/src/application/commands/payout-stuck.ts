@@ -120,7 +120,9 @@ export async function namedPayoutsOf(
 
 /**
  * What a read of the account's whole payout list rests on (G-COM-005-19): the payouts named for the request,
- * if any, and how often it was sent. The list shows also a payout that nobody named, by the request's id.
+ * if any, and how often it was sent. The list shows also a payout that nobody named, by the request's id. So a
+ * "paid" report that names the request only in the payout's own data (G-COM-002-20) does not stop this read: its
+ * payout is one that the list must show.
  */
 export async function wholeListBasis(
   runtime: Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>,
@@ -129,7 +131,7 @@ export async function wholeListBasis(
 ): Promise<ListBasis | undefined> {
   const call = await readPaymentCallStanding(tx, release.operationId);
   if (call?.answerExpected !== false) return undefined;
-  const basis = await whatIsNamed(runtime, tx, release);
+  const basis = await whatIsNamed(runtime, tx, release, true);
   if (basis === undefined) return undefined;
   return Object.freeze({ ...basis, listedAttempts: call.attempts });
 }
@@ -142,6 +144,7 @@ async function whatIsNamed(
   runtime: Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>,
   tx: Transaction,
   release: PayoutReleaseIntent,
+  forWholeList = false,
 ): Promise<PayoutReadBasis | undefined> {
   const { operationId } = release;
   const { reconciliation } = runtime;
@@ -153,7 +156,9 @@ async function whatIsNamed(
   const references = new Set<string>(own);
   for (const report of reports) {
     if (report.namedOnly) {
-      if (!report.declined) return undefined;
+      if (report.declined) continue;
+      if (!forWholeList || report.providerReference === null) return undefined;
+      references.add(report.providerReference);
       continue;
     }
     if (report.providerReference !== null) references.add(report.providerReference);

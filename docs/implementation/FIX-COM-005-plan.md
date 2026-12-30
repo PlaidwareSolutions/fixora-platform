@@ -1484,8 +1484,12 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | PL-3 | Two people, also for a stuck payout | The command, and the table's own checks | P |
 | PL-4 | A list without a payout of the request is no proof that nothing was paid | The read | the same |
 | PL-5 | The finding falls when the request is sent again or something is reported | The kept number of attempts and of reports | P |
+| PL-6 | A payout named for this request whose own data names another request settles nothing | The read | C; P "a report names a payout for this request, and its own data names another one" |
+| PL-7 | A "paid" report that names the request only in the payout's own data does not stop the read of the whole list; its payout must be in the list. This replaces, for the whole list only, the rule of G-COM-002-20 part 2 that nothing is read after such a report | The basis of the read | P ""paid" is reported and only the payout's own data names the request", "confirmed failed, then "paid" is reported ..." |
+| PL-8 | The person who confirms is told how many payouts carry no request, did not fail and have another amount | The read keeps the number, the staff view shows it | C, P, the page tests |
+| PL-9 | Nothing is settled within five minutes of the last moment at which the last attempt could answer | The read, on the database clock | C; P "asked right after the last attempt" |
 
-**Read as written, this does not tick box 4.** Still without a command: a released payout that holds the reference of another one, one of another amount, two that were paid, and a request that the provider's list does not show. Each stays blocked with an open item. The first three need a rule of the owner.
+**Read as written, this does not tick box 4.** Still without a command: a released payout that holds the reference of another one, one of another amount, two that were paid, one that a report names for this request and its own data for another, and a request that the provider's list does not show. Also a payout of the same amount that somebody made by hand in the provider's dashboard: unless it failed, it blocks the request for good, because it may be the one. Each stays blocked with an open item. All but the one that the list does not show need a rule of the owner.
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 

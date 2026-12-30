@@ -515,7 +515,24 @@ describe('a stuck payout that can be started again or read (section 4d)', () => 
       const markup = payoutPage(stuck('CONFIRM_FOUND', readAt(found)));
       expect(actions(markup)).toEqual(['payout-confirm', 'payout-ask']);
       expect(markup).toContain(`the provider showed this payout as ${found}`);
+      expect(markup).not.toContain('data-testid="unnamed-payouts"');
     }
+  });
+
+  it('payouts that name no request are told before the confirmation (G-COM-005-19)', () => {
+    const shown = (count: number) => {
+      const { provider_read } = readAt('FAILED');
+      return payoutPage(
+        stuck(null, {
+          provider_read: { ...provider_read, unnamed_payouts: count },
+          outcome_step: 'CONFIRM_FOUND',
+        }),
+      );
+    };
+    expect(actions(shown(1))).toContain('payout-confirm');
+    expect(text(shown(1))).toContain('also has 1 payout that names no request of Fixora');
+    expect(text(shown(2))).toContain('also has 2 payouts that name no request of Fixora');
+    expect(text(shown(2))).toContain('before you confirm');
   });
 
   it('each button needs its own key', () => {

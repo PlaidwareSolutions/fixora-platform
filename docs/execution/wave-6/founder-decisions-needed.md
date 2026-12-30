@@ -1380,7 +1380,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 
 **Built 2026-12-29 for test money, a second pull request:** a request sent more often than payouts are named for it, and a request for which nobody named a payout. One person asks Stripe for the complete list of the company's payouts since the request, another one confirms what it shows (the next amendment of that day in `docs/04-domains/07-commerce.md`). When the list shows no payout of the request, nothing is settled and the payout stays blocked.
 
-**Still without a command:** a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid. Each needs a rule of the owner. In each the payout stays blocked and in sight. The same holds while Stripe's list shows no payout of the request. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
+**Still without a command:** a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid; a payout that a report names for this request and its own data for another; and a payout of the same amount that somebody made by hand in Stripe's dashboard, which blocks the request for good unless it failed. Each needs a rule of the owner. In each the payout stays blocked and in sight. The same holds while Stripe's list shows no payout of the request. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
 
 **What Fixora cannot see (a way to pay twice):**
 

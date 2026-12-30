@@ -3,7 +3,7 @@ import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-ad
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 
 import { isProviderReference } from './answers.js';
-import { assertDatabase, assertTransaction } from './calls.js';
+import { assertDatabase, assertTransaction, readPaymentCallStanding } from './calls.js';
 import { type PaymentProviderFact, mintPaymentFact } from './facts.js';
 import type { PayoutListAnswer, StatusAnswer } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
@@ -17,6 +17,7 @@ import {
   NEWEST_PAYOUT_READ_SQL,
   READ_CALL_SQL,
   READ_STARTED_SQL,
+  WITHIN_SECONDS_SQL,
 } from './sql.js';
 
 /**
@@ -216,6 +217,7 @@ export async function readStuckPayout(
       shownNotFailed,
       startedAt: begun.startedAt,
       basis: { ...basis, references, listedAttempts: null },
+      unnamedPayouts: null,
     },
     where,
     keepWith,
@@ -261,11 +263,12 @@ async function keepRead(
     readonly shownNotFailed: boolean;
     readonly startedAt: string;
     readonly basis: PayoutReadBasis;
+    readonly unnamedPayouts: number | null;
   },
   where: string,
   keepWith: ((tx: Transaction, read: KeptPayoutRead) => Promise<void>) | undefined,
 ): Promise<void> {
-  const { finding, shown, shownNotFailed, startedAt, basis } = read;
+  const { finding, shown, shownNotFailed, startedAt, basis, unnamedPayouts } = read;
   await database.transaction(async (tx) => {
     const kept = await tx.query<{ readonly read_id: string }>(INSERT_STUCK_PAYOUT_READ_SQL, [
       operationId,
@@ -278,6 +281,7 @@ async function keepRead(
       shown?.reference ?? null,
       shownNotFailed,
       basis.listedAttempts,
+      unnamedPayouts,
     ]);
     const id = kept.rows[0]?.read_id;
     if (id === undefined) throw new Error(`${where}: the read was not kept`);
@@ -294,6 +298,14 @@ async function keepRead(
 }
 
 /**
+ * How long after the last attempt of a request could still answer its account's list settles anything
+ * (G-COM-005-19). An attempt whose answer was lost may make its payout a little later. In Stripe's test mode a
+ * new payout was listed at the first look (measured 2026-12-30, 6 payouts); a lost answer was not measured, so
+ * the margin is engineering's choice.
+ */
+export const PAYOUT_LIST_SETTLES_AFTER_SECONDS = 5 * 60;
+
+/**
  * Reads every payout of the payee's account since the request was first asked for, and keeps one finding
  * for a person (G-COM-005-19): for a request that was sent more often than payouts are named for it, or for
  * which nobody named one. Reading only the named ones could then miss a payout. Sends nothing that moves
@@ -304,10 +316,14 @@ async function keepRead(
  * Anything else is `NOTHING`, and so is
  *
  * - a list that is not whole, or in which a named payout is missing;
+ * - a list asked for within `PAYOUT_LIST_SETTLES_AFTER_SECONDS` of the request's last attempt;
  * - no payout of the request: that the provider shows none is no proof that it made none;
- * - a payout of the same amount that did not fail and that names no request: it may be this one.
+ * - a payout of the same amount that did not fail and that names no request: it may be this one;
+ * - a payout named for the request whose own data names another request: a report named it wrongly, or it was
+ *   made for both, and the other request may hold it.
  *
- * The references kept with the read are the payouts of the request that it saw.
+ * Payouts of another amount that name no request and did not fail are counted (`unnamedPayouts`): they settle
+ * nothing by themselves, and the person who confirms is told of them. The references kept with the read are the payouts of the request that it saw.
  */
 export async function readPayoutByList(
   database: Database,
@@ -327,6 +343,14 @@ export async function readPayoutByList(
   }
   const begun = await beginRead(database, providers, operationId, where);
   if (begun === undefined) return NOT_ACCEPTED;
+  const tooEarly = await database.transaction(async (tx) => {
+    const call = await readPaymentCallStanding(tx, operationId);
+    const { rows } = await tx.query<{ readonly within: boolean | null }>(WITHIN_SECONDS_SQL, [
+      call?.answerPossibleUntil ?? null,
+      PAYOUT_LIST_SETTLES_AFTER_SECONDS,
+    ]);
+    return rows[0]?.within !== false;
+  });
   let answer: PayoutListAnswer = Object.freeze({ complete: false });
   let failureCode: string | null = null;
   try {
@@ -335,7 +359,7 @@ export async function readPayoutByList(
     if (!isProviderFailure(error)) throw error;
     failureCode = error.code;
   }
-  const seen = judgeList(answer, operationId, basis.references, begun.asked);
+  const seen = judgeList(answer, operationId, basis.references, begun.asked, tooEarly);
   await keepRead(
     database,
     operationId,
@@ -357,11 +381,13 @@ function judgeList(
   operationId: string,
   named: readonly string[],
   asked: Money,
+  tooEarly: boolean,
 ): {
   readonly finding: SilentPayoutFinding;
   readonly shown: Shown | undefined;
   readonly shownNotFailed: boolean;
   readonly references: readonly string[];
+  readonly unnamedPayouts: number | null;
 } {
   const payouts = answer.complete ? answer.payouts : [];
   const own = payouts.filter(
@@ -369,21 +395,26 @@ function judgeList(
   );
   const references = [...new Set([...named, ...own.map((one) => one.providerReference)])].sort();
   const alive = own.filter((one) => one.status !== 'DECLINED');
+  const unnamed = payouts.filter(
+    (one) =>
+      one.operationId === null &&
+      one.status !== 'DECLINED' &&
+      !named.includes(one.providerReference),
+  );
+  const unnamedPayouts = answer.complete ? unnamed.length : null;
   const nothing = {
     finding: 'NOTHING' as const,
     shown: undefined,
     shownNotFailed: alive.length > 0,
     references,
+    unnamedPayouts,
   };
   // a named payout that the list lacks, or no payout of the request at all
-  if (own.length === 0 || own.length !== references.length) return nothing;
-  const mayBeOurs = payouts.some(
-    (one) =>
-      one.operationId === null &&
-      one.status !== 'DECLINED' &&
-      !named.includes(one.providerReference) &&
-      sameMoney(one.amount, asked),
-  );
+  if (tooEarly || own.length === 0 || own.length !== references.length) return nothing;
+  // named for this request by a report, and for another one by its own data: nobody can say whose it is
+  if (own.some((one) => one.operationId !== null && one.operationId !== operationId))
+    return nothing;
+  const mayBeOurs = unnamed.some((one) => sameMoney(one.amount, asked));
   if (mayBeOurs || alive.length > 1) return nothing;
   const [paid] = alive;
   if (paid !== undefined && (paid.status !== 'SUCCEEDED' || !sameMoney(paid.amount, asked))) {
@@ -395,6 +426,7 @@ function judgeList(
     shown: about && { reference: about.providerReference, occurredAt: about.occurredAt },
     shownNotFailed: paid !== undefined,
     references,
+    unnamedPayouts,
   };
 }
 
@@ -425,6 +457,11 @@ export interface SilentPayoutRead {
   readonly fact: PaymentProviderFact | null;
   /** What a read of a stuck payout rested on; `null` for a read of the call's one reference. */
   readonly basis: PayoutReadBasis | null;
+  /**
+   * How many payouts of the account's whole list name no request and did not fail, so somebody may have made
+   * them by hand (G-COM-005-19); `null` when that list was not read, or not to its end.
+   */
+  readonly unnamedPayouts: number | null;
 }
 
 /** The latest finding that every payout of a stuck request had failed (G-COM-005-9). */
@@ -482,6 +519,7 @@ interface ReadRow {
   readonly undeclined_reports_seen: number | null;
   readonly provider_reference: string | null;
   readonly attempts_listed: number | null;
+  readonly unnamed_payouts: number | null;
   readonly [column: string]: unknown;
 }
 
@@ -557,6 +595,7 @@ async function keptPayoutRead(
     finding: read.finding,
     readAt: read.started_at,
     basis,
+    unnamedPayouts: read.unnamed_payouts,
     fact:
       read.finding === 'NOTHING'
         ? null
