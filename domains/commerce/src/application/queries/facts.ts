@@ -104,7 +104,7 @@ export async function readPaymentFacts(
     decisionCarriedOut:
       recordedChargeJob === 'ENDED'
         ? await decisionCarriedOut(runtime, tx, { payment, captures, intents, keptHoldDecisions })
-        : null,
+        : await runtime.keptHolds.chargedDecision(tx, paymentId),
     disputesCounted,
     disputeReturn: disputesCounted
       ? await disputeReturnOf(runtime, tx, payment)

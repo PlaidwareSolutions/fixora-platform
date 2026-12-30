@@ -373,6 +373,8 @@ async function confirmHoldEnded(
       actor: personActor(actor),
     });
   }
+  // no hold is left to charge: a newer proposal is over
+  await endOpenDecision(runtime, tx, payment.id, intent.keptHoldDecisionId);
   return endPayment(runtime, tx, input, read, ended, readBy);
 }
 
@@ -654,8 +656,8 @@ async function releaseReportedSince(
 /**
  * The open items that end when two people settled the hold of this request: every one of the payment, or all but
  * that of a kept hold, and never one that is only about another hold, such as one that Fixora could not free
- * (ADR-0023 RH-14). When every open one is about another hold, one is opened for this confirmation. `of`: the hold
- * that was settled, when its request made more than one (RH-16).
+ * (ADR-0023 RH-14). When no other is open, one is opened for this confirmation. What is settled already was refused
+ * before (`intentOf`). `of`: the hold that was settled, when its request made more than one (RH-16).
  */
 async function openItemsOf(
   runtime: CommerceRuntime,
@@ -667,7 +669,6 @@ async function openItemsOf(
   const open = items.filter(
     (item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM),
   );
-  if (open.length === 0) throw notApplicable('RESOLVED');
   const holds = await holdsOf(runtime, tx, payment);
   const settledHold = of ?? holdOfRequest(holds, intent);
   const own = await itemsAbout(runtime, tx, settledHold?.requests ?? [intent], open);
@@ -1434,6 +1435,10 @@ async function confirmRead(
       : { refundRead: { id: read.id, readByUserId: readBy } }),
   });
   if (applied === 'ALREADY_APPLIED' || applied === 'DIFFERS') throw notApplicable('RESOLVED');
+  if (intent.providerOperation === 'capture') {
+    // this is the charge of the hold: a newer proposal, written while it was said to have taken nothing, is over
+    await endOpenDecision(runtime, tx, payment.id, intent.keptHoldDecisionId);
+  }
   if (intent.resolution === null) {
     await runtime.intents.resolveIntent(tx, operationId, {
       resolution: 'APPLIED',

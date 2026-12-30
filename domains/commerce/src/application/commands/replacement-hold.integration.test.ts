@@ -1662,28 +1662,34 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           },
         );
 
-        test('staff closed the items about the new one before it is settled: the confirmation gets one of its own, and the item about the earlier hold stays', async () => {
-          await refusedRelease();
-          const [notFreed] = (await staffView()).reconciliation_items;
-          await saidCharged(NEW, NEW_TOTAL);
-          await look(await newRequest(), gone(NEW));
-          for (const item of (await staffView()).reconciliation_items) {
-            if (item.status !== 'OPEN' || item.id === notFreed?.id) continue;
-            await inTx((tx) =>
-              app.commands.resolveReconciliationItem(tx, {
-                actor: person(STAFF),
-                paymentId: id,
-                reconciliationItemId: item.id,
-                reason: 'looked at it',
-                expectedVersion: item.version,
-              }),
-            );
-          }
-          expect(await openItems()).toEqual([NOT_FREED]);
-          await confirm(await newRequest());
-          expect((await staffView()).state).toBe('AUTH_FAILED');
-          expect(await openItems()).toEqual([NOT_FREED]);
-        });
+        test.each([
+          ['the items about the new one', [NOT_FREED]],
+          ['every item', []],
+        ] as const)(
+          'staff closed %s before the new one is settled: the confirmation gets one of its own, and no other is closed or opened',
+          async (_name, left) => {
+            await refusedRelease();
+            const [notFreed] = (await staffView()).reconciliation_items;
+            await saidCharged(NEW, NEW_TOTAL);
+            await look(await newRequest(), gone(NEW));
+            for (const item of (await staffView()).reconciliation_items) {
+              if (item.status !== 'OPEN' || (left.length > 0 && item.id === notFreed?.id)) continue;
+              await inTx((tx) =>
+                app.commands.resolveReconciliationItem(tx, {
+                  actor: person(STAFF),
+                  paymentId: id,
+                  reconciliationItemId: item.id,
+                  reason: 'looked at it',
+                  expectedVersion: item.version,
+                }),
+              );
+            }
+            expect(await openItems()).toEqual(left);
+            await confirm(await newRequest());
+            expect((await staffView()).state).toBe('AUTH_FAILED');
+            expect(await openItems()).toEqual(left);
+          },
+        );
 
         test('the new one is gone and the payment ends: the item about the earlier hold stays', async () => {
           await refusedRelease();
