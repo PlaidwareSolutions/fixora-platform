@@ -62,12 +62,21 @@ describe('the contractor app source', () => {
         /releasePayout|evaluatePayoutEligibility|createPayment|capturePayment|refundPayment|authorizePayment|reconcilePayment|resolveReconciliationItem|Request payout/,
       );
     }
-    // the one Commerce read of the app is the payout report, in one file
+    // the Commerce reads of the app: the payout report, in one file
     const readers = files.filter(({ text }) => text.includes("'listContractorPayoutsV2'"));
     expect(readers.map(({ path }) => path.slice(ROOT.length + 1))).toEqual([
       'components/payouts.tsx',
       'lib/payouts.ts',
     ]);
+    // and how far the company's payment setup is (FIX-CON-013): shown on the payouts page and in the to-do list
+    const setup = files.filter(({ text }) => text.includes("'getOwnPayeeSetup'"));
+    expect(setup.map(({ path }) => path.slice(ROOT.length + 1)).sort()).toEqual([
+      'components/payment-setup.tsx',
+      'components/to-do.tsx',
+    ]);
+    for (const { path, text } of files) {
+      expect(text, path).not.toMatch(/startPayeeOnboarding|renewPayeeOnboardingAddress/);
+    }
   });
 
   it('holds no control to verify, reject or override a credential, and calls no staff route (FIX-CON-005: a contractor administrator cannot override eligibility)', () => {

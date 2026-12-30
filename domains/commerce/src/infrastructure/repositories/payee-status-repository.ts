@@ -71,6 +71,22 @@ export const payeeStatusRepository: PayeeStatusRepository = Object.freeze<PayeeS
     return row?.recent === true ? row.status : undefined;
   },
 
+  async newestReading(tx: Transaction, payeeProviderReferenceId) {
+    const operation = 'newestReading';
+    assertTransaction(tx, operation);
+    assertThat(isUuid(payeeProviderReferenceId), operation, 'payeeProviderReferenceId', 'a uuid');
+    // the same order as `latestStatus`
+    const row = (
+      await tx.query<{ readonly status: PayeeStatusWord; readonly asked_at: Date } & QueryRow>(
+        `SELECT status, asked_at FROM commerce.payee_status_readings
+          WHERE payee_provider_reference_id = $1
+          ORDER BY asked_at DESC, (status = 'ACTIVE'), id LIMIT 1`,
+        [payeeProviderReferenceId],
+      )
+    ).rows[0];
+    return row === undefined ? undefined : { status: row.status, askedAt: row.asked_at };
+  },
+
   async lockPayeeItems(tx: Transaction, payeeOrganizationId, provider) {
     const operation = 'lockPayeeItems';
     assertTransaction(tx, operation);

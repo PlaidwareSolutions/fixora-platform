@@ -3703,6 +3703,13 @@ export type ContractorPayoutsResponse = {
   }>;
 };
 
+/** How far the payment setup of the caller's own company is (FIX-CON-013). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. BEING_PREPARED: Fixora or the provider finishes something first, and the company can do nothing. DETAILS_NEEDED: the account exists, and the provider's newest answer is not that it is active, or there is no answer yet. READY: the provider's newest answer is that the account is active. provider_answered_at: when the provider was asked for the answer the state repeats, which may be long ago; null when the state repeats none. */
+export type OwnPayeeSetupResponse = {
+  readonly contractor_id: string;
+  readonly state: "NOT_AVAILABLE" | "NOT_STARTED" | "BEING_PREPARED" | "DETAILS_NEEDED" | "READY";
+  readonly provider_answered_at: string | null;
+};
+
 /** The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference. */
 export type ContractorPayoutsV2Response = {
   readonly contractor_id: string;
@@ -5540,6 +5547,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ContractorJobReportResponse;
+  };
+  readonly getOwnPayeeSetup: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OwnPayeeSetupResponse;
   };
   readonly listContractorPayouts: {
     readonly params: { readonly contractorId: string; };
