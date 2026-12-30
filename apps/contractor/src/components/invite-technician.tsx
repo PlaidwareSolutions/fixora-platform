@@ -41,7 +41,7 @@ import { StateView } from './state-view';
  * replay of the creating request cannot show it again, and says so.
  */
 
-/** Before anything is created: what the link is, and the warning not to send it yet. */
+/** Before anything is created: what the link is, who sends it and what the technician does with it. */
 export function CreatePanel({
   working,
   onCreate,
@@ -53,8 +53,9 @@ export function CreatePanel({
     <div className="card narrow">
       <h2>A link you share yourself</h2>
       <p>Fixora does not email the link. You copy it and send it yourself.</p>
-      <p className="caution" data-testid="do-not-send-yet">
-        Technicians cannot sign in to Fixora yet, so do not send this link to anyone yet.
+      <p data-testid="link-use">
+        Your technician opens the link, signs in with their own email address and joins your
+        company.
       </p>
       <p className="actions">
         <button type="button" disabled={working} onClick={onCreate}>
@@ -88,14 +89,12 @@ export function LinkPanel({
       data-testid="invitation-link-panel"
     >
       <h2 id="link-heading">Your one-time invitation link</h2>
-      <p className="caution" role="alert" data-testid="acceptance-unavailable">
-        Technicians cannot sign in to Fixora yet, so do not send this link to anyone yet.
-      </p>
-      <p role="note">
-        This link is shown <strong>only once</strong>. Copy it now and send it yourself. Anyone who
-        has it can join your company as a technician until it expires on{' '}
+      <p className="caution" role="alert">
+        This link is shown <strong>only once</strong>. Copy it now and send it to your technician
+        yourself. Anyone who has it can join your company as a technician until it expires on{' '}
         {minuteText(Date.parse(expiresAt))}.
       </p>
+      <p data-testid="link-use">Your technician signs in with their own email address.</p>
       <p data-testid="own-link">
         You made this link, so you cannot use it yourself. It works for somebody else.
       </p>
