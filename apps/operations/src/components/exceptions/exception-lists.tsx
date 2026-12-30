@@ -270,7 +270,12 @@ export function JobFailureTable({
         <tr role="row" key={r.job_failure_id} data-record={r.job_failure_id}>
           <RowHead>{orNone(r.job_type, 'Withheld')}</RowHead>
           <Cell label="Record">
-            {r.entity_type === null ? 'None' : <code>{r.entity_type}</code>} {ref(r.entity_id)}
+            {r.entity_type === null ? null : (
+              <>
+                <code>{r.entity_type}</code>{' '}
+              </>
+            )}
+            {r.entity_type !== null && r.entity_id === null ? null : ref(r.entity_id)}
           </Cell>
           <Cell label="Last error code">{orNone(r.last_error_code, 'Withheld')}</Cell>
           <Cell label="Attempts">{r.attempt_count}</Cell>

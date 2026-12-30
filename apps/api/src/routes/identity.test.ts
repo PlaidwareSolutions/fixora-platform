@@ -42,6 +42,16 @@ const TABLE: readonly Row[] = [
   ],
   ['GET', '/api/v1/me/consents', 'getEffectiveConsent', 'consent.read', false, false, false],
   ['GET', '/api/v1/me/consents/history', 'getConsentHistory', 'consent.read', false, false, false],
+  // FIX-ID-010 D-8
+  [
+    'GET',
+    '/api/v1/me/voice-input-consent',
+    'getVoiceInputConsent',
+    'consent.read',
+    false,
+    false,
+    false,
+  ],
   [
     'POST',
     '/api/v1/me/consents/:consentType/grant',
@@ -415,6 +425,7 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'getPropertyAccess',
       // FIX-ID-009
       'getUser',
+      'getVoiceInputConsent', // FIX-ID-010
       'listHouseholdMembers',
       'listRoleAssignments',
       'listRoleChangeRequests',
@@ -460,6 +471,7 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'setContactAddress',
       'closeOwnAccount',
       'getConsentHistory',
+      'getVoiceInputConsent',
       'getAccountDeletionStatus',
       'requestAccountDeletion',
       'cancelAccountDeletion',

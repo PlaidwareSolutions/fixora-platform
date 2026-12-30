@@ -209,6 +209,44 @@ test('withdraw a claim opened in error: closed with no outcome', async ({ page }
   noViolations(cs);
 });
 
+test('after the last step the message is heard, and a person on the keyboard is left at it', async ({
+  page,
+}) => {
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'EVIDENCE_GATHERING', version: 2 })];
+  await enter(page, cs, workbench(1));
+  await expect(status(page)).toHaveText('Gathering evidence');
+  const review = panel(page, 'claim-withdraw').getByRole('button', {
+    name: 'Review and confirm: Withdraw the claim (opened in error)',
+    exact: true,
+  });
+  await expect(review).toHaveText('Review and confirm');
+  // said once: the status keeps its words until it is known whether the focus will say them
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      const words = document.querySelector('[data-testid="done"] > *');
+      const live = words?.parentElement?.role === 'status';
+      if (words !== null)
+        seen.push(`${live ? 'status' : 'text'}, ${words.ariaHidden === 'true' ? 'kept' : 'given'}`);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
+  await review.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Closed');
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  await expect.poll(async () => (await seen()).at(-1)).toBe('text, given');
+  expect((await seen())[0]).toBe('status, kept');
+  expect(await seen()).not.toContain('status, given');
+  // the closed claim has no action left, so the pressed button is gone
+  await expect(panel(page, 'claim-withdraw')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'withdrawn' })).toBeFocused();
+  noViolations(cs);
+});
+
 test('the payout hold is stated while open and no money control exists (AC-2)', async ({
   page,
 }) => {
