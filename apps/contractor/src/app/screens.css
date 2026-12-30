@@ -5,6 +5,8 @@
 .state:has(> .icon-chip) {
   position: relative;
   padding: 1.125rem 1.25rem 1.125rem 4.875rem;
+  /* with text at 200% on the smallest phone the room beside the picture is narrower than a word */
+  overflow-wrap: anywhere;
 }
 .state > .icon-chip {
   position: absolute;
