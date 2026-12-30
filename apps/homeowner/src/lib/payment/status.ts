@@ -395,6 +395,10 @@ export const NEW_HOLD_WORDS = Object.freeze({
     'Something about the holds on your card is not clear yet. A person at Fixora is checking it. Until that is settled, Fixora charges nothing more, and your bank may show more than one hold. You do not need to do anything now.',
 });
 
+/** After the charge of a payment that had two holds. A draft like the words above (OD-W6-12). */
+export const OTHER_HOLD_AFTER_CHARGE =
+  'Your bank may still show another hold for this work for a short time. A hold is not a charge, and it ends by itself. If your bank shows a second charge, contact Fixora support.';
+
 /** The words for where a raise, or a new hold in its place, stands. */
 export function raiseCopyOf({ standing, newHold }: RaiseView): RaiseCopy {
   if (newHold === undefined) return RAISE_COPY[standing];

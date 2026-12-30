@@ -549,14 +549,32 @@ export function confirmAuthorizationReplacement(
 }
 
 /**
- * The provider confirmed that this replaced hold, in full, takes nothing any more (RH-12). It is never the
- * latest one, and the payment does not move: nothing is written but the answer to the request.
+ * Whether another hold of the payment counts in place of this one, so that it is freed (RH-12): a later one, or
+ * the one that a recorded charge was taken on (RH-14). The hold that was charged is never freed.
+ */
+export function isHoldReplaced(
+  authorizations: readonly PaymentAuthorization[],
+  authorizationId: string | null,
+  /** The provider's reference of the recorded charge; `null` while there is none. */
+  chargedReference: string | null,
+): boolean {
+  const hold = authorizations.find((a) => a.id === authorizationId);
+  if ((hold?.providerReference ?? null) === null || hold === undefined) return false;
+  if (chargedReference !== null) return hold.providerReference !== chargedReference;
+  return latestHold(authorizations)?.id !== hold.id;
+}
+
+/**
+ * The provider confirmed that this replaced hold, in full, takes nothing any more (RH-12). It is never the one
+ * that counts (`isHoldReplaced`), and the payment does not move: nothing is written but the answer to the request.
  */
 export function confirmReplacedHoldRelease(
   payment: Payment,
   input: {
     readonly authorizations: readonly PaymentAuthorization[];
     readonly replacedAuthorizationId: string;
+    /** The provider's reference of the recorded charge; `null` while there is none. */
+    readonly chargedReference: string | null;
     readonly fact: unknown;
     readonly askedUnder: string;
     readonly confirmer?: unknown;
@@ -571,9 +589,14 @@ export function confirmReplacedHoldRelease(
       payment,
       askedUnder: input.askedUnder,
     });
-    const latest = currentHold(payment, input.authorizations, operation);
+    currentHold(payment, input.authorizations, operation);
     const replaced = input.authorizations.find((a) => a.id === input.replacedAuthorizationId);
-    if (replaced === undefined || replaced.id === latest.id) throw precondition('HOLD_NOT_CURRENT');
+    if (
+      replaced === undefined ||
+      !isHoldReplaced(input.authorizations, replaced.id, input.chargedReference)
+    ) {
+      throw precondition('HOLD_NOT_CURRENT');
+    }
     requireFactAmount(fact, replaced.amount);
     if (fact.providerReference !== replaced.providerReference) {
       throw precondition('PROVIDER_REFERENCE_MISMATCH');

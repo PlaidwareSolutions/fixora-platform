@@ -36,6 +36,7 @@ import {
   confirmCapture,
   confirmReplacedHoldRelease,
   isHoldLapsed,
+  isHoldReplaced,
   latestHold,
   openDispute,
   prepareAuthorizationAdjustment,
@@ -304,6 +305,7 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
       askedUnder: OPERATION_ID,
       authorizations: [HELD_1, HELD_2],
       replacedAuthorizationId: AUTH_1,
+      chargedReference: null,
       fact: confirmed({
         subject: 'AUTHORIZATION_RELEASE',
         amount: PRICE_1.amount,
@@ -371,6 +373,17 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
     expect(refusal(() => confirm({}, { replacedAuthorizationId: AUTH_2 }))).toMatchObject({
       details: { precondition: 'HOLD_NOT_CURRENT' },
     });
+  });
+
+  test.each([
+    ['nothing was charged: the newest one counts', null, [true, false]],
+    ['the earlier one was charged: the newest one is freed', 'pi_TEST_1', [false, true]],
+    ['the newest one was charged: the earlier one is freed', 'pi_TEST_2', [true, false]],
+  ] as const)('RH-14: which of two holds is freed: %s', (_name, charged, freed) => {
+    const both = [HELD_1, HELD_2];
+    expect([AUTH_1, AUTH_2].map((id) => isHoldReplaced(both, id, charged))).toEqual(freed);
+    // a hold that Fixora does not know is never freed
+    expect(isHoldReplaced([HELD_1], AUTH_2, charged)).toBe(false);
   });
 
   test('freed: the replaced hold, whole, and never the one that counts', () => {
