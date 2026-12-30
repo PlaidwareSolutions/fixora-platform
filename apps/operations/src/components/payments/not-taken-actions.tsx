@@ -4,6 +4,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { type NotTaken, notTakenStep, notTakenWords } from '../../lib/payments/not-taken';
 import type { PaymentIntent } from '../../lib/payments/offer';
+import { isNumberUsed } from '../../lib/payments/read-offer';
 import { useShell } from '../../lib/shell-context';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
 import { when } from '../review/labels';
@@ -33,8 +34,8 @@ interface Props {
 
 export function NotTakenActions(props: Props) {
   const { userId } = useShell();
-  const { intent, notTaken } = props;
-  const words = notTakenWords(intent, notTaken, when);
+  const { payment, intent, notTaken } = props;
+  const words = notTakenWords(intent, notTaken, when, isNumberUsed(payment, intent));
   const id = intent.operation_id;
   switch (notTakenStep(notTaken, userId)) {
     case 'ASK':
@@ -56,7 +57,7 @@ function ConfirmNotTakenForm({ context, payment, intent, notTaken }: Props) {
   const id = `not-taken-confirm-${intent.operation_id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
-  const words = notTakenWords(intent, notTaken, when);
+  const words = notTakenWords(intent, notTaken, when, isNumberUsed(payment, intent));
   return (
     <PaymentCommand
       context={context}
