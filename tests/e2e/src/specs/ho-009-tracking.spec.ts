@@ -915,6 +915,8 @@ test('nothing to cancel here: the page says what to do instead, and nothing once
   const stub = await install(page, { appointments: { [APPT]: appointment() } });
   await open(page);
   await expect(none).toHaveAttribute('data-kind', 'not_here');
+  // it can also be somebody else of the household who reads this page
+  await expect(none).toContainText('Ask the person who asked for the visit, or Fixora.');
   await expect(none.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
     'href',
     '/support',
@@ -924,8 +926,10 @@ test('nothing to cancel here: the page says what to do instead, and nothing once
   await page.reload();
   await expect(none).toHaveAttribute('data-kind', 'under_way');
   await expect(none).toContainText('only a person at Fixora can stop this visit now');
-  // a visit that cannot be read: not said either way
+  // a visit that cannot be read: not said either way, nor from the last time it was read
   stub.unreadable = APPT;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(none).toHaveCount(0);
   await page.reload();
   await expect(page.locator('[data-state]').first()).toBeVisible();
   await expect(none).toHaveCount(0);
@@ -947,6 +951,39 @@ test('nothing to cancel here: the page says what to do instead, and nothing once
   await page.reload();
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
   await expect(none).toHaveCount(0);
+});
+
+test('the one "Cancel" stays the same while a new time is sent and after it was refused', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let release: () => void = () => undefined;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await install(page, {
+    requestCancel: ['OTHER'],
+    hold,
+    posts: [{ status: 409, body: error('VERSION_CONFLICT') }],
+  });
+  await open(page);
+  await page.getByTestId('reschedule-open').click();
+  await page.getByTestId('reschedule-window').nth(1).check();
+  await page.getByTestId('reschedule-send').click();
+  await expect(page.getByTestId('appointment-status')).toHaveText(
+    'Sending your change. Please wait.',
+  );
+  await expect(page.getByTestId('cancel-ask')).toHaveText('Cancel');
+  await page.getByTestId('cancel-ask').click();
+  // one change of the visit at a time
+  await expect(page.getByTestId('cancel-open')).toBeDisabled();
+  await page.getByTestId('cancel-question-back').click();
+  release();
+  await expect(page.getByTestId('action-refused')).toBeVisible();
+  await expect(page.getByTestId('cancel-ask')).toHaveText('Cancel');
+  await page.getByTestId('cancel-ask').click();
+  await expect(page.getByTestId('cancel-open')).toBeEnabled();
 });
 
 test('leaving a refusal takes the focus along, also while the other form is open', async ({

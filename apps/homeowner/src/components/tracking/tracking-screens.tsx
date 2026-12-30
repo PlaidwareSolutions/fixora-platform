@@ -48,12 +48,15 @@ import {
 } from './tracking-views';
 
 /**
- * Whether the visit alone can be cancelled now. `unknown`: it could not be read, or a change of it is
- * being sent or was refused, so neither "yes" nor "no" may be said.
+ * Whether the visit alone can be cancelled, as last read; `unknown`: it could not be read, so neither
+ * "yes" nor "no" may be said. A change that is being sent, or was refused, does not take the last answer
+ * back: the button must not change under a finger.
  */
 interface VisitCancel {
   readonly appointmentId: string;
   readonly offer: 'offered' | 'no' | 'unknown';
+  /** A change of the visit is being sent: another one waits. */
+  readonly busy: boolean;
 }
 
 /**
@@ -140,14 +143,15 @@ function AppointmentPanel({
     else if (answered) onOutcome(undefined, false);
   }, [readId, read, answered, current, onOutcome]);
   const offer =
-    shown === undefined || action.phase !== 'idle'
+    shown === undefined
       ? 'unknown'
       : canChange(shown.outcome) && shown.allowance.cancel.length > 0
         ? 'offered'
         : 'no';
+  const busy = action.phase === 'sending';
   useEffect(() => {
-    if (answered) onCancelOffer({ appointmentId, offer });
-  }, [answered, appointmentId, offer, onCancelOffer]);
+    if (answered) onCancelOffer({ appointmentId, offer, busy });
+  }, [answered, appointmentId, offer, busy, onCancelOffer]);
   /** Shows the visit or one of its forms, and says so to the page. */
   const show = (next: Mode): void => {
     setMode(next);
@@ -478,7 +482,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
       : underWay
         ? work.stage === 'in_progress'
           ? 'work_started'
-          : 'under_way'
+          : visitCurrent
+            ? 'under_way'
+            : undefined
         : (visitStage === 'planned' || visitStage === 'cancelled') &&
             ['matching', 'manual', 'assigned', 'scheduled'].includes(state.data.outcome) &&
             (appointmentId === undefined || (visitCurrent && visitOffer === 'no'))
@@ -560,6 +566,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           }
           reasons={cancelReasons}
           visitToo={visitOffer === 'offered'}
+          visitBusy={visitCancel?.busy === true}
           ready={!hasCard || visitCancel !== undefined}
           none={cancelNone}
           onVisit={() => {

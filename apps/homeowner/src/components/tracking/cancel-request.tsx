@@ -59,13 +59,15 @@ const NONE: Readonly<Record<CancelNone, string>> = Object.freeze({
   under_way:
     'Your technician is on the way or has arrived, so only a person at Fixora can stop this visit now.',
   work_started: 'The work has started, so only a person at Fixora can stop it now.',
-  not_here: 'You cannot cancel this here. Ask Fixora if it needs to be cancelled.',
+  // only the person who made the request can cancel it; others of the household read this page too
+  not_here: 'You cannot cancel this here. Ask the person who asked for the visit, or Fixora.',
 });
 
 export function CancelRequestView({
   ends,
   reasons,
   visitToo = false,
+  visitBusy = false,
   ready = true,
   none,
   step,
@@ -85,6 +87,8 @@ export function CancelRequestView({
   readonly reasons: readonly string[];
   /** The visit alone can be cancelled too: the person is asked which. */
   readonly visitToo?: boolean;
+  /** A change of the visit is being sent: cancelling the visit waits for it. */
+  readonly visitBusy?: boolean;
   /** False until it is known whether the visit can be cancelled: a button must not change under a finger. */
   readonly ready?: boolean;
   /** Set when neither can be cancelled here: what to do instead. */
@@ -199,6 +203,7 @@ export function CancelRequestView({
                   className="secondary"
                   type="button"
                   onClick={onVisit}
+                  disabled={visitBusy}
                   data-testid="cancel-open"
                   aria-describedby="cancel-means"
                 >
@@ -278,6 +283,7 @@ export function CancelRequest({
   ends,
   reasons,
   visitToo,
+  visitBusy,
   ready,
   none,
   underWay,
@@ -293,6 +299,7 @@ export function CancelRequest({
   readonly ends: Ends;
   readonly reasons: readonly string[];
   readonly visitToo: boolean;
+  readonly visitBusy: boolean;
   readonly ready: boolean;
   readonly none: CancelNone | undefined;
   readonly underWay: boolean;
@@ -330,6 +337,7 @@ export function CancelRequest({
       ends={ends}
       reasons={reasons}
       visitToo={visitToo}
+      visitBusy={visitBusy}
       ready={ready}
       none={none}
       step={step}
