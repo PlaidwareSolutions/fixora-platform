@@ -5,7 +5,8 @@
 -- asks for the provider's whole list of refunds (`refund_checks`); every paid one that no request of Fixora is
 -- known for is kept in `found_refunds`. Another staff member confirms exactly one of them. Only then is it a
 -- refund of the payment, COMPLETED from the start, and `found_refund_records` says who the two people are. The
--- database holds that they are two, and that what was found is recorded once. Both are append only. No existing
+-- database holds that they are two, that what was found is recorded once, and that one refund of a provider is
+-- recorded on one payment only. Both are append only. No existing
 -- row changes.
 -- Only SQL valid on PostgreSQL 16 and 18.
 --
@@ -29,7 +30,7 @@ CREATE TABLE commerce.found_refunds (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT found_refunds_currency_supported CHECK (currency IN ('USD')),
   CONSTRAINT found_refunds_once_key UNIQUE (refund_check_id, provider_reference),
-  CONSTRAINT found_refunds_named_key UNIQUE (id, payment_id, read_by_user_id),
+  CONSTRAINT found_refunds_named_key UNIQUE (id, payment_id, read_by_user_id, provider_reference),
   CONSTRAINT found_refunds_check_fkey FOREIGN KEY (refund_check_id, payment_id, read_by_user_id)
     REFERENCES commerce.refund_checks (id, payment_id, read_by_user_id)
 );
@@ -39,12 +40,17 @@ CREATE TABLE commerce.found_refund_records (
   payment_id uuid NOT NULL,
   read_by_user_id uuid NOT NULL,
   refund_id uuid NOT NULL CONSTRAINT found_refund_records_refund_key UNIQUE,
+  -- the payment's provider and the name found, so the same refund is never recorded on two payments
+  provider text NOT NULL CONSTRAINT found_refund_records_provider_check
+    CHECK (provider ~ '^[a-z][a-z0-9-]{0,31}$'),
+  provider_reference text NOT NULL,
   confirmed_by_user_id uuid NOT NULL CONSTRAINT found_refund_records_two_people_check
     CHECK (confirmed_by_user_id <> read_by_user_id),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT found_refund_records_found_fkey
-    FOREIGN KEY (found_refund_id, payment_id, read_by_user_id)
-    REFERENCES commerce.found_refunds (id, payment_id, read_by_user_id),
+    FOREIGN KEY (found_refund_id, payment_id, read_by_user_id, provider_reference)
+    REFERENCES commerce.found_refunds (id, payment_id, read_by_user_id, provider_reference),
+  CONSTRAINT found_refund_records_provider_refund_key UNIQUE (provider, provider_reference),
   CONSTRAINT found_refund_records_refund_fkey FOREIGN KEY (refund_id, payment_id)
     REFERENCES commerce.refunds (id, payment_id)
 );
@@ -66,5 +72,6 @@ COMMENT ON TABLE commerce.found_refunds IS 'CONFIDENTIAL: a paid refund in the p
 COMMENT ON COLUMN commerce.found_refunds.read_by_user_id IS 'CONFIDENTIAL: the staff member who asked for the list; never logged.';
 COMMENT ON COLUMN commerce.found_refunds.provider_reference IS 'CONFIDENTIAL: the provider''s opaque name of the refund; never logged.';
 COMMENT ON TABLE commerce.found_refund_records IS 'CONFIDENTIAL: which refund two staff members recorded from what the payment provider showed, and who they are (append only).';
+COMMENT ON COLUMN commerce.found_refund_records.provider_reference IS 'CONFIDENTIAL: the provider''s opaque name of the refund; never logged.';
 COMMENT ON COLUMN commerce.found_refund_records.read_by_user_id IS 'CONFIDENTIAL: the staff member who asked for the list; never logged.';
 COMMENT ON COLUMN commerce.found_refund_records.confirmed_by_user_id IS 'CONFIDENTIAL: the staff member who confirmed it; never logged.';

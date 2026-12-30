@@ -1487,6 +1487,8 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | FR-7 | A disputed payment is refused | What a refund beside a dispute means is a part of its own | "a dispute of the payment is recorded ..." |
 | FR-8 | It is a paid refund from then on, and recording it is no look at the list | The next refund rests on a list that agrees | "one person looks, another records it ..." |
 | FR-9 | When a refund of no known request is reported, the list can be asked for from the charge | Otherwise a payment without a refund of its own had nothing to press | "Fixora never asked for a refund ..." |
+| FR-10 | One that is reported as failed after it was recorded is in question until the provider's whole list, asked for after the report, agrees again: the payer reads that it is being checked, nobody counts on that money, no further refund goes out, and the payment has an item that cannot be closed before | Fixora has no request of it to ask about, so only the list can answer. Before, it went on counting as given back once every item was closed | "one that fails after the list agreed and every item was closed ..."; "it failed: it is not money that the customer certainly has back"; "the alert is not under an unknown payment ..." |
+| FR-11 | One refund of the provider is recorded once, on one payment | Two payments could otherwise both count the same money | "the same refund of the provider is recorded on one payment only" |
 
 **Fixora cannot know who made it.** The provider does not say, so whoever made the refund by hand is not refused. The page says so and asks that person to leave the confirmation to a colleague.
 
@@ -1494,7 +1496,8 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 - A refund that would take all refunds together above the charge, and one that gives back the whole charge in one step, stay blocked with their item. Both wait for the owner.
 - A refund beside a dispute.
-- A recorded one that fails later has no way back: `READ` and `CONFIRM` of G-COM-005-37 need a request of Fixora. No further refund goes out, and a person has an item.
+- A recorded one that really failed later has no way back: `READ` and `CONFIRM` of G-COM-005-37 need a request of Fixora. It stays held as FR-10 says, with its item, until the provider's list shows it as paid again. While it is held, one that it covers still reads as covered.
+- A refund at the provider that carries a request number unknown to Fixora reads like one made by hand: the list reader does not pass that number on.
 - If no report comes and nobody asks for the list, nothing notices a refund made by hand.
 - What the contractor's share is after it (OD-W6-06).
 

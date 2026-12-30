@@ -49,7 +49,7 @@ function RecordFoundRefundForm({ context, payment, found }: Props) {
       id={id}
       reportAs="record_found_refund"
       title={`Record a refund that Fixora never asked for: ${shown}`}
-      statement={`Asked ${when(found.read_at)}, the provider showed a refund of ${shown} that belongs to no request of Fixora. This records it as given back to the customer under your name, so ${shown} less can be refunded after this. Another staff member than the one who asked the provider must confirm it. Fixora cannot know who made this refund at the provider: if it was you, leave this to a colleague. ${MOVES_NO_MONEY} It cannot be undone. ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      statement={`Asked ${when(found.read_at)}, the provider showed a refund of ${shown} that belongs to no request of Fixora. This records it as given back to the customer under your name, so ${shown} less can be refunded after this. If an earlier refund of this payment is still owed, this one can count in its place. Another staff member than the one who asked the provider must confirm it. Fixora cannot know who made this refund at the provider: if it was you, leave this to a colleague. ${MOVES_NO_MONEY} It cannot be undone. ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
       valid={reason.valid && readAmount(found.amount) !== undefined}
       send={() =>
         reconcilePayment(

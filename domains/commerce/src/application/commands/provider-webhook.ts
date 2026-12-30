@@ -417,12 +417,12 @@ export async function onIntentWithPerson(
  * share the item; one that names a request opens or keeps the item of that request. `undefined`: no charge,
  * no such hold is known, or its payment goes on. The caller holds no payment's lock.
  */
-export async function tellOfChargedHold(
+async function tellOfChargedHold(
   runtime: CommerceRuntime,
   tx: Transaction,
   fact: PaymentProviderFact,
   event: { readonly id: string; readonly provider: string },
-  run: AdvanceRun = RUN,
+  run: AdvanceRun,
 ): Promise<string | undefined> {
   const disputed = fact.subject === 'DISPUTE';
   if (!disputed && fact.subject !== 'CAPTURE') return undefined;
@@ -453,6 +453,50 @@ export async function tellOfChargedHold(
     }))
   );
 }
+
+/**
+ * A refund that two people recorded without a request of Fixora, and that the provider reports as failed: the
+ * payment is known, so it gets an item at once, under the request that was asked about when the refund was found.
+ * Nothing moves. The caller holds no payment's lock.
+ */
+async function tellOfFoundRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  { subject, outcome, providerReference }: PaymentProviderFact,
+  event: { readonly id: string; readonly provider: string },
+  run: AdvanceRun,
+): Promise<string | undefined> {
+  if (subject !== 'REFUND' || outcome !== 'DECLINED' || providerReference === null)
+    return undefined;
+  const recorded = await runtime.providerEvents.findFoundRefundOfReference(tx, {
+    provider: event.provider,
+    providerReference,
+  });
+  if (recorded === undefined) return undefined;
+  const intent = await runtime.intents.lockIntent(tx, recorded.operationId);
+  if (intent === undefined) return undefined;
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  return (
+    (await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind)) ??
+    // no amount to compare: the request is not the one that was reported
+    (await openUnlinkedItem(runtime, tx, intent, kind, {
+      actor: run.actor,
+      providerEventId: event.id,
+    }))
+  );
+}
+
+/** The item of a report that joins no request, when its payment is known all the same. */
+export const tellOfKnownPayment = async (
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  fact: PaymentProviderFact,
+  event: { readonly id: string; readonly provider: string },
+  run: AdvanceRun = RUN,
+): Promise<string | undefined> =>
+  (await tellOfChargedHold(runtime, tx, fact, event, run)) ??
+  (await tellOfFoundRefund(runtime, tx, fact, event, run));
 
 /**
  * Whether a dispute of this hold locks its payment: an ended one, which gets an item, and one whose hold can be
@@ -576,7 +620,7 @@ async function record(
     // one that names a request has that request's payment locked already; the sweep looks at it
     const told =
       named === null
-        ? await tellOfChargedHold(runtime, tx, fact, { id: event.id, provider })
+        ? await tellOfKnownPayment(runtime, tx, fact, { id: event.id, provider })
         : null;
     outcome = settled('HELD', told ?? null);
   } else if (release !== undefined && payouts !== undefined) {
@@ -598,7 +642,7 @@ async function record(
     // its operation id). A dispute may name the hold of an ended payment (G-COM-005-24)
     outcome = settled(
       'KEPT',
-      (await tellOfChargedHold(runtime, tx, fact, { id: event.id, provider })) ?? null,
+      (await tellOfKnownPayment(runtime, tx, fact, { id: event.id, provider })) ?? null,
     );
   } else if (await isStepRecorded(runtime, tx, intent)) {
     outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);

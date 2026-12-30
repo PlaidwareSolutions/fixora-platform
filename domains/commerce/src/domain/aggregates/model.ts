@@ -284,6 +284,17 @@ export interface FoundRefund {
   readonly startedAt: Date;
 }
 
+/** A refund that two people recorded from a `FoundRefund`: it has no request of Fixora. */
+export interface RecordedFoundRefund {
+  readonly refundId: string;
+  readonly paymentId: string;
+  readonly providerReference: string;
+  /** The request that was asked about when it was found. */
+  readonly operationId: string;
+  /** When the look that found it began: that look showed it as paid. */
+  readonly startedAt: Date;
+}
+
 /** Two people recorded a refund that Fixora never asked for: one asked the provider, another one confirmed it. */
 export interface FoundRefundRecord {
   readonly refundId: string;
@@ -1215,6 +1226,21 @@ export interface ProviderEventRepository {
   listRefundChecks(tx: Transaction, paymentId: string): Promise<readonly RefundCheck[]>;
   /** What the newest check of this payment found that no request of Fixora is known for and nobody recorded. */
   listFoundRefunds(tx: Transaction, paymentId: string): Promise<readonly FoundRefund[]>;
+  /** The refunds of this payment that were recorded from what the provider showed (`FoundRefund`). */
+  listFoundRefundRecords(
+    tx: Transaction,
+    paymentId: string,
+  ): Promise<readonly RecordedFoundRefund[]>;
+  /** The payment that this provider refund was recorded on that way, and the request that was asked about. */
+  findFoundRefundOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<Pick<RecordedFoundRefund, 'paymentId' | 'operationId'> | undefined>;
+  /** Whether any payment of this provider has a refund of this name, whatever became of it. */
+  isProviderRefundKnown(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<boolean>;
   /** Whether a report, stored since, says that this provider refund was not paid. */
   isRefundReportedFailed(
     tx: Transaction,

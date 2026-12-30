@@ -125,7 +125,10 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      Look at the payment at the provider first. Fixora cannot know who made the refund: whoever did leaves the
      confirmation to a colleague. Afterwards check the list again before a further refund. If the server refuses it
      because it is more than was charged, or the whole charge at once, leave the item open and tell the commerce
-     lead. Do not make refunds by hand at the provider: they skip the checks of Fixora.
+     lead. If the provider reports later that such a refund failed, the payment gets an item again and no further
+     refund goes out. Look at the refund at the provider. When it is paid there after all, check the list again; if it
+     really failed, tell the commerce lead: nothing in the app takes the record back yet.
+     Do not make refunds by hand at the provider: they skip the checks of Fixora.
    - **"Was asked for again: see the newer refund"**: the newer one is on its way, or owed itself. If somebody
      closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only
      if the customer is owed nothing at all.

@@ -24,7 +24,11 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { FollowUp } from '../../contracts/application.js';
+import type {
+  CommerceOutbox,
+  CommerceOutboxEventInput,
+  FollowUp,
+} from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -38,11 +42,13 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { certainlyBack } from './given-back.js';
 
 /**
  * FIX-COM-005 box 2 (G-COM-005-13 point 5, G-COM-002-23): the checks before a further refund
@@ -76,12 +82,21 @@ describe('a second refund of a payment', () => {
   let fake: ScriptedPaymentProvider;
   let app: CommerceApplication;
   let lastCharge = '';
+  let appended: CommerceOutboxEventInput[] = [];
+  const outbox: CommerceOutbox = {
+    async append(tx, input) {
+      await tx.query('SELECT 1');
+      appended.push(input);
+      return input;
+    },
+  };
 
   beforeEach(() => {
     world = newWorld();
     // a provider of its own for each test: a report that names no request counts for the whole provider
     fake = createScriptedPaymentProvider({ provider: `scripted-${randomUUID().slice(0, 8)}` });
-    app = composeFor(db(), world, fake.providers);
+    appended = [];
+    app = composeFor(db(), world, fake.providers, { outbox });
     world.policies.set('commerce.platform-fee', {
       version: 1,
       values: { feeRateBps: TEST_FEE_BPS },
@@ -783,9 +798,9 @@ describe('a second refund of a payment', () => {
       );
     }
     /** Refused, and nothing about the payment changed. */
-    async function refusedRecord(act: Promise<unknown>, paymentId: string) {
+    async function refusedRecord(act: () => Promise<unknown>, paymentId: string) {
       const before = (await paymentOf(paymentId)).refunds;
-      const { code, details } = await appRejection(act);
+      const { code, details } = await appRejection(act());
       expect((await paymentOf(paymentId)).refunds).toEqual(before);
       return { code, ...details };
     }
@@ -811,7 +826,7 @@ describe('a second refund of a payment', () => {
       ]);
       await closeItems(of.paymentId, OTHER_STAFF);
       expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
-      expect(await refusedRecord(record(of.paymentId, STAFF), of.paymentId)).toMatchObject({
+      expect(await refusedRecord(() => record(of.paymentId, STAFF), of.paymentId)).toMatchObject({
         reason: 'SECOND_PERSON_NEEDED',
       });
       await record(of.paymentId);
@@ -847,6 +862,12 @@ describe('a second refund of a payment', () => {
       await look(OTHER_STAFF);
       await closeItems(paymentId, OTHER_STAFF);
       expect(await openKinds(paymentId)).toEqual([]);
+      // it fails afterwards: the same question is offered again, and nothing is refunded before it is answered
+      await reportByHand(one, 'DECLINED');
+      expect(await openKinds(paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      expect((await paymentOf(paymentId)).refund_list_operation_id).toBe(operationId);
+      expect(await refusal(paymentId, STAFF)).toEqual(NOT_CHECKED);
+      await look(OTHER_STAFF);
       await expect(askRefund(paymentId, STAFF)).resolves.toBeDefined();
       expect(fake.scripts.capture.callCount).toBe(1);
     });
@@ -868,9 +889,9 @@ describe('a second refund of a payment', () => {
         const of = await plainNo('declined');
         const charged = lastAmount(await paymentOf(of.paymentId));
         await check(of, 'declined', [byHand(usd(charged + over))]);
-        expect(JSON.stringify(await refusedRecord(record(of.paymentId), of.paymentId))).toContain(
-          code,
-        );
+        expect(
+          JSON.stringify(await refusedRecord(() => record(of.paymentId), of.paymentId)),
+        ).toContain(code);
         expect(await openKinds(of.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT');
         await closeItems(of.paymentId, OTHER_STAFF);
         expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
@@ -888,11 +909,15 @@ describe('a second refund of a payment', () => {
       await ask(of, STAFF);
       expect(await foundOf(of.paymentId)).toEqual([old]);
       await check(of, 'declined', [one], OTHER_STAFF);
-      expect(await refusedRecord(recordNamed(of.paymentId, old), of.paymentId)).toMatchObject({
-        reason: 'READ_REPLACED',
-      });
+      expect(await refusedRecord(() => recordNamed(of.paymentId, old), of.paymentId)).toMatchObject(
+        {
+          reason: 'READ_REPLACED',
+        },
+      );
       // the roles changed with the newer look
-      expect(await refusedRecord(record(of.paymentId, OTHER_STAFF), of.paymentId)).toMatchObject({
+      expect(
+        await refusedRecord(() => record(of.paymentId, OTHER_STAFF), of.paymentId),
+      ).toMatchObject({
         reason: 'SECOND_PERSON_NEEDED',
       });
       await record(of.paymentId, STAFF);
@@ -906,7 +931,7 @@ describe('a second refund of a payment', () => {
       const one = byHand();
       await check(of, 'declined', [one]);
       await reportByHand(one, 'DECLINED');
-      expect(await refusedRecord(record(of.paymentId), of.paymentId)).toMatchObject({
+      expect(await refusedRecord(() => record(of.paymentId), of.paymentId)).toMatchObject({
         reason: 'REPORT_DISAGREES',
       });
     });
@@ -925,7 +950,7 @@ describe('a second refund of a payment', () => {
         occurredAt: AT,
         operationId: of.ask.operationId,
       });
-      expect(await refusedRecord(record(of.paymentId), of.paymentId)).toMatchObject({
+      expect(await refusedRecord(() => record(of.paymentId), of.paymentId)).toMatchObject({
         reason: 'OTHER_REQUEST_UNDECIDED',
       });
     });
@@ -942,7 +967,7 @@ describe('a second refund of a payment', () => {
         dispute: { stage: 'OPENED', disputedReference: lastCharge },
       });
       expect((await paymentOf(of.paymentId)).state).toBe('DISPUTED');
-      expect((await refusedRecord(record(of.paymentId), of.paymentId)).code).toBe(
+      expect((await refusedRecord(() => record(of.paymentId), of.paymentId)).code).toBe(
         'COMMERCE_INVALID_STATE_TRANSITION',
       );
     });
@@ -965,7 +990,7 @@ describe('a second refund of a payment', () => {
       );
       world.memberships.set(member, [company]);
       for (const party of [payer, member]) {
-        expect((await refusedRecord(record(of.paymentId, party), of.paymentId)).code).toBe(
+        expect((await refusedRecord(() => record(of.paymentId, party), of.paymentId)).code).toBe(
           'COMMERCE_ACTOR_NOT_PERMITTED',
         );
       }
@@ -992,8 +1017,10 @@ describe('a second refund of a payment', () => {
         inTx((tx) =>
           tx.query(
             `INSERT INTO commerce.found_refund_records
-               (found_refund_id, payment_id, read_by_user_id, refund_id, confirmed_by_user_id)
-             SELECT f.id, f.payment_id, f.read_by_user_id, r.id, f.read_by_user_id
+               (found_refund_id, payment_id, read_by_user_id, refund_id, confirmed_by_user_id,
+                provider, provider_reference)
+             SELECT f.id, f.payment_id, f.read_by_user_id, r.id, f.read_by_user_id, 'scripted',
+                    f.provider_reference
                FROM commerce.found_refunds f JOIN commerce.refunds r ON r.payment_id = f.payment_id
               WHERE f.payment_id = $1 AND r.id = $2`,
             [of.paymentId, of.refundId],
@@ -1002,6 +1029,131 @@ describe('a second refund of a payment', () => {
       ).rejects.toMatchObject({
         cause: { constraint: 'found_refund_records_two_people_check' },
       });
+    });
+
+    /** A declined refund that is owed, and one of the same amount made by hand, recorded, seen by both and closed. */
+    async function settledByHand() {
+      const of = await plainNo('declined');
+      const one = byHand(FIFTY);
+      await check(of, 'declined', [one]);
+      await record(of.paymentId);
+      await check(of, 'declined', [one]);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      const { refunds } = await paymentOf(of.paymentId);
+      const refundId = refunds.find((r) => r.id !== of.refundId)?.id;
+      return { of, one, refundId };
+    }
+    const inQuestion = async (paymentId: string) =>
+      (await paymentOf(paymentId)).refunds.filter((r) => r.in_question === true).map((r) => r.id);
+
+    test('one that fails after the list agreed and every item was closed: a person is told, and nothing more goes out', async () => {
+      const { of, one, refundId } = await settledByHand();
+      expect(await openKinds(of.paymentId)).toEqual([]);
+      expect(await inQuestion(of.paymentId)).toEqual([]);
+      await reportByHand(one, 'DECLINED');
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      expect(await inQuestion(of.paymentId)).toEqual([refundId]);
+      for (const actor of [STAFF, OTHER_STAFF]) {
+        expect(await refusal(of.paymentId, actor, 1_000)).toBeDefined();
+      }
+      // the alert is all that tells of it, so nobody closes it while that is the last word
+      expect((await appRejection(closeItems(of.paymentId, OTHER_STAFF))).details).toMatchObject({
+        reason: 'CONFIRMATION_WAITING',
+      });
+      // the same report again opens nothing more
+      await reportByHand(one, 'DECLINED');
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      // the provider's list shows it as failed too: nothing changes
+      await check(of, 'declined', [{ ...one, status: 'DECLINED' }]);
+      expect(await inQuestion(of.paymentId)).toEqual([refundId]);
+      expect(await refusal(of.paymentId, OTHER_STAFF, 1_000)).toBeDefined();
+      expect(sent()).toBe(1);
+      // until the list shows it as paid again
+      await check(of, 'declined', [one]);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect(await inQuestion(of.paymentId)).toEqual([]);
+      expect(await refusal(of.paymentId, STAFF, 1_000)).toEqual(SECOND_PERSON);
+      await expect(askRefund(of.paymentId, OTHER_STAFF, 1_000)).resolves.toBeDefined();
+    });
+
+    test('it failed: it is not money that the customer certainly has back', async () => {
+      const { of, one } = await settledByHand();
+      const runtime = runtimeFor(db(), world, fake.providers);
+      const back = () =>
+        inTx(async (tx) => {
+          const payment = await runtime.payments.loadPayment(tx, of.paymentId);
+          if (payment === undefined) throw new Error('no payment');
+          return (await certainlyBack(runtime, tx, payment)).amountMinor;
+        });
+      expect(await back()).toBe(5_000n);
+      await reportByHand(one, 'DECLINED');
+      expect(await back()).toBe(0n);
+      await check(of, 'declined', [one]);
+      expect(await back()).toBe(5_000n);
+    });
+
+    test('the alert is not under an unknown payment: the sweep opens no second item', async () => {
+      const { of, one } = await settledByHand();
+      await reportByHand(one, 'DECLINED');
+      const later = new Date(world.now.getTime() + 60 * 60_000);
+      await app.jobs.reconcileProviderFacts({ now: later, factBatch: 1000, intentBatch: 1000 });
+      const { rows } = await inTx((tx) =>
+        tx.query(
+          `SELECT s.outcome, i.kind, i.payment_id
+             FROM commerce.provider_events e
+             JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
+             LEFT JOIN commerce.reconciliation_items i ON i.provider_event_id = e.id
+            WHERE e.provider_object_reference = $1`,
+          [one.providerReference],
+        ),
+      );
+      expect(rows).toEqual([
+        {
+          outcome: 'RECONCILIATION',
+          kind: 'PROVIDER_ANSWER_CONFLICT',
+          payment_id: of.paymentId,
+        },
+      ]);
+    });
+
+    test('the same refund of the provider is recorded on one payment only', async () => {
+      const one = byHand();
+      const [first, second] = [await plainNo('declined'), await plainNo('declined')];
+      await check(first, 'declined', [one]);
+      await check(second, 'declined', [one]);
+      await record(first.paymentId);
+      expect(await refusedRecord(() => record(second.paymentId), second.paymentId)).toMatchObject({
+        reason: 'RESOLVED',
+      });
+      // and at the same moment, on two others
+      const other = byHand();
+      const [third, fourth] = [await plainNo('declined'), await plainNo('declined')];
+      await check(third, 'declined', [other]);
+      await check(fourth, 'declined', [other]);
+      const both = await Promise.allSettled([record(third.paymentId), record(fourth.paymentId)]);
+      expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    });
+
+    test('recording it is told once, as done by the second person', async () => {
+      const of = await plainNo('declined');
+      await check(of, 'declined', [byHand()]);
+      appended = [];
+      await record(of.paymentId);
+      const { refunds, work_order_id: workOrderId } = await paymentOf(of.paymentId);
+      expect(
+        appended.filter((e) => e.event_type === 'fixora.commerce.refund_completed'),
+      ).toMatchObject([
+        {
+          actor_id: OTHER_STAFF,
+          payload: {
+            payment_id: of.paymentId,
+            work_order_id: workOrderId,
+            refund_id: refunds.find((r) => r.id !== of.refundId)?.id,
+            amount: { amount_minor: 2_000, currency: 'USD' },
+            payment_state: 'PARTIALLY_REFUNDED',
+          },
+        },
+      ]);
     });
   });
 

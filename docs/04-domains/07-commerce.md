@@ -1440,13 +1440,15 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - **`ReconcilePayment` with `RECORD_FOUND_REFUND`** records exactly one of them, with the amount the provider shows. It names what was found and is refused:
   - to the person who asked for the list (`SECOND_PERSON_NEEDED`), and to the payer and the members of the paid company;
   - when a newer look at the whole list replaced it, or it was recorded already (`READ_REPLACED`);
+  - when a refund of any payment has the same name at the provider (`RESOLVED`);
   - when a report since says that it failed (`REPORT_DISAGREES`);
   - while a refund that Fixora asked for is undecided, because it may be that very one (`OTHER_REQUEST_UNDECIDED`);
   - when the refunds together would be more than the charge (`REFUND_EXCEEDS_REFUNDABLE`), or it is the whole charge in one step (OD-COM-003-01, `FULL_REFUND_FROM_CAPTURED`);
   - while the payment is disputed.
 - **What Fixora cannot know.** The provider does not say who made a refund by hand. So the rule of two people is about who asked for the list and who confirms, and the page asks whoever made the refund to leave the confirmation to a colleague. The server cannot hold that.
 - **What follows. No money moves.** It is a refund that is `COMPLETED` from the start. It counts against the limit, is told with `REFUND_COMPLETED`, and stops the payout as every paid refund does (OD-W6-06). By the one rule for refunds that took nothing, it can also cover one that is still owed. Recording is not a look at the list: a further refund waits until the list was asked for again and agrees.
+- **When it fails afterwards.** It has no request of Fixora that could be asked about, so the provider's whole list answers for it. From the report on, until the list was asked for again and agrees, it is in question: the payer reads that Fixora is checking it, it does not count as money that the customer has back, no further refund goes out, and the payment has an open item (`PROVIDER_ANSWER_CONFLICT`) that cannot be closed before. Whoever asks for the next refund is another person than the one who looked. Nothing takes the record back.
 - **Section 5.** The two arrows of a paid refund, reached by this command: `CAPTURED` to `PARTIALLY_REFUNDED`, and `PARTIALLY_REFUNDED` to `REFUNDED`.
 - **Section 8.** Staff read `found_refunds` on the payment: the amount, when it was found and by whom, never the provider's reference. The payer reads the refund once it is recorded.
 - **Section 15.** `payment.refund.record-found` names both people, the reason and the read.
-- **Section 16.** `commerce.found_refunds` and `commerce.found_refund_records`. The database holds that the two people differ and that what was found is recorded once. Rows are never changed.
+- **Section 16.** `commerce.found_refunds` and `commerce.found_refund_records`. The database holds that the two people differ and that what was found is recorded once, and one refund of a provider on one payment only. Rows are never changed.

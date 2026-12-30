@@ -971,9 +971,18 @@ export function createPaymentRepository(): PaymentRepository {
         tx,
         operation,
         `INSERT INTO commerce.found_refund_records
-           (found_refund_id, payment_id, read_by_user_id, refund_id, confirmed_by_user_id)
-         VALUES ($1, $2, $3, $4, $5) RETURNING refund_id`,
-        [found.id, paymentId, found.readByUserId, input.refundId, input.confirmedByUserId],
+           (found_refund_id, payment_id, read_by_user_id, refund_id, confirmed_by_user_id,
+            provider, provider_reference)
+         SELECT $1, p.id, $3, $4, $5, p.provider, $6 FROM commerce.payments p WHERE p.id = $2
+         RETURNING refund_id`,
+        [
+          found.id,
+          paymentId,
+          found.readByUserId,
+          input.refundId,
+          input.confirmedByUserId,
+          found.providerReference,
+        ],
       );
       return Object.freeze({ refund: toRefund(row), rootVersion });
     },

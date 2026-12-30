@@ -21,7 +21,11 @@ import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isPaidSince, isRefundListAsked, listRequestOf } from '../commands/refund-checks.js';
-import { isRefundInQuestion, showsRecordedFailed } from '../commands/refund-failed.js';
+import {
+  foundRefundsInQuestion,
+  isRefundInQuestion,
+  showsRecordedFailed,
+} from '../commands/refund-failed.js';
 import { amountsStillOwed, refundsNotPaidOf } from '../commands/refund-cover.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
@@ -52,7 +56,7 @@ export async function readPaymentFacts(
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const inQuestion = new Set<string>();
+  const inQuestion = new Set(await foundRefundsInQuestion(runtime, tx, payment));
   for (const refund of refunds) {
     const intent = intents.find((i) => i.refundId === refund.id);
     if (intent !== undefined && (await isRefundInQuestion(runtime, tx, payment, refund, intent))) {

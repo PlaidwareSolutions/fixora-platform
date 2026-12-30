@@ -21,7 +21,7 @@ import type { CommerceEventActor } from '../ports/ports.js';
 import { isCaptureAttempt, tookNothing } from './capture-attempts.js';
 import { foundIn } from './refund-found.js';
 import { type RefundsNow, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
-import { showsRecordedFailed } from './refund-failed.js';
+import { foundRefundsReportedFailed, showsRecordedFailed } from './refund-failed.js';
 import { paidRefundOf } from './refund-paid.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -159,6 +159,22 @@ const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (Date | nu
     .filter((check) => check.refundsShown === 'AS_RECORDED' && beganAfter(check, since))
     .map((check) => check.readByUserId);
 
+/**
+ * The newest report after which the list has to be seen again: of a refund that no request is known for, or that one
+ * recorded without a request failed. The provider's whole list is all that can answer for such a refund.
+ */
+async function listNewsAt(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<Date | null> {
+  const failed = await foundRefundsReportedFailed(runtime, tx, payment);
+  return failed.reduce<Date | null>(
+    (last, { reportedAt }) => (last === null || reportedAt > last ? reportedAt : last),
+    await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider),
+  );
+}
+
 /** Whether the provider's list did not agree with Fixora's records, and nobody saw it agree since. */
 export async function isRefundListInDoubt(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
@@ -166,7 +182,7 @@ export async function isRefundListInDoubt(
   payment: Pick<Payment, 'id' | 'provider'>,
 ): Promise<boolean> {
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
-  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  const reported = await listNewsAt(runtime, tx, payment);
   return listSeenRightBy(checks, reported)?.length === 0;
 }
 
@@ -184,7 +200,7 @@ export async function refundListToCheck(
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
   const isSeen = (seenBy: readonly string[]) => new Set(seenBy).size >= 2;
-  const seenBy = listSeenRightBy(checks, reported);
+  const seenBy = listSeenRightBy(checks, await listNewsAt(runtime, tx, payment));
   if (seenBy !== undefined && !isSeen(seenBy)) {
     return checks.filter((check) => check.refundsShown === 'DIFFERENT').at(-1)?.operationId;
   }
@@ -364,7 +380,7 @@ export async function uncheckedRefundInTheWay(
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
-  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  const reported = await listNewsAt(runtime, tx, payment);
   for (const intent of intents) {
     if (intent.providerOperation !== 'refund' || intent.operationId === by.except) continue;
     const refund = refunds.find((r) => r.id === intent.refundId);

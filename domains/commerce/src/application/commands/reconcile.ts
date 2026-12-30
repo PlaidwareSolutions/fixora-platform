@@ -86,7 +86,11 @@ import {
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
 import { isRefundUndecided } from './refund-found.js';
-import { isRecordedRefundSaidFailed, showsRecordedFailed } from './refund-failed.js';
+import {
+  foundRefundsSaidFailed,
+  isRecordedRefundSaidFailed,
+  showsRecordedFailed,
+} from './refund-failed.js';
 import { closeRefundItem } from './refund-owed-again.js';
 import { refundShownPaid } from './refund-paid.js';
 import {
@@ -1259,6 +1263,11 @@ async function confirmFoundRefund(
     throw notApplicable('REPORT_DISAGREES');
   }
   const named = { provider, providerReference };
+  // the same refund of the provider is recorded once, on one payment
+  await runtime.reconciliation.lockProviderObject(tx, provider, providerReference);
+  if (await runtime.providerEvents.isProviderRefundKnown(tx, named)) {
+    throw notApplicable('RESOLVED');
+  }
   if (
     (await runtime.providerEvents.findRefundRequestOfReference(tx, named)) !== undefined ||
     (await isRefundUndecided(runtime, tx, payment))
@@ -1542,6 +1551,9 @@ async function isRecordSaidFailed(
   payment: Payment,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
+  // one without a request: its alert is kept under the request that was asked about when it was found
+  const found = await foundRefundsSaidFailed(runtime, tx, payment);
+  if (found.some((one) => one.operationId === intent.operationId)) return true;
   if (intent.providerOperation !== 'refund') return false;
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const refund = refunds.find((r) => r.id === intent.refundId);
