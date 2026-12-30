@@ -607,6 +607,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-refund-confirmation',
         // G-COM-005-37: a refund that failed after it was recorded as paid
         'commerce-refund-take-back',
+        'commerce-found-refund',
+        'commerce-found-refund-record',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',

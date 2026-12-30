@@ -47,6 +47,7 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'payee_amounts.amount_minor': 'non-negative',
   'refunds.amount_minor': 'positive',
   'refund_confirmations.amount_minor': 'positive',
+  'found_refunds.amount_minor': 'positive',
   'disputes.amount_minor': 'positive',
   'dispute_check_returns.amount_minor': 'non-negative',
   'payouts.amount_minor': 'positive',
@@ -152,6 +153,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_confirmations',
         // G-COM-005-37 (migration 0184)
         'refund_take_backs',
+        // FIX-COM-005 box 4 (migration 0186, provisional)
+        'found_refunds',
+        'found_refund_records',
         // OD-COM-002-06 (migration 0185)
         'payee_setup_people',
       ].sort(),
@@ -432,7 +436,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-17: what two people settled about a refund (0183), CONFIDENTIAL
     // G-COM-005-37: a refund's record that two people took back (0184), CONFIDENTIAL
     // OD-COM-002-06: who set up a company's account (0185), CONFIDENTIAL
-    expect(comments).toHaveLength(44);
+    // FIX-COM-005 box 4: a refund that Fixora never asked for, and its record (0186, provisional), CONFIDENTIAL
+    expect(comments).toHaveLength(46);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -507,6 +512,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_confirmations.confirmed_by_user_id',
         'refund_take_backs.read_by_user_id',
         'refund_take_backs.confirmed_by_user_id',
+        'found_refunds.read_by_user_id',
+        'found_refunds.provider_reference',
+        'found_refund_records.read_by_user_id',
+        'found_refund_records.confirmed_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -985,6 +994,24 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'currency',
         'amount_minor',
         'confirmed_at',
+      ],
+      found_refunds: [
+        'id',
+        'refund_check_id',
+        'payment_id',
+        'read_by_user_id',
+        'provider_reference',
+        'currency',
+        'amount_minor',
+        'created_at',
+      ],
+      found_refund_records: [
+        'found_refund_id',
+        'payment_id',
+        'read_by_user_id',
+        'refund_id',
+        'confirmed_by_user_id',
+        'recorded_at',
       ],
       refund_take_backs: [
         'provider_read_id',
