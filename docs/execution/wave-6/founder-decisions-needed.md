@@ -532,8 +532,15 @@ Not a founder decision. OD-W6-21 option A has a person run the provider's hosted
 - **Question.** Which settings does a company's account get? Stripe takes them once, when the account is created.
 - **Options.** (A) Express dashboard; Stripe carries losses and takes its card fee from the company. (B) The same with Stripe's full dashboard. (C) Stripe carries losses and bills the card fee to Fixora, which contradicts OD-W6-05.
 - **Recommendation (engineering).** A. In A and B a company can still give refunds and answer disputes on Stripe's own page.
-- **Before it is switched on.** Commerce must read the account's status at the provider and take only `ACTIVE`. The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
+- **Before it is switched on.** Commerce reads the account's status at the provider and takes only `ACTIVE` (built, see below). The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
 - **Placeholder until decided (fails closed).** No company account is opened.
+
+**The account's status is read, 2026-12-29 (on its branch; ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active").** Recommended option taken under the part-owner's standing instruction. A company is charged for and paid out only on the provider's own recent answer `ACTIVE`. Payouts, card entry and first holds are covered. Refunds, releases of holds, charges and raises never wait for it. Proven against the scripted provider only.
+
+- **Waits for approval:** the sentence the homeowner reads when a payment cannot start yet, and the text staff read on the item `PAYEE_NOT_READY`.
+- **Still open, proposed:** tell staff **before** a homeowner is stopped, when a company without an active account has a job with an approved price. It needs a rule for companies that take jobs before payments are switched on. Until then a person is told at the first stopped payment.
+- **Open before live keys:** should a first hold that is sent again ask for the account's status again? Today only a new request asks. A hold request the provider did not take may go out again later with the same key, and the provider does not decline it while charges are still enabled for the company. Owner: the lead.
+- **Before it is switched on:** subscribe the endpoint to `account.updated` and see one arrive.
 
 ### G-COM-002-11 A started onboarding cannot be given a new hosted address, and an unclear onboarding call has no staff close (lead item; raised by the FIX-COM-002 Part 11 plan, P11-4)
 
@@ -1489,6 +1496,10 @@ The first payment gets an open item, which cannot be closed. But the second paym
 **A report that was wrong: built 2026-12-28 for test money (FIX-COM-005 box 4), as described here.** Before, the homeowner could not pay for the job with any card, and staff had no command to go on. The way out: in `ReconcilePayment`, on the ended payment: a `READ` of the old hold at the provider that is newer than the last such report and shows the hold as ended with nothing charged; then `CONFIRM` of that read by a second person, never the payer or a member of the company, with a reason and an audit row. From then on the reports up to that read no longer count, and any later one counts again. A dispute can never be set aside this way, because only a charge can be disputed. One stored fact says which read settled which reports (migration 0169). Two people are always needed; there is no exception for test surroundings. **Still needed before live keys:** a sandbox proof of what the provider shows for a cancelled hold.
 
 **When the old hold really was charged: built 2026-12-29 (test money only, G-COM-005-16).** Two people record that charge on the ended payment. All of it is owed back, and the newer payment is not charged until all of it was given back.
+
+**The same news about the payment's own hold, before its first charge: built 2026-12-29 (test money only).** The first charge asks for it at the button and again in the claim, and is not sent. Two people settle it as for a kept hold, also while the job goes on, and the homeowner's page no longer says that nothing was charged. A charge that was asked for and not sent stays owed after a false report, and an open item says so. Plan: `docs/implementation/FIX-COM-005-plan.md`, last part.
+
+**An owner decision before live keys:** how a payment ends when a dispute was reported and the provider's record shows no charge. Until it is decided, such a payment waits with staff and nothing is charged.
 
 ### G-COM-005-25 A raise, a charge or a refund the provider did not take can be sent again without a time limit (lead item; found and reproduced by the second review of #863, 2026-12-25; older than that pull request). **Built 2026-12-28 for test money.** **The sandbox run stays owed before live keys.**
 

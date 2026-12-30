@@ -99,6 +99,7 @@ import { createJobPartiesAdapter } from './composition/end-visit.js';
 import { composeWorkOrderLabels } from './composition/label-reading.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
+import { composeBusinessSettingRoutes } from './composition/business-settings.js';
 import {
   composeFeatureFlagRoutes,
   composeFlagCatalog,
@@ -811,6 +812,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 payments: payments.webhook(
                   commerce.providerWebhooks.recorder,
                   database,
+                  // G-COM-002-7: an account the provider reports as changed is asked about again
+                  commerce.payeeStatus.askAfterReport,
                   // G-COM-006-3: an event acknowledged and not applied, by its type and id only
                   (event) => {
                     logger.info('payment webhook acknowledged, not applied', {
@@ -839,6 +842,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             database,
             catalog: flagCatalog,
             staffGrants: customerIdentity.application.staffGrants,
+          }),
+          // FIX-MGMT-008 Part 2 (ADR-0024): the business settings and the public support contact
+          businessSettings: composeBusinessSettingRoutes({
+            database,
+            staffGrants: customerIdentity.application.staffGrants,
+            environment: config.runtime.APP_ENV,
           }),
           // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
           eventRedeliveries: {

@@ -96,6 +96,7 @@ export const REPEATABLE: ReadonlySet<string> = new Set([
   'assignRole',
   'proposeRoleChange',
   'proposeFeatureFlagRollout',
+  'draftBusinessSettingChange',
   'proposeAiRollout',
   'grantPartnerEntitlementV2',
 ]);

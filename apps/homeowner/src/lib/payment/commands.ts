@@ -91,7 +91,7 @@ export type CommandResult =
   /** 403: the server refused this person (the non-participant answer, no reason). */
   | { readonly kind: 'refused' }
   /** No payment can be taken now (no provider, no entry, no price or no payee): a person can help. */
-  | { readonly kind: 'not_available' }
+  | { readonly kind: 'not_available'; readonly about?: 'company' }
   /** The device was offline before the send: nothing was sent (the only "nothing was sent" answer). */
   | { readonly kind: 'offline' }
   /**
@@ -113,6 +113,8 @@ const NOT_AVAILABLE: ReadonlySet<string> = new Set([
 export function settleCommand(outcome: CommandOutcome<unknown>): CommandResult {
   if (outcome.ok) return { kind: 'accepted', data: outcome.data };
   const code = outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
+  // G-COM-002-7: the company cannot be paid yet; Fixora told a person before it answered
+  if (code === 'COMMERCE_PAYEE_NOT_READY') return { kind: 'not_available', about: 'company' };
   if (code !== undefined && NOT_AVAILABLE.has(code)) return { kind: 'not_available' };
   switch (outcome.state) {
     case 'session_expired':
@@ -241,7 +243,7 @@ export type EntryRequestResult =
   | { readonly kind: 'step_up' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'not_available' }
+  | { readonly kind: 'not_available'; readonly about?: 'company' }
   | { readonly kind: 'offline' }
   /** The card provider could not be reached, or the answer was lost: nothing was authorized. */
   | { readonly kind: 'try_again'; readonly reference?: string };
@@ -304,6 +306,9 @@ export const COMMAND_WORDS = Object.freeze({
   refused: 'You do not have access to pay for this work. Nothing was sent.',
   notAvailable:
     'Payment cannot be taken in this app now. Nothing was charged. Fixora support can help.',
+  /** G-COM-002-7; this wording waits for approval (OD-W6-12). */
+  companyNotReady:
+    'Fixora cannot take the payment for this work yet. Nothing was charged, and the work itself is not affected. The reason is not your card. A person at Fixora has been told. Please try again later.',
   offline:
     'This needs a connection, and nothing was sent. Connect, then try again; it is never authorized twice.',
   unsettledAuthorize:

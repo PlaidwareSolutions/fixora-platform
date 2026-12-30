@@ -213,6 +213,7 @@ Recommended structure:
 │   ├── geospatial/
 │   ├── config/
 │   ├── feature-flags/
+│   ├── business-settings/
 │   ├── security/
 │   └── errors/
 │

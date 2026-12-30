@@ -602,3 +602,9 @@ Recorded under the owner's standing delegation for specification amendments (202
 Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 2 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-close-before-work-plan.md`). The one change to the tables above is this row beside the other events of Marketplace Fulfillment.
 
 - `REQUEST_CLOSED_BEFORE_WORK` (owner `marketplace-fulfillment`) is registered at version 1: the service request, its state, the reason code (`HOMEOWNER_NOT_REACHED` or `HOMEOWNER_ASKED`) and the instant; `INTERNAL`. Staff closed the job before any work started. It carries no person, way of contact, price or address.
+
+# Amendment 2026-12-29: G-COM-002-7 (`RECONCILIATION_EXCEPTION_CREATED` version 2, one more kind)
+
+Recorded with ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active". The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kind `PAYEE_NOT_READY`, with a null `payment_id`: the payment provider does not say that a payee company's account is active, and that stopped a payment or a payout. The event names no company. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.

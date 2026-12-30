@@ -374,7 +374,10 @@ export function PaymentList() {
       ? settled
       : undefined;
   const unmatched = state.phase === 'ready' && mayClose ? state.data.items.filter(isUnmatched) : [];
+  const readFailed =
+    state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined);
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || items.offline;
+  const around = { ...shell, staleLists: actionsOff, readFailed, readingAgain: items.busy };
   return (
     <>
       <PageHead
@@ -397,17 +400,19 @@ export function PaymentList() {
       <section aria-labelledby="open-items-title" data-section="open-items">
         <h2 id="open-items-title">Open items</h2>
         {state.phase === 'loading' ? <Loading>Reading the open items.</Loading> : null}
-        {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
+        {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} reads="unsaid" /> : null}
         {state.phase === 'ready' ? (
           <>
-            {state.stale === undefined ? null : <PaymentNotice refusal={state.stale} />}
+            {state.stale === undefined ? null : (
+              <PaymentNotice refusal={state.stale} reads="unsaid" />
+            )}
             <ItemTable data={state.data} mayClose={mayClose} mayOnboard={mayOnboard} />
           </>
         ) : null}
       </section>
       <div data-section="actions">
         {done}
-        {notice}
+        <ShellContext.Provider value={around}>{notice}</ShellContext.Provider>
         {panels}
         {settledCompany === undefined ? null : (
           <p data-testid="company-settled">
@@ -417,9 +422,7 @@ export function PaymentList() {
           </p>
         )}
         {deps === undefined ? null : (
-          <ShellContext.Provider
-            value={{ ...shell, staleLists: actionsOff, readingAgain: items.busy }}
-          >
+          <ShellContext.Provider value={around}>
             {companies.length === 0 ? null : (
               <section
                 className="card deeds"

@@ -40,6 +40,74 @@ export type AuditEventListResponse = {
   readonly next_after: string | null;
 };
 
+/** A support contact (FIX-MGMT-008 Part 2). With placeholder true it is an example: a number kept for fiction and an address no mail can reach. */
+export type SupportContact = {
+  readonly phone: string;
+  readonly email: string;
+  readonly hours: string;
+  readonly placeholder: boolean;
+};
+
+export type SupportContactResponse = {
+  readonly support_contact: {
+    readonly phone: string;
+    readonly email: string;
+    readonly hours: string;
+    readonly placeholder: boolean;
+  } | null;
+};
+
+/** A change of a business setting and how far it is (FIX-MGMT-008 Part 2). */
+export type BusinessSettingChangeResponse = {
+  readonly business_setting_change_id: string;
+  readonly setting_key: string;
+  readonly kind: "change" | "rollback";
+  readonly base_version: number;
+  readonly value: SupportContact;
+  readonly restores_version: number | null;
+  readonly status: "DRAFT" | "VALIDATED" | "APPROVED" | "ACTIVATED" | "DECLINED";
+  readonly drafted_by: string;
+  readonly drafted_at: string;
+  readonly approved_by: string | null;
+  readonly approved_at: string | null;
+  readonly applied_version: number | null;
+  readonly version: number;
+};
+
+/** A value of a setting that is or was in use. */
+export type BusinessSettingVersion = {
+  readonly version: number;
+  readonly value: SupportContact;
+  readonly in_use_since: string;
+} | null;
+
+export type BusinessSettingResponse = {
+  readonly setting_key: string;
+  readonly description: string;
+  readonly current: BusinessSettingVersion;
+  readonly previous: BusinessSettingVersion;
+  readonly open_changes: readonly BusinessSettingChangeResponse[];
+  readonly placeholders_permitted: boolean;
+};
+
+export type BusinessSettingListResponse = {
+  readonly business_settings: readonly BusinessSettingResponse[];
+};
+
+/** A new value (kind change, with value) or the value of the version before the one in use (kind rollback, without value), with a reason. */
+export type DraftBusinessSettingChangeRequest = {
+  readonly kind: "change" | "rollback";
+  readonly expected_version?: number;
+  readonly value?: SupportContact;
+  readonly reason: string;
+};
+
+/** One step of a change: its version as read, and a reason. */
+export type StepBusinessSettingChangeRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** One rollout rule (FIX-PLAT-007 D-3; FIX-PLAT-010): the first rule whose every named attribute equals the request context wins; enabled false turns the flag off for the target; enabled true turns it on, for every subject or, with percentage, for the subjects whose stable bucket is below it. A rule naming another attribute or field is refused. */
 export type FeatureFlagRule = {
   readonly target: {
@@ -3385,6 +3453,7 @@ export type PaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
 };
 
@@ -3561,6 +3630,7 @@ export type StaffPaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
   readonly recorded_charge: boolean;
   readonly reported_charge: {
@@ -5565,6 +5635,42 @@ export interface OperationTypes {
     readonly body: RevealAuditEventRequest;
     readonly data: RevealedAuditEventResponse;
   };
+  readonly listBusinessSettings: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: BusinessSettingListResponse;
+  };
+  readonly draftBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; };
+    readonly query: undefined;
+    readonly body: DraftBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
+  readonly activateBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; readonly changeId: string; };
+    readonly query: undefined;
+    readonly body: StepBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
+  readonly approveBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; readonly changeId: string; };
+    readonly query: undefined;
+    readonly body: StepBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
+  readonly declineBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; readonly changeId: string; };
+    readonly query: undefined;
+    readonly body: StepBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
+  readonly validateBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; readonly changeId: string; };
+    readonly query: undefined;
+    readonly body: StepBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
   readonly listClaims: {
     readonly params: undefined;
     readonly query: { readonly work_order_id?: string; readonly status?: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED"; };
@@ -7328,6 +7434,12 @@ export interface OperationTypes {
     readonly query: { readonly postal_code: string; };
     readonly body: undefined;
     readonly data: ServiceabilityResponse;
+  };
+  readonly getSupportContact: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: SupportContactResponse;
   };
   readonly listMyAppointments: {
     readonly params: undefined;
