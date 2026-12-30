@@ -291,6 +291,10 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
 /** Less than the hold: it is recorded as it is. */
 export const REPORTED_AMOUNT = { amount_minor: 4500, currency: 'USD' };
 
+/** OD-COM-002-06: whoever helped to set up the company does not send its payout. */
+const setUpByMe = (payout: StubPayout): boolean =>
+  (payout.set_up_by_user_ids ?? []).includes(ME_ID);
+
 export class PaymentStub {
   payments: StubPayment[] = [];
   payouts: StubPayout[] = [];
@@ -801,6 +805,9 @@ export class PaymentStub {
       // the read follows the answer
       if (this.chargeShown === 'equal') this.setUpPayout(payment);
       return answer;
+    }
+    if ((name === 'refund' || name === 'refund-retry') && this.judgedByMe(payment)) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'SECOND_PERSON_NEEDED' });
     }
     if (name === 'refund') {
       if (payment.state !== 'CAPTURED' && payment.state !== 'PARTIALLY_REFUNDED') {
@@ -1362,6 +1369,16 @@ export class PaymentStub {
     return ok({ payment, result: 'APPLIED' });
   }
 
+  /** This person confirmed that an earlier refund paid nothing, and it is not given back (OD-COM-002-05). */
+  private judgedByMe(payment: StubPayment): boolean {
+    return payment.refunds.some(
+      (r) =>
+        r.completed_at === null &&
+        r.given_back !== true &&
+        payment.intents.some((i) => i.refund_id === r.id && i.not_taken_by_user_id === ME_ID),
+    );
+  }
+
   private closeItems(payment: StubPayment, id: string | null | undefined): void {
     payment.reconciliation_items = payment.reconciliation_items.map((i) =>
       i.id === id && i.status === 'OPEN'
@@ -1407,6 +1424,9 @@ export class PaymentStub {
     if (payout === undefined) return err(404, 'COMMERCE_PAYOUT_NOT_FOUND');
     if (fields.expected_version !== payout.version) {
       return err(409, 'VERSION_CONFLICT', { current_version: payout.version });
+    }
+    if (name !== 'evaluate' && name !== 'payout-reconcile' && setUpByMe(payout)) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'PAYEE_SET_UP_BY_YOU' });
     }
     if (name === 'evaluate') {
       if (payout.state !== 'NOT_ELIGIBLE') return err(409, 'COMMERCE_INVALID_STATE_TRANSITION');

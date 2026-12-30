@@ -407,9 +407,10 @@ async function undecided(
   });
 }
 
-test('contradicting reports about a paid payout: one person asks, and is told that another one confirms', async ({
+test('contradicting reports about a paid payout: one person asks, and the server refuses their own confirmation in words (D-9)', async ({
   page,
 }) => {
+  expectConsoleErrors(REFUSED_STATUS);
   const ps = await undecided(page, 'PAID', null, (s) => {
     s.readFinds = 'FAILED';
   });
@@ -418,13 +419,16 @@ test('contradicting reports about a paid payout: one person asks, and is told th
   await expect(panel(page, CONFIRM)).toHaveCount(0);
   await axe(page);
   await press(page, ASK);
-  await expect(page.getByTestId('needs-second-person')).toContainText('somebody else must confirm');
-  await expect(page.getByTestId('needs-second-person')).toContainText('this payout as FAILED');
-  // the server would refuse it from this person, so it is not offered
-  await expect(panel(page, CONFIRM)).toHaveCount(0);
+  await expect(panel(page, CONFIRM)).toContainText('this payout as FAILED');
+  await expect(panel(page, CONFIRM)).toContainText('Whoever asked the provider cannot confirm it');
+  await axe(page);
+  await press(page, CONFIRM);
+  await expect(refusal(page)).toContainText('Another staff member must confirm this');
+  await expect(refusal(page)).toContainText('You asked the provider about this payout yourself');
+  await expect(panel(page, CONFIRM)).toBeVisible();
   await expect(payoutState(page)).toHaveText('Paid');
   await axe(page);
-  expect(posts(ps)).toHaveLength(1);
+  expect(posts(ps)).toHaveLength(2);
   expect(ps.violations).toEqual([]);
 });
 
@@ -436,7 +440,6 @@ for (const [from, found, state, consequence] of [
     page,
   }) => {
     const ps = await undecided(page, from, OTHER_STAFF_ID, () => undefined, found);
-    await expect(page.getByTestId('needs-second-person')).toHaveCount(0);
     // no new request while it is not certain that no earlier one paid
     await expect(panel(page, 'payout-retry')).toHaveCount(0);
     await reasonOf(page, CONFIRM).fill(REASON);
@@ -532,7 +535,7 @@ test('an earlier request is settled beside the newest one, on a screen 320 pixel
   await expectReflow(page);
   await axe(page);
   await press(page, earlier);
-  await expect(page.getByTestId('needs-second-person')).toBeVisible();
+  await expect(panel(page, `${CONFIRM}-${operationId(1)}`)).toBeVisible();
   expect(posts(ps).map((r) => (r.body as { operation_id: string }).operation_id)).toEqual([
     operationId(1),
   ]);

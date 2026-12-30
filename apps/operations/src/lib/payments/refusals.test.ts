@@ -210,7 +210,7 @@ describe('payment refusals (D-8)', () => {
     // G-COM-005-23: the person is told who can do it
     expect(paymentCopy(refusal.id).body).toContain('a payout report that names none of ours');
     expect(paymentCopy(refusal.id).body).toContain(
-      'you confirmed that the card was not charged, or that a stuck earlier try of this payout failed',
+      'you confirmed that the card was not charged, that an earlier refund paid nothing, or that a stuck earlier try of this payout failed',
     );
     expect(paymentCopy(refusal.id).body).toContain('what the provider shows of a refund');
   });
