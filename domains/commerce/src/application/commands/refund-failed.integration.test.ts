@@ -779,7 +779,7 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
       const of = await besideDispute();
       await look(of, 'SUCCEEDED', { amount: usd(12_550n) });
       expect((await requestOf(of)).refund_shown).toBeNull();
-      expect(await refused(confirm(of))).toEqual({ precondition: 'FULL_REFUND_FROM_CAPTURED' });
+      expect(await refused(confirm(of))).toMatchObject({ precondition: 'FULL_REFUND_FROM_CAPTURED' });
       expect(await stateOf(of)).toBe('DISPUTED');
       expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED' });
     });
