@@ -8,6 +8,7 @@ import {
   refundsExceedCapture,
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
+import { listMoneyItems } from './customer-items.js';
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
 import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
@@ -90,7 +91,7 @@ export async function readRefundStanding(
     }
     if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) paidReported = true;
   }
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+  const items = await listMoneyItems(runtime, tx, paymentId);
   return Object.freeze({
     declineProven,
     paidReported,

@@ -6,12 +6,15 @@ import { describe, expect, it } from 'vitest';
 import { ITEM_ID, COMPANY_ID, item } from './fixtures';
 import {
   COMPANY_ITEM,
+  HELD_COMPANY_ITEM,
+  HELD_CUSTOMER_ITEM,
   CUSTOMER_ITEM,
   type LostSubject,
   RECOVERY_RESULT,
   type RecoveryResult,
   SPARE_CUSTOMER_ITEM,
   closingLostRecord,
+  companyItem,
   customerRecordItem,
   isAboutCompany,
   isLostCompanyAccount,
@@ -183,6 +186,28 @@ describe('which items are about a lost record (P-7)', () => {
     expect(isLostCompanyAccount(listed('PROVIDER_OUTCOME_UNKNOWN'))).toBe(true);
     expect(isLostCompanyAccount(listed('PROVIDER_ANSWER_CONFLICT'))).toBe(false);
     expect(isLostCompanyAccount(listed('PROVIDER_OUTCOME_UNKNOWN', null))).toBe(false);
+  });
+
+  it('once Fixora holds the record, nothing is looked for or sent again, and the item can be closed at once', () => {
+    const customer = { ...unclear('CUSTOMER_RECORD'), record_held: true };
+    expect(isLostCustomerRecord(customer)).toBe(false);
+    expect(customerRecordItem(customer)).toBe(HELD_CUSTOMER_ITEM);
+    // the server says it of a customer record only
+    expect(customerRecordItem({ ...unclear('PAYMENT'), record_held: true })).toBeUndefined();
+    const company = { ...listed('PROVIDER_OUTCOME_UNKNOWN'), record_held: true };
+    expect(isLostCompanyAccount(company)).toBe(false);
+    expect(companyItem(company)).toBe(HELD_COMPANY_ITEM);
+    // another kind keeps its words; and so does an item of an API that leaves the field out
+    expect(companyItem({ ...company, kind: 'PROVIDER_ANSWER_CONFLICT' })).toBe(
+      COMPANY_ITEM.PROVIDER_ANSWER_CONFLICT,
+    );
+    expect(companyItem(listed('PROVIDER_OUTCOME_UNKNOWN'))).toBe(
+      COMPANY_ITEM.PROVIDER_OUTCOME_UNKNOWN,
+    );
+    for (const { before } of [HELD_CUSTOMER_ITEM, HELD_COMPANY_ITEM]) {
+      expect(before).toMatch(/keeps using it.*not sent again.*unused second one/);
+      expect(before).not.toMatch(/23 hours|Send it again/);
+    }
   });
 
   it('every kind the server opens for a lost record has words of its own for a company', () => {

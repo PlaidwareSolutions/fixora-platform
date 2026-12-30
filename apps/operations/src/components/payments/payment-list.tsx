@@ -70,8 +70,7 @@ type OpenItem = ReconciliationItemListResponse['items'][number];
 const companyHref = (id: string): string => `/ops/credentials/companies/${encodeURIComponent(id)}`;
 
 const labelOf = (item: OpenItem): string =>
-  (isAboutCompany(item) ? companyItem(item.kind) : itemKind(item.kind, item.payout_id !== null))
-    .label;
+  (isAboutCompany(item) ? companyItem(item) : itemKind(item.kind, item.payout_id !== null)).label;
 
 const NO_PAYMENT = 'Tied to no payment.';
 
@@ -272,7 +271,7 @@ export function CloseUnmatchedForm({
   const reason = useReason(unmatchedScope(item.id));
   const settled = useExceptionReport();
   const company = isAboutCompany(item);
-  const text = company ? companyItem(item.kind) : itemKind(item.kind);
+  const text = company ? companyItem(item) : itemKind(item.kind);
   const before = company ? text.before : beforeClosing(item);
   return (
     <PaymentCommand
@@ -349,8 +348,7 @@ export function CompanyItem({
   return (
     <details className="fold" open={open} data-company-item={item.id}>
       <summary>
-        {companyItem(item.kind).label}: company {shortRef(companyId)}, opened{' '}
-        {when(item.detected_at)}
+        {companyItem(item).label}: company {shortRef(companyId)}, opened {when(item.detected_at)}
       </summary>
       <p>
         Company <code>{companyId}</code>.{' '}

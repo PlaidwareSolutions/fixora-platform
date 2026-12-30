@@ -64320,6 +64320,10 @@
                   "description": "True when the item tells of a dispute that the provider reported on this payment, also when the rules refused that report.",
                   "type": "boolean"
                 },
+                "record_held": {
+                  "description": "True when the item is about a request for the homeowner's customer record and Fixora holds one already: nothing waits for that request, and it is not sent again. An older server leaves it out.",
+                  "type": "boolean"
+                },
                 "id": {
                   "type": "string",
                   "format": "uuid"
@@ -64635,6 +64639,10 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "record_held": {
+                  "description": "True when the item is about a request for a company's account and Fixora holds one already: nothing waits for that request, and it is not sent again. An older server leaves it out.",
+                  "type": "boolean"
                 },
                 "unreadable_events": {
                   "description": "Only for kind UNREADABLE_PROVIDER_EVENT, else empty (G-COM-006-3): events of the payment provider that Fixora could not read, by their id, type and account there, oldest first, never their content. At most 10 of one type and 50 in all are shown here; listUnreadableProviderEvents has every one.",

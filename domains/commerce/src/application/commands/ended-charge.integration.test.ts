@@ -38,6 +38,7 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   seedJob,
   seedProfile,
@@ -372,6 +373,28 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
     // and a report after that read counts again: the new card is not charged
     await chargeReported(of);
     expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN')).length).toBeGreaterThan(0);
+  });
+
+  /** An open item that asks a person to look for a second customer record; nothing about money closes it. */
+  async function spareItem(of: Waiting) {
+    const itemId = await inTx((tx) =>
+      openCustomerItem(tx, { paymentId: of.id, job: of.job }, fake.providers.provider),
+    );
+    return async () => {
+      const open = (await paymentOf(of.id)).reconciliation_items.filter((i) => i.status === 'OPEN');
+      expect(open.map((i) => i.id)).toEqual([itemId]);
+    };
+  }
+
+  test('two people find a report false, or a hold gone: an item about the customer record stays open', async () => {
+    const of = await waiting('DECLINED');
+    await chargeReported(of);
+    const onlySpareIsOpen = await spareItem(of);
+    fake.scripts.getPaymentStatus.script(holdReads(of, 'DECLINED'));
+    await look(of);
+    await confirm(of);
+    expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+    await onlySpareIsOpen();
   });
 
   test('two confirmations at once: one ends it', async () => {
@@ -943,6 +966,15 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       });
       // the job's own charge still waits for a decision about the company's pay
       expect(await payWaits(of)).toEqual([of.job.workOrderId]);
+    });
+
+    test('an item about the customer record stays open when two people record the charge', async () => {
+      const of = await ended();
+      await chargeReported(of);
+      const onlySpareIsOpen = await spareItem(of);
+      await recordCharge(of, of.job.price);
+      expect((await paymentOf(of.id)).state).toBe('CAPTURED');
+      await onlySpareIsOpen();
     });
 
     test('the job ended before the charge was recorded: it is the charge of an ended job, not of work that goes on', async () => {

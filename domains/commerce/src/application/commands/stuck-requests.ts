@@ -7,6 +7,7 @@ import type {
   ProviderCallIntent,
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
+import { listMoneyItems } from './customer-items.js';
 import {
   isCaptureAttempt,
   isChargeReported,
@@ -185,6 +186,7 @@ export async function isLastSignOfEndedCharge(
   const locked = await runtime.payments.lockPayment(tx, payment.id);
   if (locked?.state !== 'AUTH_FAILED' || !(await isEverSaidCharged(runtime, tx, locked)))
     return false;
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const items = await listMoneyItems(runtime, tx, payment.id);
+  if (!items.some((own) => own.id === item.id)) return false;
   return !items.some((other) => other.status === 'OPEN' && other.id !== item.id);
 }

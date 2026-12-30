@@ -57,6 +57,7 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   seedJob,
   seedProfile,
@@ -722,6 +723,18 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await capturesOf(p.paymentId)).toBe('1');
       expect(fake.scripts.capture.callCount).toBe(2);
     });
+
+    test.each(['CONFIRMATION_REQUIRED', 'PROVIDER_OUTCOME_UNKNOWN'] as const)(
+      'an open item about the customer record (%s) does not hold the next try back, and stays open',
+      async (kind) => {
+        const p = await rejected();
+        await inTx((tx) => openCustomerItem(tx, p, fake.providers.provider, kind));
+        await retried(p.paymentId);
+        expect((await kindsOf(p.paymentId)).sort()).toEqual(
+          [`${kind}:OPEN`, 'PROVIDER_NOT_APPLIED:RESOLVED'].sort(),
+        );
+      },
+    );
 
     test('its alert cannot be closed while the payment waits, and the same person may try again and again', async () => {
       const p = await rejected();

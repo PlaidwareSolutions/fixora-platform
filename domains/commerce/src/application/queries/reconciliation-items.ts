@@ -57,6 +57,8 @@ export interface ListedReconciliationItemDto {
   readonly payout_id: string | null;
   /** The company of an onboarding request whose answer was lost (G-COM-002-11 (b)). */
   readonly payee_organization_id: string | null;
+  /** That company has its account already, so nothing waits for the request. */
+  readonly record_held: boolean;
   /**
    * Events of an `UNREADABLE_PROVIDER_EVENT` item, oldest first, at most `UNREADABLE_EVENTS_SHOWN`; empty
    * for any other (G-COM-006-3).
@@ -96,7 +98,7 @@ export async function listReconciliationItems(
     );
     return Object.freeze({
       items: Object.freeze(
-        listed.map(({ item, payeeOrganizationId, providerRecord }) =>
+        listed.map(({ item, payeeOrganizationId, recordHeld, providerRecord }) =>
           Object.freeze({
             id: item.id,
             kind: item.kind,
@@ -107,6 +109,7 @@ export async function listReconciliationItems(
             payment_id: item.paymentId,
             payout_id: item.payoutId,
             payee_organization_id: payeeOrganizationId,
+            record_held: recordHeld,
             provider_record:
               providerRecord === null
                 ? null

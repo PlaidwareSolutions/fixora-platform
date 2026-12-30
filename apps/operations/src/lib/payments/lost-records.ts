@@ -33,13 +33,19 @@ export const companyOf = (
 export const isAboutCompany = (item: Partial<Pick<ListedItem, 'payee_organization_id'>>): boolean =>
   companyOf(item) !== undefined;
 
+/**
+ * Fixora has the record or account already, so an older request for one is neither looked for nor sent again.
+ * An API that is older than this screen leaves the field out.
+ */
+const isHeld = (item: { readonly record_held?: boolean }): boolean => item.record_held === true;
+
 export const isLostCompanyAccount = (
-  item: Pick<ListedItem, 'payee_organization_id' | 'kind'>,
-): boolean => isAboutCompany(item) && item.kind === UNCLEAR;
+  item: Pick<ListedItem, 'payee_organization_id' | 'kind' | 'record_held'>,
+): boolean => isAboutCompany(item) && item.kind === UNCLEAR && !isHeld(item);
 
 /** The server says what the item is about (section 4d, P-7); without its word nothing is guessed. */
 export const isLostCustomerRecord = (item: PaymentItem): boolean =>
-  item.kind === UNCLEAR && subjectOf(item) === 'CUSTOMER_RECORD';
+  item.kind === UNCLEAR && subjectOf(item) === 'CUSTOMER_RECORD' && !isHeld(item);
 
 const NAME: Readonly<Record<LostSubject, string>> = Object.freeze({
   customer: 'customer record',
@@ -68,16 +74,32 @@ export const SPARE_CUSTOMER_ITEM: ItemKindText = Object.freeze({
   dispute: false,
 });
 
+const NOTHING_WAITS =
+  'Nothing waits for the older request, and it is not sent again. Look at the provider whether it made an unused second one, and write in the reason what you found. If the server says that the request is still open, its answer may be on its way: wait a minute and try again.';
+
+/** The answer was lost, and the customer has got a record since. Wording waits for approval. */
+export const HELD_CUSTOMER_ITEM: ItemKindText = Object.freeze({
+  label: 'An older request for a customer record got no answer',
+  before: `The customer can pay: Fixora holds a record for this customer and keeps using it. ${NOTHING_WAITS}`,
+  dispute: false,
+});
+
+/** The same for a company's account. Wording waits for approval. */
+export const HELD_COMPANY_ITEM: ItemKindText = Object.freeze({
+  label: 'An older request for a company’s account got no answer',
+  before: `The company has its account: Fixora holds it and keeps using it. ${NOTHING_WAITS} Make sure too that the company did not set the second one up.`,
+  dispute: false,
+});
+
 /** The words of an item about a customer record, where it has its own. */
 export const customerRecordItem = (item: PaymentItem): ItemKindText | undefined => {
-  if (isLostCustomerRecord(item)) return CUSTOMER_ITEM;
-  return item.kind === SPARE && subjectOf(item) === 'CUSTOMER_RECORD'
-    ? SPARE_CUSTOMER_ITEM
-    : undefined;
+  if (subjectOf(item) !== 'CUSTOMER_RECORD') return undefined;
+  if (item.kind === UNCLEAR) return isHeld(item) ? HELD_CUSTOMER_ITEM : CUSTOMER_ITEM;
+  return item.kind === SPARE ? SPARE_CUSTOMER_ITEM : undefined;
 };
 
 const DISAGREE =
-  'Nothing on this page settles which account is right: tell the commerce lead. The server refuses to close this while the request is still open.';
+  'Nothing on this page settles which account is right: tell the commerce lead. The server refuses to close this while the request is still open and no account is stored.';
 
 /** The kinds the server opens for a company's account; `lost-records.test.ts` holds them to its list. */
 export const COMPANY_ITEM: Readonly<Record<string, ItemKindText>> = Object.freeze({
@@ -112,8 +134,13 @@ export const COMPANY_ITEM: Readonly<Record<string, ItemKindText>> = Object.freez
   }),
 });
 
-export const companyItem = (kind: string): ItemKindText =>
-  (Object.hasOwn(COMPANY_ITEM, kind) ? COMPANY_ITEM[kind] : undefined) ?? itemKind(kind);
+export const companyItem = ({
+  kind,
+  record_held = false,
+}: Pick<ListedItem, 'kind' | 'record_held'>): ItemKindText => {
+  if (kind === UNCLEAR && record_held) return HELD_COMPANY_ITEM;
+  return (Object.hasOwn(COMPANY_ITEM, kind) ? COMPANY_ITEM[kind] : undefined) ?? itemKind(kind);
+};
 
 /** The last answer about one item: kept in the page's memory with what was typed (L-5). */
 export interface RecoveryAnswer {

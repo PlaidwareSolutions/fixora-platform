@@ -53,6 +53,7 @@ import {
   requireRetryStillSafe,
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
+import { listMoneyItems } from './customer-items.js';
 import { isNumberUsedForUnknownHold, notTakenScopeOf, notTakenStanding } from './not-taken.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
@@ -2471,10 +2472,7 @@ async function keepFalseChargeRead(
     readByUserId: actor.id,
     result: read.ofHold === 'CHARGED' || read.finding === 'SUCCEEDED' ? 'CHARGED' : 'FALSE',
   });
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(
-    tx,
-    intent.paymentId,
-  );
+  const items = await listMoneyItems(runtime, tx, intent.paymentId);
   const open = items.find((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM);
   const kind = 'CONFIRMATION_REQUIRED';
   return Object.freeze({
