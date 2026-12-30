@@ -6056,6 +6056,18 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect((await retry(s.payout.id, THIRD_STAFF)).outcome).toBe('changed');
         });
 
+        test('the item was opened by a report without a known account, and a later one of the same payout names the company: its member still cannot close it', async () => {
+          const { s, unknown } = await onceFailed();
+          await fromAccount(`acct_${randomUUID().slice(0, 12)}`, { providerReference: unknown });
+          await sweepReports();
+          await fromAccount(accountOf(s), { providerReference: unknown });
+          const member = randomUUID();
+          world.memberships.set(member, [s.payeeOrganizationId]);
+          await expect(closeReport(unknown, member)).rejects.toMatchObject({
+            code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+          });
+        });
+
         test('G-COM-005-23: the person who retried closes such an item: a third person sends the busy request again, unless the first closes another one meanwhile', async () => {
           const { s, unknown } = await onceFailed();
           const again = followUpOf(await retry(s.payout.id));
