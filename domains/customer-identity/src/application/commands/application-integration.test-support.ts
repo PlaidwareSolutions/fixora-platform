@@ -64,6 +64,8 @@ export interface HarnessOptions {
   readonly clock?: () => Date;
   /** FIX-ID-006 Part C: the export storage; absent, the export is unavailable (the production default). */
   readonly privacyExport?: PrivacyExportRuntime;
+  /** FIX-ID-010: a test wording for `voice_input`; absent, it is not offered (the shipped state). */
+  readonly voiceInputWordingVersion?: string;
 }
 
 export function createHarness(recording: WriteRecorder, options: HarnessOptions = {}): Harness {
@@ -80,6 +82,9 @@ export function createHarness(recording: WriteRecorder, options: HarnessOptions 
       : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
+    ...(options.voiceInputWordingVersion === undefined
+      ? {}
+      : { voiceInputWordingVersion: options.voiceInputWordingVersion }),
   });
   return {
     app,

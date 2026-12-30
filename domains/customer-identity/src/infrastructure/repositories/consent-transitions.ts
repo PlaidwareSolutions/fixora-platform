@@ -72,7 +72,8 @@ async function runConsent(
   const userId = assertUuid(input.key.userId, operation, 'input.key.userId');
   const locked = await lockUsersForChange(tx, involvedUsers(actor, userId));
   assertNotErased(locked, userId);
-  const effective = await consentLedgerRepository.readEffectiveConsent(tx, input.key);
+  // status and wording version of one row, read under the lock, so two grants cannot both renew
+  const effective = await consentLedgerRepository.readEffectiveConsentRecord(tx, input.key);
   const result = transitionConsent(effective, operation, {
     key: input.key,
     ...(input.policyOrTermsVersion === undefined
