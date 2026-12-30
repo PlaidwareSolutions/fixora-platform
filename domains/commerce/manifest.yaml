@@ -81,6 +81,8 @@ operations:
     - ProposeKeptHoldCharge
     - ConfirmKeptHoldCharge
     - WithdrawKeptHoldCharge
+    # Amendment 2026-12-29 (G-HO-013-H5-1; ADR-0023 RH-12): run by Fixora itself, no route
+    - ReleaseReplacedHold
   # Section 8
   queries:
     - GetPayment

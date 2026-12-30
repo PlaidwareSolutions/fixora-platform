@@ -649,7 +649,40 @@ describe('the lists and the notice', () => {
     payment_id: PAYMENT_ID as string | null,
     payout_id: PAYOUT_ID as string | null,
     payee_organization_id: null,
+    unreadable_events: [] as {
+      event_id: string;
+      event_type: string;
+      provider_account: string;
+      payee_organization_id: string | null;
+    }[],
+    unreadable_events_total: 0,
+    provider_record: null,
   };
+
+  it('names the record to look up at the provider and the reported amount, only when a report did', () => {
+    const shown = (provider_record: unknown) =>
+      show(() => (
+        <ItemTable
+          data={{ items: [{ ...row, provider_record: provider_record as null }], truncated: false }}
+        />
+      )).replace(/<!-- -->/g, '');
+    const at = '2026-12-20T09:30:00.000Z';
+    const full = shown({ reference: 'acct_a1/re_b2', amount: usd(1250), occurred_at: at });
+    expect(full).toContain('<code>re_b2</code>, in the company account <code>acct_a1</code>');
+    expect(full).toContain('Reported amount: $12.50. Reported for 2026-12-20 09:30 UTC.');
+    expect(shown({ reference: 'plain', amount: null, occurred_at: at })).toContain(
+      'Look up at the provider: <code>plain</code>. It names no amount.',
+    );
+    const nameless = shown({ reference: null, amount: null, occurred_at: at });
+    expect(nameless).toContain('names no record');
+    expect(nameless).toContain('Search at the provider by the time.');
+    expect(shown({ reference: null, amount: usd(1250), occurred_at: at })).toContain(
+      'Search at the provider by the amount and the time.',
+    );
+    expect(full).not.toContain('Search at the provider');
+    // no report, or an API that does not send the field yet
+    for (const none of [null, undefined]) expect(shown(none)).not.toContain('at the provider');
+  });
 
   it('links each item to its payment and payout, and says when it has neither', () => {
     const markup = show(() => (
@@ -693,6 +726,50 @@ describe('the lists and the notice', () => {
     expect(form('UNMATCHED_REFUND')).toContain('Reason (required)');
     expect(form('UNMATCHED_REFUND')).not.toContain('does not stop a payout');
     expect(form('UNMATCHED_DISPUTE')).toContain('does not stop a payout');
+  });
+
+  it('reports nobody could read are listed by number, type and account, and closed here', () => {
+    const item = {
+      ...unmatched,
+      kind: 'UNREADABLE_PROVIDER_EVENT',
+      unreadable_events: [
+        {
+          event_id: 'evt_1',
+          event_type: 'charge.dispute.created',
+          provider_account: 'acct_1',
+          payee_organization_id: COMPANY_ID,
+        },
+        {
+          event_id: 'evt_2',
+          event_type: 'refund.updated',
+          provider_account: 'acct_2',
+          payee_organization_id: null,
+        },
+      ],
+      unreadable_events_total: 37,
+    };
+    expect(table(item, true)).toContain('Close it below');
+    const form = (one: typeof item) =>
+      show((context) => <CloseUnmatchedForm context={context} item={one} />);
+    for (const text of ['evt_1', 'charge.dispute.created', 'acct_1', 'does not stop a payout']) {
+      expect(form(item)).toContain(text);
+    }
+    // some of them, of how many, with a way to every one; and whose account each is
+    const markup = form(item).replace(/<!-- -->/g, '');
+    expect(markup).toContain('2 of 37 reports shown.');
+    expect(markup).toContain('Show every report</button>');
+    expect(markup).toContain(`/ops/credentials/companies/${COMPANY_ID}`);
+    expect(markup).toContain('the account’s name at the provider shows which company it is');
+    expect(form({ ...item, unreadable_events_total: 2 })).not.toContain(
+      'Show every report</button>',
+    );
+    // an API older than this screen does not send the fields
+    const older = {
+      ...item,
+      unreadable_events: undefined,
+      unreadable_events_total: undefined,
+    } as unknown as typeof item;
+    expect(form(older)).not.toContain('evt_1');
   });
 
   it('a refused payout lists each condition in words', () => {
@@ -778,6 +855,9 @@ describe('a lost customer record or company account (section 4c)', () => {
     payment_id: null,
     payout_id: null,
     payee_organization_id: COMPANY_ID,
+    unreadable_events: [],
+    unreadable_events_total: 0,
+    provider_record: null,
   });
   const company = (kind: string, mayOnboard: boolean, mayClose: boolean) =>
     show((context) => (

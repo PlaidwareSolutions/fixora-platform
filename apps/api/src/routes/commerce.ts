@@ -153,6 +153,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     payeeOnboarding,
     customerRecords,
     payeeAccounts,
+    payeeStatus,
   } = application;
 
   function route(input: {
@@ -174,6 +175,8 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
      * to repeat on its own terms).
      */
     readonly transactional?: false;
+    /** G-COM-002-7: what the provider is asked about the company before the command's transaction. */
+    readonly asks?: 'first-hold' | 'payout';
   }): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
@@ -222,6 +225,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
                     ? checkCaptureOnReplay(request, data)
                     : advanceOnReplay(request, data, input.replay === 'read'),
           }),
+      ...(input.asks === undefined
+        ? {}
+        : { beforeTransaction: input.asks === 'payout' ? askBeforePayout : askBeforeFirstHold }),
       handle: async (request) => {
         try {
           return await input.handle(request);
@@ -234,6 +240,21 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           throw failure;
         }
       },
+    });
+  }
+
+  /** G-COM-002-7: the stored answer decides in the command; without a provider nobody is asked. */
+  async function askBeforeFirstHold(request: ApiRequest): Promise<void> {
+    await payeeStatus.askBeforeFirstHold({
+      actor: actingUser(request),
+      paymentId: pathId(request, 'paymentId', 'payment_id'),
+      cancellation: request.signal,
+    });
+  }
+  async function askBeforePayout(request: ApiRequest): Promise<void> {
+    await payeeStatus.askBeforePayout({
+      payoutId: pathId(request, 'payoutId', 'payout_id'),
+      cancellation: request.signal,
     });
   }
 
@@ -354,6 +375,12 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     paymentId: pathId(request, 'paymentId', 'payment_id'),
     ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
   });
+
+  /** What the person saw when they asked for a hold (G-COM-005-33): never left out. */
+  const seenScope = (body: Readonly<Record<string, unknown>>): unknown => {
+    if (body.scope_version_id === undefined) throw requestInvalid(['scope_version_id']);
+    return body.scope_version_id;
+  };
 
   /** The body and the item of a recovery (G-COM-002-9). */
   const recovery = (request: ApiRequest) => {
@@ -484,7 +511,11 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_PAYMENT_METHOD_NOT_READY'),
         error('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE'),
         error('COMMERCE_APPROVED_PRICE_UNAVAILABLE'),
+        // another card for a new hold: the refusals of `adjustAuthorization` (ADR-0023 RH-11)
+        error('COMMERCE_PRECONDITION_NOT_MET'),
+        error('COMMERCE_AMOUNT_NOT_ALLOWED'),
         error('COMMERCE_PARTIES_UNAVAILABLE'),
+        error('COMMERCE_PAYEE_NOT_READY'),
         error('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
         error('COMMERCE_PAYMENT_ENTRY_HELD'),
         error('COMMERCE_WRITE_CONFLICT'),
@@ -513,10 +544,41 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       recent: true,
       errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
       handle: async (request) => {
-        // no amount: the hold is the approved price the server reads (plan D-7)
         const body = readBody(request.body, ['expected_version', 'payment_method_reference']);
+        // retired in place (G-COM-005-33): this body cannot say what the person saw, so the command refuses it
         const result = await commands.authorizePayment(transactionOf(request), {
           ...onPayment(request),
+          scopeVersionId: null,
+          paymentMethodReference: body.payment_method_reference,
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/authorize/v2',
+      operationId: 'authorizePaymentV2',
+      asks: 'first-hold',
+      replay: 'advance',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      versioned: true,
+      recent: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_METHOD_NOT_READY'),
+        error('COMMERCE_PAYEE_NOT_READY'),
+      ],
+      handle: async (request) => {
+        // no amount: the hold is the approved price the server reads (plan D-7)
+        const body = readBody(request.body, [
+          'expected_version',
+          'scope_version_id',
+          'payment_method_reference',
+        ]);
+        const result = await commands.authorizePayment(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: seenScope(body),
           paymentMethodReference: body.payment_method_reference,
         });
         afterCommit(request, result.followUp);
@@ -535,10 +597,40 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       errors: COMMAND_ERRORS,
       handle: async (request) => {
         readBody(request.body, ['expected_version']);
-        const result = await commands.adjustAuthorization(
-          transactionOf(request),
-          onPayment(request),
-        );
+        // retired in place (G-COM-005-33), as authorizePayment
+        const result = await commands.adjustAuthorization(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: null,
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/adjust-authorization/v2',
+      operationId: 'adjustAuthorizationV2',
+      // only the same total asks, once the hold ran out (G-COM-002-7); a raise or a higher total asks nothing
+      asks: 'first-hold',
+      replay: 'advance',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      versioned: true,
+      recent: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYEE_NOT_READY')],
+      handle: async (request) => {
+        // no amount, as above. The reference is there only when the payer entered another card (RH-11)
+        const body = readBody(request.body, [
+          'expected_version',
+          'scope_version_id',
+          'payment_method_reference',
+        ]);
+        const result = await commands.adjustAuthorization(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: seenScope(body),
+          ...(body.payment_method_reference === undefined
+            ? {}
+            : { paymentMethodReference: body.payment_method_reference }),
+        });
         afterCommit(request, result.followUp);
         return accepted(result.data);
       },
@@ -998,6 +1090,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/evaluate',
       operationId: 'evaluatePayoutEligibility',
+      asks: 'payout',
       permission: PAYOUT_EVALUATE,
       audience: 'staff',
       versioned: true,
@@ -1015,6 +1108,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/release',
       operationId: 'releasePayout',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1040,6 +1134,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/retry',
       operationId: 'retryFailedPayout',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1065,6 +1160,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/repeat',
       operationId: 'repeatPayoutRelease',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1090,6 +1186,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/start-again',
       operationId: 'startPayoutAgain',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1240,6 +1337,28 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         }
         const values = request.query.getAll('status');
         return ok(await queries.listReconciliationItems(values.length === 1 ? values[0] : null));
+      },
+    }),
+    route({
+      // G-COM-006-3: every event of one item about events nobody could read; the list above shows some
+      method: 'GET',
+      path: '/manage/reconciliation-items/:reconciliationItemId/unreadable-events',
+      operationId: 'listUnreadableProviderEvents',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND')],
+      handle: async (request) => {
+        if ([...request.query.keys()].some((name) => name !== 'after')) {
+          throw requestInvalid(['query']);
+        }
+        const values = request.query.getAll('after');
+        if (values.length > 1) throw requestInvalid(['after']);
+        return ok(
+          await queries.listUnreadableProviderEvents({
+            reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+            after: values[0],
+          }),
+        );
       },
     }),
     route({

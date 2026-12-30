@@ -1008,7 +1008,12 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
     });
 
-    test.each(['technician', 'organizationIdsOfUser', 'isTechnicianOfContractor'] as const)(
+    test.each([
+      'technician',
+      'organizationIdsOfUser',
+      'isTechnicianOfContractor',
+      'propertyIdsOfUser',
+    ] as const)(
       'G-FUL-002-2: whether the staff member is independent cannot be read (%s): refused as retryable, and nothing is written',
       async (fact) => {
         const t = world.technician();
@@ -1041,6 +1046,45 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
         expect((await assign()).data.request.state).toBe('ASSIGNED');
       },
     );
+
+    test('G-FUL-002-3: nobody behind the assignment has a tie to the job or the technician; nothing is written', async () => {
+      const t = world.technician();
+      const seeded = await world.seedOffering([t.technicianId]);
+      await inTx((tx) =>
+        app.commands.escalateManualDispatch(tx, {
+          actor: SYSTEM_MATCHING(),
+          operationId: randomUUID(),
+          requestId: seeded.requestId,
+          reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
+        }),
+      );
+      const { propertyId, requesterUserId } = await world.loadRequest(seeded.requestId);
+      const [staff, member, neighbour] = [randomUUID(), randomUUID(), randomUUID()];
+      world.parties.companiesOf.set(member, [world.companyOf(t.technicianId)]);
+      world.parties.homesOf.set(neighbour, [propertyId]);
+      const assign = (actor: string, alsoDecidedBy: readonly string[] = []) =>
+        inTx((tx) =>
+          app.commands.assignTechnician(tx, {
+            actor: user(actor),
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+            assigneeTechnicianId: t.technicianId,
+            alsoDecidedBy,
+          }),
+        );
+      for (const tied of [t.userId, member, neighbour, requesterUserId]) {
+        for (const [actor, others] of [
+          [tied, []],
+          [staff, [randomUUID(), tied]],
+        ] as const) {
+          expect((await appRejection(assign(actor, others))).code).toBe(
+            'FULFILLMENT_ACTOR_NOT_PERMITTED',
+          );
+        }
+      }
+      expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
+      expect((await assign(staff, [randomUUID()])).data.request.state).toBe('ASSIGNED');
+    });
 
     test('a technician at two companies can answer both companies offers; another user cannot answer either', async () => {
       const t = world.technician();

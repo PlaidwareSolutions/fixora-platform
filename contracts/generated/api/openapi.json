@@ -1504,7 +1504,7 @@
       "post": {
         "operationId": "reconcilePayment",
         "summary": "Reconcile a payment call (staff)",
-        "description": "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged (a refund with another amount than asked, or one about which something said otherwise, only by another person than the one who asked for the read, and then with the amount shown: refund_shown); it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A refund that is recorded as paid and that the provider said since had failed is served as well (G-COM-005-37, test money): READ keeps what the provider record shows for exactly that refund, and when it shows it as failed (refund_failed), CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) takes the record back: the refund is asked for and not paid again, so it is owed and can be asked for again. It moves no money, and is refused when a report since the read says that it was paid (REPORT_DISAGREES). A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A READ never sends anything (FIX-COM-005). SEND_AGAIN (202) sends an open request that the provider did not take once more under the same id (NOTHING_TO_SEND otherwise, and always for a first hold): a raise, a charge or a refund for 23 hours after its first try only, after which nothing is sent and the request is closed (G-COM-005-25), and a request to free a hold without such a limit. A refund is never sent again while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). A first hold, a raise, a charge or a refund whose outcome nobody knows and that never arrived (G-COM-002-16, test money): once it cannot arrive any more, READ also keeps whether the provider record shows that nothing was taken, and CONFIRM_NOT_TAKEN (200) by another person (SECOND_PERSON_NEEDED) closes the request as one that took nothing, so another card can be entered, or the raise, the charge or the refund can be asked for again. It moves no money, and is refused while the request may still arrive (TOO_EARLY), when the read did not show it (NOTHING_TO_CONFIRM) or was replaced (READ_REPLACED), and when anything says that it did arrive (REPORT_DISAGREES). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile.",
+        "description": "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged (a refund with another amount than asked, or one about which something said otherwise, only by another person than the one who asked for the read, and then with the amount shown: refund_shown); it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A refund that is recorded as paid and that the provider said since had failed is served as well (G-COM-005-37, test money): READ keeps what the provider record shows for exactly that refund, and when it shows it as failed (refund_failed), CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) takes the record back: the refund is asked for and not paid again, so it is owed and can be asked for again. It moves no money, and is refused when a report since the read says that it was paid (REPORT_DISAGREES). A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A READ never sends anything (FIX-COM-005). SEND_AGAIN (202) sends an open request that the provider did not take once more under the same id (NOTHING_TO_SEND otherwise, and always for a first hold): a raise, a charge or a refund for 23 hours after its first try only, after which nothing is sent and the request is closed (G-COM-005-25), and a request to free a hold without such a limit. A refund is never sent again while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). A first hold, a raise, a charge or a refund whose outcome nobody knows and that never arrived (G-COM-002-16, test money): once it cannot arrive any more, READ also keeps whether the provider record shows that nothing was taken, and CONFIRM_NOT_TAKEN (200) by another person (SECOND_PERSON_NEEDED) closes the request as one that took nothing, so another card can be entered, or the raise, the charge or the refund can be asked for again. It moves no money, and is refused while the request may still arrive (TOO_EARLY), when the read did not show it (NOTHING_TO_CONFIRM) or was replaced (READ_REPLACED), and when anything says that it did arrive (REPORT_DISAGREES). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. The same for the hold of a payment whose job goes on (G-COM-005-24, test money): a hold that still stands leaves the payment as it is, and a charge that was already asked for stays owed with an open item; a hold that is gone ends the payment. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -2150,7 +2150,7 @@
       "post": {
         "operationId": "resolveUnmatchedReconciliationItem",
         "summary": "Resolve the reconciliation item of an unmatched provider report (staff)",
-        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
+        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -2769,7 +2769,7 @@
       "get": {
         "operationId": "listReconciliationItems",
         "summary": "List the open reconciliation items (staff)",
-        "description": "GetReconciliationStatus (FIX-OPSW-008): the open reconciliation items, oldest first, at most 50; truncated says that more exist. An item names a payment, a payout, both or neither. No provider reference and no person. Permission payment.staff-read.",
+        "description": "GetReconciliationStatus (FIX-OPSW-008): the open reconciliation items, oldest first, at most 50; truncated says that more exist. An item names a payment, a payout, both or neither. No person, and no provider reference but the events of an item about events that could not be read (G-COM-006-3). Permission payment.staff-read.",
         "security": [
           {
             "bearerAuth": []
@@ -2841,6 +2841,103 @@
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/reconciliation-items/{reconciliationItemId}/unreadable-events": {
+      "get": {
+        "operationId": "listUnreadableProviderEvents",
+        "summary": "List the provider events nobody could read (staff)",
+        "description": "ListUnreadableProviderEvents (G-COM-006-3): every event of one item of kind UNREADABLE_PROVIDER_EVENT, open or closed, oldest first, 50 a page, by its id, type and account at the payment provider and never its content. An unknown item, or one of another kind, is 404. Permission payment.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reconciliationItemId",
+            "in": "path",
+            "required": true,
+            "description": "The reconciliation item id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the previous page (the last event id it answered).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,200}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UnreadableProviderEventListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_RECONCILIATION_ITEM_NOT_FOUND",
           "COMMERCE_REQUEST_INVALID",
           "DATABASE_COMMIT_UNKNOWN",
           "DATABASE_SERIALIZATION_FAILURE",
@@ -3742,7 +3839,8 @@
       "post": {
         "operationId": "adjustAuthorization",
         "summary": "Raise the hold to the approved price",
-        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. The payment stays AUTHORIZED; the provider is asked after the commit. The payer only, with a recent sign-in. Permission payment.authorize.",
+        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize. RETIRED IN PLACE by G-COM-005-33: this body cannot name the scope version that the payer saw, so it is always refused (COMMERCE_REQUEST_INVALID, scope_version_id, when nothing else refuses it first) and holds nothing; the successor is adjustAuthorizationV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -3863,11 +3961,137 @@
         ]
       }
     },
+    "/api/v1/payments/{paymentId}/adjust-authorization/v2": {
+      "post": {
+        "operationId": "adjustAuthorizationV2",
+        "summary": "Hold the approved price again: raise the hold, or make a new one",
+        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. Where the hold cannot be raised, was declined to be raised or ran out, and always with payment_method_reference (another card), a new hold is asked for in its place, and the earlier one is freed by itself once the new one stands (ADR-0023 RH-11, RH-12): the bank may show both for a short time, and only the new one is ever charged. A new hold of the same total, once the earlier one ran out, needs a company whose account the provider calls active (COMMERCE_PAYEE_NOT_READY); a higher total never waits for that (G-COM-002-7). The status read says before the request which of the two it will be (hold_replacement). The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize. The body names the approved scope version the payer read with its price; when another one stands, the answer is VERSION_CONFLICT and nothing is asked (G-COM-005-33).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustAuthorizationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYEE_NOT_READY",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/payments/{paymentId}/payment-entry": {
       "post": {
         "operationId": "preparePaymentEntry",
         "summary": "Prepare the card entry of my payment",
-        "description": "PreparePaymentEntry (G-COM-002-1; ADR-0021 SC-2 option A, direct charges): the payer of a CREATED payment asks for the payment provider's own card entry. The server reuses, or creates once on the payee's provider account, the payer's customer reference at the provider (never answered) and makes a fresh, short-lived entry for every request. The answer carries only what card entry needs: provider-hosted fields (the provider's client handle, never a secret key, and the provider account the entry belongs to) or a provider-hosted page address, with its validity. No card data is sent or answered. Not idempotent and no Idempotency-Key: the provider is called outside any transaction, a repeated request never creates a second customer, and every entry is new. The payer only, with a recent sign-in; anyone else, and an unknown payment, is refused 403 alike. Permission payment.authorize.",
+        "description": "PreparePaymentEntry (G-COM-002-1; ADR-0021 SC-2 option A, direct charges): the payer of a CREATED payment, or of an AUTHORIZED one that needs a new hold (hold_replacement or hold_raise of the status read; the refusals of adjustAuthorization apply), asks for the payment provider's own card entry. The server reuses, or creates once on the payee's provider account, the payer's customer reference at the provider (never answered) and makes a fresh, short-lived entry for every request. The answer carries only what card entry needs: provider-hosted fields (the provider's client handle, never a secret key, and the provider account the entry belongs to) or a provider-hosted page address, with its validity. No card data is sent or answered. Not idempotent and no Idempotency-Key: the provider is called outside any transaction, a repeated request never creates a second customer, and every entry is new. The payer only, with a recent sign-in; anyone else, and an unknown payment, is refused 403 alike. Permission payment.authorize.",
         "security": [
           {
             "bearerAuth": []
@@ -3953,13 +4177,16 @@
           "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
           "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
           "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
           "COMMERCE_PARTIES_UNAVAILABLE",
+          "COMMERCE_PAYEE_NOT_READY",
           "COMMERCE_PAYMENT_ENTRY_HELD",
           "COMMERCE_PAYMENT_ENTRY_UNAVAILABLE",
           "COMMERCE_PAYMENT_METHOD_NOT_READY",
           "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
           "COMMERCE_PROVIDER_NOT_CONFIGURED",
           "COMMERCE_REQUEST_INVALID",
           "COMMERCE_WRITE_CONFLICT",
@@ -3976,7 +4203,8 @@
       "post": {
         "operationId": "authorizePayment",
         "summary": "Authorize my payment",
-        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize.",
+        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize. RETIRED IN PLACE by G-COM-005-33: this body cannot name the scope version that the payer saw, so it is always refused (COMMERCE_REQUEST_INVALID, scope_version_id, when nothing else refuses it first) and holds nothing; the successor is authorizePaymentV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -4076,6 +4304,133 @@
           "COMMERCE_IDEMPOTENCY_MISMATCH",
           "COMMERCE_INVALID_STATE_TRANSITION",
           "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYMENT_METHOD_NOT_READY",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/payments/{paymentId}/authorize/v2": {
+      "post": {
+        "operationId": "authorizePaymentV2",
+        "summary": "Authorize my payment",
+        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize. The body names the approved scope version the payer read with its price; when another one stands, the answer is VERSION_CONFLICT and nothing is asked (G-COM-005-33).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizePaymentV2Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYEE_NOT_READY",
           "COMMERCE_PAYMENT_METHOD_NOT_READY",
           "COMMERCE_PORT_UNAVAILABLE",
           "COMMERCE_PRECONDITION_NOT_MET",
@@ -30615,7 +30970,7 @@
       "post": {
         "operationId": "assignTechnician",
         "summary": "Assign a technician (manual dispatch)",
-        "description": "AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member who is not independent of the technician is refused (OD-SEC-H-S1-01, G-FUL-002-2). Permission dispatch.assign.",
+        "description": "AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member who is not independent of the job or of the technician is refused, as for endVisitUnderWay (OD-SEC-H-S1-01, G-FUL-002-2, G-FUL-002-3). Permission dispatch.assign.",
         "security": [
           {
             "bearerAuth": []
@@ -30752,7 +31107,7 @@
       "post": {
         "operationId": "takeOverServiceRequest",
         "summary": "Take over an assigned or scheduled request (staff)",
-        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the approved list (founder round 34 item 4): ASSIGNED_TECHNICIAN_SUSPENDED, TECHNICIAN_UNAVAILABLE, TECHNICIAN_DECLINED_LATE, CUSTOMER_REQUEST, SCHEDULE_AT_RISK, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
+        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. A person who is not independent of the job is refused, as for endVisitUnderWay: 403 FULFILLMENT_ACTOR_NOT_PERMITTED; when that cannot be read, 503 FULFILLMENT_PORT_UNAVAILABLE (G-FUL-002-3). Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the approved list (founder round 34 item 4): ASSIGNED_TECHNICIAN_SUSPENDED, TECHNICIAN_UNAVAILABLE, TECHNICIAN_DECLINED_LATE, CUSTOMER_REQUEST, SCHEDULE_AT_RISK, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -30860,6 +31215,7 @@
           "FULFILLMENT_IDEMPOTENCY_MISMATCH",
           "FULFILLMENT_INVALID_STATE_TRANSITION",
           "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
@@ -37934,6 +38290,795 @@
           "IDEMPOTENCY_KEY_REUSED",
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/support-contact": {
+      "get": {
+        "operationId": "getSupportContact",
+        "summary": "Read the support contact in use",
+        "description": "GetSupportContact (FIX-MGMT-008 Part 2, ADR-0024): the phone number, email address and hours staff activated, for the support pages, with the mark of an example (placeholder true: a number kept for fiction and an address no mail can reach). support_contact is null when none is in use, and always null for an example in Production. Nothing about who wrote or approved it is answered. Anonymous, and the same for everybody. Each API process keeps the answer for 30 seconds, so a contact that was just activated can take that long to appear.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SupportContactResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_REQUEST_TIMEOUT",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/business-settings": {
+      "get": {
+        "operationId": "listBusinessSettings",
+        "summary": "List the business settings (staff, administrators only)",
+        "description": "The staff list of the declared business settings (FIX-MGMT-008 Part 2, ADR-0024): each with its version and value in use (version 0 and null when none ever was), the version before it, the open change, if any, and whether an example may be activated in this environment. Read only. Staff route: two factors and the staff session. Permission business-setting.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BusinessSettingListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/business-settings/{settingKey}/changes": {
+      "post": {
+        "operationId": "draftBusinessSettingChange",
+        "summary": "Draft a change of a business setting",
+        "description": "DraftBusinessSettingChange: records a proposed value (kind change) or the value of the version before the one in use (kind rollback) as a DRAFT against the version its author read; nothing in use changes. The value is refused 422 when no link can be built from its phone number or email address, when its hours are longer than one short line, or when its placeholder mark does not fit it (an example uses a number kept for fiction and a reserved domain; any other value must not). expected_version is absent only when no value was ever in use; a stale one is VERSION_CONFLICT (409). One open change per setting. The reason is kept in the audit row only. Staff route: two factors and the staff session. Permission business-setting.draft (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "settingKey",
+            "in": "path",
+            "required": true,
+            "description": "The key of a declared setting (today SUPPORT_CONTACT); a malformed key is refused 400 and an unknown one 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftBusinessSettingChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Drafted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BusinessSettingChangeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "BUSINESS_SETTING_CHANGE_ALREADY_OPEN",
+          "BUSINESS_SETTING_NOT_DECLARED",
+          "BUSINESS_SETTING_REASON_REQUIRED",
+          "BUSINESS_SETTING_REQUEST_INVALID",
+          "BUSINESS_SETTING_TRANSITION_NOT_ALLOWED",
+          "BUSINESS_SETTING_VALUE_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/business-settings/{settingKey}/changes/{changeId}/validate": {
+      "post": {
+        "operationId": "validateBusinessSettingChange",
+        "summary": "Check a drafted change and send it for approval",
+        "description": "ValidateBusinessSettingChange: DRAFT to VALIDATED. The value is checked again by the rules in force; the change then waits for another person. Permission business-setting.draft (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "settingKey",
+            "in": "path",
+            "required": true,
+            "description": "The key of a declared setting (today SUPPORT_CONTACT); a malformed key is refused 400 and an unknown one 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "description": "The business setting change id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepBusinessSettingChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Validated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BusinessSettingChangeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "BUSINESS_SETTING_CHANGE_NOT_FOUND",
+          "BUSINESS_SETTING_NOT_DECLARED",
+          "BUSINESS_SETTING_REASON_REQUIRED",
+          "BUSINESS_SETTING_REQUEST_INVALID",
+          "BUSINESS_SETTING_TRANSITION_NOT_ALLOWED",
+          "BUSINESS_SETTING_VALUE_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/business-settings/{settingKey}/changes/{changeId}/approve": {
+      "post": {
+        "operationId": "approveBusinessSettingChange",
+        "summary": "Approve a change of a business setting (privileged)",
+        "description": "ApproveBusinessSettingChange: VALIDATED to APPROVED, by a person other than its author (BUSINESS_SETTING_SECOND_PERSON_REQUIRED, 409). An example is refused in Production (BUSINESS_SETTING_PLACEHOLDER_NOT_PERMITTED, 409). The grants of both people are read again. Nothing in use changes yet. A power action: two factors, the staff session and a sign-in within 15 minutes. Permission business-setting.decide (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "settingKey",
+            "in": "path",
+            "required": true,
+            "description": "The key of a declared setting (today SUPPORT_CONTACT); a malformed key is refused 400 and an unknown one 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "description": "The business setting change id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepBusinessSettingChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BusinessSettingChangeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "BUSINESS_SETTING_CHANGE_NOT_FOUND",
+          "BUSINESS_SETTING_DECIDER_INELIGIBLE",
+          "BUSINESS_SETTING_DRAFTER_INELIGIBLE",
+          "BUSINESS_SETTING_NOT_DECLARED",
+          "BUSINESS_SETTING_PLACEHOLDER_NOT_PERMITTED",
+          "BUSINESS_SETTING_REASON_REQUIRED",
+          "BUSINESS_SETTING_REQUEST_INVALID",
+          "BUSINESS_SETTING_SECOND_PERSON_REQUIRED",
+          "BUSINESS_SETTING_TRANSITION_NOT_ALLOWED",
+          "BUSINESS_SETTING_VALUE_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/business-settings/{settingKey}/changes/{changeId}/activate": {
+      "post": {
+        "operationId": "activateBusinessSettingChange",
+        "summary": "Put an approved change in use (privileged)",
+        "description": "ActivateBusinessSettingChange: APPROVED to ACTIVATED; the value becomes the next version of the setting and is in use. The checks of the approval run again. A power action: two factors, the staff session and a sign-in within 15 minutes. Permission business-setting.decide (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "settingKey",
+            "in": "path",
+            "required": true,
+            "description": "The key of a declared setting (today SUPPORT_CONTACT); a malformed key is refused 400 and an unknown one 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "description": "The business setting change id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepBusinessSettingChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Activated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BusinessSettingChangeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "BUSINESS_SETTING_CHANGE_NOT_FOUND",
+          "BUSINESS_SETTING_DECIDER_INELIGIBLE",
+          "BUSINESS_SETTING_DRAFTER_INELIGIBLE",
+          "BUSINESS_SETTING_NOT_DECLARED",
+          "BUSINESS_SETTING_PLACEHOLDER_NOT_PERMITTED",
+          "BUSINESS_SETTING_REASON_REQUIRED",
+          "BUSINESS_SETTING_REQUEST_INVALID",
+          "BUSINESS_SETTING_TRANSITION_NOT_ALLOWED",
+          "BUSINESS_SETTING_VALUE_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/business-settings/{settingKey}/changes/{changeId}/decline": {
+      "post": {
+        "operationId": "declineBusinessSettingChange",
+        "summary": "Decline an open change of a business setting",
+        "description": "DeclineBusinessSettingChange: closes a change that is not in use yet; its author may withdraw their own. Permission business-setting.decide (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "settingKey",
+            "in": "path",
+            "required": true,
+            "description": "The key of a declared setting (today SUPPORT_CONTACT); a malformed key is refused 400 and an unknown one 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "description": "The business setting change id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepBusinessSettingChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Declined.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BusinessSettingChangeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "BUSINESS_SETTING_CHANGE_NOT_FOUND",
+          "BUSINESS_SETTING_NOT_DECLARED",
+          "BUSINESS_SETTING_REASON_REQUIRED",
+          "BUSINESS_SETTING_REQUEST_INVALID",
+          "BUSINESS_SETTING_TRANSITION_NOT_ALLOWED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
         ]
       }
     },
@@ -46785,6 +47930,311 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "SupportContact": {
+        "description": "A support contact (FIX-MGMT-008 Part 2). With placeholder true it is an example: a number kept for fiction and an address no mail can reach.",
+        "type": "object",
+        "required": [
+          "phone",
+          "email",
+          "hours",
+          "placeholder"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "description": "A number of the North American plan: +1 and ten digits.",
+            "type": "string",
+            "pattern": "^\\+1[2-9][0-9]{2}[2-9][0-9]{6}$"
+          },
+          "email": {
+            "description": "A plain lower-case address.",
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*@([a-z0-9]+(-+[a-z0-9]+)*\\.)+[a-z]{2,24}$"
+          },
+          "hours": {
+            "description": "One short line of letters, digits, spaces and plain punctuation.",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          },
+          "placeholder": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SupportContactResponse": {
+        "type": "object",
+        "required": [
+          "support_contact"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "support_contact": {
+            "description": "The contact in use; null when there is none.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "phone",
+              "email",
+              "hours",
+              "placeholder"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "phone": {
+                "description": "A number of the North American plan: +1 and ten digits.",
+                "type": "string",
+                "pattern": "^\\+1[2-9][0-9]{2}[2-9][0-9]{6}$"
+              },
+              "email": {
+                "description": "A plain lower-case address.",
+                "type": "string",
+                "maxLength": 254,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*@([a-z0-9]+(-+[a-z0-9]+)*\\.)+[a-z]{2,24}$"
+              },
+              "hours": {
+                "description": "One short line of letters, digits, spaces and plain punctuation.",
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 80
+              },
+              "placeholder": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "BusinessSettingChangeResponse": {
+        "description": "A change of a business setting and how far it is (FIX-MGMT-008 Part 2).",
+        "type": "object",
+        "required": [
+          "business_setting_change_id",
+          "setting_key",
+          "kind",
+          "base_version",
+          "value",
+          "restores_version",
+          "status",
+          "drafted_by",
+          "drafted_at",
+          "approved_by",
+          "approved_at",
+          "applied_version",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "business_setting_change_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "setting_key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "change",
+              "rollback"
+            ]
+          },
+          "base_version": {
+            "description": "The version of the setting its author read (0: none was ever in use).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "value": {
+            "$ref": "#/components/schemas/SupportContact"
+          },
+          "restores_version": {
+            "description": "A rollback: the version whose value it brings back.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "VALIDATED",
+              "APPROVED",
+              "ACTIVATED",
+              "DECLINED"
+            ]
+          },
+          "drafted_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "drafted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_version": {
+            "description": "The version of the setting an activation created.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The version of this change: what the next step names as expected_version.",
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "BusinessSettingVersion": {
+        "description": "A value of a setting that is or was in use.",
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "version",
+          "value",
+          "in_use_since"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "value": {
+            "$ref": "#/components/schemas/SupportContact"
+          },
+          "in_use_since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BusinessSettingResponse": {
+        "type": "object",
+        "required": [
+          "setting_key",
+          "description",
+          "current",
+          "previous",
+          "open_changes",
+          "placeholders_permitted"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "setting_key": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "current": {
+            "description": "The value in use; null when none ever was.",
+            "$ref": "#/components/schemas/BusinessSettingVersion"
+          },
+          "previous": {
+            "description": "The version before the one in use: what a rollback brings back; null when there is none.",
+            "$ref": "#/components/schemas/BusinessSettingVersion"
+          },
+          "open_changes": {
+            "description": "The change that is not in use yet, if any: one per setting at most.",
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/BusinessSettingChangeResponse"
+            }
+          },
+          "placeholders_permitted": {
+            "description": "Whether an example may be approved and activated in this environment: never in Production.",
+            "type": "boolean"
+          }
+        }
+      },
+      "BusinessSettingListResponse": {
+        "type": "object",
+        "required": [
+          "business_settings"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "business_settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BusinessSettingResponse"
+            }
+          }
+        }
+      },
+      "DraftBusinessSettingChangeRequest": {
+        "description": "A new value (kind change, with value) or the value of the version before the one in use (kind rollback, without value), with a reason.",
+        "type": "object",
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "change",
+              "rollback"
+            ]
+          },
+          "expected_version": {
+            "description": "The version of the setting as read; absent only when no value was ever in use.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "value": {
+            "$ref": "#/components/schemas/SupportContact"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "StepBusinessSettingChangeRequest": {
+        "description": "One step of a change: its version as read, and a reason.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
           }
         }
       },
@@ -59820,6 +61270,30 @@
           }
         }
       },
+      "AdjustAuthorizationRequest": {
+        "description": "The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, the approved scope version the payer read with it, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "scope_version_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "scope_version_id": {
+            "description": "As in AuthorizePaymentV2Request.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_method_reference": {
+            "type": "string",
+            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+          }
+        }
+      },
       "AuthorizePaymentRequest": {
         "description": "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount.",
         "type": "object",
@@ -59832,6 +61306,31 @@
           "expected_version": {
             "type": "integer",
             "minimum": 1
+          },
+          "payment_method_reference": {
+            "type": "string",
+            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+          }
+        }
+      },
+      "AuthorizePaymentV2Request": {
+        "description": "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "scope_version_id",
+          "payment_method_reference"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "scope_version_id": {
+            "description": "The approved scope version the payer read, with its price (`current.id` of the scope read). When another one stands now, the answer is VERSION_CONFLICT and nothing is held: read the scope again.",
+            "type": "string",
+            "format": "uuid"
           },
           "payment_method_reference": {
             "type": "string",
@@ -60836,7 +62335,7 @@
         }
       },
       "PaymentAuthorization": {
-        "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number.",
+        "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one.",
         "type": "object",
         "required": [
           "id",
@@ -60865,6 +62364,13 @@
           "authorized_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "replaces_hold": {
+            "description": "Present on a new hold that took the place of the one before it (ADR-0023 RH-11): the bank may show both for a short time. Absent on a raise, which is the same hold.",
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         }
       },
@@ -61000,6 +62506,7 @@
           "hold_release",
           "unfinished_work_charge",
           "charge_difference",
+          "charge_in_doubt",
           "dispute_return"
         ],
         "additionalProperties": false,
@@ -61104,6 +62611,10 @@
           },
           "charge_difference": {
             "$ref": "#/components/schemas/ChargeDifference"
+          },
+          "charge_in_doubt": {
+            "description": "True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.",
+            "type": "boolean"
           },
           "dispute_return": {
             "$ref": "#/components/schemas/DisputeReturn"
@@ -61618,6 +63129,7 @@
               "version",
               "state_changed_at",
               "hold_raise",
+              "hold_replacement",
               "hold_release"
             ],
             "additionalProperties": false,
@@ -61661,6 +63173,40 @@
                   "CHECKING",
                   null
                 ]
+              },
+              "hold_replacement": {
+                "description": "G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. Null: no new hold is needed, or it cannot be asked now.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "reason",
+                  "standing",
+                  "both_holds_may_show"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "NEW_TOTAL",
+                      "HOLD_RAN_OUT"
+                    ]
+                  },
+                  "standing": {
+                    "type": "string",
+                    "enum": [
+                      "NEEDED",
+                      "WAITING",
+                      "NOT_RAISED",
+                      "CHECKING"
+                    ]
+                  },
+                  "both_holds_may_show": {
+                    "type": "boolean"
+                  }
+                }
               },
               "hold_release": {
                 "description": "G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.",
@@ -61956,8 +63502,10 @@
           "requests",
           "hold_release",
           "hold_release_request",
+          "replaced_hold_releases",
           "unfinished_work_charge",
           "charge_difference",
+          "charge_in_doubt",
           "dispute_return",
           "kept_hold_decisions",
           "reported_charge",
@@ -62074,6 +63622,10 @@
           "charge_difference": {
             "$ref": "#/components/schemas/ChargeDifference"
           },
+          "charge_in_doubt": {
+            "description": "True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.",
+            "type": "boolean"
+          },
           "dispute_return": {
             "$ref": "#/components/schemas/DisputeReturn"
           },
@@ -62082,7 +63634,7 @@
             "type": "boolean"
           },
           "reported_charge": {
-            "description": "FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.",
+            "description": "FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.",
             "type": [
               "object",
               "null"
@@ -62242,6 +63794,101 @@
               }
             }
           },
+          "replaced_hold_releases": {
+            "description": "Each hold that a new one took the place of, oldest first, and what became of freeing it (ADR-0023 RH-12). Fixora asks by itself, so it names no person. It is not among `requests` or `intents`.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "operation_id",
+                "amount",
+                "asked_at",
+                "resolution",
+                "resolved_at",
+                "reconciliation_item_id",
+                "provider_read",
+                "provider_answer",
+                "freed"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "operation_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/PositiveMoney"
+                },
+                "asked_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "resolution": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "APPLIED",
+                    "RECONCILIATION",
+                    null
+                  ]
+                },
+                "resolved_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "reconciliation_item_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "provider_read": {
+                  "description": "What the latest staff-asked read found once the provider had refused the request: DECLINED says that the hold is gone; null when none was made. It is not a result until a person confirms it by its id.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "id",
+                    "found",
+                    "read_at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "found": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCEEDED",
+                        "DECLINED",
+                        "NOTHING"
+                      ]
+                    },
+                    "read_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "provider_answer": {
+                  "$ref": "#/components/schemas/ProviderAnswer"
+                },
+                "freed": {
+                  "description": "The provider confirmed that this hold is gone, in its answer or in a report after it had refused the request. Never while it also says that the hold was charged.",
+                  "type": "boolean"
+                }
+              }
+            }
+          },
           "payer_user_id": {
             "type": "string",
             "format": "uuid"
@@ -62331,6 +63978,13 @@
                     "AdjustAuthorization",
                     "CapturePayment",
                     "RefundPayment"
+                  ]
+                },
+                "replaces_hold": {
+                  "description": "Present on an AdjustAuthorization that asked for a new hold in place of the earlier one, not for a raise (ADR-0023 RH-11).",
+                  "type": "boolean",
+                  "enum": [
+                    true
                   ]
                 },
                 "amount": {
@@ -62826,7 +64480,10 @@
                 "version",
                 "payment_id",
                 "payout_id",
-                "payee_organization_id"
+                "payee_organization_id",
+                "unreadable_events",
+                "unreadable_events_total",
+                "provider_record"
               ],
               "additionalProperties": false,
               "properties": {
@@ -62876,12 +64533,137 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "unreadable_events": {
+                  "description": "Only for kind UNREADABLE_PROVIDER_EVENT, else empty (G-COM-006-3): events of the payment provider that Fixora could not read, by their id, type and account there, oldest first, never their content. At most 10 of one type and 50 in all are shown here; listUnreadableProviderEvents has every one.",
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "$ref": "#/components/schemas/UnreadableProviderEvent"
+                  }
+                },
+                "unreadable_events_total": {
+                  "description": "How many such events the item holds; 0 for any other kind.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "provider_record": {
+                  "description": "The record at the payment provider that its report was about, so that staff can look it up there; null when no report opened the item (G-COM-004-9). Staff only: no answer to a homeowner or a company holds it, and a client never logs it.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "reference",
+                    "amount",
+                    "occurred_at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "reference": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "amount": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "amount_minor",
+                        "currency"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount_minor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        }
+                      }
+                    },
+                    "occurred_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
                 }
               }
             }
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "UnreadableProviderEvent": {
+        "description": "An event of the payment provider that Fixora could not read (G-COM-006-3), for the staff member who looks it up there. payee_organization_id is the company Fixora holds that account for, null when it holds none.",
+        "type": "object",
+        "required": [
+          "event_id",
+          "event_type",
+          "provider_account",
+          "payee_organization_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,200}$"
+          },
+          "event_type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.]{0,99}$"
+          },
+          "provider_account": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "payee_organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "UnreadableProviderEventListResponse": {
+        "description": "One page of the events an item of kind UNREADABLE_PROVIDER_EVENT holds, oldest first (G-COM-006-3). next_after is null on the last page.",
+        "type": "object",
+        "required": [
+          "events",
+          "total",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/UnreadableProviderEvent"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9_-]{1,200}$"
           }
         }
       },

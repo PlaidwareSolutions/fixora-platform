@@ -48,6 +48,7 @@ import {
   releaseRuleOf,
   wasSetUpBySender,
 } from './payout-commands.js';
+import { type PayeeAt, askPayeeStatusInTime, tellOfPayee } from './payee-status.js';
 import {
   isLaterAttemptTurnedDown,
   isRepeatSent,
@@ -485,11 +486,21 @@ async function prepare(
   };
 }
 
-/** Trust & Risk gave no answer: it may answer the next time it is asked. */
+/** Trust & Risk or the provider gave no answer: no reason to say that the payout may not go. */
 const UNANSWERED: ReadonlySet<EligibilityReason> = new Set([
   'CLAIM_STATUS_UNKNOWN',
   'RISK_HOLD_UNKNOWN',
+  'PAYEE_STATUS_UNKNOWN',
 ]);
+
+/** The company a release request pays. */
+async function payeeOfRequest(runtime: PayoutRuntime, operationId: string): Promise<PayeeAt> {
+  const intent = await requireDatabase(runtime).transaction((tx) =>
+    runtime.releaseIntents.loadReleaseIntent(tx, operationId),
+  );
+  if (intent === undefined) throw new Error('payout advance: the intent vanished');
+  return intent;
+}
 
 /** The request about to be sent, as the check of the earlier ones reads it. */
 const askedFor = (intent: PayoutReleaseIntent) => ({
@@ -510,6 +521,12 @@ const askedFor = (intent: PayoutReleaseIntent) => ({
  * The close re-reads the call record under the intent's lock, and the send's claim re-checks the
  * intent under the same lock, so two overlapping advances never close an intent whose call was sent
  * (FIX-COM-002 P3-7, `callRecordedSince` and `intentStillOpen` in `advance.ts`).
+ * G-COM-002-7: the provider is asked about the company's account at this very moment, and only this answer
+ * counts: a stored one, however recent, lets no payout go. One that is not active also tells a person
+ * about the company. Without an answer a request that was never tried ends too, unlike after an
+ * unanswered claim or risk read: nothing was sent, and only a request that ended can be started again by
+ * staff (`StartPayoutAgain`), with every check. Left open, it would wait for the one person who released
+ * it. A request that was tried before is never ended for a missing answer, but for a repeat, as before.
  */
 async function withholdIfNotEligible(
   runtime: PayoutRuntime,
@@ -521,7 +538,10 @@ async function withholdIfNotEligible(
   const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
   if (!sends) return undefined;
   let state: 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'UNKNOWN';
+  let payeeStops = false;
   try {
+    // only this answer counts: one that takes too long is no answer, and a stored one is never used
+    const asked = await askPayeeStatusInTime(runtime, await payeeOfRequest(runtime, operationId));
     state = await database.transaction(async (tx) => {
       const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
       if (intent === undefined) throw new Error('payout advance: the intent vanished');
@@ -532,8 +552,12 @@ async function withholdIfNotEligible(
         type: 'user',
         userId: intent.repeat?.askedByUserId ?? intent.askedByUserId,
       });
-      const facts = await eligibilityFactsOf(runtime, tx, payout);
+      const facts = Object.freeze({
+        ...(await eligibilityFactsOf(runtime, tx, payout)),
+        payeeActive: asked === 'UNANSWERED' ? null : asked === 'ACTIVE',
+      });
       const { eligible, reasons } = evaluatePayoutEligibility(payout, facts, rule, runtime.clock());
+      payeeStops = reasons.includes('PAYEE_NOT_ACTIVE');
       // the order matters: what is known refuses for good, before an unanswered read may wait.
       // 1. a known reason
       if (reasons.some((reason) => !UNANSWERED.has(reason))) return 'NOT_ELIGIBLE';
@@ -559,8 +583,12 @@ async function withholdIfNotEligible(
       if ((await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined) {
         return 'NOT_ELIGIBLE';
       }
-      // 4. G-COM-004-3: only reads that gave no answer are left
-      return eligible ? 'ELIGIBLE' : 'UNKNOWN';
+      if (eligible) return 'ELIGIBLE';
+      // 4. G-COM-002-7: the provider gave no answer about the company. The request ends only when no call
+      // of it was ever recorded, so nothing can have been sent; the close looks again under its lock
+      if (recorded === undefined && reasons.includes('PAYEE_STATUS_UNKNOWN')) return 'NOT_ELIGIBLE';
+      // 5. G-COM-004-3: only reads that gave no answer are left
+      return 'UNKNOWN';
     });
   } catch {
     state = 'UNKNOWN';
@@ -577,6 +605,7 @@ async function withholdIfNotEligible(
     if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+    if (payeeStops) await tellOfPayee(runtime, tx, payout, 'ReleasePayout', actor);
     return openItem(runtime, tx, intent, payout, 'PROVIDER_CALL_NOT_SENT', {
       // a repeat never waits and goes out later by itself: a person asks again (G-COM-005-9)
       resolve: state === 'NOT_ELIGIBLE' || intent.repeat !== null,

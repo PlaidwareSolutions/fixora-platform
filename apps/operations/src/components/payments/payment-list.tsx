@@ -3,9 +3,10 @@
 import type {
   ReconciliationItemListResponse,
   RecoverPayeeAccountResponse,
+  UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { OPS_QUEUE_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
@@ -17,13 +18,20 @@ import {
   isLostCompanyAccount,
 } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
-import { ACTION_KEY, isUnmatched } from '../../lib/payments/offer';
+import {
+  ACTION_KEY,
+  type UnreadableReport,
+  isUnmatched,
+  unreadableOf,
+} from '../../lib/payments/offer';
 import {
   closeUnmatchedItem,
   isUuid,
+  readUnreadableReports,
   recoverPayeeAccount,
   unmatchedScope,
 } from '../../lib/payments/payment-api';
+import type { PaymentRefusal } from '../../lib/payments/refusals';
 import { useOpenItems, usePaymentCases, usePaymentDeps } from '../../lib/payments/use-payment-data';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { ShellContext, useShell } from '../../lib/shell-context';
@@ -85,6 +93,39 @@ function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean):
     : `${NO_PAYMENT} Your account can see it, but not close it.`;
 }
 
+/**
+ * Which record at the provider an item's report is about, and the reported amount, so staff can find it
+ * there (G-COM-004-9). A reference may name the company's account at the provider before the record.
+ */
+export function ProviderRecord({ item }: { readonly item: OpenItem }) {
+  // an API of the version before this one does not send the field
+  const record = item.provider_record as OpenItem['provider_record'] | undefined;
+  if (record === null || record === undefined) return null;
+  const { reference, amount, occurred_at: at } = record;
+  const cut = reference?.indexOf('/') ?? -1;
+  return (
+    <span className="hint" data-provider-record={item.id}>
+      {reference === null ? (
+        'The provider’s report names no record'
+      ) : cut < 1 ? (
+        <>
+          Look up at the provider: <code>{reference}</code>
+        </>
+      ) : (
+        <>
+          Look up at the provider: <code>{reference.slice(cut + 1)}</code>, in the company account{' '}
+          <code>{reference.slice(0, cut)}</code>
+        </>
+      )}
+      . {amount === null ? 'It names no amount.' : `Reported amount: ${amountText(amount)}.`}{' '}
+      Reported for {when(at)}.
+      {reference === null
+        ? ` Search at the provider by ${amount === null ? 'the time' : 'the amount and the time'}.`
+        : ''}
+    </span>
+  );
+}
+
 export function ItemTable({
   data,
   mayClose = false,
@@ -127,7 +168,8 @@ export function ItemTable({
               )}
               {item.payment_id === null && item.payout_id === null
                 ? withoutPayment(item, mayClose, mayOnboard)
-                : null}
+                : null}{' '}
+              <ProviderRecord item={item} />
             </Cell>
           </tr>
         ))}
@@ -138,6 +180,84 @@ export function ItemTable({
         </p>
       ) : null}
     </>
+  );
+}
+
+/** Which company a report is about: the one Fixora holds that account for, or how to find it out. */
+function ReportCompany({ report }: { readonly report: UnreadableReport }) {
+  const companyId = report.payee_organization_id;
+  return companyId === null ? (
+    <>
+      . Fixora holds no company for this account; the account’s name at the provider shows which
+      company it is.
+    </>
+  ) : (
+    <>
+      , of <Link href={companyHref(companyId)}>company {shortRef(companyId)}</Link>.
+    </>
+  );
+}
+
+/**
+ * The reports nobody could read, so that a person can find them at the provider (G-COM-006-3). The list
+ * shows some of them and says of how many; every one can be read, a page at a time.
+ */
+export function UnreadableReports({
+  context,
+  item,
+}: {
+  readonly context: PaymentContext;
+  readonly item: OpenItem;
+}) {
+  const listed = unreadableOf(item);
+  const [read, setRead] = useState<UnreadableProviderEventListResponse>();
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<PaymentRefusal>();
+  // the button goes once everything is shown: a keyboard user goes on at the line that says so
+  const count = useRef<HTMLParagraphElement>(null);
+  const done = read?.next_after === null;
+  useEffect(() => {
+    if (done) count.current?.focus();
+  }, [done]);
+  const reports = read?.events ?? listed.reports;
+  const total = read?.total ?? listed.total;
+  if (reports.length === 0) return null;
+  const more = (): void => {
+    setBusy(true);
+    setRefusal(undefined);
+    void readUnreadableReports(context.deps, item.id, read?.next_after ?? null).then((answer) => {
+      setBusy(false);
+      if (!answer.ok) {
+        setRefusal(answer.refusal);
+        return;
+      }
+      setRead({ ...answer.data, events: [...(read?.events ?? []), ...answer.data.events] });
+    });
+  };
+  const all = read === undefined ? reports.length >= total : read.next_after === null;
+  return (
+    <div data-unreadable-reports={item.id} aria-busy={busy}>
+      <p role="status" ref={count} tabIndex={-1}>
+        {reports.length} of {total} {total === 1 ? 'report' : 'reports'} shown.
+      </p>
+      <ul className="plain-rows" aria-label="Reports to look up at the provider">
+        {reports.map((report) => (
+          <li key={report.event_id}>
+            <code>{report.event_id}</code>, type <code>{report.event_type}</code>, account{' '}
+            <code>{report.provider_account}</code>
+            <ReportCompany report={report} />
+          </li>
+        ))}
+      </ul>
+      {all ? null : (
+        <p>
+          <button type="button" className="secondary" onClick={more} disabled={busy}>
+            {read === undefined ? 'Show every report' : 'Show more reports'}
+          </button>
+        </p>
+      )}
+      {refusal === undefined ? null : <PaymentNotice refusal={refusal} />}
+    </div>
   );
 }
 
@@ -172,6 +292,11 @@ export function CloseUnmatchedForm({
       <p>
         {before} Write in the reason what you looked at and what you found.
         {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
+      </p>
+      {/* a report that came since is another version of the item: what was read is then dropped */}
+      <UnreadableReports key={item.version} context={context} item={item} />
+      <p>
+        <ProviderRecord item={item} />
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
@@ -374,7 +499,10 @@ export function PaymentList() {
       ? settled
       : undefined;
   const unmatched = state.phase === 'ready' && mayClose ? state.data.items.filter(isUnmatched) : [];
+  const readFailed =
+    state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined);
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || items.offline;
+  const around = { ...shell, staleLists: actionsOff, readFailed, readingAgain: items.busy };
   return (
     <>
       <PageHead
@@ -397,17 +525,19 @@ export function PaymentList() {
       <section aria-labelledby="open-items-title" data-section="open-items">
         <h2 id="open-items-title">Open items</h2>
         {state.phase === 'loading' ? <Loading>Reading the open items.</Loading> : null}
-        {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
+        {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} reads="unsaid" /> : null}
         {state.phase === 'ready' ? (
           <>
-            {state.stale === undefined ? null : <PaymentNotice refusal={state.stale} />}
+            {state.stale === undefined ? null : (
+              <PaymentNotice refusal={state.stale} reads="unsaid" />
+            )}
             <ItemTable data={state.data} mayClose={mayClose} mayOnboard={mayOnboard} />
           </>
         ) : null}
       </section>
       <div data-section="actions">
         {done}
-        {notice}
+        <ShellContext.Provider value={around}>{notice}</ShellContext.Provider>
         {panels}
         {settledCompany === undefined ? null : (
           <p data-testid="company-settled">
@@ -417,9 +547,7 @@ export function PaymentList() {
           </p>
         )}
         {deps === undefined ? null : (
-          <ShellContext.Provider
-            value={{ ...shell, staleLists: actionsOff, readingAgain: items.busy }}
-          >
+          <ShellContext.Provider value={around}>
             {companies.length === 0 ? null : (
               <section
                 className="card deeds"
@@ -452,8 +580,8 @@ export function PaymentList() {
               >
                 <h2 id="unmatched-title">Reports that match no payment</h2>
                 <p>
-                  The provider reported money that Fixora cannot tie to a payment. Look it up at the
-                  provider first.
+                  The provider reported something that Fixora cannot tie to a payment, or cannot
+                  read. Look it up at the provider first.
                 </p>
                 {unmatched.map((item) => (
                   <UnmatchedItem

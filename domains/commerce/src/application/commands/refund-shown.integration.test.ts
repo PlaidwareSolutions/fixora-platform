@@ -20,7 +20,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   FollowUp,
@@ -41,6 +40,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication,
 } from './application.test-support.js';
 
 /**
@@ -74,7 +74,7 @@ describe('a refund that the provider shows otherwise', () => {
     );
   let world: World;
   let fake: ScriptedPaymentProvider;
-  let app: CommerceApplication;
+  let app: TestApplication;
   let appended: CommerceOutboxEventInput[] = [];
   const outbox: CommerceOutbox = {
     async append(tx, input) {

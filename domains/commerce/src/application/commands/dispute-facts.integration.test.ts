@@ -24,7 +24,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   PayoutFollowUp,
@@ -39,7 +38,6 @@ import {
   providerEventRepository,
   reconciliationRepository,
 } from '../../infrastructure/repositories/repositories.js';
-import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { COMMERCE_SYSTEM_ACTORS, RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import { reconcileProviderFactsSweep } from './provider-sweep.js';
 import {
@@ -58,6 +56,8 @@ import {
   settleOpenCaptures,
   seedProfile,
   usd,
+  seedPayeeReference,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -764,12 +764,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         eventId: randomUUID(),
         occurredAt: new Date(world.now.getTime() - 3_600_000),
       });
-      await payeeReferenceRepository.recordPayeeReference(tx, {
-        payeeOrganizationId: job.payeeOrganizationId,
-        provider: fake.providers.provider,
-        providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 8)}`,
-        recordedAt: world.now,
-      });
+      await seedPayeeReference(tx, job, fake.providers.provider);
     });
     const payout = await payoutOf(paymentId);
     if (payout === undefined) throw new Error('no payout');
@@ -893,7 +888,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect(fake.scripts.createPayout.callCount).toBe(0);
   });
 
-  /** A capture asked and not yet answered: no capture holds the charge. `answered` applies it. */
+  /**
+   * A capture that the provider is working on: it was sent and not yet answered, so no capture holds the charge.
+   * `answered` lets the provider answer and applies it. (A report that comes before the call is sent stops the
+   * call instead: G-COM-005-24, `kept-holds.integration.test.ts`.)
+   */
   async function captureAsked(job: Job, charge: string) {
     const paymentId = await authorized(job, charge);
     world.policies.set('commerce.platform-fee', {
@@ -910,8 +909,24 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       }),
     );
     fake.scripts.capture.script(answer('SUCCEEDED', charge, job.price));
+    const { promise: sent, resolve: arrive } = Promise.withResolvers<undefined>();
+    const { promise: replied, resolve: reply } = Promise.withResolvers<undefined>();
+    const gateway = Object.freeze({
+      ...fake.gateway,
+      capture: async (...args: Parameters<typeof fake.gateway.capture>) => {
+        arrive(undefined);
+        await replied;
+        return fake.gateway.capture(...args);
+      },
+    });
+    const providers = registerPaymentProviders({ gateway, payouts: fake.payouts });
+    const call = composeFor(db(), world, providers, { outbox }).providerCalls.advance(
+      followUpOf(asked),
+    );
+    await Promise.race([sent, call]);
     const answered = async () => {
-      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+      reply(undefined);
+      expect(await call).toMatchObject({ kind: 'APPLIED' });
     };
     return { paymentId, answered };
   }
@@ -2654,10 +2669,12 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     async function withPayout(
       early?: (send: ReturnType<typeof reports>) => Promise<void>,
       evaluatesTo = early === undefined ? 'HOLD' : 'NOT_ELIGIBLE',
+      beforeHold?: (send: ReturnType<typeof reports>) => Promise<void>,
     ) {
       await drainCaptures();
       const job = seedJob(world);
       const send = reports(job);
+      if (beforeHold !== undefined) await beforeHold(send);
       const { paymentId, answered } = await captureAsked(job, send.charge);
       if (early !== undefined) await early(send);
       await answered();
@@ -3362,7 +3379,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         let commit: () => void = () => undefined;
         const mayCommit = new Promise<void>((resolve) => (commit = resolve));
         let saving: Promise<unknown> = Promise.resolve();
-        const ready = await withPayout(async (send) => {
+        // saved before Fixora knows the hold: from then on such a report and the payment wait for each other
+        const saveLate = async (send: Pick<Ready, 'job' | 'reference' | 'charge'>) => {
           const save = await received(send, 'UPDATED', CLOSED_AT + 5);
           await new Promise<void>((saved, failed) => {
             saving = inTx(async (tx) => {
@@ -3371,7 +3389,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
               await mayCommit;
             }).catch(failed);
           });
-        }, 'HOLD');
+        };
+        const ready = await withPayout(undefined, 'HOLD', saveLate);
         await ended(ready);
         await closeAll(ready.paymentId);
         expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
@@ -3560,7 +3579,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             providerReference: `po_unknown_${ready.payoutId.slice(0, 8)}`,
             amount: outcome === 'CONFIRMED' ? ready.job.price : null,
             occurredAt: minutesFrom(outcome === 'CONFIRMED' ? 1 : 2),
-            named: { request, account: `acct_${ready.job.payeeOrganizationId.slice(0, 8)}` },
+            named: { request, account: `acct_${ready.job.payeeOrganizationId.slice(0, 12)}` },
           }),
         );
         return inTx(async (tx) => {

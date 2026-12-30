@@ -17,7 +17,7 @@ export const OBJECTS = JSON.parse(readFileSync(new URL('objects.json', here), 'u
 >;
 export const ERRORS = JSON.parse(readFileSync(new URL('errors.json', here), 'utf8')) as Record<
   string,
-  { readonly status: number; readonly body: unknown }
+  { readonly status: number; readonly body: unknown; readonly requestId?: null }
 >;
 
 /** A fixture object with fields replaced (the copy is deep enough for the shapes used here). */
@@ -55,7 +55,7 @@ export const ok = (body: unknown, date?: string): Reply =>
 export const error = (name: string): Reply => {
   const found = ERRORS[name];
   if (found === undefined) throw new Error(`no error fixture ${name}`);
-  return { status: found.status, body: found.body };
+  return found;
 };
 
 function headerOf(headers: unknown, name: string): string | null {

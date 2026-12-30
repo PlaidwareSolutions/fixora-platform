@@ -112,6 +112,72 @@ export async function isHoldShownCharged(
   return false;
 }
 
+/** Whether the provider said about the release itself that the hold was charged ("declined", ADR-0023). */
+export async function releaseSaidCharged(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Payment,
+  release: ProviderCallIntent,
+): Promise<boolean> {
+  const { operationId } = release;
+  if ((await readPaymentCall(tx, operationId))?.status === 'DECLINED') return true;
+  if ((await listOwnAnswers(tx, operationId)).some((own) => own.state === 'DECLINED')) return true;
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'AUTHORIZATION_RELEASE',
+    operationIds: [operationId],
+    providerReference: null,
+  });
+  return reports.some((report) => report.outcome === 'DECLINED');
+}
+
+/**
+ * The request to free a hold that a new one took the place of (ADR-0023 RH-12). It is about that hold only:
+ * the payment does not move, and no rule about the release of an ended job goes for it.
+ */
+export const isReplacedHoldRelease = (intent: Pick<ProviderCallIntent, 'command'>): boolean =>
+  intent.command === 'ReleaseReplacedHold';
+
+/**
+ * Whether the provider confirmed that a replaced hold is gone: to the request itself, or in a report after it
+ * had refused the request. Never while it also says that the hold was charged.
+ */
+export async function isReplacedHoldFreed(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Payment,
+  release: ProviderCallIntent,
+): Promise<boolean> {
+  if (release.resolution === 'APPLIED') return true;
+  if (release.resolution === null || (await releaseSaidCharged(runtime, tx, payment, release))) {
+    return false;
+  }
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'AUTHORIZATION_RELEASE',
+    operationIds: [release.operationId],
+    providerReference: null,
+  });
+  return reports.some((report) => report.outcome === 'CONFIRMED');
+}
+
+/**
+ * RH-14: whether the provider answered, when a replaced hold was to be freed, that it was charged. Nobody can
+ * set that aside in Fixora: the new hold is not charged then, and a person decides.
+ */
+async function isReplacedHoldSaidCharged(
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
+    if (isReplacedHoldRelease(intent) && (await releaseSaidCharged(runtime, tx, payment, intent))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Whether anything ever said that one of `attempts` charged the card, a dispute of its hold as well, because only
  * a charge can be disputed. `about`: every item about them.
@@ -127,6 +193,7 @@ export async function isChargeReported(
   since: Date | null = null,
 ): Promise<boolean> {
   if (await isHoldShownCharged(runtime, tx, payment.id, since)) return true;
+  if (await isReplacedHoldSaidCharged(runtime, tx, payment)) return true;
   const { provider } = payment;
   const holds = authorizations.flatMap((a) =>
     a.providerReference === null ? [] : [a.providerReference],

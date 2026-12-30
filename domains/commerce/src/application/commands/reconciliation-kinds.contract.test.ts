@@ -36,7 +36,9 @@ const UNMATCHED = [
 ];
 
 describe('G-COM-004-9: reconciliation_exception_created.v2', () => {
-  test('its kinds are those of version 1 and the five unmatched ones', () => {
-    expect([...kindsOf(2)].sort()).toEqual([...kindsOf(1), ...UNMATCHED].sort());
+  test('its kinds are those of version 1, the five unmatched ones, the one about a company (G-COM-002-7) and the one about unreadable events (G-COM-006-3)', () => {
+    expect([...kindsOf(2)].sort()).toEqual(
+      [...kindsOf(1), ...UNMATCHED, 'PAYEE_NOT_READY', 'UNREADABLE_PROVIDER_EVENT'].sort(),
+    );
   });
 });

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
-import { Placeholder } from '../../components/placeholder';
 import { AppInfo } from '../../components/pwa/pwa-notices';
+import { SupportContact } from '../../components/support-contact';
 import { ROUTES } from '../../lib/routes';
 
 /** What a person can already do here without waiting for anybody. */
@@ -12,9 +12,8 @@ const SELF_HELP = [
 ] as const;
 
 /**
- * `/support`: the support path. The contact ways and hours are drafts (FD-15, OD-W11-09): the number
- * is one reserved for fiction and the address one that no mail can reach, neither is a link, and the
- * page says that they are not open. FIX-HO-018: the build identity a support conversation asks for.
+ * `/support`: the support path. The contact is the one staff activated (FIX-MGMT-008 Part 2); the real
+ * one is not decided (FD-15, OD-W11-09). The rest of the page does not wait for it. FIX-HO-018: the build identity a support conversation asks for.
  */
 export default function SupportPage() {
   return (
@@ -28,22 +27,7 @@ export default function SupportPage() {
         </div>
       </div>
       <div className="split">
-        <section className="card" aria-labelledby="contact">
-          <span className="icon-chip" data-icon="message" aria-hidden="true" />
-          <h2 id="contact">Contact us</h2>
-          <dl>
-            <dt>Phone</dt>
-            <dd>(512) 555-0142</dd>
-            <dt>Email</dt>
-            <dd>support@fixora.example</dd>
-            <dt>Hours</dt>
-            <dd>Monday to Friday, 8 am to 6 pm</dd>
-          </dl>
-          <p className="help">
-            These are examples. The support line is not open yet.{' '}
-            <Placeholder status="not-for-release" />
-          </p>
-        </section>
+        <SupportContact />
         <section className="card" aria-labelledby="self-help">
           <h2 id="self-help">What you can do now</h2>
           <ul className="rows">

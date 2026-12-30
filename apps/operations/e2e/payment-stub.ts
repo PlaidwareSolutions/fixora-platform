@@ -1,10 +1,12 @@
 import type {
   KeptHoldOptionsResponse,
+  ReconciliationItemListResponse,
   RecoverCustomerRecordResponse,
   PayeeOnboardingAddressResponse,
   RecoverPayeeAccountResponse,
   StaffPaymentResponse,
   StaffPayoutResponse,
+  UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
 
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
@@ -94,8 +96,10 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   fee_splits: [],
   hold_release: null,
   hold_release_request: null,
+  replaced_hold_releases: [],
   unfinished_work_charge: null,
   charge_difference: null,
+  charge_in_doubt: false,
   dispute_return: null,
   recorded_charge: false,
   kept_hold_decisions: [],
@@ -290,6 +294,13 @@ export class PaymentStub {
   payouts: StubPayout[] = [];
   /** Items tied to no payment, listed beside the payments' own open items. */
   looseItems: StubItem[] = [];
+  /** The reports of a loose item nobody could read (G-COM-006-3): the list shows ten of them. */
+  unreadable: UnreadableProviderEventListResponse['events'] = [];
+  /** What the provider's report behind an item is about, by the item's id (G-COM-004-9). */
+  readonly providerRecords = new Map<
+    string,
+    ReconciliationItemListResponse['items'][number]['provider_record']
+  >();
   /** The lost records, by the identifier of their item. */
   readonly lost = new Map<string, LostAsk>();
   truncated = false;
@@ -414,6 +425,13 @@ export class PaymentStub {
         payment_id,
         payout_id,
         payee_organization_id: this.lost.get(item.id)?.companyId ?? null,
+        ...(item.kind === 'UNREADABLE_PROVIDER_EVENT'
+          ? {
+              unreadable_events: this.unreadable.slice(0, 10),
+              unreadable_events_total: this.unreadable.length,
+            }
+          : { unreadable_events: [], unreadable_events_total: 0 }),
+        provider_record: this.providerRecords.get(item.id) ?? null,
       });
       return ok({
         items: [
@@ -440,6 +458,15 @@ export class PaymentStub {
             newest_untaken_incident_opened_at: null,
           },
         ],
+      });
+    }
+    if (/^\/api\/v1\/manage\/reconciliation-items\/[0-9a-f-]{36}\/unreadable-events$/.test(path)) {
+      const from = this.unreadable.findIndex((one) => one.event_id === query.after) + 1;
+      const events = this.unreadable.slice(from, from + 50);
+      return ok({
+        events,
+        total: this.unreadable.length,
+        next_after: from + 50 < this.unreadable.length ? (events.at(-1)?.event_id ?? null) : null,
       });
     }
     if (path === `/api/v1/manage/ops/queues/${QUEUE_ID}/cases`) {

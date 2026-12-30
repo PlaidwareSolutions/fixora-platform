@@ -11,7 +11,12 @@ import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
-import { isAboutHold } from '../commands/capture-attempts.js';
+import {
+  isAboutHold,
+  isReplacedHoldFreed,
+  isReplacedHoldRelease,
+} from '../commands/capture-attempts.js';
+import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
@@ -65,6 +70,8 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
+    chargeInDoubt:
+      payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
     recordedChargeJob,
     disputesCounted,
     disputeReturn: disputesCounted
@@ -271,6 +278,13 @@ export async function readStaffPaymentFacts(
     aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
       ? aboutList.operationId
       : null;
+  const freedReplacedHolds = new Set<string>();
+  for (const intent of facts.intents) {
+    if (!isReplacedHoldRelease(intent)) continue;
+    if (await isReplacedHoldFreed(runtime, tx, facts.payment, intent)) {
+      freedReplacedHolds.add(intent.operationId);
+    }
+  }
   return Object.freeze({
     ...facts,
     refundListToAsk,
@@ -288,5 +302,6 @@ export async function readStaffPaymentFacts(
     notTaken: await notTakenOf(runtime, tx, facts.intents),
     refundsShown: await refundsShownOf(runtime, tx, facts, reads),
     refundsFailed: await refundsFailedOf(runtime, tx, facts, reads),
+    freedReplacedHolds,
   });
 }

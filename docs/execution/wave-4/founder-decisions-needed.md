@@ -279,6 +279,14 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 **Not a founder decision.** Area: manual dispatch. Closed by the pull request that adds this entry, once it is merged: `AssignTechnician` and `ListTechniciansForRequest` apply the company part of the rule of G-FUL-002-1.
 
+### G-FUL-002-3 Independence in staff dispatch, completed (lead item, engineering)
+
+**Not a founder decision.** Area: manual dispatch and takeover. Closed by the pull request that adds this entry, once it is merged: `AssignTechnician` and `TakeOverServiceRequest` apply the whole rule of G-FUL-002-1, also for the people behind an approved manual action.
+
+### G-FUL-002-4 Independence in staff dispatch, the reach of the rule (lead item, engineering)
+
+**Open; not a founder decision.** Area: takeover. Not part of G-FUL-002-3. The detail is with the engineering lead.
+
 ### G-TECH-020-1 Technician times are shown in UTC only (lead item, contract; raised by the FIX-TECH-020 plan, D-11)
 
 **Closed 2026-11-24 by FIX-TECH-020 (lead ruling after its review).** The job list items and the technician's own appointment read now state `time_zone` (the region's market zone, read from Home Intelligence through a declared Fulfillment port composed in the API), and the technician app shows those screens in that zone, named; the schedule list rows, the availability editor and the technician-side reschedule entry still read UTC with the label (FIX-TECH-004 H1 for those, owner: the Fulfillment contract owners). The original record follows. No technician-facing response (the job list, the appointment, the availability) carried a time zone; the market's IANA zone exists only on the homeowner's property geography and on `checkServiceability`, a homeowner permission keyed by today's ZIP mapping. The exit plan (section 6) assigned "local time beside UTC" to FIX-TECH-020 if small; it is not small, because it needs a server field. **Now:** every technician time is shown in UTC with the label and typed times are read as UTC (FIX-TECH-004 H1). **Remedy:** a `time_zone` on `TechnicianAssignmentListItem` and `TechnicianAppointmentResponse`, resolved from the request's market by Fulfillment through its declared port; the technician app's `lib/time.ts` is then the one place to change.

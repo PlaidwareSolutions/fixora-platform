@@ -5,6 +5,7 @@ acceptJobOffer
 acceptOrganizationInvitation
 acceptTerms
 acceptWorkOrder
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 activateProperty
@@ -13,7 +14,9 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+adjustAuthorizationV2
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -27,6 +30,7 @@ assignTechnicianSkills
 attachCompletionEvidence
 authorizeOpsManualAction
 authorizePayment
+authorizePaymentV2
 cancelAccountDeletion
 cancelAppointmentAsHomeowner
 cancelAppointmentAsTechnician
@@ -87,6 +91,7 @@ createWorkOrder
 deactivateTechnician
 decideClaim
 declineAiRollout
+declineBusinessSettingChange
 declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
@@ -94,6 +99,7 @@ defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 disputePropertyFact
+draftBusinessSettingChange
 endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
@@ -195,6 +201,7 @@ getSegment
 getServiceOutcome
 getServiceRequest
 getServiceZoneOptions
+getSupportContact
 getTechnician
 getTechnicianAppointment
 getTechnicianAvailability
@@ -232,6 +239,7 @@ listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents
+listBusinessSettings
 listCampaigns
 listCaseServiceRequests
 listClaimableTechnicians
@@ -282,6 +290,7 @@ listTechnicians
 listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUnreadableProviderEvents
 listUsers
 listVisitsForStaff
 listWarranties
@@ -423,6 +432,7 @@ updateMarket
 updateOperationalLocation
 updatePropertyAddress
 updateServiceRegionCoverage
+validateBusinessSettingChange
 validateCampaign
 validatePolicyVersion
 verifyCredential

@@ -727,6 +727,16 @@ export interface ReconciliationResolution {
   readonly resolvedAt: Date;
 }
 
+/** What the provider's report behind an item is about (G-COM-004-9). CONFIDENTIAL: staff only, never logged. */
+export interface ReportedProviderRecord {
+  /** The provider's identifier of the record; null when the report named none. */
+  readonly reference: string | null;
+  /** Null when the report named no amount. */
+  readonly amount: Money | null;
+  /** When it happened, as the provider says. */
+  readonly occurredAt: Date;
+}
+
 export interface ReconciliationRepository {
   createReconciliationItem(
     tx: Transaction,
@@ -745,13 +755,18 @@ export interface ReconciliationRepository {
   ): Promise<ReadonlyMap<string, ReconciliationItemAbout>>;
   /**
    * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). The item of a
-   * company's onboarding request also names that company (G-COM-002-11 (b)).
+   * company's onboarding request also names that company (G-COM-002-11 (b)). An item the provider's own
+   * report opened also names the provider's record and the reported amount, for staff (G-COM-004-9).
    */
   listOpenReconciliationItems(
     tx: Transaction,
     limit: number,
   ): Promise<
-    readonly { readonly item: ReconciliationItem; readonly payeeOrganizationId: string | null }[]
+    readonly {
+      readonly item: ReconciliationItem;
+      readonly payeeOrganizationId: string | null;
+      readonly providerRecord: ReportedProviderRecord | null;
+    }[]
   >;
   /**
    * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
@@ -1494,9 +1509,16 @@ export type IntentCommand =
   | 'AdjustAuthorization'
   | 'CapturePayment'
   | 'RefundPayment'
-  | 'ReleaseAuthorization';
+  | 'ReleaseAuthorization'
+  /** Frees a hold that a new one took the place of (ADR-0023 RH-12). The payment does not move. */
+  | 'ReleaseReplacedHold';
 export type IntentProviderOperation =
-  'authorize' | 'adjustAuthorization' | 'capture' | 'refund' | 'releaseAuthorization';
+  | 'authorize'
+  | 'adjustAuthorization'
+  | 'replaceAuthorization'
+  | 'capture'
+  | 'refund'
+  | 'releaseAuthorization';
 export type IntentResolution = 'APPLIED' | 'RECONCILIATION';
 
 /**
@@ -1535,8 +1557,10 @@ export interface ProviderCallIntent {
   readonly paymentAuthorizationId: string | null;
   readonly refundId: string | null;
   readonly feePolicy: IntentFeePolicy | null;
-  /** Null only for the release that Fixora asks for by itself (G-COM-004-1 step 3). */
+  /** Null only for a release that Fixora asks for by itself (G-COM-004-1 step 3; ADR-0023 RH-12). */
   readonly askedByUserId: string | null;
+  /** A new hold on another card. Its reference is not kept, so the request can never be built again. */
+  readonly enteredAnew: boolean;
   /** The staff decision about a kept hold that this release or charge carries out; else null. */
   readonly keptHoldDecisionId: string | null;
   /** When it was taken back: the provider never did it, so it stands in nothing's way any more. */
@@ -1567,8 +1591,10 @@ export interface NewProviderCallIntent {
   readonly paymentAuthorizationId?: string | null;
   readonly refundId?: string | null;
   readonly feePolicy?: IntentFeePolicy | null;
-  /** Null only for the `ReleaseAuthorization` that Fixora asks for by itself. */
+  /** Null only for a release that Fixora asks for by itself. */
   readonly askedByUserId: string | null;
+  /** `AdjustAuthorization`: a new hold instead of a raise. */
+  readonly replacesHold?: { readonly otherCard: boolean };
   readonly keptHoldDecisionId?: string | null;
   readonly askedAt: Date;
 }
@@ -2035,6 +2061,102 @@ export interface PayeeSetupPerson {
   readonly provider: string;
   readonly userId: string;
   readonly at: Date;
+}
+
+/** The provider's words about a company's account (the payments port's `PAYEE_STATUSES`). */
+export type PayeeStatusWord = 'PENDING' | 'ACTIVE' | 'RESTRICTED' | 'AUTOMATIC_PAYOUTS';
+
+/**
+ * G-COM-002-7: what the provider answered about a company's account. The reading asked for last counts,
+ * and only while it is recent; every instant is the database's.
+ */
+export interface PayeeStatusRepository {
+  /** The database's clock, to be read before the provider is asked. */
+  startReading(tx: Transaction): Promise<Date>;
+  recordReading(
+    tx: Transaction,
+    input: {
+      readonly payeeProviderReferenceId: string;
+      readonly status: PayeeStatusWord;
+      readonly askedAt: Date;
+    },
+  ): Promise<void>;
+  /** The last reading's status, or `undefined` when there is none or it is older than `maxAgeMs`. */
+  latestStatus(
+    tx: Transaction,
+    payeeProviderReferenceId: string,
+    maxAgeMs: number,
+  ): Promise<PayeeStatusWord | undefined>;
+  /** Orders whoever tells a person about one company; released when the transaction ends. */
+  lockPayeeItems(tx: Transaction, payeeOrganizationId: string, provider: string): Promise<void>;
+  /** The open item about the company's account status, if a person has one. */
+  findOpenPayeeItem(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    provider: string,
+  ): Promise<string | undefined>;
+  linkPayeeItem(
+    tx: Transaction,
+    input: {
+      readonly reconciliationItemId: string;
+      readonly payeeOrganizationId: string;
+      readonly provider: string;
+    },
+  ): Promise<void>;
+  /** The company an item is about, when it is one about an account status. */
+  payeeOfItem(tx: Transaction, reconciliationItemId: string): Promise<string | undefined>;
+}
+
+/** An authentic provider event Fixora could not read, by its labels only (G-COM-006-3). */
+export interface UnreadableEvent {
+  readonly provider: string;
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly accountReference: string;
+}
+
+/** Such an event as staff see it. */
+export interface ItemUnreadableEvent extends Omit<UnreadableEvent, 'provider'> {
+  readonly reconciliationItemId: string;
+  /** The company Fixora holds that account for; null when it holds none. */
+  readonly payeeOrganizationId: string | null;
+  /** How many events the item holds. */
+  readonly total: number;
+}
+
+/** G-COM-006-3: the unreadable events a person was told of, and the one open item that lists them. */
+export interface UnreadableEventRepository {
+  /** Orders whoever tells a person about a provider's unreadable events, until the transaction ends. */
+  lockUnreadableEvents(tx: Transaction, provider: string): Promise<void>;
+  /** Whether the event is with an item already, and the open item if there is one. */
+  placeOfUnreadableEvent(
+    tx: Transaction,
+    event: Pick<UnreadableEvent, 'provider' | 'eventId'>,
+  ): Promise<{ readonly known: boolean; readonly openItemId: string | undefined }>;
+  /** Moves the version of an item that is still open; `false` when it is not. */
+  touchOpenItem(tx: Transaction, reconciliationItemId: string): Promise<boolean>;
+  recordUnreadableEvent(
+    tx: Transaction,
+    event: UnreadableEvent & { readonly reconciliationItemId: string },
+  ): Promise<void>;
+  /**
+   * What is shown at once of these items' events: at most `perType` of one type and `perItem` in all, one
+   * of each type before a second of any, so that many of one type hide no other. Oldest first.
+   */
+  listUnreadableEvents(
+    tx: Transaction,
+    reconciliationItemIds: readonly string[],
+    shown: { readonly perType: number; readonly perItem: number },
+  ): Promise<readonly ItemUnreadableEvent[]>;
+  /** One page of ALL events of one item, oldest first, after the event `after` of that item. */
+  pageUnreadableEvents(
+    tx: Transaction,
+    input: {
+      readonly reconciliationItemId: string;
+      readonly after: string | null;
+      readonly limit: number;
+    },
+  ): Promise<readonly ItemUnreadableEvent[]>;
 }
 
 /**

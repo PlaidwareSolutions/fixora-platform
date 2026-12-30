@@ -17,7 +17,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   FollowUp,
@@ -39,6 +38,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication,
 } from './application.test-support.js';
 import { certainlyBack, isGivenBack } from './given-back.js';
 
@@ -74,7 +74,7 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     );
   let world: World;
   let fake: ScriptedPaymentProvider;
-  let app: CommerceApplication;
+  let app: TestApplication;
   let appended: CommerceOutboxEventInput[] = [];
   const payers = new Map<string, string>();
   const payerOf = (paymentId: string): string => String(payers.get(paymentId));
