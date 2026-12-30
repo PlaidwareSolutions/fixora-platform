@@ -375,6 +375,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 **Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Dispatch and diagnostic fees, and payment for work done so far, may need a charge that differs from the approved price. The direction does not answer this question; it makes the answer necessary (C-5). The placeholder below stands.
 
+**A second case, 2026-12-29 (G-HO-013-H5-1).** Dana approved $125.00, and later $185.50 with extra work. No card of hers holds the new total; the $125.00 is still held. May staff charge the $125.00, and who then carries the $60.50: Dana later, the company, or Fixora? A payment is charged once, so Fixora could not collect the rest. **Now (fails closed):** nothing is charged, the old hold stays until the bank lets it go, a person has an item, and Dana can enter another card at any time. **Recommendation (engineering, labelled):** staff may order the charge of the old total, with a reason, only while no request for a new hold is open or unclear, and the difference stays in sight as an open item. How it is paid is the owner's rule. **Not built.**
+
 - **What is already answered.** The fee's basis is the exact price the homeowner approved for a named scope version: ADR-0018 M-12, accepted by the owner on 2026-11-24. FIX-COM-001 records each fee with that scope version and the approved price, and the database holds both.
 - **Question.** May a capture ever be for a different amount than the approved price it was held for (a partial capture, or a capture after a price change the homeowner has not approved), and if so: is the fee still the stated percentage of the approved price, or does the capture change it, and who carries a shortfall (Fixora's fee or the contractor's share)?
 - **Why.** OD-W6-03 lets the hold rise after the first authorization, and whether a provider can capture less than it holds is a selection criterion still to confirm (OD-W6-17 criterion 2). The schema takes a fee only on a capture equal to the approved price.
@@ -532,8 +534,15 @@ Not a founder decision. OD-W6-21 option A has a person run the provider's hosted
 - **Question.** Which settings does a company's account get? Stripe takes them once, when the account is created.
 - **Options.** (A) Express dashboard; Stripe carries losses and takes its card fee from the company. (B) The same with Stripe's full dashboard. (C) Stripe carries losses and bills the card fee to Fixora, which contradicts OD-W6-05.
 - **Recommendation (engineering).** A. In A and B a company can still give refunds and answer disputes on Stripe's own page.
-- **Before it is switched on.** Commerce must read the account's status at the provider and take only `ACTIVE`. The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
+- **Before it is switched on.** Commerce reads the account's status at the provider and takes only `ACTIVE` (built, see below). The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
 - **Placeholder until decided (fails closed).** No company account is opened.
+
+**The account's status is read, 2026-12-29 (on its branch; ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active").** Recommended option taken under the part-owner's standing instruction. A company is charged for and paid out only on the provider's own recent answer `ACTIVE`. Payouts, card entry and first holds are covered. Refunds, releases of holds, charges and raises never wait for it. Proven against the scripted provider only.
+
+- **Waits for approval:** the sentence the homeowner reads when a payment cannot start yet, and the text staff read on the item `PAYEE_NOT_READY`.
+- **Still open, proposed:** tell staff **before** a homeowner is stopped, when a company without an active account has a job with an approved price. It needs a rule for companies that take jobs before payments are switched on. Until then a person is told at the first stopped payment.
+- **Open before live keys:** should a first hold that is sent again ask for the account's status again? Today only a new request asks. A hold request the provider did not take may go out again later with the same key, and the provider does not decline it while charges are still enabled for the company. Owner: the lead.
+- **Before it is switched on:** subscribe the endpoint to `account.updated` and see one arrive.
 
 ### G-COM-002-11 A started onboarding cannot be given a new hosted address, and an unclear onboarding call has no staff close (lead item; raised by the FIX-COM-002 Part 11 plan, P11-4)
 
@@ -1389,6 +1398,17 @@ Ana releases $400 and Stripe is too busy. Then the homeowner disputes the charge
 
 Dana approves a new total of $185.50 while her card holds $125.00. Her card has no room for more, so the provider declines the raise. **Now:** the page says so plainly, and she can try again on the same card or ask support. She cannot use another card: the held payment stays the one live payment of the job, and nothing moves the job to a new one. The charge stays refused (`HOLD_NOT_CURRENT`), so no wrong amount is charged, but the job cannot be paid. **Since 2026-12-29 this is every job with approved extra work that costs more**, because raises are switched off (G-HO-013-H5-2): the page says that nothing confirms the new total, and shows support; staff get an item that the provider did not take the request, one for every press, because the page still offers a button that cannot work now; nobody can charge the old or the new total. **Likely remedy:** release the hold (G-COM-004-1, step 2), then a new payment with another card for the new total. It needs a plan for the time between the two. Owner: the lead.
 
+**Part (i) built, 2026-12-29 (test money only; ADR-0023 RH-11 to RH-15; the paragraph above says what was before).** A new hold for the full new total is asked for, on the same card or on another one, and the old hold is freed once the new one is confirmed. The same way serves a hold that ran out. When every card declines, the old hold stays, a person has an item, and Dana can come back and enter a card later.
+
+**Still open:**
+- **Part (ii), the charge of the old total when no card holds the new one:** an owner's rule, the second case of OD-COM-001-01. Not built.
+- **A replaced hold that is said to be charged:** the new hold is then not charged, a person has an item, and no command ends that state yet.
+- **A late report about a new hold that was declined:** it is kept with the request, and nobody is told of it by itself.
+- **Freeing the earlier hold is asked for once by itself.** After a refusal a person looks (RH-13); one more try by itself is not built. The items that such a case leaves say when nothing is left to do, and a person closes them (OD-W6-25 A).
+- **A new hold that the provider made for another amount than asked:** a person has an item, and no command ends that state yet.
+- **Not seen in the sandbox:** the same card after a hold that the provider ended by itself (seven days). When no card can be read, nothing is sent and a card is entered. The rest is proven on a connected test account.
+- **The new sentences** wait for approval like the other payment sentences.
+
 ### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**
 
 Raising a hold uses Stripe's incremental authorization. Its availability on standard pricing is one of the open written confirmations of ADR-0021 (OD-W6-17), and it can also depend on the card. **Now, without it:** every raise would end as "not held" and every job with approved extra work would run into G-HO-013-H5-1. No money moves wrongly. **To do before live keys:** the written answer, and one raise in the provider's sandbox on a connected test account. Owner: an owner for the answer, the lead for the test.
@@ -1490,6 +1510,10 @@ The first payment gets an open item, which cannot be closed. But the second paym
 
 **When the old hold really was charged: built 2026-12-29 (test money only, G-COM-005-16).** Two people record that charge on the ended payment. All of it is owed back, and the newer payment is not charged until all of it was given back.
 
+**The same news about the payment's own hold, before its first charge: built 2026-12-29 (test money only).** The first charge asks for it at the button and again in the claim, and is not sent. Two people settle it as for a kept hold, also while the job goes on, and the homeowner's page no longer says that nothing was charged. A charge that was asked for and not sent stays owed after a false report, and an open item says so. Plan: `docs/implementation/FIX-COM-005-plan.md`, last part.
+
+**An owner decision before live keys:** how a payment ends when a dispute was reported and the provider's record shows no charge. Until it is decided, such a payment waits with staff and nothing is charged.
+
 ### G-COM-005-25 A raise, a charge or a refund the provider did not take can be sent again without a time limit (lead item; found and reproduced by the second review of #863, 2026-12-25; older than that pull request). **Built 2026-12-28 for test money.** **The sandbox run stays owed before live keys.**
 
 Example: staff refund $50, and Stripe answers that it did not take the request. The request stays open. Two days later a staff member presses "Send again what the provider did not take", and Fixora sends the same request under the same id. Stripe promises to treat an id as the same request only for 24 hours; after that it may be a new one (ADR-0019, amendment 2026-12-24). **Harm:** none while "not taken" is true. If the first request did arrive after all, the money can move twice.
@@ -1542,6 +1566,14 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stri
 **Why it refuses.** The report settles the request while the repeat is out, so the answer is only kept beside it. Fixora then uses its strict rule, where an own answer that says a payout was made refuses a new one (G-COM-005-19). It fails closed, and `main` refused it before that rule too: nothing is paid twice, the contractor waits. **This order of events is ordinary, not rare.** **The same order for a request sent once (reproduced 2026-12-27):** the retry works there, but when that retry is refused or withheld, "start again" refuses for good, because the answer that came second is only kept beside the request. **Remedy, not built:** use the strict rule only when the last kept answer is a "no", or the command named under G-COM-005-19, which reads the payout at Stripe. **Deadline:** before live keys. Owner: the lead.
 
 **Built 2026-12-28 (test money).** The strict rule holds only when the last kept answer is a "no". After a last "pending" or "succeeded" the request is judged as any other: every attempt answered, and every payout that was made failed. The same for a request sent once, when staff start the payout again.
+
+### G-COM-005-33 A card hold could be made for a price that the page did not show (lead item; found by reading and proven by a test, 2026-12-29). **Built 2026-12-29 for test money.**
+
+Example: Ben has the payment page open with $125. In another tab he approves extra work, and the new total is $150. On the first page he presses the button. The request named the payment and its version. Approving extra work does not change the payment, so Fixora held $150 although that page still said $125.
+
+**Now:** asking for a hold, and asking to raise it, names the approved scope that the page showed. When another one stands, nothing is held: the page reads again, the buttons wait until the new price is shown, and the person decides again. No amount is sent, as before. Setting up a payment holds nothing and needs no such check. Recommended option taken under the part-owner's standing instruction; looked at again before live keys.
+
+Owner: the lead.
 
 ### G-COM-005-34 Disputes of a payment that was partly refunded (lead item; raised by the review of the G-COM-005-16 change, 2026-12-29). **Blocks live keys.**
 

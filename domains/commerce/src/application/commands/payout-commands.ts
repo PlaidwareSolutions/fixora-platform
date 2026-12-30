@@ -37,6 +37,7 @@ import { moveTarget, precondition } from '../../domain/state-machines/common.js'
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { CommercePolicyDecision, CommercePolicyPort, PayoutRiskPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
+import { isPayeeActive } from './payee-status.js';
 import { answerDisagrees } from './payout-advance.js';
 import { outcomeStep, requestOutcome } from './payout-outcome.js';
 import { mayRepeat } from './payout-repeat.js';
@@ -413,11 +414,7 @@ export async function eligibilityFactsOf(
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
   const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
   const claimOpen = await claimOpenOf(runtime, tx, payment.workOrderId);
-  const reference = await runtime.payeeReferences.loadPayeeReference(
-    tx,
-    payout.payeeOrganizationId,
-    payout.provider,
-  );
+  const payeeActive = await isPayeeActive(runtime, tx, payout);
   return Object.freeze({
     paymentRecords: Object.freeze({
       payment,
@@ -431,8 +428,8 @@ export async function eligibilityFactsOf(
     customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },
     claimOpen,
     riskHold,
-    // P3-D4: the payee is active exactly when its provider reference is recorded
-    payeeActive: reference !== undefined,
+    // G-COM-002-7: only a recent answer of the provider itself says that the company can be paid
+    payeeActive,
   });
 }
 
@@ -763,7 +760,7 @@ async function askRelease(
     }
     const refused = await newRequestRefusal(runtime, tx, payout, retried, actor.userId);
     if (refused !== undefined) throw precondition(refused);
-    // eligible means the rule is configured and the payee reference recorded (P3-D4)
+    // eligible means the rule is configured and the company's account answered as active
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(
       tx,

@@ -1,6 +1,8 @@
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange

@@ -78,6 +78,13 @@ export const COMPANY_ITEM: Readonly<Record<string, ItemKindText>> = Object.freez
     before: DISAGREE,
     dispute: false,
   }),
+  // G-COM-002-7; this wording waits for approval
+  PAYEE_NOT_READY: Object.freeze({
+    label: 'A company’s account at the provider stopped a payment',
+    before:
+      'The provider does not say that this company’s account is active, or it could not be asked. Until it does, no customer can start a payment for this company and no money is sent to it. Open the company and see whether its setup at the provider is finished. Closing this item does not make the account active; if another payment is stopped, a new item opens.',
+    dispute: false,
+  }),
 });
 
 export const companyItem = (kind: string): ItemKindText =>

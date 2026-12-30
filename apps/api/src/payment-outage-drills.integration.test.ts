@@ -7,7 +7,11 @@ import { ageTestPaymentCall, lapseTestPaymentCall } from '@fixora/platform-payme
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
-import { activatePolicyVersion, createPayoutOf } from './test-support/commerce-payouts.js';
+import {
+  activatePolicyVersion,
+  createPayoutOf,
+  scopeSeenFor,
+} from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
   type CallResult,
@@ -249,8 +253,9 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     job.paymentId = made.payment.id;
   }
   const hold = async (job: Job) =>
-    post('authorizePayment', `/payments/${job.paymentId}/authorize`, owner.principal, {
+    post('authorizePaymentV2', `/payments/${job.paymentId}/authorize/v2`, owner.principal, {
       expected_version: (await view(job)).version,
+      scope_version_id: await scopeSeenFor(a(), job.paymentId),
       payment_method_reference: 'pm_Drill',
     });
   const byStaff = async (
@@ -343,6 +348,24 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     const asks = provider.asked.length;
     const job = await pricedJob();
     await newPayment(job);
+    // G-COM-002-7: nobody knows yet whether the company can be paid, so nothing begins and a person is told
+    await provider.cut();
+    for (const refused of [await cardForm(job), await hold(job)]) {
+      expect([refused.status, refused.code]).toEqual([409, 'COMMERCE_PAYEE_NOT_READY']);
+    }
+    expect((await view(job)).state).toBe('CREATED');
+    expect(
+      await sql(
+        `SELECT i.kind, i.status FROM commerce.payee_status_items s
+           JOIN commerce.reconciliation_items i ON i.id = s.reconciliation_item_id
+          WHERE s.payee_organization_id = $1`,
+        [company.id],
+      ),
+    ).toEqual([{ kind: 'PAYEE_NOT_READY', status: 'OPEN' }]);
+
+    // a recent answer that the company can be paid bridges a short outage
+    await provider.restore();
+    ok(await cardForm(job), 201);
     await provider.cut();
     const form = await cardForm(job);
     expect([form.status, form.code]).toEqual([503, 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE']);
@@ -531,7 +554,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect(provider.asked.length - asks).toBe(2);
   }, 120_000);
 
-  test('16. a payout during the outage: first not reached, then taken without an answer; a second person repeats it under the same number, and the company is paid once', async () => {
+  test('16. a payout during the outage: first nothing is sent, started again the provider is too busy, then it is taken without an answer; a second person repeats it under the same number, and the company is paid once', async () => {
     const moves = provider.moved.length;
     const job = await pricedJob();
     await newPayment(job);
@@ -545,9 +568,15 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
 
     await provider.cut();
     ok(await onPayout(job, 'releasePayout', '/release'), 202);
-    await waitsFor(job, ['PROVIDER_NOT_APPLIED']);
+    // the company's account could not be asked about just before (G-COM-002-7), so nothing was sent
+    await waitsFor(job, ['PROVIDER_CALL_NOT_SENT']);
     expect((await payoutView(job)).state).toBe('RELEASE_PENDING');
     await provider.restore();
+    // staff start it again; the provider answers about the company and is too busy for the payout
+    provider.mode = 'busy';
+    ok(await onPayout(job, 'startPayoutAgain', '/start-again'), 202);
+    await waitsFor(job, ['PROVIDER_NOT_APPLIED']);
+    provider.mode = 'answers';
     await workerChecks(11);
     expect(movedSince(moves).filter(([kind]) => kind === 'PAYOUT')).toEqual([]);
     // the person who released it cannot repeat it
@@ -560,7 +589,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
       409,
     );
     provider.mode = 'answers';
-    const operationId = only((await payoutView(job)).release_requests).operation_id;
+    const operationId = (await payoutView(job)).release_requests.at(-1)?.operation_id ?? '';
     const reconcile = (action: 'READ' | 'CONFIRM', readId?: string) =>
       onPayout(job, 'reconcilePayout', '/reconcile', {
         operation_id: operationId,
@@ -574,7 +603,11 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect((await reconcile('CONFIRM')).status).toBe(409);
     provider.payoutsArrive();
     ok(await reconcile('READ'), 202);
-    const release = async () => only((await payoutView(job)).release_requests);
+    const release = async () => {
+      const last = (await payoutView(job)).release_requests.at(-1);
+      if (last === undefined) throw new Error('no release request');
+      return last;
+    };
     await expect
       .poll(async () => wasFound(await release()), {
         timeout: 15_000,
@@ -587,8 +620,9 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect(movedSince(moves).filter(([kind]) => kind === 'PAYOUT')).toEqual([
       ['PAYOUT', PRICE - FEE - PROVIDER_FEE],
     ]);
-    // only the repeat reached the provider, and it carried the number of the first request
+    // the try that met a busy provider and its repeat carried one number; the first request never went out
     expect(provider.asked.filter((key) => key.includes('.createPayout.'))).toEqual([
+      expect.stringContaining(operationId),
       expect.stringContaining(operationId),
     ]);
   }, 120_000);

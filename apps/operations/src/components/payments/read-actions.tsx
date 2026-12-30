@@ -174,7 +174,11 @@ const PAY_WAITS =
   'No payout to the company follows from it: its pay for this job waits for a decision of the commerce lead.';
 
 /** What another staff member confirms about a hold that was reported as charged, by what the provider showed. */
-function reportedWords(payment: StaffPaymentResponse, request: ReadOffer['request'], hold: string) {
+export function reportedWords(
+  payment: StaffPaymentResponse,
+  request: ReadOffer['request'],
+  hold: string,
+) {
   const { command, amount: asked } = request;
   const ended = payment.state === 'AUTH_FAILED';
   const toFree = command === 'ReleaseAuthorization';
@@ -234,7 +238,15 @@ function reportedWords(payment: StaffPaymentResponse, request: ReadOffer['reques
     ? `The payment stays ended. ${NEW_CARD}`
     : waited
       ? `The payment ends without a charge. ${NEW_CARD}`
-      : 'After that staff decide what becomes of the hold.';
+      : payment.reconciliation_items.some(
+            (item) => item.kind === 'HOLD_NOT_RELEASED' && item.status === 'OPEN',
+          )
+        ? 'After that staff decide what becomes of the hold.'
+        : shown === 'HELD'
+          ? payment.state === 'CAPTURE_PENDING'
+            ? 'The charge that was asked for is still owed: an open item says so until somebody tries the charge again.'
+            : 'The payment goes on, and the card can be charged when the work is completed.'
+          : `Nothing can be charged on this hold any more, so the payment ends without a charge, unless the job itself has ended: staff then decide about it. ${NEW_CARD}`;
   if (isHoldInDoubt(payment)) {
     return {
       shown: 'the hold is gone and was not charged',
@@ -248,14 +260,14 @@ function reportedWords(payment: StaffPaymentResponse, request: ReadOffer['reques
     shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,
     found: `showed that the hold of ${hold} is ${where} and was not charged, although a charge of it had been reported.`,
-    effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it. The server refuses it when a newer report came or the charge was disputed. ${next}`,
+    effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it.${isNumberUsed(payment, request) ? ' The one about the other request can stay open: look at that one at the provider.' : ''} The server refuses it when a newer report came or the charge was disputed. ${next}`,
     applied: `The report is set aside. ${next}`,
   };
 }
 
 /**
  * A charge that only a report tells of (FIX-COM-005): of a payment that had ended, so no card can be entered for
- * the job, or of the kept hold of an ended job, so nobody can decide about it. The same while a payment
+ * the job, or of a hold that stands: nobody can charge it, nor decide about it once the job ended. The same while a payment
  * waits, when what the provider showed does not fit what it said before. One person asks the provider,
  * another one confirms what it showed.
  */

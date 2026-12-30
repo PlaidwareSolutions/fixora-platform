@@ -15,7 +15,12 @@ import type {
   ReconciliationItem,
   Refund,
 } from '../../domain/aggregates/model.js';
-import { isCaptureAttempt, isHoldShownCharged, itemsAbout } from './capture-attempts.js';
+import {
+  isCaptureAttempt,
+  isHoldShownCharged,
+  isReplacedHoldRelease,
+  itemsAbout,
+} from './capture-attempts.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -344,6 +349,9 @@ export async function providerReadStanding(
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
   if (intent.providerOperation === 'authorize') {
     if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
+  } else if (isReplacedHoldRelease(intent)) {
+    // the payment waits for nothing here, and no confirmed read would move it
+    return 'NO';
   } else if (intent.providerOperation === 'releaseAuthorization') {
     // one that is open goes the ordinary way: it is asked about, or sent again
     if (intent.resolution !== 'RECONCILIATION') return 'NO';

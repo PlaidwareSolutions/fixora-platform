@@ -7,6 +7,7 @@ import {
   isCaptureAttempt,
   isChargeReported,
   isHoldShownCharged,
+  isReplacedHoldRelease,
   itemsAbout,
 } from './capture-attempts.js';
 import { isGivenBack } from './given-back.js';
@@ -51,11 +52,24 @@ export async function isEverSaidCharged(
 }
 
 /**
+ * ADR-0023 RH-14: whether a new hold took the place of an earlier one of this payment, and anything ever said
+ * that a hold of the payment was charged. The new one is not charged then: a person decides.
+ */
+export async function isReplacedHoldInDoubt(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  return intents.some(isReplacedHoldRelease) && isEverSaidCharged(runtime, tx, payment);
+}
+
+/**
  * Whether an ended payment of the same job may have been charged after all, or was recorded as charged beside
  * this one and is not given back in full yet (G-COM-005-16). Each is locked first. A
  * report that names its request, or only a hold Fixora knows, locks it too before it is committed, and so
- * does a dispute that names that hold: it is seen here, or comes after the caller. Only a dispute that was
- * recorded while the payment still went on locks nothing.
+ * does a dispute that names that hold: it is seen here, or comes after the caller. Only a dispute of a payment
+ * that waits for its hold, or for its release, locks nothing.
  */
 export async function isEndedPaymentCharged(
   runtime: Records,
