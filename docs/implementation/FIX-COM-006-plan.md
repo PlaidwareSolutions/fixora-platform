@@ -533,7 +533,7 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 | TM-5 | The record holds Stripe's words for a kind, a status and an error code, nothing else | Printing answers |
 | TM-6 | The fixtures are compared with Stripe's answers by field and kind. A difference is corrected in the fixture by hand, with made-up ids (P2-3 item 1) | Storing real answers, also cleaned ones, in a public repository |
 
-**What the run can show.** The suite has 138 cases: one for its own table, and 137 for the 19 methods. Eight of them, for `replaceAuthorization` (G-HO-013-H5-1), were added after the second run recorded below; the third run has them. Seven more, for `listHolds` (G-COM-005-15), came after the third run.
+**What the run can show.** The suite has 138 cases: one for its own table, and 137 for the 19 methods. Eight of them, for `replaceAuthorization` (G-HO-013-H5-1), were added after the second run recorded below; the third run has them. Seven more, for `listHolds` (G-COM-005-15), came after the third run; the fourth run has them.
 
 | Made by | Cases | Which |
 | --- | ---: | --- |
@@ -561,8 +561,6 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 **Beyond the suite** the run makes five checks, listed apart: an unknown company and a wrong key are unclear; Stripe refuses to give back a fee a charge does not have; a charge without a fee is refunded; a charge taken with a fee of zero is refunded.
 
 **Proven here:** the run itself, against a stand-in written from Stripe's documentation (`src/test-support/test-mode-run.test.ts`). That is no evidence about Stripe. Broken by hand, each caught by a named test: a live key accepted; the payout schedule not put back; a gap told as a pass; an altered answer told as Stripe's; an error message printed; the values of a failed comparison printed; a changed payout told as Stripe's; a spoiled request told as Stripe's; a failed check beyond the suite ignored. In the adapter: the fee always asked back; never asked back; an unclear read before the refund told as a refund that may have happened; a missing fee field read as no fee; a fee of zero sent.
-
-**Not run at Stripe yet: the seven cases of `listHolds`** (added after the second run below). Until a run of them passes, nothing shows that Stripe lists a customer's holds as the adapter reads them (G-COM-005-15).
 
 **Not covered:** the webhook (the smoke run has it), a status read by operation id (the smoke run has it for a hold), and the refund that fails minutes after it was paid.
 
@@ -607,5 +605,21 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 - **Beyond the suite, all five as expected**, as in the second run.
 - **Fixtures.** Every object seen agreed with its fixture in every field, and every error shape seen has one. The same two fixtures were never seen.
 - **What it does not show.** Everything named under the second run, and a new hold on the card of a hold that the provider ended by itself after seven days. That Stripe itself makes a new hold for another amount than asked was not seen either: that case is `ALTERED`. The box stays open.
+
+**Fourth run (2026-12-29, head `ed27e02ea`; the whole suite with the seven cases of `listHolds`): no case failed.** 132 of 138 cases passed. It ends as `INCOMPLETE` again, for the same six cases.
+
+| Result | Cases | What it shows |
+| --- | ---: | --- |
+| Passed, `STRIPE` | 59 | Stripe's own answer. New: a homeowner's list with one cancelled hold, with a cancelled one and one that stands, and an empty list |
+| Passed, `SPOILED` | 11 | As in the third run, and the refused list of holds |
+| Passed, `LINE` | 29 | As in the third run, and the list of holds with no connection and with its answer lost |
+| Passed, `ALTERED` | 32 | A real Stripe answer changed on our side. **Stripe did not send these outcomes.** New: an unreadable list of holds. Stripe had already paid the two test payouts again, so `getPayoutStatus: PENDING` and `DECLINED` are here and not under `STRIPE` (the table above counts them there: 61 and 30) |
+| Passed, the suite's own table | 1 | Nothing about Stripe |
+| Failed | 0 | |
+| Not reached | 6 | The same six cases, for the same reasons |
+
+- **Beyond the suite, all five as expected**, as in the runs before.
+- **Fixtures.** Every object seen agreed with its fixture in every field. The same two fixtures were never seen.
+- **What it does not show.** Everything named under the third run; a list of holds of more than one page; and a hold in it that the provider ended by itself.
 
 **Rollback:** revert; no data, setting or contract changes. The adapter would again fail to refund a charge without a fee.

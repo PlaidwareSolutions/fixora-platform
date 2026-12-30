@@ -1421,7 +1421,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 **Known limits.** A report that names no request, or tells of a hold without its name, is found by its time only. When its transaction began before the read and is saved after it, the confirmation does not see it. A reported hold that names nothing, told of after the payment ended, does not stop the next card: it can be anybody's, and staff have the item for it. Both are in the register.
 
-**Without a command:** a hold in this homeowner's own list that names no request of Fixora (EH-3). The last item stays, and no new card is taken. It blocks live keys (register G-COM-005-15), as does the sandbox proof of the list.
+**Without a command:** a hold in this homeowner's own list that names no request of Fixora (EH-3). The last item stays, and no new card is taken. It blocks live keys (register G-COM-005-15), as does the rest of the sandbox proof. The provider's test mode has shown the list with a cancelled hold and one that stands (2026-12-29, `docs/implementation/FIX-COM-006-plan.md`, fourth run); a list of more than one page and a hold that ended by itself were not shown.
 
 **A raise to another amount than asked** has a way on already: the earlier hold stays the recorded one, a person closes the item after a look, and the raise can be asked for again.
 
