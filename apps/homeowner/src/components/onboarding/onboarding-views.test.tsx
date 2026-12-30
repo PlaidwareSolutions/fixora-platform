@@ -203,7 +203,7 @@ describe('the equipment step (AC-07, AC-12)', () => {
 describe('the confirmation', () => {
   it('shows the status the server returned and links to the dashboard', () => {
     const markup = html(<DoneView twin={twin(1)} />);
-    expect(markup).toContain('Saved as a draft');
+    expect(markup).toContain('>Saved</dd>');
     expect(markup).not.toContain('>DRAFT<');
     expect(markup).toContain('href="/property?property=');
     expect(markup).toContain('Plumbing');

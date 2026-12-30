@@ -35,10 +35,11 @@ const SOURCES = files(SRC).map((path) => ({
 }));
 
 /** Matches of `pattern` per file, comments stripped so prose does not trip a scan. */
-function hits(pattern: RegExp): string[] {
-  return SOURCES.filter(({ text }) =>
-    pattern.test(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')),
-  ).map(({ path }) => path);
+function hits(pattern: RegExp, allowed?: RegExp): string[] {
+  return SOURCES.filter(({ text }) => {
+    const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    return pattern.test(allowed === undefined ? code : code.replace(allowed, ''));
+  }).map(({ path }) => path);
 }
 
 /** The synthetic test records (each `fixtures.ts` under lib), imported by tests only (scanned below). */
@@ -231,6 +232,7 @@ describe('source scans', () => {
     ].map((operation) => `lib/cases/case-api.ts:${operation}`);
     const dispatch = [
       'assignTechnician',
+      'closeServiceRequestBeforeWork',
       'escalateManualDispatch',
       'generateMatchCandidates',
       'getDispatchRequest',
@@ -239,6 +241,7 @@ describe('source scans', () => {
       'listTechniciansForRequest',
       'listWorkOrdersForServiceRequestAsStaff',
       'offerJob',
+      'recordHomeownerContact',
       'startMatching',
       'takeOverServiceRequest',
     ].map((operation) => `lib/dispatch/dispatch-api.ts:${operation}`);
@@ -451,6 +454,10 @@ describe('source scans', () => {
   });
 
   it('holds no role name: who is staff comes from the server, as a permission', () => {
+    // G-FUL-002-1, Q7a: the server's own names around a try to reach the customer (codes, a field, an
+    // operation and its two types). None is a role, and a role name beside one is still found.
+    const contactNames =
+      /\bHOMEOWNER_(?:ASKED|DID_NOT_ASK)\b|\bhomeowner_contacts\b|\b(?:recordHomeownerContact|RecordHomeownerContactRequest|HomeownerContactsResponse)\b/g;
     const roleName =
       /platform_admin|ops_agent|ai_reviewer|finance_operator|market_admin|risk_claims_operator|homeowner/i;
     // FIX-OPSW-010 D-2 (G-OPS-002-3 A): the assignee picker's read filter, the one exception. It
@@ -458,7 +465,10 @@ describe('source scans', () => {
     // to the roles the seed grants the case keys.
     // FIX-OPSW-011: Service Execution's close reason `HOMEOWNER_CANCELLED_MID_VISIT` is a reason
     // code, not a role; its one line is another allowed match.
-    expect(hits(roleName).sort()).toEqual(['lib/cases/case-api.ts', 'lib/reason-codes.ts']);
+    expect(hits(roleName, contactNames).sort()).toEqual([
+      'lib/cases/case-api.ts',
+      'lib/reason-codes.ts',
+    ]);
     const linesOf = (path: string): string[] =>
       (SOURCES.find((source) => source.path === path)?.text ?? '')
         .replace(/\/\*[\s\S]*?\*\//g, '')

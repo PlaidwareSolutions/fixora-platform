@@ -76,7 +76,16 @@ export async function tellPersonOfUnmatched(
   if (reference !== null) {
     await runtime.reconciliation.lockProviderObject(tx, kept.event.provider, reference);
   }
-  const covering = await runtime.reconciliation.findUnmatchedItemFor(tx, kept.event.id, kind);
+  const find = () => runtime.reconciliation.findUnmatchedItemFor(tx, kept.event.id, kind);
+  let covering = await find();
+  // an open one: whoever loaded the list before this report has not seen it (G-COM-005-15). Closed meanwhile, it
+  // may cover the report no longer
+  if (
+    covering !== undefined &&
+    !(await runtime.reconciliation.reportJoinedItem(tx, covering, kept.event.id))
+  ) {
+    covering = await find();
+  }
   if (covering !== undefined) return Object.freeze({ itemId: covering, opened: false });
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),

@@ -165,7 +165,7 @@ node scripts/staff/staff-call.mjs call endVisitUnderWay --environment developmen
 
 No fee, hold or refund follows from it. After `REPLACE` the homeowner's own times may be over: then `assignTechnician` works, but no visit can be planned, and the homeowner cancels and books again.
 
-**Closing a job before its work starts (G-FUL-002-1, Q7a).** For a homeowner who asks for it and cannot do it alone, and for one who cannot be reached. The request must be in `MANUAL_DISPATCH`: when it still has a technician, first use the takeover or end the visit with `REPLACE`. Do it only as a person with no tie to the job.
+**Closing a job before its work starts (G-FUL-002-1, Q7a).** For a homeowner who asks for it and cannot do it alone, and for one who cannot be reached. The request must be in `MANUAL_DISPATCH`: when it still has a technician, first use the takeover or end the visit with `REPLACE`. Do it only as a person with no tie to the job. On the screen: the request's page under "Dispatch exceptions" records a try and closes the request when the homeowner asked. Closing for one who cannot be reached is in this script only, and refused until its rule is approved.
 
 | Step | Operation | Parameters and body | Answer |
 | --- | --- | --- | --- |

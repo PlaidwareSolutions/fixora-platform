@@ -540,6 +540,16 @@ main .file-rows {
 main fieldset p {
   margin: 0.625rem 0;
 }
+/* a question inside a card is part of it: a second box would cut a question of two lines in half */
+.workspace main section fieldset {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace main section legend {
+  padding: 0;
+}
 /* names and values: a column each where there is room */
 .workspace main dl:not([class]) {
   display: grid;
