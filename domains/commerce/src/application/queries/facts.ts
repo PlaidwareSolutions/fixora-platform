@@ -17,7 +17,11 @@ import {
   isReplacedHoldRelease,
 } from '../commands/capture-attempts.js';
 import { isEverSaidCharged } from '../commands/ended-payments.js';
-import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
+import {
+  areDisputesCounted,
+  disputeReturnOf,
+  leftAsideForDisputes,
+} from '../commands/given-back.js';
 import { needsEveryHold } from '../commands/every-hold.js';
 import {
   holdOfRequest,
@@ -388,6 +392,7 @@ export async function readStaffPaymentFacts(
     disputes,
     disputeEvents: new Set(reports.map((report) => report.id)),
     disputeCheck,
+    disputeLeftAside: await leftAsideForDisputes(runtime, tx, facts.payment),
     paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,
     answers,

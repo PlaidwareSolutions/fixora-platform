@@ -101,6 +101,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   charge_difference: null,
   charge_in_doubt: false,
   dispute_return: null,
+  dispute_left_aside: null,
   recorded_charge: false,
   kept_hold_decisions: [],
   reported_charge: null,
@@ -127,6 +128,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   created_at: AT,
   release_requests: [],
   way_out: null,
+  way_out_refused: null,
   stuck_step: null,
   unmatched_dispute_open: false,
   set_up_by_user_ids: [],
@@ -314,6 +316,8 @@ export class PaymentStub {
   providerAnswers = false;
   /** What the provider's list says that the bank gave back of a recorded charge, once it is checked. */
   bankGaveBack: StubIntent['amount'] | undefined = undefined;
+  /** What the check leaves aside for a dispute that the provider does not show. */
+  leftAside: StubIntent['amount'] | undefined = undefined;
   /** What the provider shows when the disputes are checked; none: the read was interrupted. */
   disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
@@ -762,6 +766,7 @@ export class PaymentStub {
         if (payment.dispute_return !== null && this.bankGaveBack !== undefined) {
           payment.dispute_return = { undecided: false, amount: { ...this.bankGaveBack } };
         }
+        payment.dispute_left_aside = this.leftAside ?? null;
       }
       return answer;
     }

@@ -621,11 +621,14 @@ export function StepUp({
   onResend,
   busy,
   step = 'authorize',
+  priceChanged = false,
 }: {
   readonly onResend: () => void;
   readonly busy: boolean;
   /** `offline`: the card was taken but the device was offline before the send (review MINOR-5). */
   readonly step?: 'authorize' | 'entry' | 'offline' | 'raise';
+  /** Another price was approved since the kept card was entered (G-COM-005-33). */
+  readonly priceChanged?: boolean;
 }) {
   return (
     <section
@@ -646,6 +649,9 @@ export function StepUp({
               ? COMMAND_WORDS.raiseStepUp
               : COMMAND_WORDS.stepUp}
       </p>
+      {priceChanged ? (
+        <p data-testid="payment-price-changed">{COMMAND_WORDS.keptPriceChanged}</p>
+      ) : null}
       <button
         className="secondary"
         type="button"

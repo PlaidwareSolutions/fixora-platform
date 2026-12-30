@@ -44,6 +44,7 @@ import {
   isPayoutFactSubject,
   lockPayoutRelease,
   lockRequestsOfHeldReport,
+  lockCompanyOfHeldReport,
   namedRequestToKeep,
 } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
@@ -517,9 +518,15 @@ export async function recordProviderWebhook(
 ): Promise<ProviderWebhookOutcome> {
   const { eventId, provider, fact, occurredAt } = checked(delivery);
   // the events, the audit rows and the items carry a correlation: the route's, or a fresh one
-  const { named } = delivery;
+  const { named, payoutAccount } = delivery;
   const run = () =>
-    record(runtime, events, tx, { eventId, provider, fact, occurredAt, named }, payouts);
+    record(
+      runtime,
+      events,
+      tx,
+      { eventId, provider, fact, occurredAt, named, payoutAccount },
+      payouts,
+    );
   if (getContext() !== undefined) return run();
   return runWithContext({ correlation_id: runtime.newId() }, run);
 }
@@ -580,6 +587,7 @@ async function record(
     readonly fact: PaymentProviderFact;
     readonly occurredAt: Date;
     readonly named: NamedPayoutRequest | null;
+    readonly payoutAccount: string | null;
   },
   payouts: PayoutRuntime | undefined,
 ): Promise<ProviderWebhookOutcome> {
@@ -622,6 +630,11 @@ async function record(
   if (payouts !== undefined) {
     await lockRequestsOfHeldReport(payouts, tx, provider, fact, input.named);
   }
+  // part 3: after the requests, as the claim of a send takes the two
+  const payeeProviderReferenceId =
+    payouts === undefined
+      ? null
+      : await lockCompanyOfHeldReport(payouts, tx, provider, fact, input.payoutAccount);
   const namedRequest = await namedRequestToKeep(payouts, tx, provider, input.named);
   // FIX-COM-002 Part 12: a dispute joins no ask; its payment is the one whose capture it disputes
   const disputedPaymentId =
@@ -682,6 +695,7 @@ async function record(
     amount: fact.amount,
     echoedOperationId: named,
     namedRequest,
+    payeeProviderReferenceId,
     ask:
       ask.kind === 'RECORDED'
         ? {

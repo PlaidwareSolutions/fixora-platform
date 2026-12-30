@@ -631,6 +631,11 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     expect(kept).toContain('nothing was sent');
     expect(kept).toContain('You do not need to enter your card again');
     expect(kept).toContain(COMMAND_WORDS.resend);
+    expect(kept).not.toContain(COMMAND_WORDS.keptPriceChanged);
+    const changed = renderToStaticMarkup(
+      <StepUp step="offline" priceChanged busy={false} onResend={noop} />,
+    );
+    expect(changed).toContain(COMMAND_WORDS.keptPriceChanged);
   });
 
   it('MAJOR-1: an unsettled send says it could not confirm, never "nothing was sent", with the reference and the contact', () => {
