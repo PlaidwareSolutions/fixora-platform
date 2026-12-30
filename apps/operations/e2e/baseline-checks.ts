@@ -237,3 +237,22 @@ export async function stored(page: Page): Promise<string> {
       .join('\n');
   });
 }
+
+/** At 320 px with the text doubled (WCAG 1.4.4) the page itself never scrolls sideways. */
+export async function expectLargeTextFits(page: Page): Promise<void> {
+  const before = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 800 });
+  const wide = await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+    const past =
+      document.documentElement.scrollWidth <= window.innerWidth
+        ? []
+        : [...document.querySelectorAll('body *')]
+            .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+            .map((el) => el.outerHTML.slice(0, 80));
+    document.documentElement.style.fontSize = '';
+    return past;
+  });
+  if (before !== null) await page.setViewportSize(before);
+  expect(wide, 'wider than a 320 px window with text at 200%').toEqual([]);
+}
