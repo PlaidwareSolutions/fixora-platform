@@ -93,7 +93,7 @@ async function signIn(page: Page, principal: TestPrincipal): Promise<void> {
 }
 
 // the zone of the technician's device, which is said where the server states none
-test.use({ timezoneId: 'America/Winnipeg' });
+test.use({ timezoneId: 'America/Indiana/Knox' });
 
 test.describe.serial('FIX-SUP-006: the availability page against the real server', () => {
   let company: Awaited<ReturnType<typeof seedContractorAdmin>>;
