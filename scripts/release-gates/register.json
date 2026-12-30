@@ -608,6 +608,21 @@
         {
           "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
           "text": "export const GOVERNED_SETTINGS_PLACEHOLDER: DiagnosisSettings = Object.freeze({"
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "const showScope = settings.appEnv !== 'production';",
+          "support": true
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "scopeSummary: showScope ? summary : '',",
+          "support": true
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "{showScope ? (",
+          "support": true
         }
       ]
     },
@@ -1218,7 +1233,7 @@
       "title": "Marketing messages are switched off",
       "who": "Counsel; owner",
       "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
-      "why": "OD-W9-03, OD-W9-22. No Wave 11 requirement waits for it.",
+      "why": "OD-W9-03, OD-W9-22. No Wave 11 requirement waits for it. Opening marketing does not settle two rules that nobody has decided: how a person's lifecycle state is worked out (GROWTH_LIFECYCLE_RULE_UNDECIDED), and when a result counts for a campaign (GROWTH_ATTRIBUTION_RULE_UNDECIDED).",
       "code": [
         {
           "file": "apps/worker/src/growth-composition.ts",
@@ -2264,10 +2279,6 @@
           "text": "NODE_ENV: 'production',"
         },
         {
-          "file": "apps/operations/src/components/review/action-forms.tsx",
-          "text": "const showScope = settings.appEnv !== 'production';"
-        },
-        {
           "file": "domains/diagnosis-ai/src/contracts/application.ts",
           "text": "throw new TypeError(`${owner}: environment must be development, staging or production`);"
         },
@@ -2290,14 +2301,6 @@
         {
           "file": "platform/config/src/environments.ts",
           "text": "export const NODE_ENVIRONMENTS = Object.freeze(['development', 'test', 'production'] as const);"
-        },
-        {
-          "file": "apps/operations/src/components/review/action-forms.tsx",
-          "text": "scopeSummary: showScope ? summary : '',"
-        },
-        {
-          "file": "apps/operations/src/components/review/action-forms.tsx",
-          "text": "{showScope ? ("
         }
       ]
     },

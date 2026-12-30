@@ -48,7 +48,9 @@ Unit tests over fixtures for each rule, and by hand on this repository (recorded
    - a setting that exists only in `deploy/cloudflare/staging.json` (the Staging comparison reads the Railway files only);
    - a refusal thrown with another ending, such as `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`. Those in the tree were read by hand on 2026-12-24: they belong to payments (`RG-21`), job results (`RG-35`), marketing (`RG-26`), policy versions (`OUT-01`), or to a list the start-up code already supplies. Two have no line of their own: a missing notice template (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`, data in the database) and a trial with no approved variants (`INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED`). A new one would not be reported. (Found since 2026-12-29; both have an entry, `OUT-03`.)
    - an approval refusal thrown through a variable instead of directly inside `AppError(...)`;
-   - a test for an environment that another file exports, where it is used. Its own line is found; inside one file a name is followed (2026-12-29).
+   - a test for an environment that another file exports, where it is used. Its own line is found; inside one file a name is followed (2026-12-29);
+   - a placeholder held in an object, such as `const zzPlaceholder = Object.freeze({...})`, and a placeholder that is only the key of an object;
+   - whether a line registered as neutral refuses, when it refuses by what it gives back (`return env === 'production' ? [] : [...]`), through a variable, or by something other than the environment (`throw new AppError(X_UNDECIDED)`). The line is found and needs an entry; that `neutral` is wrong for it only a reviewer sees.
 3. **The protections (`PR-01` to `PR-09`)** stay. This is a lead classification (2026-12-24, with the independent reviewer's agreement), not an owner decision. The outline's permanent list stays at two.
 4. **"Holds back"** (beta, pilot, or neither by itself) is engineering's reading of the source records. The owner decides which locks the pilot needs (OD-W11-13); until then every gate counts as blocking.
 5. **The outline is not edited.** Its section 5 stays the 2026-11-27 reading; section 5 of the checklist records what changed.
@@ -132,11 +134,11 @@ No new number and no new gate; no price or threshold is set or approved. The sam
 
 | What passed and should not | What the check does now |
 | --- | --- |
-| A value named as a placeholder, such as `NEW_LIMIT_PLACEHOLDER = 5` | A name that says "placeholder" is found, whatever its value |
+| A value named as a placeholder, such as `NEW_LIMIT_PLACEHOLDER = 5` | A name in capitals that says `PLACEHOLDER` is found, whatever its value; a name in small letters when its value is a text or a number |
 | A refusal "outside Development", through a local variable | The words are found, and a local variable or small function that tests the environment is followed inside its file. The label photo setting of the technician app is back in `RG-12` |
 | A new Production refusal registered as neutral | A line that refuses by environment cannot be `neutral`. Every register entry needs exactly one checklist row: a gate in section 3, any other in section 14 |
 | A wrong count in the checklist | Each section's count and the total of section 1 are compared with the rows. Four were behind: sections 3, 10 and 13, and the total |
 
-Also found now: a refusal ending in `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`, and an empty `{}` table. The new lines went to existing entries, and three help texts that describe a refusal moved from `N-02` to `PR-06`. One entry is new, `OUT-03` (notice templates and trial variants: records of a database). No gate was added, lifted or marked met: 37 gates open, 0 unregistered, 0 stale, 0 disagreements. Fifteen rules were each broken once by hand; each time a named test failed.
+Also found now: a refusal ending in `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`, and an empty `{}` table. The new lines went to existing entries, and three help texts that describe a refusal moved from `N-02` to `PR-06`. The scope note that the Operations screen hides in Production, because it is refused there, moved from `N-02` to `RG-11` (three lines). One entry is new, `OUT-03` (notice templates and trial variants: records of a database). No gate was added, lifted or marked met: 37 gates open, 0 unregistered, 0 stale, 0 disagreements. Fifteen rules were each broken once by hand; each time a named test failed.
 
 **The second acceptance criterion** ("fails when a refusal or placeholder exists that the checklist does not list") stays unticked. The check runs in CI, and one of each form it knows, added by hand, fails it. Read strictly the sentence covers every refusal, and a search of the text cannot promise that: the forms left in section 5 are not seen.
