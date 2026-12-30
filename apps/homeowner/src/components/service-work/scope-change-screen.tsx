@@ -220,6 +220,7 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
           view={data.view}
           changePrices={data.changePrices}
           stale={state.stale}
+          answered={notice?.kind === 'recorded' && notice.changeId === pendingId}
           onRetry={retry}
           scopeHref={ROUTES.serviceScope(requestId)}
           busy={busy || commands.pending !== undefined}

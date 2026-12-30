@@ -36,6 +36,7 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   runtimeFor,
   seedJob,
@@ -464,6 +465,14 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF });
       expect(fake.scripts.refund.callCount).toBe(2);
       expect(await refused(of)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+    });
+
+    test('an open item about the customer record does not hold the next one back, and stays open', async () => {
+      const first = await rejected();
+      const itemId = await inTx((tx) => openCustomerItem(tx, first, fake.providers.provider));
+      await expect(retried(first)).resolves.toBeDefined();
+      const { reconciliation_items: shown } = await paymentOf(first.paymentId);
+      expect(shown.find((item) => item.id === itemId)?.status).toBe('OPEN');
     });
 
     test('while another alert about the payment is open, it waits', async () => {

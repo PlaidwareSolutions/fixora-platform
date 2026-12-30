@@ -217,6 +217,7 @@ describe('what the script may call', () => {
         'POST',
         '/api/v1/manage/service-requests/{requestId}/close-before-work',
       ],
+      ['askHomeowner', 'POST', '/api/v1/manage/service-requests/{requestId}/homeowner-question'],
     ]) {
       const operation = selectOperation(operations, operationId);
       assert.deepEqual([operation.method, operation.path], [method, path], operationId);

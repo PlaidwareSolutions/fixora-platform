@@ -38,8 +38,9 @@ If the homeowner reports a gas smell, smoke, fire, water near electricity or any
 5. **Tell the homeowner the truth.** Say only what is known:
    - "We have not found a technician for your request yet. A person at Fixora is working on it. No appointment is booked. We will contact you again today, also if nothing has changed." (Placeholder)
    - They may wait, or cancel the request themselves on its page in their app. If they want other times, they cancel and book again.
+   - If they ask you to close it, record that on the page of the request ("Record a try to reach the customer", "Reached: they asked Fixora to close the request"), then use "Close the request because the customer asked" on the same page. It needs a sign-in within the last 15 minutes and cannot be undone. If you have a part in the job, ask a colleague.
    - Never promise a time, a technician, a price, money back or compensation. (Placeholder)
-6. **Write it down.** On the case use "Add an internal note": what you tried, whom you asked, what you told the homeowner, and when. No card numbers, no door codes. (Placeholder)
+6. **Write it down.** Right after each call or message, record the try on the page of the request (only while it waits for a person). For the rest, on the case use "Add an internal note": what you tried, whom you asked, what you told the homeowner, and when. No card numbers, no door codes. (Placeholder)
 7. **After 30 minutes (Placeholder), hand it on.** On the case choose "Escalate", and tell the operations lead on duty (Placeholder) yourself as well. Say the short number of the request, what you tried and what the homeowner knows. The request is yours until the lead says they have it.
 8. **At the end of your shift** never leave the request without a person. Assign the case to the colleague who takes over, and tell them. (Placeholder)
 
@@ -55,8 +56,8 @@ The rules marked (Placeholder) here and in the steps are good sense, not yet dec
 
 | Missing | What to do meanwhile |
 | --- | --- |
-| Staff cannot close a request because nobody is available | Only the homeowner can cancel it. If they want it closed and cannot do it, tell your lead (Placeholder) |
-| No page of Operations records that you called the homeowner, or closes a request because they asked or could not be reached. The service itself can do both | Write an internal note on the case; your lead asks the engineer when a request must be closed |
+| Staff cannot close a request because nobody is available | They can wait, cancel it themselves, or ask you to close it (step 5) |
+| A request cannot be closed because the homeowner could not be reached: how many tries that needs is not decided | Record each try on the page of the request, under "Record a try to reach the customer", and keep the request open |
 | The lead, the waiting times and the words to the homeowner are not decided | Use the (Placeholder) values above for practice only |
 
 ## Practise it

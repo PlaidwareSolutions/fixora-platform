@@ -257,17 +257,21 @@ export interface ChangeDetailsProps extends Omit<
   /** FIX-HO-022: the loader's read of the waiting change's money; null while no change waits. */
   readonly changePrices: ChangePrices | null;
   readonly stale: boolean;
+  /** The server recorded this reader's answer to the change still shown: it is not asked for again. */
+  readonly answered: boolean;
   readonly onRetry: () => void;
   readonly scopeHref: string;
 }
 
 export function ChangeDetails(props: ChangeDetailsProps) {
-  const { view, changePrices, stale, onRetry, scopeHref, ...controls } = props;
+  const { view, changePrices, stale, answered, onRetry, scopeHref, ...controls } = props;
   return (
     <>
+      {/* the state read last still says that the change waits: not said until the newest is read */}
       <WorkStatusCard
         outcome={view.outcome}
         stale={stale}
+        overtaken={answered}
         onRetry={onRetry}
         scopeHref={scopeHref}
       />
@@ -276,12 +280,14 @@ export function ChangeDetails(props: ChangeDetailsProps) {
       ) : (
         <>
           <TheChange change={view.pending} changePrices={changePrices} />
-          <DecisionControls
-            {...controls}
-            canApprove={view.canApprove}
-            canReject={view.canReject}
-            changePrices={changePrices}
-          />
+          {answered ? null : (
+            <DecisionControls
+              {...controls}
+              canApprove={view.canApprove}
+              canReject={view.canReject}
+              changePrices={changePrices}
+            />
+          )}
         </>
       )}
     </>

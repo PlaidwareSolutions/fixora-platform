@@ -873,6 +873,36 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'A refund recorded as paid that failed at the payment provider afterwards: the two staff members who took the record back, by which read, and when. Ids and instants only (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-found-refund',
+    'commerce.found_refunds',
+    'CONFIDENTIAL',
+    'A paid refund that the payment provider keeps and Fixora never asked for: the amount, the provider reference, who asked for the list, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-found-refund-record',
+    'commerce.found_refund_records',
+    'CONFIDENTIAL',
+    'Which refund two staff members recorded from what the payment provider showed: who asked, who confirmed, the provider reference, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-found-refund-look',
+    'commerce.found_refund_looks',
+    'CONFIDENTIAL',
+    'That a later look at the payment provider did not show such a recorded refund as paid: what it showed, who asked, and when. Ids, a code and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-outside-record',
+    'commerce.refund_outside_records',
+    'CONFIDENTIAL',
+    'Money of a refund that the payment provider did not pay out and that staff gave back another way: the day, the amount, the reference, who wrote it down, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-outside-decision',
+    'commerce.refund_outside_decisions',
+    'CONFIDENTIAL',
+    'What became of a record of money given back another way: confirmed by a second staff member or withdrawn, who both are, and when. Ids and instants only (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
@@ -1880,7 +1910,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'fulfillment-dispatch-attempt',
     'fulfillment.dispatch_attempts',
     'INTERNAL',
-    'Dispatch attempts of a request (append only).',
+    'Dispatch attempts of a request (append only). Each names who acted: staff, the matching program, or the customer who answered a question in the app.',
     FULFILLMENT_APPEND_ONLY_REASON,
   ),
   fulfillmentRecord(

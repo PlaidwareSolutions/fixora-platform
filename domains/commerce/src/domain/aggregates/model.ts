@@ -217,12 +217,48 @@ export interface Refund {
   readonly completedAt: Date | null;
   /** When two people last took its completion back (G-COM-005-37); left out when they never did. */
   readonly takenBackAt?: Date;
+  /** Money of it that was given back another way (G-COM-005-40), oldest first; left out when there is none. */
+  readonly outside?: readonly RefundOutsideRecord[];
   /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
   readonly failedAt: Date | null;
   /** The failed refund this one was asked in place of. */
   readonly replacesRefundId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+/**
+ * Money of a refund that the provider did not pay out and that staff gave back another way (G-COM-005-40). One
+ * staff member writes it down; it counts only once another one confirmed exactly this record. A wrong one is
+ * withdrawn instead. It is decided once.
+ */
+export interface RefundOutsideRecord {
+  readonly id: string;
+  readonly amount: Money;
+  /** The day the customer got it, `YYYY-MM-DD`. */
+  readonly givenBackOn: string;
+  /** What staff find that payment by. CONFIDENTIAL: for staff only, never logged. */
+  readonly reference: string;
+  readonly proposedByUserId: string;
+  readonly proposedAt: Date;
+  readonly confirmedByUserId: string | null;
+  readonly confirmedAt: Date | null;
+  readonly withdrawnByUserId: string | null;
+  readonly withdrawnAt: Date | null;
+}
+
+export type NewRefundOutsideRecord = Omit<
+  RefundOutsideRecord,
+  'confirmedByUserId' | 'confirmedAt' | 'withdrawnByUserId' | 'withdrawnAt'
+> & { readonly refundId: string };
+
+export interface RefundOutsideDecision {
+  readonly recordId: string;
+  readonly refundId: string;
+  readonly proposedByUserId: string;
+  readonly outcome: 'CONFIRMED' | 'WITHDRAWN';
+  readonly decidedByUserId: string;
+  readonly decidedAt: Date;
 }
 
 export interface NewRefund {
@@ -270,6 +306,39 @@ export interface RefundTakeBack {
   readonly takenBackAt: Date;
   /** When the provider was asked: what it reported before says no longer that the refund was paid. */
   readonly readAt: Date;
+}
+
+/** One paid refund in the provider's list that no request of Fixora is known for (migration `0190`). */
+export interface FoundRefund {
+  readonly id: string;
+  /** The request that was asked about when the list was read. */
+  readonly operationId: string;
+  readonly providerReference: string;
+  readonly amount: Money;
+  readonly readByUserId: string;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+}
+
+/** A refund that two people recorded from a `FoundRefund`: it has no request of Fixora. */
+export interface RecordedFoundRefund {
+  readonly refundId: string;
+  readonly paymentId: string;
+  readonly providerReference: string;
+  /** The request that was asked about when it was found. */
+  readonly operationId: string;
+  /** When the look that found it began: that look showed it as paid. */
+  readonly startedAt: Date;
+  /** When the newest look was kept that did not show it as paid; `null` when none was. */
+  readonly notShownPaidAt: Date | null;
+}
+
+/** Two people recorded a refund that Fixora never asked for: one asked the provider, another one confirmed it. */
+export interface FoundRefundRecord {
+  readonly refundId: string;
+  readonly found: FoundRefund;
+  readonly confirmedByUserId: string;
+  readonly recordedAt: Date;
 }
 
 export interface Dispute {
@@ -363,6 +432,13 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
   /** `null`: only the list was read, for a refund that is recorded as paid. */
   readonly providerReadId: string | null;
   readonly paymentId: string;
+  /** The paid refunds of a list that did not agree and that no request of Fixora is known for. */
+  readonly found: readonly Pick<FoundRefund, 'providerReference' | 'amount'>[];
+  /** The refunds recorded from such a list that this one does not show as paid. */
+  readonly notShownPaid: readonly {
+    readonly refundId: string;
+    readonly shown: 'FAILED' | 'MISSING' | 'OTHERWISE';
+  }[];
 }
 
 /**
@@ -504,6 +580,30 @@ export interface PaymentRepository {
     expectedVersion: number,
     input: RefundTakeBack,
   ): Promise<UnderVersion<'refund', Refund>>;
+  /** A refund that Fixora never asked for is `COMPLETED` from the start, by two people only. */
+  recordFoundRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: FoundRefundRecord,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** G-COM-005-40: one person writes down that money was given back outside the provider. It counts for nothing yet. */
+  recordRefundOutside(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: NewRefundOutsideRecord,
+  ): Promise<number>;
+  /**
+   * Another person confirms it, or somebody withdraws it. The database refuses a second decision, a confirmation by
+   * whoever wrote it down, and one of more than the refund.
+   */
+  decideRefundOutside(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: RefundOutsideDecision,
+  ): Promise<number>;
   /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
   failRefund(
     tx: Transaction,
@@ -723,6 +823,8 @@ export type ReconciliationItemSubject = 'CUSTOMER_RECORD' | 'PAYOUT' | 'PAYMENT'
 export interface ReconciliationItemAbout {
   readonly about: ReconciliationItemSubject;
   readonly refundId: string | null;
+  /** The item is about a request for a customer record, and one of this payer at this company is recorded. */
+  readonly recordHeld: boolean;
 }
 
 export interface NewReconciliationItem {
@@ -780,6 +882,8 @@ export interface ReconciliationRepository {
     readonly {
       readonly item: ReconciliationItem;
       readonly payeeOrganizationId: string | null;
+      /** The item is about a company's onboarding request, and the company's account is recorded. */
+      readonly recordHeld: boolean;
       readonly providerRecord: ReportedProviderRecord | null;
     }[]
   >;
@@ -881,6 +985,13 @@ export interface ReconciliationRepository {
     operationId: string,
     kind: string,
   ): Promise<string | undefined>;
+  /**
+   * G-COM-005-15: one more report belongs to this open item. Its version moves, so a person who loaded the page
+   * before the report cannot close the item. A resolved item stays as it is, and so does one that this report
+   * joined before: the regular check looks at a report once more, which is no news. Answers whether the item is
+   * open, under its lock: `false` when somebody closed it meanwhile, so the report needs an item of its own.
+   */
+  reportJoinedItem(tx: Transaction, itemId: string, providerEventId: string): Promise<boolean>;
   /** G-COM-002-13: whether an item of that kind was ever recorded for the operation, open or closed. */
   hasItemOfOperation(tx: Transaction, operationId: string, kind: string): Promise<boolean>;
 }
@@ -1274,6 +1385,28 @@ export interface ProviderEventRepository {
   ): Promise<Pick<RefundCheck, 'refundsShown' | 'readByUserId'> | undefined>;
   /** The checks of every refund of this payment, in the order they were kept. */
   listRefundChecks(tx: Transaction, paymentId: string): Promise<readonly RefundCheck[]>;
+  /** What the newest check of this payment found that no request of Fixora is known for and nobody recorded. */
+  listFoundRefunds(tx: Transaction, paymentId: string): Promise<readonly FoundRefund[]>;
+  /** The refunds of this payment that were recorded from what the provider showed (`FoundRefund`). */
+  listFoundRefundRecords(
+    tx: Transaction,
+    paymentId: string,
+  ): Promise<readonly RecordedFoundRefund[]>;
+  /** The payment that this provider refund was recorded on that way, and the request that was asked about. */
+  findFoundRefundOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<Pick<RecordedFoundRefund, 'paymentId' | 'operationId'> | undefined>;
+  /** Whether any payment of this provider has a refund of this name, whatever became of it. */
+  isProviderRefundKnown(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<boolean>;
+  /** Whether a report, stored since, says that this provider refund was not paid. */
+  isRefundReportedFailed(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string; readonly since: Date },
+  ): Promise<boolean>;
   /** The refund request that a report names together with this provider refund, the earliest. */
   findRefundRequestOfReference(
     tx: Transaction,
@@ -1989,6 +2122,8 @@ export interface KeptHoldRepository {
   listFalseChargeReads(tx: Transaction, paymentId: string): Promise<readonly FalseChargeFinding[]>;
   /** What the payment's charge is for, when two people took it into the record without a fee; else `null`. */
   recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
+  /** The request whose read two people confirmed when they took the payment's charge into the record; else `null`. */
+  recordedChargeRequest(tx: Transaction, paymentId: string): Promise<string | null>;
   /** The payments with such a charge that is for the job itself, by id, for the regular check. */
   listRecordedCharges(
     tx: Transaction,

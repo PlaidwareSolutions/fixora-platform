@@ -1126,7 +1126,7 @@ paths:
     post:
       operationId: reconcilePayment
       summary: 'Reconcile a payment call (staff)'
-      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged (a refund with another amount than asked, or one about which something said otherwise, only by another person than the one who asked for the read, and then with the amount shown: refund_shown); it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A refund that is recorded as paid and that the provider said since had failed is served as well (G-COM-005-37, test money): READ keeps what the provider record shows for exactly that refund, and when it shows it as failed (refund_failed), CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) takes the record back: the refund is asked for and not paid again, so it is owed and can be asked for again. It moves no money, and is refused when a report since the read says that it was paid (REPORT_DISAGREES). A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A READ never sends anything (FIX-COM-005). SEND_AGAIN (202) sends an open request that the provider did not take once more under the same id (NOTHING_TO_SEND otherwise, and always for a first hold): a raise, a charge or a refund for 23 hours after its first try only, after which nothing is sent and the request is closed (G-COM-005-25), and a request to free a hold without such a limit. A refund is never sent again while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). A first hold, a raise, a charge or a refund whose outcome nobody knows and that never arrived (G-COM-002-16, test money): once it cannot arrive any more, READ also keeps whether the provider record shows that nothing was taken, and CONFIRM_NOT_TAKEN (200) by another person (SECOND_PERSON_NEEDED) closes the request as one that took nothing, so another card can be entered, or the raise, the charge or the refund can be asked for again. It moves no money, and is refused while the request may still arrive (TOO_EARLY), when the read did not show it (NOTHING_TO_CONFIRM) or was replaced (READ_REPLACED), and when anything says that it did arrive (REPORT_DISAGREES). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. The same for the hold of a payment whose job goes on (G-COM-005-24, test money): a hold that still stands leaves the payment as it is, and a charge that was already asked for stays owed with an open item; a hold that is gone ends the payment. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
+      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged (a refund with another amount than asked, or one about which something said otherwise, only by another person than the one who asked for the read, and then with the amount shown: refund_shown); it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A refund that is recorded as paid and that the provider said since had failed is served as well (G-COM-005-37, test money): READ keeps what the provider record shows for exactly that refund, and when it shows it as failed (refund_failed), CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) takes the record back: the refund is asked for and not paid again, so it is owed and can be asked for again. It moves no money, and is refused when a report since the read says that it was paid (REPORT_DISAGREES). A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A READ never sends anything (FIX-COM-005). SEND_AGAIN (202) sends an open request that the provider did not take once more under the same id (NOTHING_TO_SEND otherwise, and always for a first hold): a raise, a charge or a refund for 23 hours after its first try only, after which nothing is sent and the request is closed (G-COM-005-25), and a request to free a hold without such a limit. A refund is never sent again while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). A first hold, a raise, a charge or a refund whose outcome nobody knows and that never arrived (G-COM-002-16, test money): once it cannot arrive any more, READ also keeps whether the provider record shows that nothing was taken, and CONFIRM_NOT_TAKEN (200) by another person (SECOND_PERSON_NEEDED) closes the request as one that took nothing, so another card can be entered, or the raise, the charge or the refund can be asked for again. It moves no money, and is refused while the request may still arrive (TOO_EARLY), when the read did not show it (NOTHING_TO_CONFIRM) or was replaced (READ_REPLACED), and when anything says that it did arrive (REPORT_DISAGREES). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. The same for the hold of a payment whose job goes on (G-COM-005-24, test money): a hold that still stands leaves the payment as it is, and a charge that was already asked for stays owed with an open item; a hold that is gone ends the payment. A refund that Fixora never asked for, for example one made by hand at the provider (FIX-COM-005, test money): when READ reads the provider's whole list, it keeps the paid refunds that belong to no request of Fixora (found_refunds), and RECORD_FOUND_REFUND (200) by another person than the one who asked (SECOND_PERSON_NEEDED) records exactly one of them, with the amount the provider shows. It moves no money. It is refused when a newer look replaced it (READ_REPLACED), when a report since says that it failed (REPORT_DISAGREES), while a refund that Fixora asked for may be that very one (OTHER_REQUEST_UNDECIDED), and when all refunds together would exceed the charge (REFUND_EXCEEDS_REFUNDABLE). Fixora cannot know who made it at the provider. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -1331,7 +1331,7 @@ paths:
     post:
       operationId: resolveReconciliationItem
       summary: 'Resolve a reconciliation item (staff)'
-      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
+      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). When the customer has a record already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -1599,7 +1599,7 @@ paths:
     post:
       operationId: resolveUnmatchedReconciliationItem
       summary: 'Resolve the reconciliation item of an unmatched provider report (staff)'
-      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). The item of a payout report (UNMATCHED_PAYOUT) is never closed by a member of the company whose account sent it (COMMERCE_ACTOR_NOT_PERMITTED). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
+      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). When the company has its account already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). The item of a payout report (UNMATCHED_PAYOUT) is never closed by a member of the company whose account sent it (COMMERCE_ACTOR_NOT_PERMITTED). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -1687,7 +1687,7 @@ paths:
     post:
       operationId: refundPayment
       summary: 'Refund part of a payment (staff)'
-      description: 'RefundPayment (FIX-COM-003 D-9; OD-W6-06 placeholder: a staff person only, audited, with a reason, nothing automatic). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. Refused (COMMERCE_PRECONDITION_NOT_MET, EARLIER_REFUND_NOT_CHECKED) while an earlier refund of the payment that was sent and is not recorded as paid was not checked: a staff member asks with ReconcilePayment READ, and the provider must show that this refund and no other one unknown to Fixora was paid. When the outcome of the earlier refund was ever in doubt, another person than the one who checked asks for the new one (SECOND_PERSON_NEEDED; FIX-COM-005 box 2). The refund is recorded REQUESTED and the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
+      description: 'RefundPayment (FIX-COM-003 D-9; OD-W6-06 placeholder: a staff person only, audited, with a reason, nothing automatic). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. Refused (COMMERCE_PRECONDITION_NOT_MET, EARLIER_REFUND_NOT_CHECKED) while an earlier refund of the payment that was sent and is not recorded as paid was not checked: a staff member asks with ReconcilePayment READ, and the provider must show that this refund and no other one unknown to Fixora was paid. When the outcome of the earlier refund was ever in doubt, another person than the one who checked asks for the new one (SECOND_PERSON_NEEDED; FIX-COM-005 box 2). Refused while a record that money of this payment was given back another way waits for a second person (OUTSIDE_RECORD_WAITING; G-COM-005-40): it is confirmed or withdrawn first. The refund is recorded REQUESTED and the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
       security:
         - bearerAuth: []
       parameters:
@@ -1784,7 +1784,7 @@ paths:
     post:
       operationId: retryDeclinedRefund
       summary: 'Send a declined refund again (staff)'
-      description: 'RetryDeclinedRefund (FIX-COM-005; OD-COM-003-03, test money only: a staff member may send a declined refund again, nothing sends one again on its own). The same amount, none in the body. In one transaction the declined refund is marked failed and stops counting against what can still be refunded, and a new refund with a new operation id replaces it; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) once anything reported the refund, or one it replaced, as paid (REFUND_REPORTED_PAID); once other refunds of the payment give the same money back (REFUND_COVERED), or a part of it (REFUND_PARTLY_COVERED: ask for a new refund of still_owed_amount); unless the provider itself declined it or refused to take it (G-COM-005-17) and the refund was sent exactly once (DECLINE_NOT_PROVEN); while another alert about the payment is open (RECONCILIATION_ITEM_OPEN); for the person who closed an alert about conflicting answers to this refund (SECOND_PERSON_NEEDED); and when the refund was replaced or completed already (REFUND_NOT_REQUESTED). An earlier refund is checked first, as for RefundPayment. A member of the company the payment pays is refused. Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
+      description: 'RetryDeclinedRefund (FIX-COM-005; OD-COM-003-03, test money only: a staff member may send a declined refund again, nothing sends one again on its own). The same amount, none in the body. In one transaction the declined refund is marked failed and stops counting against what can still be refunded, and a new refund with a new operation id replaces it; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) once anything reported the refund, or one it replaced, as paid (REFUND_REPORTED_PAID); once other refunds of the payment give the same money back (REFUND_COVERED), or a part of it (REFUND_PARTLY_COVERED: ask for a new refund of still_owed_amount); unless the provider itself declined it or refused to take it (G-COM-005-17) and the refund was sent exactly once (DECLINE_NOT_PROVEN); while another alert about the payment is open (RECONCILIATION_ITEM_OPEN); for the person who closed an alert about conflicting answers to this refund (SECOND_PERSON_NEEDED); and when the refund was replaced or completed already (REFUND_NOT_REQUESTED). An earlier refund is checked first, as for RefundPayment, and so is a record that waits (OUTSIDE_RECORD_WAITING). A member of the company the payment pays is refused. Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
       security:
         - bearerAuth: []
       parameters:
@@ -1922,6 +1922,334 @@ paths:
       responses:
         '200':
           description: 'The refund is withdrawn; nothing was sent.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REFUND_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds/{refundId}/outside-records:
+    post:
+      operationId: proposeRefundOutside
+      summary: 'Write down that money of a refund was given back another way (staff)'
+      description: 'ProposeRefundOutside (G-COM-005-40, test money only): the provider did not pay a refund out, and staff gave the money back another way. One staff member writes down the day, the amount and the reference. Fixora sends no money and asks no provider, and the record counts for nothing until another staff member confirms it (confirmRefundOutside). A newer record of the same refund takes the place of one that nobody confirmed. While a record waits, no refund of the payment is asked for or sent; a wrong one is withdrawn (withdrawRefundOutside). Refused (COMMERCE_PRECONDITION_NOT_MET) when nothing is owed for the refund any more, or a staff member closed it as not owed (REFUND_NOT_OWED); when the amount is more than what is left (MORE_THAN_OWED); when the refund was never sent to the provider (REFUND_NEVER_SENT: it is sent instead); while a dispute of the payment waits (DISPUTE_REPORTED); while an earlier refund is undecided or was not checked at the provider (EARLIER_REQUEST_UNDECIDED, EARLIER_REFUND_NOT_CHECKED); and for whoever may not ask for a refund of this payment (SECOND_PERSON_NEEDED). Never more than was charged. Never the payer, and never a member of the payee company. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The id of the refund that the provider did not pay out.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and records nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposeRefundOutsideRequest'
+      responses:
+        '200':
+          description: 'The record is kept and waits for another staff member.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REFUND_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds/{refundId}/outside-records/{recordId}/confirm:
+    post:
+      operationId: confirmRefundOutside
+      summary: 'Confirm that money of a refund was given back another way (staff)'
+      description: 'ConfirmRefundOutside (G-COM-005-40, test money only): another staff member than the one who wrote it down (SECOND_PERSON_NEEDED) confirms exactly this record. From then on so much less is owed for the refund and so much less can still be refunded, its open item is closed once nothing is left, and the payer reads the amount and the day. Fixora sends no money. Refused when the record was confirmed, withdrawn or replaced (OUTSIDE_RECORD_REPLACED). Everything is checked again: refused when nothing is owed for the refund any more, or a staff member closed it as not owed (REFUND_NOT_OWED); when the amount is more than what is left (MORE_THAN_OWED); when the refund was never sent to the provider (REFUND_NEVER_SENT: it is sent instead); while a dispute of the payment waits (DISPUTE_REPORTED); while an earlier refund is undecided or was not checked at the provider (EARLIER_REQUEST_UNDECIDED, EARLIER_REFUND_NOT_CHECKED); and for whoever may not ask for a refund of this payment (SECOND_PERSON_NEEDED). Never more than was charged. Never the payer, and never a member of the payee company. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The id of the refund that the provider did not pay out.'
+          schema:
+            type: string
+            format: uuid
+        - name: recordId
+          in: path
+          required: true
+          description: 'The id of the record, from outside_records of the refund.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and records nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmRefundOutsideRequest'
+      responses:
+        '200':
+          description: 'The record counts; the refund and the payment as they read now.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REFUND_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds/{refundId}/outside-records/{recordId}/withdraw:
+    post:
+      operationId: withdrawRefundOutside
+      summary: 'Withdraw a record of money given back another way (staff)'
+      description: 'WithdrawRefundOutside (G-COM-005-40, test money only): a record that waits for a second person is wrong, or nobody can confirm it any more. Whoever wrote it down withdraws it, or another person with the same permission. It never counted, so nothing about the money changes, and refunds of the payment can be asked for again. The record stays and reads WITHDRAWN. Refused when it was decided already or a newer record took its place (OUTSIDE_RECORD_REPLACED). Never the payer, and never a member of the payee company. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The id of the refund that the provider did not pay out.'
+          schema:
+            type: string
+            format: uuid
+        - name: recordId
+          in: path
+          required: true
+          description: 'The id of the record, from outside_records of the refund.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and records nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawRefundOutsideRequest'
+      responses:
+        '200':
+          description: 'The record waits no more; the refund and the payment as they read now.'
           content:
             application/json:
               schema:
@@ -21011,6 +21339,96 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/service-requests/{requestId}/homeowner-question/answer:
+    post:
+      operationId: answerHomeownerQuestion
+      summary: 'Answer that Fixora should go on looking'
+      description: 'AnswerHomeownerQuestion (G-ID-009-4), by the person who made the request: yes, keep looking. A no is cancelServiceRequest. The answer counts as a talk with the homeowner: an earlier wish to close is taken back and the tries count anew. The checks, in this order: another person is FULFILLMENT_ACTOR_NOT_PERMITTED; then FULFILLMENT_PRECONDITION_NOT_MET with QUESTION_NOT_FOUND for an id that is no question of this request; a question that has this answer already is accepted and nothing is written, whatever the state of the request is now; REQUEST_NOT_MANUAL_DISPATCH; QUESTION_OVER. Read the state in the answer before telling anybody that the request stays open. Permission service-request.cancel.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          description: The service request id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerHomeownerQuestionRequest'
+      responses:
+        '200':
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ServiceRequestCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_IDEMPOTENCY_MISMATCH
+        - FULFILLMENT_INVALID_STATE_TRANSITION
+        - FULFILLMENT_OPEN_OFFER_EXISTS
+        - FULFILLMENT_PRECONDITION_NOT_MET
+        - FULFILLMENT_REQUEST_INVALID
+        - FULFILLMENT_SERVICE_REQUEST_NOT_FOUND
+        - FULFILLMENT_WRITE_CONFLICT
+        - FULFILLMENT_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/appointments/{appointmentId}:
     get:
       operationId: getAppointment
@@ -23064,11 +23482,102 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/service-requests/{requestId}/homeowner-question:
+    post:
+      operationId: askHomeowner
+      summary: 'Ask the homeowner in the app'
+      description: "AskHomeowner (G-ID-009-4): staff put one fixed question on the homeowner's own page of a request in MANUAL_DISPATCH: if Fixora should go on looking. No text is sent, and no contact detail is shown or stored. One question at a time: while one is open the answer is FULFILLMENT_PRECONDITION_NOT_MET (QUESTION_OPEN). A question ends when it is answered, when staff record a talk with the homeowner, or when the request leaves MANUAL_DISPATCH. Silence closes nothing and is no try to reach the homeowner. Any other state is REQUEST_NOT_MANUAL_DISPATCH. Refused in Production with QUESTION_WORDING_NOT_SET until the words are approved. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; when that cannot be checked, 503. The version of the request moves, and the question is audited. Permission dispatch.assign."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          description: The request id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchCommandRequest'
+      responses:
+        '200':
+          description: The request as it now is, and the question.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AskHomeownerResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_IDEMPOTENCY_MISMATCH
+        - FULFILLMENT_INVALID_STATE_TRANSITION
+        - FULFILLMENT_OPEN_OFFER_EXISTS
+        - FULFILLMENT_PORT_UNAVAILABLE
+        - FULFILLMENT_PRECONDITION_NOT_MET
+        - FULFILLMENT_REQUEST_INVALID
+        - FULFILLMENT_SERVICE_REQUEST_NOT_FOUND
+        - FULFILLMENT_WRITE_CONFLICT
+        - FULFILLMENT_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/service-requests/{requestId}/close-before-work:
     post:
       operationId: closeServiceRequestBeforeWork
       summary: 'Close a job before its work starts'
-      description: 'CloseServiceRequestBeforeWork (G-FUL-002-1, Q7a): staff close a request in MANUAL_DISPATCH under the version they read; it becomes CANCELLED. HOMEOWNER_NOT_REACHED needs as many tries without an answer, as many minutes apart for each to count, and as many hours after the first of them, as the active version of fulfillment.unreached-homeowner asks for; HOMEOWNER_ASKED needs a recorded try with the outcome ASKED_TO_CLOSE and nothing later against it. Refused with FULFILLMENT_PRECONDITION_NOT_MET and nothing written: CONTACT_ATTEMPTS_TOO_FEW, CONTACT_ATTEMPTS_TOO_RECENT, CONTACT_RULE_NOT_SET (no version in force, or a placeholder in Production), HOMEOWNER_DID_NOT_ASK, WORK_STARTED, WORK_COMPLETED. A request with a technician is taken over, or its visit ended, first. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; a check that cannot be made answers 503. No fee, payment or hold is touched; the homeowner is told in the app. Audited. Permission dispatch.assign and a recent sign-in.'
+      description: "CloseServiceRequestBeforeWork (G-FUL-002-1, Q7a): staff close a request in MANUAL_DISPATCH under the version they read; it becomes CANCELLED. HOMEOWNER_NOT_REACHED needs as many tries without an answer, as many minutes apart for each to count, and as many hours after the first of them, as the active version of fulfillment.unreached-homeowner asks for; HOMEOWNER_ASKED needs a recorded try with the outcome ASKED_TO_CLOSE and nothing later against it, and no question waiting for the homeowner's answer. Refused with FULFILLMENT_PRECONDITION_NOT_MET and nothing written: CONTACT_ATTEMPTS_TOO_FEW, CONTACT_ATTEMPTS_TOO_RECENT, CONTACT_RULE_NOT_SET (no version in force, or a placeholder in Production), HOMEOWNER_DID_NOT_ASK, QUESTION_OPEN (for HOMEOWNER_ASKED; a talk recorded since ends the question), WORK_STARTED, WORK_COMPLETED. A request with a technician is taken over, or its visit ended, first. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; a check that cannot be made answers 503. No fee, payment or hold is touched; the homeowner is told in the app. Audited. Permission dispatch.assign and a recent sign-in."
       security:
         - bearerAuth: []
       parameters:
@@ -42744,6 +43253,14 @@ components:
           additionalProperties: false
           properties:
             reason_code: { type: [string, 'null'] }
+        question:
+          description: 'Sent only to the person who made the request and may cancel it, and only while it is open: staff ask if Fixora should go on looking (G-ID-009-4). Answer it with answerHomeownerQuestion, or cancel the request. Nobody has to answer.'
+          type: object
+          required: [question_id, asked_at]
+          additionalProperties: false
+          properties:
+            question_id: { type: string, format: uuid }
+            asked_at: { type: string, format: date-time }
     ServiceRequestCommandResponse:
       description: 'The request a command returned.'
       type: object
@@ -42857,6 +43374,37 @@ components:
           description: 'Only in the answer of getDispatchRequest: the tries to reach the homeowner since the request last came to a person, oldest first.'
           type: array
           items: { $ref: '#/components/schemas/HomeownerContact' }
+        homeowner_wish:
+          description: 'Only in the answer of getDispatchRequest: what the homeowner said last since the request last came to a person, in a recorded talk or themselves in the app. closeServiceRequestBeforeWork with HOMEOWNER_ASKED needs ASKED_TO_CLOSE. A client treats a value it does not know as a missing one, and offers no close.'
+          type: string
+          enum: [NOT_SAID, ASKED_TO_CLOSE, WANTS_TO_GO_ON]
+        homeowner_question:
+          $ref: '#/components/schemas/HomeownerQuestion'
+    HomeownerQuestion:
+      description: 'One question to the homeowner in the app (G-ID-009-4), in the answer of askHomeowner and of getDispatchRequest, there the last one since the request last came to a person and absent when there is none: asked when, answered when, and whether it can still be answered. An answer is always "keep looking". Who asked is not told.'
+      type: object
+      required: [asked_at, answered_at, open]
+      additionalProperties: false
+      properties:
+        asked_at: { type: string, format: date-time }
+        answered_at: { type: [string, 'null'], format: date-time }
+        open: { type: boolean }
+    AskHomeownerResponse:
+      description: 'The request and the question it now waits on.'
+      type: object
+      required: [request, homeowner_question]
+      additionalProperties: false
+      properties:
+        request: { $ref: '#/components/schemas/ServiceRequestResponse' }
+        homeowner_question: { $ref: '#/components/schemas/HomeownerQuestion' }
+    AnswerHomeownerQuestionRequest:
+      description: 'The question the person read, and the one answer there is.'
+      type: object
+      required: [question_id, answer]
+      additionalProperties: false
+      properties:
+        question_id: { type: string, format: uuid }
+        answer: { type: string, enum: [KEEP_LOOKING] }
     HomeownerContact:
       description: 'One recorded try to reach the homeowner (G-FUL-002-1, Q7a): the way, what came of it and when.'
       type: object
@@ -43715,6 +44263,41 @@ components:
       properties:
         expected_version: { type: integer, minimum: 1 }
         reason: { type: string, minLength: 1, maxLength: 500 }
+    ProposeRefundOutsideRequest:
+      description: 'Money of a refund that was given back another way than by the card provider (G-COM-005-40): the version read, the amount, the day the customer got it, what staff find that payment by, and a reason recorded in the audit. The way itself is not asked for: which one is allowed is an open rule of the owner.'
+      type: object
+      required: [expected_version, amount, given_back_on, reference, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        given_back_on:
+          description: 'Never in the future, and never before the refund was asked for.'
+          type: string
+          format: date
+        reference:
+          description: 'For staff only. A payment card number is refused.'
+          type: string
+          minLength: 1
+          maxLength: 100
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ConfirmRefundOutsideRequest:
+      description: 'The second person of a record of money given back another way (G-COM-005-40): the version read and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    WithdrawRefundOutsideRequest:
+      description: 'A record of money given back another way that waits no more (G-COM-005-40): the version read and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
     FreeKeptHoldRequest:
       description: 'A kept hold freed without a charge (FIX-COM-005): the version read and a reason recorded in the audit.'
       type: object
@@ -43897,14 +44480,18 @@ components:
             proposed_by_you: { type: boolean }
             confirm_refusal: { type: [string, 'null'], pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
     ReconcilePaymentRequest:
-      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ, CONFIRM, SEND_AGAIN (a request the provider did not take, never a first hold) or CONFIRM_NOT_TAKEN (a request whose outcome nobody knows and that never arrived; provider_read_id is then the id of not_taken.read and is required), and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ and SEND_AGAIN (G-COM-005-13, G-COM-005-12, G-COM-005-15).'
+      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ, CONFIRM, SEND_AGAIN (a request the provider did not take, never a first hold) or CONFIRM_NOT_TAKEN (a request whose outcome nobody knows and that never arrived; provider_read_id is then the id of not_taken.read and is required) or RECORD_FOUND_REFUND (FIX-COM-005: a refund in found_refunds that Fixora never asked for; provider_read_id is then its id and is required, and operation_id its operation_id), and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ and SEND_AGAIN (G-COM-005-13, G-COM-005-12, G-COM-005-15).'
       type: object
       required: [expected_version, operation_id, action, reason]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
         operation_id: { type: string, format: uuid }
-        action: { type: string, enum: [READ, CONFIRM, SEND_AGAIN, CONFIRM_NOT_TAKEN] }
+        action:
+          {
+            type: string,
+            enum: [READ, CONFIRM, SEND_AGAIN, CONFIRM_NOT_TAKEN, RECORD_FOUND_REFUND],
+          }
         reason: { type: string, minLength: 1, maxLength: 500 }
         provider_read_id: { type: string, format: uuid }
     ReconcilePayoutRequest:
@@ -44133,7 +44720,7 @@ components:
           description: 'G-COM-005-37: present only when true: the refund is recorded as paid (COMPLETED), and the card provider said since that it failed. Staff check it. A page then says that the refund is being checked, never that the money went back. The payer also reads it, beside REQUESTED, while a refund whose record two people took back is said to be paid after all, or something else about it is still open. An older server leaves it out.'
           type: boolean
         covered:
-          description: 'Staff only, and present only when true, beside not_paid CLOSED: other refunds of the payment give this money back, so nothing is owed for this one any more. It cannot be sent again (REFUND_COVERED), and its item can be closed.'
+          description: 'Present only when true, beside not_paid CLOSED: other refunds of the payment give this money back, or what is left of it, so nothing is owed for this one any more. The payer reads it only beside given_back_outside, and not while the bank decides a dispute, or when one gave money back. It cannot be sent again (REFUND_COVERED), and its item can be closed.'
           type: boolean
         given_back:
           description: 'Staff only, and present only when true, beside covered, or beside failed_at when the refund was sent again: the refunds that give this money back were paid, not only asked for.'
@@ -44141,6 +44728,52 @@ components:
         still_owed_amount:
           description: 'Present only beside not_paid, when others gave back a part of this refund since: what is left to give back. It is not sent again (REFUND_PARTLY_COVERED): a new refund of this amount gives it back. The payer sees it only while it is OWED.'
           $ref: '#/components/schemas/PositiveMoney'
+        given_back_outside:
+          description: 'G-COM-005-40: present only when the card provider did not pay this refund out and Fixora gave money of it back another way, which two staff members recorded: each amount and its day. Fixora then owes that much less. An older server leaves it out.'
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [amount, given_back_on]
+            additionalProperties: false
+            properties:
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              given_back_on: { type: string, format: date }
+        outside_records:
+          description: 'Staff only: every record of money of this refund given back another way, oldest first. WAITING until another staff member confirms it, and while it waits no refund of the payment is asked for or sent (OUTSIDE_RECORD_WAITING); WITHDRAWN when somebody took it back; REPLACED when a newer one was written before anybody decided it.'
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required:
+              [
+                id,
+                standing,
+                amount,
+                given_back_on,
+                reference,
+                proposed_by_user_id,
+                proposed_at,
+                confirmed_by_user_id,
+                confirmed_at,
+                withdrawn_by_user_id,
+                withdrawn_at,
+              ]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              standing: { type: string, enum: [WAITING, CONFIRMED, WITHDRAWN, REPLACED] }
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              given_back_on: { type: string, format: date }
+              reference: { type: string }
+              proposed_by_user_id: { type: string, format: uuid }
+              proposed_at: { type: string, format: date-time }
+              confirmed_by_user_id: { type: [string, 'null'], format: uuid }
+              confirmed_at: { type: [string, 'null'], format: date-time }
+              withdrawn_by_user_id: { type: [string, 'null'], format: uuid }
+              withdrawn_at: { type: [string, 'null'], format: date-time }
     PaymentResponse:
       description: "A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field."
       type: object
@@ -45016,6 +45649,9 @@ components:
               about_dispute:
                 description: 'True when the item tells of a dispute that the provider reported on this payment, also when the rules refused that report.'
                 type: boolean
+              record_held:
+                description: "True when the item is about a request for the homeowner's customer record and Fixora holds one already: nothing waits for that request, and it is not sent again. An older server leaves it out."
+                type: boolean
               id: { type: string, format: uuid }
               kind: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
               status: { type: string, enum: [OPEN, RESOLVED] }
@@ -45052,9 +45688,23 @@ components:
             allows_payout: { type: boolean }
             checked_at: { type: string, format: date-time }
         refund_list_operation_id:
-          description: "FIX-COM-005: the request to ask about (reconcilePayment, READ) to have the provider's list of refunds read again. Present from when that list did not agree with Fixora's records until two different staff members have seen it agree since. No further refund goes out before another staff member than the one who asks for it has seen it agree. Its refund is recorded as paid: only the list is read, nothing is sent and nothing moves."
+          description: "FIX-COM-005: the request to ask about (reconcilePayment, READ) to have the provider's list of refunds read again. Present from when that list did not agree with Fixora's records until two different staff members have seen it agree since. No further refund goes out before another staff member than the one who asks for it has seen it agree. Its refund is recorded as paid: only the list is read, nothing is sent and nothing moves. When a refund was reported that belongs to no request of Fixora, it may also name the charge, if Fixora never asked for a refund."
           type: string
           format: uuid
+        found_refunds:
+          description: "FIX-COM-005: the paid refunds in the provider's list that Fixora never asked for and that nobody recorded yet, by the newest look at that list; left out when there is none. Another person than read_by_user_id records one with reconcilePayment, RECORD_FOUND_REFUND, its operation_id and its id as provider_read_id. Never the provider's reference."
+          type: array
+          items:
+            type: object
+            required: [id, operation_id, amount, read_at, read_by_user_id]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              operation_id: { type: string, format: uuid }
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              read_at: { type: string, format: date-time }
+              read_by_user_id: { type: string, format: uuid }
         payouts:
           description: 'FIX-OPSW-008: the payouts of this payment, oldest first, at most 50; getPayoutAsStaff has the rest of each.'
           type: array
@@ -45133,6 +45783,9 @@ components:
               payment_id: { type: [string, 'null'], format: uuid }
               payout_id: { type: [string, 'null'], format: uuid }
               payee_organization_id: { type: [string, 'null'], format: uuid }
+              record_held:
+                description: "True when the item is about a request for a company's account and Fixora holds one already: nothing waits for that request, and it is not sent again. An older server leaves it out."
+                type: boolean
               unreadable_events:
                 description: 'Only for kind UNREADABLE_PROVIDER_EVENT, else empty (G-COM-006-3): events of the payment provider that Fixora could not read, by their id, type and account there, oldest first, never their content. At most 10 of one type and 50 in all are shown here; listUnreadableProviderEvents has every one.'
                 type: array

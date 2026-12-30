@@ -122,6 +122,8 @@ export interface HomeownerServiceRequestDto extends ServiceRequestDto {
   readonly allowed_actions?: { readonly cancel: { readonly reason_codes: readonly string[] } };
   /** Fixora closed the request, and which of the two reasons a homeowner is told (Q7a); absent otherwise. */
   readonly closed_by_staff?: { readonly reason_code: string | null };
+  /** G-ID-009-4: staff ask if Fixora should go on looking. Only for who may answer, only while open. */
+  readonly question?: { readonly question_id: string; readonly asked_at: string };
 }
 
 export const toHomeownerServiceRequestDto = (
@@ -129,6 +131,7 @@ export const toHomeownerServiceRequestDto = (
   currentAppointmentId: string | null,
   cancelReasonCodes?: readonly string[],
   closedByStaff?: { readonly reasonCode: string | null },
+  question?: { readonly id: string; readonly askedAt: Date },
 ): HomeownerServiceRequestDto =>
   Object.freeze({
     ...toServiceRequestDto(value),
@@ -145,6 +148,14 @@ export const toHomeownerServiceRequestDto = (
     ...(closedByStaff === undefined
       ? {}
       : { closed_by_staff: Object.freeze({ reason_code: closedByStaff.reasonCode }) }),
+    ...(question === undefined
+      ? {}
+      : {
+          question: Object.freeze({
+            question_id: question.id,
+            asked_at: question.askedAt.toISOString(),
+          }),
+        }),
   });
 
 /**

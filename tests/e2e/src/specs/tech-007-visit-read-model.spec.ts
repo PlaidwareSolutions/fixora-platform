@@ -180,12 +180,14 @@ test.describe
     ).allowed_actions;
     expect(allowance.cancel.reason_codes.length).toBeGreaterThan(0);
     expect(allowance.reschedule.windows).toEqual([]);
-    await expect(page.getByTestId('cancel-open')).toBeVisible();
+    // the visit and the whole request can both be cancelled: one button asks which
+    await expect(page.getByTestId('cancel-ask')).toBeVisible();
     await expect(page.getByTestId('reschedule-open')).toHaveCount(0);
     expect(paths).toContain(`GET /service-requests/${visit.requestId}`);
     expect(paths).toContain(`GET /appointments/${visit.appointmentId}`);
 
     // the homeowner cancels through the card; the server confirms and then lists nothing
+    await page.getByTestId('cancel-ask').click();
     await page.getByTestId('cancel-open').click();
     await page.getByTestId('cancel-reason').first().check();
     await page.getByTestId('cancel-send').click();
@@ -246,6 +248,7 @@ test.describe
     const visit = await seedVisit({ requester: owner, propertyId });
     const page = await signedIn(browser, WEB_ORIGIN, owner.token);
     await page.goto(`${WEB_ORIGIN}/diagnose/request?request=${visit.requestId}`);
+    await page.getByTestId('cancel-ask').click();
     await page.getByTestId('cancel-request-open').click();
     await expect(page.getByTestId('cancel-terms')).toContainText('The planned visit is cancelled');
     await page.getByLabel('I no longer need this').check();
@@ -278,6 +281,7 @@ test.describe
     const visit = await seedVisit({ requester: owner, propertyId });
     const page = await signedIn(browser, WEB_ORIGIN, owner.token);
     await page.goto(`${WEB_ORIGIN}/diagnose/request?request=${visit.requestId}`);
+    await page.getByTestId('cancel-ask').click();
     await page.getByTestId('cancel-request-open').click();
     await page.getByLabel('Another reason').check();
     data(

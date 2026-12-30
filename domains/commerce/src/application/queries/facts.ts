@@ -1,4 +1,4 @@
-import { isZero, toWire, zero } from '@fixora/money';
+import { equals, isZero, toWire, zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallRead,
@@ -33,9 +33,13 @@ import {
 } from '../commands/false-charge.js';
 import { holdsOf } from '../commands/holds.js';
 import { notTakenStanding } from '../commands/not-taken.js';
-import { holdInDoubt } from '../commands/provider-record.js';
-import { isPaidSince, isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
-import { isRefundInQuestion, showsRecordedFailed } from '../commands/refund-failed.js';
+import { holdInDoubt, isNumberOfOtherCharge } from '../commands/provider-record.js';
+import { isPaidSince, isRefundListAsked, listRequestOf } from '../commands/refund-checks.js';
+import {
+  foundRefundsInQuestion,
+  isRefundInQuestion,
+  showsRecordedFailed,
+} from '../commands/refund-failed.js';
 import { amountsStillOwed, refundsNotPaidOf } from '../commands/refund-cover.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
@@ -66,7 +70,7 @@ export async function readPaymentFacts(
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const inQuestion = new Set<string>();
+  const inQuestion = new Set(await foundRefundsInQuestion(runtime, tx, payment));
   for (const refund of refunds) {
     const intent = intents.find((i) => i.refundId === refund.id);
     if (intent !== undefined && (await isRefundInQuestion(runtime, tx, payment, refund, intent))) {
@@ -87,6 +91,10 @@ export async function readPaymentFacts(
     chargeInDoubt:
       payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
     recordedChargeJob,
+    decisionCarriedOut:
+      recordedChargeJob === 'ENDED'
+        ? await decisionCarriedOut(runtime, tx, { payment, captures, intents, keptHoldDecisions })
+        : null,
     disputesCounted,
     disputeReturn: disputesCounted
       ? await disputeReturnOf(runtime, tx, payment)
@@ -107,6 +115,26 @@ export async function readPaymentFacts(
       refunds.filter((r) => isPaidSince(r, { refunds, notPaid })).map((r) => r.id),
     ),
   });
+}
+
+/** `PaymentFacts.decisionCarriedOut` of a charge that two people recorded for an ended job. */
+async function decisionCarriedOut(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  facts: Pick<PaymentFacts, 'payment' | 'captures' | 'intents' | 'keptHoldDecisions'>,
+): Promise<string | null> {
+  const charged = facts.captures[0]?.amount;
+  if (charged === undefined) return null;
+  // the request whose read the two people confirmed: another decision of the same amount is not the one
+  const confirmed = await runtime.keptHolds.recordedChargeRequest(tx, facts.payment.id);
+  const asked = facts.intents.find((intent) => intent.operationId === confirmed);
+  const decision = facts.keptHoldDecisions.find(({ id }) => id === asked?.keptHoldDecisionId);
+  if (asked === undefined || decision === undefined) return null;
+  const { id, status, charge } = decision;
+  if (status !== 'DECIDED' && status !== 'NOT_CHARGED') return null;
+  if (charge === null || !equals(charge.amount, charged)) return null;
+  // made by the other request that its number had carried: nobody here decided that one
+  return (await isNumberOfOtherCharge(runtime, tx, asked)) ? null : id;
 }
 
 const NOBODY_CAN_ASK: ReportedChargeDto = Object.freeze({
@@ -339,7 +367,7 @@ export async function readStaffPaymentFacts(
     );
   }
   // while its refund is not recorded as paid, the ordinary question about it reads the list too
-  const listOf = await refundListToCheck(runtime, tx, facts.payment);
+  const listOf = await listRequestOf(runtime, tx, facts.payment);
   const aboutList = facts.intents.find((intent) => intent.operationId === listOf);
   const refundListToAsk =
     aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
@@ -355,6 +383,7 @@ export async function readStaffPaymentFacts(
   return Object.freeze({
     ...facts,
     refundListToAsk,
+    foundRefunds: await runtime.providerEvents.listFoundRefunds(tx, facts.payment.id),
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,

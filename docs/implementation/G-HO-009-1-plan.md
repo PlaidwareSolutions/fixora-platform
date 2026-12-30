@@ -4,6 +4,8 @@
 **Branch:** `req/free-cancel-until-en-route`, from `origin/main` at `4768fcf9f`.
 
 > **Later (2026-12-28, G-FUL-002-1).** The whole request can no longer be cancelled from "on the way" on, and the page of a request offers "Cancel this request" until then, with a technician or without one. The text below describes 2026-12-26.
+>
+> **Later (2026-12-29).** With a visit that can be cancelled too, one "Cancel" asks which of the two (D-9 of the G-FUL-002-1 plan; recommended option taken under the part-owner's standing instruction, 2026-12-29; layout only).
 
 ## The question
 

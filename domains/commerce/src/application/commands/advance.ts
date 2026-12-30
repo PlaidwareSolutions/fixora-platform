@@ -56,6 +56,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
+import { listMoneyItems } from './customer-items.js';
 import {
   isListWithoutDoubt,
   isStrayHoldReported,
@@ -84,6 +85,7 @@ import {
 } from './refund-checks.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import {
+  holdOfRequest,
   holdToReadOf,
   holdToCheckOf,
   openItemsAboutHold,
@@ -105,6 +107,7 @@ import {
   countFailedRefundAgain,
   failCountedRefundAgain,
   noDisputeOfRefund,
+  noOutsideRecordOfRefund,
   refundsFitTheCharge,
   replacedRefundsStillFailed,
   triedRefundWaits,
@@ -390,6 +393,10 @@ export async function openReconciliation(
     itemId = item.id;
     // FIX-COM-004 D-3, D-4: RECONCILIATION_EXCEPTION_CREATED in the item's transaction
     facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
+  } else if (options.providerEventId !== undefined) {
+    // G-COM-005-15: whoever loaded the page before this report has not seen it. The payment before its item
+    await runtime.payments.lockPayment(tx, intent.paymentId);
+    await runtime.reconciliation.reportJoinedItem(tx, itemId, options.providerEventId);
   }
   let resolvedNow = false;
   if (options.resolve) {
@@ -1157,7 +1164,7 @@ export async function applyEstablished(
   const before = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (before === undefined) throw new Error('advance: the intent names no payment');
   if (
-    how === undefined &&
+    how?.confirmer === undefined &&
     intent.providerOperation === 'refund' &&
     fact.providerReference !== null &&
     (await runtime.providerEvents.latestRefundDeclineAt(tx, {
@@ -1166,7 +1173,8 @@ export async function applyEstablished(
     })) !== null
   ) {
     // the provider already reported that this very refund failed. A repeat under the same id gives the first
-    // answer back unchanged, so "paid" may be older than that: nothing is recorded, two people look
+    // answer back unchanged, and a kept report may be looked at after a newer one, so "paid" may be older than
+    // that: nothing is recorded, two people look
     return handToPersonBeside(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       fact,
       actor,
@@ -1771,6 +1779,8 @@ export type RefundBlock =
   | 'DISPUTE'
   /** The refund it replaces is not known to have failed any more. */
   | 'REPLACED_REFUND_IN_DOUBT'
+  /** A record that money was given back another way waits for a second person (G-COM-005-40). */
+  | 'OUTSIDE_RECORD_WAITING'
   /** With the other refunds it would give back more than was charged. */
   | 'EXCEEDS_CHARGE'
   /** A person dealt with news about another refund after this one was asked for. */
@@ -2638,11 +2648,21 @@ async function keepFalseChargeRead(
       actor,
     });
   }
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(
-    tx,
-    intent.paymentId,
+  // of a charge made as asked, an item that only says "declined" or "unknown" tells nobody that it was made, and
+  // neither does one about another hold of the payment (ADR-0023 RH-14)
+  const made = isCaptureAttempt(intent) && read.finding === 'SUCCEEDED';
+  const holds = payment === undefined || !made ? [] : await holdsOf(runtime, tx, payment);
+  const own = holds.length > 1 ? holdOfRequest(holds, intent) : undefined;
+  const items =
+    payment === undefined || own === undefined
+      ? await listMoneyItems(runtime, tx, intent.paymentId)
+      : await openItemsAboutHold(runtime, tx, payment, own);
+  const open = items.find(
+    (item) =>
+      item.status === 'OPEN' &&
+      item.kind !== KEPT_HOLD_ITEM &&
+      (!made || AWAITS_PERSON.has(item.kind)),
   );
-  const open = items.find((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM);
   const kind = 'CONFIRMATION_REQUIRED';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
@@ -2835,6 +2855,9 @@ async function advanceInContext(
         }
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('REPLACED_REFUND_IN_DOUBT');
+        }
+        if (!(await noOutsideRecordOfRefund(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked('OUTSIDE_RECORD_WAITING');
         }
         if (!(await refundsFitTheCharge(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('EXCEEDS_CHARGE');

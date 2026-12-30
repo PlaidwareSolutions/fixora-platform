@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DISPATCH_ASSIGN_PERMISSION, OPS_CASE_READ_PERMISSION } from '../../lib/access';
 import { type DispatchCaseLink, OPS_CASE_CREATE_PERMISSION } from '../../lib/dispatch/case-link';
+import type { CustomerQuestion } from '../../lib/dispatch/contact';
 import type { DispatchDeps } from '../../lib/dispatch/dispatch-api';
 import {
   ME,
@@ -93,9 +94,17 @@ const ACTIONS = [
   'escalate',
   'assign',
   'take-over',
+  'ask-customer',
+  'record-contact',
+  'close-asked',
 ];
 
 /** Every enabled "Review and confirm" button of the markup. */
+const panelOf = (markup: string, action: string): string => {
+  const from = markup.indexOf(`data-action="${action}"`);
+  expect(from).toBeGreaterThan(-1);
+  return markup.slice(from, markup.indexOf('</section>', from));
+};
 const enabledConfirms = (markup: string): number =>
   [
     ...markup.matchAll(
@@ -108,7 +117,7 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     ['CREATED', ['start-matching']],
     ['MATCHING', ['generate-candidates', 'escalate']],
     ['OFFERING', ['offer', 'escalate']],
-    ['MANUAL_DISPATCH', ['assign']],
+    ['MANUAL_DISPATCH', ['assign', 'ask-customer', 'record-contact', 'close-asked']],
     ['ASSIGNED', ['take-over']],
     ['SCHEDULED', ['take-over']],
     ['CANCELLED', []],
@@ -273,7 +282,7 @@ describe('assign (D-9)', () => {
     expect(markup).toContain('Another technician<');
     // both candidates are shown in the table, the withdrawn one marked
     expect(markup).toContain(`data-candidate="${OTHER_TECHNICIAN_ID}"`);
-    expect(enabledConfirms(markup)).toBe(1);
+    expect(enabledConfirms(panelOf(markup, 'assign'))).toBe(1);
   });
 
   it('a kept choice that is no longer offered is not what is sent: the select falls back to what it shows', () => {
@@ -308,7 +317,140 @@ describe('assign (D-9)', () => {
     );
     expect(markup).toContain('id="assign-technician-id"');
     expect(markup).toContain('data-testid="candidates-none"');
-    expect(enabledConfirms(markup)).toBe(0);
+    expect(enabledConfirms(panelOf(markup, 'assign'))).toBe(0);
+  });
+});
+
+describe('the customer asked, or could not be reached (G-FUL-002-1, Q7a)', () => {
+  const waiting = (contacts: DispatchWorkbenchData['request']['homeowner_contacts']) => {
+    const request: {
+      -readonly [K in keyof DispatchWorkbenchData['request']]: DispatchWorkbenchData['request'][K];
+    } = exception({ state: 'MANUAL_DISPATCH' });
+    // left out, as an older server would: not the same as none
+    delete request.homeowner_contacts;
+    if (contacts !== undefined) request.homeowner_contacts = contacts;
+    return dispatchWorkbench({ request });
+  };
+  const said = (...outcomes: string[]) =>
+    waiting(
+      outcomes.map((outcome) => ({
+        channel: 'PHONE',
+        outcome,
+        recorded_at: '2026-11-20T11:00:00.000Z',
+      })),
+    );
+
+  /** The request as the server sends it: the wish is its own word, never read from the tries. */
+  const wanting = (wish: string | undefined, question?: CustomerQuestion) => {
+    const { request } = said('ASKED_TO_CLOSE');
+    return dispatchWorkbench({
+      request: {
+        ...request,
+        homeowner_wish: wish as NonNullable<typeof request.homeowner_wish>,
+        ...(question === undefined ? {} : { homeowner_question: question }),
+      },
+    });
+  };
+  const asked = (answered_at: string | null, open: boolean): CustomerQuestion => ({
+    asked_at: '2026-11-20T12:00:00.000Z',
+    answered_at,
+    open,
+  });
+
+  it('the close is switched on only by the wish the server sends, whatever the tries say', () => {
+    const on = panelOf(body(wanting('ASKED_TO_CLOSE')), 'close-asked');
+    expect(on).toContain('data-wish="asked_to_close"');
+    expect(enabledConfirms(on)).toBe(1);
+    for (const [sent, wish, next] of [
+      ['NOT_SAID', 'not_said', 'record that first'],
+      ['WANTS_TO_GO_ON', 'wants_to_go_on', 'record that first'],
+      [undefined, 'unread', 'Choose Refresh'],
+      ['SOMETHING_NEW', 'unread', 'Choose Refresh'],
+    ] as const) {
+      const off = panelOf(body(wanting(sent)), 'close-asked');
+      expect(off).toContain(`data-wish="${wish}"`);
+      expect(off).toContain(next);
+      expect(enabledConfirms(off), wish).toBe(0);
+    }
+  });
+
+  it('G-ID-009-4: the customer can be asked in the app, once at a time, and never when the wish cannot be read', () => {
+    const askable = [wanting('NOT_SAID'), wanting('WANTS_TO_GO_ON', asked(null, false))];
+    for (const data of askable) {
+      const panel = panelOf(body(data), 'ask-customer');
+      expect(enabledConfirms(panel)).toBe(1);
+      expect(panel).toContain('It does not count as a try to reach them');
+      expect(panel).not.toMatch(/<input|<textarea|<select/);
+    }
+    const warned = 'you cannot close it until they answer or tell you again';
+    expect(panelOf(body(wanting('NOT_SAID')), 'ask-customer')).not.toContain(warned);
+    expect(panelOf(body(wanting('ASKED_TO_CLOSE')), 'ask-customer')).toContain(warned);
+    const waits = panelOf(body(wanting('NOT_SAID', asked(null, true))), 'ask-customer');
+    expect(enabledConfirms(waits)).toBe(0);
+    expect(waits).toContain('data-testid="question-waits"');
+    for (const sent of [undefined, 'SOMETHING_NEW']) {
+      const unread = panelOf(body(wanting(sent)), 'ask-customer');
+      expect(enabledConfirms(unread)).toBe(0);
+      expect(unread).toContain('data-testid="question-unread"');
+    }
+  });
+
+  it('G-ID-009-4: while a question waits the close is off and says why; any end of the question switches it on', () => {
+    const off = panelOf(body(wanting('ASKED_TO_CLOSE', asked(null, true))), 'close-asked');
+    expect(enabledConfirms(off)).toBe(0);
+    expect(off).toContain('a question in the app is waiting for their answer');
+    expect(off).toContain('record that first');
+    const on = panelOf(body(wanting('ASKED_TO_CLOSE', asked(null, false))), 'close-asked');
+    expect(enabledConfirms(on)).toBe(1);
+    expect(on).not.toContain('is waiting for their answer');
+  });
+
+  it('G-ID-009-4: what became of the question stands beside the tries and is none of them', () => {
+    const line = (question?: CustomerQuestion) =>
+      /data-testid="app-question">(.*?)<\/p>/
+        .exec(body(wanting('NOT_SAID', question)))?.[1]
+        ?.replace(/<[^>]*>/g, '');
+    expect(line()).toBeUndefined();
+    expect(line(asked(null, true))).toMatch(/^Asked in the app on .*\. No answer yet\.$/);
+    expect(line(asked('2026-11-20T13:00:00.000Z', false))).toMatch(
+      /They answered on .*: yes, keep looking\.$/,
+    );
+    expect(line(asked(null, false))).toContain('no longer shown to them');
+    expect(body(wanting('NOT_SAID', asked(null, true))).match(/<li>/g)).toHaveLength(1);
+  });
+
+  it('"not reached" is said to be closed for now, and no number is made up', () => {
+    const panel = panelOf(body(said('NOT_REACHED', 'NOT_REACHED', 'NOT_REACHED')), 'close-asked');
+    const note = /data-testid="not-reached-closed">([^<]*)</.exec(panel)?.[1] ?? '';
+    expect(note).toContain('The owner has not approved how many tries that needs');
+    expect(note).not.toMatch(/\d|hour|minute/);
+    expect(panel).not.toContain('HOMEOWNER_NOT_REACHED');
+  });
+
+  it('a try is recorded from two lists, with no field to type in and nothing chosen beforehand', () => {
+    const panel = panelOf(body(said()), 'record-contact');
+    expect(panel).toContain('<label for="contact-channel">How you tried</label>');
+    expect(panel).toContain('<label for="contact-outcome">What came of it</label>');
+    expect(panel).not.toMatch(/<input|<textarea/);
+    expect(enabledConfirms(panel)).toBe(0);
+  });
+
+  it('none, and not sent, are told apart', () => {
+    expect(body(said())).toContain('data-testid="tries-none"');
+    const unsent = body(waiting(undefined));
+    expect(unsent).toContain('data-testid="tries-unread"');
+    expect(unsent).not.toContain('data-testid="tries-none"');
+  });
+
+  it('after the close the tries stay readable and nothing more can be done with them', () => {
+    const { request } = said('ASKED_TO_CLOSE');
+    const markup = body(dispatchWorkbench({ request: { ...request, state: 'CANCELLED' } }));
+    expect(markup).toContain('data-testid="tries"');
+    expect(has(markup, 'close-asked')).toBe(false);
+    expect(has(markup, 'record-contact')).toBe(false);
+    // a request that never waited for a person has no such section
+    const never = body(dispatchWorkbench({ request: exception({ state: 'MATCHING' }) }));
+    expect(never).not.toContain('data-section="customer-tries"');
   });
 });
 
@@ -471,10 +613,14 @@ describe('a refusal stands by the button it answers', () => {
     expect(place('OFFERING', 'offer')).toBe('offer');
     expect(place('MANUAL_DISPATCH', 'technicians')).toBe('assign');
     expect(place('OFFERING', 'open-case')).toBe('open-case');
+    expect(place('MANUAL_DISPATCH', 'ask-customer')).toBe('ask-customer');
+    expect(place('MANUAL_DISPATCH', 'record-contact')).toBe('record-contact');
+    expect(place('MANUAL_DISPATCH', 'close-asked')).toBe('close-asked');
   });
 
   it('above the actions when that panel is gone, or when it is about no action', () => {
     expect(place('ASSIGNED', 'assign')).toBeUndefined();
+    expect(place('ASSIGNED', 'close-asked')).toBeUndefined();
     expect(place('ASSIGNED', 'technicians')).toBeUndefined();
     expect(place('OFFERING')).toBeUndefined();
   });
