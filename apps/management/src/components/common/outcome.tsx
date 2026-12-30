@@ -3,6 +3,8 @@
 import {
   type ReadSince,
   type ScreenReads,
+  personInField,
+  useAnnounced,
   useReadSince,
   withEarlier,
   withReadAgain,
@@ -25,10 +27,20 @@ function saidOf<R extends Refusal<string>>(
   };
 }
 
+function Good({ outcome }: { readonly outcome: Extract<Outcome<never>, { kind: 'done' }> }) {
+  const words = useAnnounced(outcome);
+  return (
+    <div style={words}>
+      <h2>{outcome.title}</h2>
+      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
+    </div>
+  );
+}
+
 /**
  * The answer of the last command, or its refusal, at the top of its screen. The form it belongs to
- * may be far below, so the answer is brought into view when it arrives; the focus stays where the
- * panel puts it.
+ * may be far below, so the answer is brought into view when it arrives, unless the person is in a field
+ * by then; the focus stays where the panel puts it.
  */
 export function OutcomeNotice<R extends Refusal<string>>({
   outcome,
@@ -45,6 +57,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
   useEffect(() => {
     // after the panel has given the focus back to its button, which scrolls to it
     const frame = requestAnimationFrame(() => {
+      if (personInField()) return;
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       place.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
     });
@@ -63,8 +76,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
         />
       ) : (
         <section className="notice-box" role="status" data-tone="good" data-testid="outcome">
-          <h2>{outcome.title}</h2>
-          {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
+          <Good outcome={outcome} />
         </section>
       )}
     </div>
