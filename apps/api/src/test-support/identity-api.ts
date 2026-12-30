@@ -626,6 +626,8 @@ export interface StartIdentityApiOptions {
    * as in a real environment: creating an invitation then fails closed.
    */
   readonly organizationInvitationLifetimeMs?: number;
+  /** FIX-ID-010: a test wording for `voice_input`; absent, it is not offered (the shipped state). */
+  readonly voiceInputWordingVersion?: string;
   /** FIX-ID-007: a controllable clock for the identity application (invitation expiry). */
   readonly clock?: () => Date;
   /** FIX-ID-006 Part C: the export storage of the identity application; absent, the export is unavailable (the production default). */
@@ -845,6 +847,9 @@ export async function startIdentityApi(
       : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
+    ...(options.voiceInputWordingVersion === undefined
+      ? {}
+      : { voiceInputWordingVersion: options.voiceInputWordingVersion }),
   });
   // FIX-ID-007: the Supply confirmation on the decision pool, counted and switchable to a failure
   const confirmation = composeOrganizationConfirmation({ decisionDatabase: decision });

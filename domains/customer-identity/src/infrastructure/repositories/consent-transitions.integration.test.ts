@@ -85,8 +85,8 @@ describe('FIX-ID-003 Consent and preference runners against a real PostgreSQL', 
     }
   });
 
-  test('AC-03: each of the five consents, waitlist included, is granted and withdrawn on its own', async () => {
-    expect(CONSENT_TYPES).toHaveLength(5);
+  test('AC-03: each consent, waitlist and voice input included, is granted and withdrawn on its own', async () => {
+    expect(CONSENT_TYPES).toHaveLength(6);
     for (const changedType of CONSENT_TYPES) {
       const userId = await newUser();
       const actor = userActor(userId);
