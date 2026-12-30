@@ -50,8 +50,10 @@ service that does not start, or work that waits and is not done.
      redeploys that service, and the manifest in `deploy/railway/` has to say the same.
 
    On Production: **[owner]**.
-2. **No new migration between the two commits:** redeploy the previous deployment of each service that the
-   release changed, the web apps included. On Development and Staging it is a live write, recorded with its commit
+2. **No new migration between the two commits:** in Railway's dashboard, roll each service that the release
+   changed back to its previous deployment (Deployments, the menu of that deployment, Rollback), the web apps
+   included. The command line cannot do this. Let nothing merge to `main` meanwhile: on Development and Staging
+   the next green commit deploys over the rollback. There it is a live write, recorded with its commit
    and UTC time. On Production: **[owner]**.
 3. **A migration lies between them:** never go back to the older build, and never change or remove a
    migration file. Repair it with a new commit, first on Staging. On Production the new commit needs its own
@@ -74,7 +76,7 @@ service that does not start, or work that waits and is not done.
    release was applied.
 5. **`database migrations pending; not starting`:** see whether the release step of `fixora-api` finished later
    than the worker waited. If it finished, the worker needs the **same** commit again, not an older one: redeploy
-   that commit for that worker (`deploy/railway/README.md`, "Gate timeout"), then run the smoke. The AI worker may
+   that commit for that worker from the dashboard (`deploy/railway/README.md`, "Gate timeout"), then run the smoke. The AI worker may
    have started by itself on one of its restarts; look first. If the release step failed, go to step 4. On
    Production: **[owner]**.
 6. **Data was written wrongly by the bad release:** it is repaired by the owning domain's command or by a
@@ -84,7 +86,11 @@ service that does not start, or work that waits and is not done.
 
 ## Verification
 
-- The smoke passes for the environment at the commit that should run now.
+- The smoke passes for the environment at the commit that should run now. After a rollback on Staging, name the
+  older commit and say that it is meant:
+  `node scripts/railway/smoke.mjs --environment staging --sha <older commit> --rolled-back`. Without the last
+  option it refuses, because `main` deployed something newer. Production needs no option. Development has none:
+  there the smoke cannot judge a rollback, so check the next three points by hand.
 - `/health/ready` is 200 on `fixora-api` and `fixora-worker`, and `/health` on the five web apps. The AI worker
   has neither: its deployment is `SUCCESS`, and its logs show the start line and no `failed to start`.
 - Each backend's start line carries that commit.

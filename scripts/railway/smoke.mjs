@@ -5,6 +5,13 @@
  * deployable's watched paths (D7), its output posted on the merged pull request.
  *
  *   node scripts/railway/smoke.mjs --environment <staging|development|production> [--sha <commit>] [--root <dir>]
+ *   node scripts/railway/smoke.mjs --environment staging --rolled-back --sha <commit>
+ *
+ * `--rolled-back` says that Staging was put back on purpose to the older commit named by `--sha`
+ * (FIX-DEP-008 D-8). Every service is then judged by what serves, as in Production, and every other
+ * check stays as it is. It is refused (exit 2) without `--sha`, outside Staging, when no newer commit was
+ * deployed, and when a migration lies between the two. Its SUMMARY line carries `rolled_back=true`, which
+ * `promote.mjs` never accepts as the Staging pass of a promotion.
  *
  * Production (FIX-DEP-003, hand-off H-1 of FIX-DEP-008 D-4) is refused, exit 2, before any call while
  * any of its IDs or the owner's region, budget and backup posture is unset. It runs the approved commit, not
@@ -789,10 +796,13 @@ function createReport(out) {
   };
 }
 
-/** The summary line: environment, commit, result, counts and the UTC time, ready to paste. */
-export function summaryLine({ environment, sha, code, counts, at }) {
+/**
+ * The summary line: environment, commit, result, counts and the UTC time, ready to paste. The pass of a
+ * Staging that was rolled back says so.
+ */
+export function summaryLine({ environment, sha, code, counts, at, rolledBack = false }) {
   const result = code === 0 ? 'PASS' : code === 1 ? 'FAIL' : 'REFUSED';
-  return `${TAG} SUMMARY environment=${environment} sha=${sha ?? 'none'} result=${result} passed=${String(counts.pass)} failed=${String(counts.fail)} refused=${String(counts.refused)}${counts.provenSkips > 0 ? ` proven_skips=${String(counts.provenSkips)}` : ''} at=${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
+  return `${TAG} SUMMARY environment=${environment} sha=${sha ?? 'none'} result=${result} passed=${String(counts.pass)} failed=${String(counts.fail)} refused=${String(counts.refused)}${counts.provenSkips > 0 ? ` proven_skips=${String(counts.provenSkips)}` : ''}${rolledBack ? ' rolled_back=true' : ''} at=${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -908,6 +918,51 @@ function supersededServices(gh, targets, newer) {
     }
   }
   return superseded;
+}
+
+/**
+ * Whether the services are judged by what serves, not by what `main` deployed later: Production always
+ * (D-7), Staging only when the caller says it was rolled back on purpose (D-8).
+ */
+const judgedByWhatServes = (targets) =>
+  targets.environment === PRODUCTION || targets.rolledBack === true;
+
+/**
+ * Proves that `--rolled-back` describes something that can be (D-8), or refuses: a newer `main` commit was
+ * deployed to the environment, and no migration lies between the smoked commit and the newest such one. An
+ * older build on a newer database is never a good rollback, however healthy it looks. Returns that commit.
+ */
+function rolledBackFrom(io, targets, sha, newer) {
+  const deployed = [...supersededServices(io.gh, targets, newer).values()];
+  const latest = newer.filter((commit) => deployed.includes(commit)).at(-1);
+  if (latest === undefined) {
+    throw new Refusal(
+      `--rolled-back, but no newer main commit was deployed in ${targets.projectName} than ${sha}; run the smoke without it`,
+    );
+  }
+  for (const commit of [sha, latest]) {
+    if (io.git(['cat-file', '-e', `${commit}^{commit}`]).status !== 0) {
+      throw new Refusal(`commit ${commit} is not in the local git; run git fetch origin and rerun`);
+    }
+  }
+  const diff = io.git([
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '-z',
+    sha,
+    latest,
+    '--',
+    MIGRATIONS_DIR,
+  ]);
+  if (diff.status !== 0) throw new Refusal(`git diff ${sha} ${latest} failed`);
+  const file = diff.stdout.split('\0').find((name) => name !== '');
+  if (file !== undefined) {
+    throw new Refusal(
+      `a migration (${file}) lies between ${sha} and ${latest}: never go back over a migration, roll forward (docs/runbooks/bad-deployment-rollback.md, step 3)`,
+    );
+  }
+  return latest;
 }
 
 /** `railway deployment list --json` of one service, newest first. */
@@ -1081,12 +1136,18 @@ function watchedChange(git, service, commit, sha) {
  *
  * Production releases one approved commit at a time, so `main` is ahead of it by design: there every
  * service is asked up to the smoked commit itself. A service that serves an older build although a file
- * it watches changed was left out of the release, and nothing will deploy it by itself: FAIL.
+ * it watches changed was left out of the release, and nothing will deploy it by itself: FAIL. A Staging
+ * that was rolled back on purpose is asked in the same way, up to the commit it was put back to (D-8).
  */
 function checkCurrency(report, io, targets, facts, sha, newer) {
-  const released = targets.environment === PRODUCTION;
+  const released = judgedByWhatServes(targets);
   const head = released ? sha : (newer.at(-1) ?? sha);
-  const target = released ? 'the released commit' : 'the newest main commit';
+  const release = targets.rolledBack ? 'rollback' : 'release';
+  const target = targets.rolledBack
+    ? 'the commit rolled back to'
+    : released
+      ? 'the released commit'
+      : 'the newest main commit';
   let headCi;
   const headSettled = () => {
     if (headCi === undefined) {
@@ -1144,7 +1205,7 @@ function checkCurrency(report, io, targets, facts, sha, newer) {
       report.fail(
         10,
         service.name,
-        `left out of the release: serves ${serving}, but ${cause} changed up to the released commit ${head}; deploy that commit to it`,
+        `left out of the ${release}: serves ${serving}, but ${cause} changed up to ${target} ${head}; deploy that commit to it`,
       );
       continue;
     }
@@ -1289,11 +1350,12 @@ function standingOf(entries, id, sleeps) {
  * but the current, healthy one is no pass (D-7).
  *
  * Production is judged by what serves, not by what `main` deployed later (D-7): after a rollback the
- * older commit is the release again, and Railway may have made a new deployment of it.
+ * older commit is the release again, and Railway may have made a new deployment of it. A Staging rolled
+ * back on purpose (`--rolled-back`, D-8) is judged in the same way.
  */
 function checkDeployments(report, io, targets, contexts, superseded, sha) {
   const facts = new Map();
-  const released = targets.environment === PRODUCTION;
+  const released = judgedByWhatServes(targets);
   if (contexts.extra.length > 0) {
     report.fail(
       1,
@@ -1925,7 +1987,8 @@ async function checkBackends(report, io, targets, facts, sha) {
         `no "${GATE_LINE}" line in deployment ${fact.deployment} after ${String(BUDGETS.logAttempts)} attempts${why}`,
       );
     } else if (
-      fact.provenSkip &&
+      // both run a build that is not the newest: its ledger has to be exactly the target's
+      (fact.provenSkip || targets.rolledBack) &&
       !(
         gate.ledger_version === gate.bundled_version &&
         gate.bundled_version === expectedLedger(io.git, sha)
@@ -2016,6 +2079,7 @@ export async function main(
         environment: { type: 'string' },
         sha: { type: 'string' },
         root: { type: 'string' },
+        'rolled-back': { type: 'boolean' },
       },
     });
   } catch (error) {
@@ -2025,7 +2089,14 @@ export async function main(
   const environment = parsed.values.environment;
   if (environment === undefined || !RAILWAY_ENVIRONMENTS.includes(environment)) {
     out(
-      `${TAG} ERROR usage: smoke.mjs --environment ${RAILWAY_ENVIRONMENTS.join('|')} [--sha <commit>] [--root <dir>]`,
+      `${TAG} ERROR usage: smoke.mjs --environment ${RAILWAY_ENVIRONMENTS.join('|')} [--sha <commit>] [--root <dir>] [--rolled-back]`,
+    );
+    return 2;
+  }
+  const rolledBack = parsed.values['rolled-back'] === true;
+  if (rolledBack && (environment !== 'staging' || parsed.values.sha === undefined)) {
+    out(
+      `${TAG} ERROR --rolled-back is for Staging only and needs --sha <the commit it was rolled back to>`,
     );
     return 2;
   }
@@ -2037,7 +2108,7 @@ export async function main(
     return injectedGh(args);
   };
   const finish = (code) => {
-    out(summaryLine({ environment, sha, code, counts: report.counts, at: now() }));
+    out(summaryLine({ environment, sha, code, counts: report.counts, at: now(), rolledBack }));
     return code;
   };
   try {
@@ -2066,7 +2137,10 @@ export async function main(
         );
       }
     }
-    const targets = smokeTargets(structuredClone(manifest), structuredClone(edge), environment);
+    const targets = {
+      ...smokeTargets(structuredClone(manifest), structuredClone(edge), environment),
+      rolledBack,
+    };
 
     if (gh(['auth', 'status']).status !== 0) throw new Refusal('gh is not logged in');
     sha = resolveSha(gh, targets, parsed.values.sha);
@@ -2121,6 +2195,10 @@ export async function main(
           railwayConfig,
         }),
     };
+    if (rolledBack) {
+      const from = rolledBackFrom(io, targets, sha, newer);
+      out(`${TAG} ${targets.projectName} is rolled back on purpose from ${from} to ${sha}`);
+    }
     out(`${TAG} ${targets.projectName} at ${sha}: waiting for every status to be terminal`);
     const contexts = await awaitStatuses(io, targets, sha, newer);
     const facts = checkDeployments(
@@ -2128,7 +2206,7 @@ export async function main(
       io,
       targets,
       contexts,
-      environment === PRODUCTION ? new Map() : supersededServices(gh, targets, newer),
+      judgedByWhatServes(targets) ? new Map() : supersededServices(gh, targets, newer),
       sha,
     );
     const answered = await checkHosts(report, io, targets);
