@@ -354,7 +354,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 - Where nobody can know, or a person must first agree a rule, three things must hold: the money stays blocked; the alert stays in sight and cannot be closed while nothing moves the payment; and the way out is owed before live keys.
 - The lost customer record and the lost contractor account are not named by the requirement and are not money, so the box does not need them. Their commands exist all the same.
 
-**Every kind that exists** (`RECONCILIATION_KINDS`, 20), read from the code. "Close" is `ResolveReconciliationItem`.
+**Every kind that exists** (`RECONCILIATION_KINDS`, 21), read from the code. "Close" is `ResolveReconciliationItem`.
 
 | Kind | What happened | The command that ends it | Proof |
 | --- | --- | --- | --- |
@@ -376,6 +376,8 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | | A payout was withheld at the last check | `StartPayoutAgain` | D "G-COM-005-9 (D): a payout withheld for a dispute starts again once the contractor won, by another person than the one who closed the alerts" |
 | `PROVIDER_ANSWER_CONFLICT` | A charge or refund that ended unpaid was made after all | `READ` of the hold or the refund, then `CONFIRM` | CL "a closed attempt (%s): READ moves nothing; CONFIRM records the charge once"; CF "READ moves nothing; CONFIRM records it once, closes its item and publishes it" |
 | | The reports about a payout disagree, and the provider shows one clear result | `READ` of every payout named, then `CONFIRM` | P "paid at the provider: a person confirms it, RELEASED then PAID, the item closed, later reports agree"; P "failed at the provider: FAILED once confirmed; only another person may send it again, under a new id" |
+| `PROVIDER_CALL_MISMATCH` | The number of a hold or a charge had already carried another request (a defect) | `READ`, then `CONFIRM` or `CONFIRM_NOT_TAKEN` by a second person; the cases without a command are named in the last part of this file | HD "%s: gone at the provider, a second person confirms, a new card works"; "%s: no hold under it at the provider, a second person confirms, a new card works"; "the hold stands and was not charged: two people see that, and the charge is tried again once" |
+| `PROVIDER_ANSWER_CONFLICT` | The answer and the report about a hold disagree | `READ` of the hold, then `CONFIRM` by a second person | HD, the first of these |
 | `PROVIDER_FACT_REFUSED` | The provider holds another amount than asked | Staff cancel the hold at the provider; `READ`, then `CONFIRM` ends the payment (#858) | WH "a confirmation and a new card at once: a new hold is asked for only once the wrong one ended"; WH "two people confirm at once: the payment ends once" |
 | `CONFIRMATION_REQUIRED` | A report or a read settled a lost answer | `CONFIRM` | R and P, the tests of the first row; two at once: P "FIX-COM-005 Part 2: two staff confirming one read-settled release at once apply it once" |
 | `APPLY_CONFLICT` | The payment changed under the answer twice | None needed: the kept answer is applied by the next run | P "the payout changes under the answer twice: one item, the request open, the answer kept and applied later" |
@@ -386,6 +388,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | | The card fee is as large as the contractor's share | Close: nothing is left to pay out (owner, 2026-12-02) | PCR "a later fee as large as the share is recorded, opens an item and sets no payout up" |
 | `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED` | One dispute with one ending. The bank decides | Close, then another person releases the payout | D "FIX-COM-005 Part 2b: only the command of a person outside the job closes a dispute item, once; the dispute and the provider are untouched"; D "the homeowner lost and every item is closed: a person releases it; the payment stays DISPUTED and no refund becomes possible" |
 | `PROVIDER_FACT_REFUSED`, `DISPUTE_NOT_RECORDED` | A second dispute, or a changed outcome (G-COM-005-5, G-COM-005-8, #826) | `CheckPaymentDisputes`, then another person releases | D "a second dispute is recorded beside the first, and the payout goes only when both ended won"; D "a changed outcome ends through the check: the provider shows it won, and another person releases". Its button: #850 |
+| `HOLD_NOT_RELEASED` | The job ended after work was started, and the hold is kept | `FreeKeptHold`, or `ProposeKeptHoldCharge` and `ConfirmKeptHoldCharge` by two people | `kept-holds.integration` "one person, with a reason: the whole hold is freed once and the case is closed"; "proposed by one, confirmed by another: exactly that amount, the fee on it, and the case is closed" |
 | `UNMATCHED_AUTHORIZATION`, `_CAPTURE`, `_REFUND`, `_DISPUTE`, `_PAYOUT` | A report that matches no payment | `ResolveUnmatchedReconciliationItem` | UI "lists the item with neither a payment nor a payout, closes it once with an audit row, and moves nothing else" |
 | `WORK_ORDER_NOT_CHARGEABLE` | The job ended before the hold was sent | Close: nothing was held | `commands.integration` "FIX-COM-004 review MAJOR-1: a cancelled work order is never charged (G-COM-004-1 a)" |
 
@@ -406,8 +409,8 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | --- | --- | --- |
 | A lost answer, and the provider shows nothing: hold, raise, charge, refund | G-COM-002-16 | **Built 2026-12-29:** two people end it (last part of this file) |
 | A charge whose hold the provider shows as cancelled | G-COM-005-14 | Ended by `CONFIRM` of that read since 2026-12-28 (`ended-charge.integration`); until then it stays in sight |
-| A hold whose answer and report disagree, or whose id already carried another request | G-COM-005-29, new | Yes, **since this pull request**: PS "review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)"; R "Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it" |
-| A charge whose id already carried another request | G-COM-005-29 | Yes, **since this pull request**: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
+| A hold whose answer and report disagree, or whose id already carried another request | G-COM-005-29 | **Built 2026-12-29** where the provider's record shows what became of it: two people end it (last part of this file, with the cases that stay closed). Until then it stays in sight: PS "review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)"; R "Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it" |
+| A charge whose id already carried another request | G-COM-005-29 | **Built 2026-12-29:** two people settle it on the hold itself (last part of this file). Until then: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
 | A charge that was sent more than once and then declined | G-COM-005-12 d | **Built 2026-12-29:** two people end it when the hold still stands uncharged, and the charge can be tried again (last part of this file). Until then: CR "is not proven declined: no second try, and its last alert cannot be closed" |
 | A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended, and 2026-12-29 for every other one (last part of this file): two people record what was charged. What the company is paid for it waits for a named owner. Until it is recorded, yes: CR "a charge: its last alert stays open, by the answer and by a report" |
 | A charge tried twice with different fees, and made after all | G-COM-005-21 | Built 2026-12-29: recorded with the fee that the provider names, CL "the provider names the fee it took ..." (two). Only when it names none that fits, yes: CL "nobody can record it: the split would be a guess, and the alert stays open", "a fee that no try asked for is recorded by nobody ..." |
@@ -1342,3 +1345,33 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 **Why the guard of migration 0144 changed.** It lets only a retry clear the payout's recorded reference, so a payout keeps the reference of its last request. When an earlier request is the one that paid, the correction would have recorded the failed request's reference as the paid one, or been refused. The new guard therefore lets `FAILED -> PAID` take another reference, and at the same time demands two people's confirmed check for every such move. The Commerce tables hold that the check names a request of this payout and the reference found paid. **What the database does not hold:** that this payout used the reference in an earlier request. The code holds that: a read asks only about the payouts named for its request and keeps only one of those as paid (test "a read never keeps a payout that was not named for the request"). The guard relies on the confirmed check. The provider call records are platform tables, and no Commerce trigger reads those.
 
 **Read as written, this does not tick box 4.** Still without a command: a request sent more often than payouts are named for it, a payout nobody named, a released one that holds the reference of another one, one of another amount, and two that were paid. Each stays blocked with an open item. The first two may be settled by a complete list of the account's payouts at the provider; that is the next step. The last two need a rule of the owner for the difference.
+
+# Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
+
+Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction; looked at again before live keys.** The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. No migration, state, event, permission or route is new.
+
+**The cases.** The provider's answer and its report about a first hold disagree. Or, through a defect, the number of a hold or a charge had already carried another request, so this one was never sent.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| HD-1 | The hold itself is read, by its reference, when everything that was ever said about the request names exactly one hold | The hold's own record is newer than both words. With two holds, one that is gone says nothing about the other |
+| HD-2 | One person reads, another one confirms exactly that read, always | Which word is right is a judgement |
+| HD-3 | Only a hold shown as cancelled and never charged ends the payment. Standing, not found or no answer: nothing to confirm | The homeowner must not have two holds |
+| HD-4 | A hold that a disagreement was about, shown as charged, is recorded by two people as every reported charge | It is this payment's own hold |
+| HD-5 | A charged hold of the **other** request under the number is never recorded here (`NOT_CONFIRMABLE`) | Nobody knows whose card it was |
+| HD-6 | Nothing names a hold: the rules NT-1 to NT-10 apply, and the read also searches the whole account for the number. A hold found there, or a search without an answer, is no proof | The other request may have been for another homeowner, whose list Fixora would not see |
+| HD-7 | A charge whose number was used is judged by the payment's own hold. Standing: it can be tried again. Gone: the payment ends. Charged: two people record what was charged, without a fee | Fixora knows the hold and whose it is |
+| HD-8 | Fixora never cancels the hold itself | It may belong to somebody else |
+
+**Without a command, by case.** Each keeps its last item (`REQUEST_STUCK`), and no new card is taken:
+
+- two different holds are named;
+- a conflict that names no hold;
+- the number was used for a request of another kind;
+- the named hold is a valid one of another homeowner. It must not be cancelled, so it never reads as gone. What is owed here needs the engineering lead;
+- the other request's hold was charged (HD-5): who gets the money back is a rule for the owner;
+- a hold that only the search finds and no report names.
+
+These stay blocking before live keys (register G-COM-005-29).
+
+Tests: HD = `hold-in-doubt.integration.test.ts`; the page in `read-offer.test.ts` and `kept-hold.test.tsx`.

@@ -226,6 +226,18 @@ describe('a charge that only a report tells of', () => {
     ]);
   });
 
+  it('of a hold whose answers did not fit together: the words speak of no reported charge (G-COM-005-29)', () => {
+    const html = page(
+      reported('somebody-else', {
+        state: 'AUTHORIZATION_PENDING',
+        reconciliation_items: [item({ kind: 'PROVIDER_ANSWER_CONFLICT' })],
+      }),
+      ['payment.reconcile'],
+    );
+    expect(html).toContain('Confirm that the hold is gone: asked for as $300.00');
+    expect(html).not.toContain('a charge of it had been reported');
+  });
+
   it('of a kept hold: the words fit what the provider showed, and never say that the payment ended', () => {
     const kept = { state: 'AUTHORIZED', reconciliation_items: KEPT.reconciliation_items } as const;
     const charged = page(

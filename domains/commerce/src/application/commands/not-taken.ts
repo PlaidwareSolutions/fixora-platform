@@ -20,7 +20,7 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { isHoldReportedCharged } from './provider-record.js';
+import { holdInDoubt, isHoldReportedCharged, namedHolds } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -51,18 +51,35 @@ import type { CommerceRuntime } from './runtime.js';
  */
 export type NotTakenStanding = 'ASK' | 'TOO_EARLY' | 'NO';
 
+type StandingRecords = Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>;
+
+/**
+ * Whether the number of this request for a first hold had already carried another request for a hold, and nothing
+ * names the hold of that one (G-COM-005-29). This request was never sent. What must be shown is that no hold
+ * under its number is on the homeowner's card. One that something names is read itself (`holdReadForGone`).
+ */
+export async function isNumberUsedForUnknownHold(
+  runtime: StandingRecords,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if ((await holdInDoubt(runtime, tx, intent)) !== 'NUMBER_USED') return false;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  return payment !== undefined && (await namedHolds(runtime, tx, payment, intent)).length === 0;
+}
+
 async function waitsForOutcome(
-  runtime: Pick<CommerceRuntime, 'payments'>,
+  runtime: StandingRecords,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
   switch (intent.providerOperation) {
     case 'authorize':
       // once it is closed its payment ended, and a person's look at the provider lets another card through
+      if (intent.resolution !== null) return isNumberUsedForUnknownHold(runtime, tx, intent);
       return (
-        intent.resolution === null &&
         (await runtime.payments.loadPayment(tx, intent.paymentId))?.state ===
-          'AUTHORIZATION_PENDING'
+        'AUTHORIZATION_PENDING'
       );
     case 'capture':
       return (
@@ -93,7 +110,7 @@ async function isDeclinedAfterDoubt(tx: Transaction, intent: ProviderCallIntent)
 }
 
 export async function notTakenStanding(
-  runtime: Pick<CommerceRuntime, 'payments'>,
+  runtime: StandingRecords,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<NotTakenStanding> {
@@ -104,15 +121,22 @@ export async function notTakenStanding(
   // never sent: it took nothing, and other rules end it
   if (call === undefined) return 'NO';
   const recorded = await readPaymentCall(tx, operationId);
-  const declined = await isDeclinedAfterDoubt(tx, intent);
-  if (recorded?.status === 'NOT_APPLIED') {
+  // its number carried a request of another kind: what proves that one untaken says nothing about this one
+  if (recorded?.operation !== intent.providerOperation) return 'NO';
+  // a closed first hold is here only because its number had carried another one: whatever that one was answered
+  // is no answer to this request
+  const otherHold = intent.providerOperation === 'authorize' && intent.resolution !== null;
+  const declined = otherHold || (await isDeclinedAfterDoubt(tx, intent));
+  if (otherHold) {
+    if (recorded.status === 'SUCCEEDED' || recorded.status === 'PENDING') return 'NO';
+  } else if (recorded.status === 'NOT_APPLIED') {
     // open, it is sent again, or closed by the question itself; closed, it may be proven already
     if (intent.resolution === null) return 'NO';
     if ((await tookNothing(tx, intent)) !== null) return 'NO';
     if (intent.providerOperation === 'adjustAuthorization' && (await neverTaken(tx, operationId))) {
       return 'NO';
     }
-  } else if (recorded?.status !== 'UNKNOWN' && !declined) return 'NO';
+  } else if (recorded.status !== 'UNKNOWN' && !declined) return 'NO';
   // the provider answered one of its attempts: it did arrive. Only a declined charge leaves the others open
   const known = ['NOT_APPLIED', ...(declined ? ['DECLINED'] : [])];
   if ((await listOwnAnswers(tx, operationId)).some((own) => !known.includes(own.state))) {

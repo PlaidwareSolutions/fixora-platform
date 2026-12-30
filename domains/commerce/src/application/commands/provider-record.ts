@@ -30,6 +30,8 @@ import type { CommerceRuntime } from './runtime.js';
  *   payment, and the last request that was sent stands for every one before it.
  * - A hold the provider made for another amount than asked (G-COM-005-15; the fourth amendment). It is
  *   read only to see that it is gone; then a person may end the payment, and a card is entered again.
+ * - A hold whose answer and report disagree, or whose request number already carried another request
+ *   (G-COM-005-29). It is read in the same way, and always confirmed by a second person.
  * - The hold of an ended job whose release the provider refused (G-COM-004-1). It is read to see that it is
  *   gone, because it lapsed or somebody cancelled it at the provider, or that exactly the held amount was
  *   charged (FIX-COM-005 box 4); then a person records that.
@@ -124,7 +126,7 @@ async function chargeStanding(
  * person who saw one hold gone would then say nothing about the other. An answer that the request is
  * still pending names a hold too: that hold may yet be made.
  */
-export async function wrongHoldReference(
+async function wrongHoldReference(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
@@ -134,6 +136,8 @@ export async function wrongHoldReference(
   if (payment?.state !== 'AUTHORIZATION_PENDING') return undefined;
   const call = await readPaymentCall(tx, intent.operationId);
   if (intent.resolution === null && call?.status !== 'UNKNOWN') return undefined;
+  // the number carried a request of another kind (G-COM-005-29): its answer names no hold of this one
+  if (call !== undefined && call.operation !== 'authorize') return undefined;
   const answered = call?.status === 'SUCCEEDED' && call.fact !== null ? [call.fact] : [];
   const reported = await runtime.providerEvents.listRequestReports(tx, {
     provider: payment.provider,
@@ -161,6 +165,65 @@ export async function wrongHoldReference(
 }
 
 /**
+ * Why nobody knows what became of the request for a first hold, although it was closed (G-COM-005-29): its
+ * number had already carried another request (`NUMBER_USED`), or the provider's own words about it disagree
+ * (`DISAGREE`). `undefined` for every other request, and once its payment does not wait any more. The items say
+ * it, whoever closed them.
+ */
+export async function holdInDoubt(
+  runtime: Pick<CommerceRuntime, 'payments' | 'reconciliation'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<'NUMBER_USED' | 'DISAGREE' | undefined> {
+  if (intent.providerOperation !== 'authorize' || intent.resolution !== 'RECONCILIATION') {
+    return undefined;
+  }
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment?.state !== 'AUTHORIZATION_PENDING') return undefined;
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+  if (items.some((item) => item.kind === 'PROVIDER_CALL_MISMATCH')) return 'NUMBER_USED';
+  return items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT') ? 'DISAGREE' : undefined;
+}
+
+/** Whether the number of this charge had already carried another request (G-COM-005-29). */
+export async function isNumberOfOtherCharge(
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (!isCaptureAttempt(intent) || intent.resolution !== 'RECONCILIATION') return false;
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+  return items.some((item) => item.kind === 'PROVIDER_CALL_MISMATCH');
+}
+
+/**
+ * The hold that a person asks about for a request whose hold is in doubt (`holdInDoubt`): the only one that
+ * every answer to it and every report about it names. `undefined` when none is named, when two are, because one
+ * that is gone says nothing about the other, and when the number carried a request of another kind.
+ */
+async function doubtfulHoldReference(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<string | undefined> {
+  if ((await holdInDoubt(runtime, tx, intent)) === undefined) return undefined;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  const call = await readPaymentCall(tx, intent.operationId);
+  if (payment === undefined || call?.operation !== 'authorize') return undefined;
+  const holds = new Set(await namedHolds(runtime, tx, payment, intent));
+  return holds.size === 1 ? [...holds][0] : undefined;
+}
+
+/** The one hold of a payment that waits and that is read to see that it is gone: the wrong one, or one in doubt. */
+export const holdReadForGone = async (
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<string | undefined> =>
+  (await wrongHoldReference(runtime, tx, intent)) ??
+  (await doubtfulHoldReference(runtime, tx, intent));
+
+/**
  * `ASK`: a call was made for the request, it can answer no more, and nothing is recorded as paid or
  * charged. `ANSWER_EXPECTED`: the same, but an answer may still come. `NO`: any other request; the
  * ordinary rules apply.
@@ -172,7 +235,7 @@ export async function providerReadStanding(
 ): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
   if (intent.providerOperation === 'authorize') {
-    if ((await wrongHoldReference(runtime, tx, intent)) === undefined) return 'NO';
+    if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
   } else if (intent.providerOperation === 'releaseAuthorization') {
     // one that is open goes the ordinary way: it is asked about, or sent again
     if (intent.resolution !== 'RECONCILIATION') return 'NO';

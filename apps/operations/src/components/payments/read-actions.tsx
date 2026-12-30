@@ -3,7 +3,12 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
-import { type ReadOffer, readInWords, reportedInWords } from '../../lib/payments/read-offer';
+import {
+  type ReadOffer,
+  isHoldInDoubt,
+  readInWords,
+  reportedInWords,
+} from '../../lib/payments/read-offer';
 import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
 import type { PaymentContext } from './payment-forms';
@@ -223,6 +228,15 @@ function reportedWords(
     : waited
       ? `The payment ends without a charge. ${NEW_CARD}`
       : 'After that staff decide what becomes of the hold.';
+  if (isHoldInDoubt(payment)) {
+    return {
+      shown: 'the hold is gone and was not charged',
+      title: `Confirm that the hold is gone: asked for as ${hold}`,
+      found: `showed that the hold is gone and was not charged. Fixora had asked for ${hold}, and what was known about that hold did not fit together.`,
+      effect: `Confirming ends this payment without a charge, under your name, and closes the open items about it. The server refuses it when a newer report came. ${NEW_CARD}`,
+      applied: `The payment has ended without a charge. ${NEW_CARD}`,
+    };
+  }
   return {
     shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,

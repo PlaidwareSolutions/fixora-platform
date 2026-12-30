@@ -1,7 +1,7 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { OPERATION_ID, PERSON_ID, READ_ID, intent, payment, usd } from './fixtures';
+import { OPERATION_ID, PERSON_ID, READ_ID, intent, item, payment, usd } from './fixtures';
 import type { PaymentIntent } from './offer';
 import { type ProviderRead, readInWords, readOffer, reportedInWords } from './read-offer';
 
@@ -310,4 +310,20 @@ it('the same finding means the opposite for a charge and a hold, and a refund ha
   expect(words('CapturePayment', 'NOTHING')).toContain('no proof');
   expect(words('RefundPayment', 'SUCCEEDED')).toBeUndefined();
   expect(readInWords(intent())).toBeUndefined();
+});
+
+describe('a hold about which the provider’s words do not fit together (G-COM-005-29)', () => {
+  const asked = { ...closed, provider_answer: answer('CONFIRMED', 30000), amount: usd(30000) };
+  const withItem = (kind: string): StaffPaymentResponse => ({
+    ...hold(asked),
+    reconciliation_items: [item({ kind })],
+  });
+
+  it.each([
+    ['its answer and its report disagree', 'PROVIDER_ANSWER_CONFLICT', 'hold check'],
+    ['its number had carried another request', 'PROVIDER_CALL_MISMATCH', 'hold check'],
+    ['anything else about a hold as asked', 'PROVIDER_OUTCOME_UNKNOWN', 'nothing'],
+  ])('%s', (_case, kind, expected) => {
+    expect(offered(withItem(kind))).toBe(expected);
+  });
 });
