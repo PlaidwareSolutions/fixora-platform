@@ -47,6 +47,11 @@ export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentPro
     ReleaseReplacedHold: 'releaseAuthorization',
   });
 
+/** Two people took back the refund's record, and it is not recorded as paid again (G-COM-005-37). */
+const takenBack = (table: string): string => `FROM commerce.refund_take_backs t
+      JOIN commerce.refunds r ON r.id = t.refund_id AND r.status <> 'COMPLETED'
+     WHERE t.operation_id = ${table}.operation_id`;
+
 /** `table`: what the query calls `commerce.provider_call_intents`, when that is a short name. */
 const columns = (
   table = 'provider_call_intents',
@@ -54,11 +59,17 @@ const columns = (
   amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
   split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, entered_anew,
   kept_hold_decision_id, withdrawn_at,
-  (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
-    WHERE n.operation_id = ${table}.operation_id) AS not_taken_at,
-  (SELECT n.confirmed_by_user_id FROM commerce.not_taken_confirmations n
-    WHERE n.operation_id = ${table}.operation_id) AS not_taken_by_user_id,
-  asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
+  GREATEST(
+    (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
+      WHERE n.operation_id = ${table}.operation_id),
+    (SELECT max(t.confirmed_at) ${takenBack(table)})) AS not_taken_at,
+  (SELECT done.by_user_id FROM (
+      SELECT n.confirmed_at, n.confirmed_by_user_id AS by_user_id
+        FROM commerce.not_taken_confirmations n WHERE n.operation_id = ${table}.operation_id
+      UNION ALL SELECT t.confirmed_at, t.confirmed_by_user_id ${takenBack(table)}) done
+    ORDER BY done.confirmed_at DESC LIMIT 1) AS not_taken_by_user_id,
+  asked_at, CASE WHEN EXISTS (SELECT 1 ${takenBack(table)}) THEN 'RECONCILIATION'
+    ELSE resolution END AS resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
 const COLUMNS = columns();
 
 interface IntentRow extends QueryRow {

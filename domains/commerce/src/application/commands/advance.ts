@@ -107,6 +107,7 @@ import {
   replacedRefundsStillFailed,
   triedRefundWaits,
 } from './refund-attempts.js';
+import { showsRecordedFailed } from './refund-failed.js';
 import { refundNewsSinceAsked } from './refund-news.js';
 import {
   type CommerceRuntime,
@@ -175,6 +176,8 @@ export const RECONCILIATION_KINDS = Object.freeze([
   // G-COM-002-7: a payment or payout was stopped because the provider does not say that the company's
   // account is active, or could not be asked (`payee-status.ts`); it names the company only
   'PAYEE_NOT_READY',
+  // G-COM-006-3: the provider sent events nobody can read (`unreadable-events.ts`); it names no payment
+  'UNREADABLE_PROVIDER_EVENT',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -534,6 +537,8 @@ export interface Application {
   readonly source: FactSource;
   /** ADR-0019 PC-5a option B: the staff member confirming a fact that settles a lost answer. */
   readonly confirmer?: { readonly kind: 'PERSON'; readonly userId: string };
+  /** A refund that two people settle (G-COM-005-17): the kept read, and who asked for it. */
+  readonly refundRead?: { readonly id: string; readonly readByUserId: string };
 }
 
 /** What an application of a provider fact wrote: its moves and its non-move facts (FIX-COM-004 D-3). */
@@ -740,12 +745,22 @@ export async function applyFact(
         refundId: intent.refundId,
         fact: evidence,
         appliedAt,
+        confirmedByTwo: how.refundRead !== undefined,
         ...confirmation,
         recordedCharge: (await runtime.keptHolds.recordedChargeJob(tx, payment.id)) !== null,
       });
       if (completed.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
       if (compare) return 'DIFFERS';
       const saved = await runtime.payments.savePayment(tx, completed.change);
+      if (how.refundRead !== undefined && how.confirmer !== undefined && fact.amount !== null) {
+        await runtime.payments.recordRefundConfirmation(tx, payment.id, {
+          refundId: intent.refundId,
+          providerReadId: how.refundRead.id,
+          readByUserId: how.refundRead.readByUserId,
+          confirmedByUserId: how.confirmer.userId,
+          amount: fact.amount,
+        });
+      }
       await runtime.payments.completeRefund(tx, payment.id, saved.version, completed.completion);
       return changeOf(completed.transitions, [
         {
@@ -1863,7 +1878,7 @@ async function requireRepeatWindow(
  * under the item it has. What became of it is asked of the provider's own record, and "done" is confirmed
  * (`ReconcilePayment`). Otherwise a raise can be asked for again; the payment of a charge ends once its
  * hold is gone (G-COM-005-14); and a refund goes on counting, so it can never be paid twice, because one
- * that was sent is never withdrawn (record of 2026-12-24; G-COM-002-29).
+ * that was sent is never withdrawn (C-20, adopted by the lead; G-COM-002-29).
  */
 async function endAfterRepeatWindow(
   runtime: CommerceRuntime,
@@ -2341,8 +2356,13 @@ async function askTheRecord(
     ) {
       if (intent.providerOperation !== 'refund') return { scope };
       const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
+      const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
+      const recorded =
+        refunds.find((r) => r.id === intent.refundId && r.status === 'COMPLETED')
+          ?.providerReference ?? null;
       return {
-        scope,
+        // of one that is recorded as paid, exactly that refund is asked about (G-COM-005-37)
+        scope: recorded === null ? scope : { ...scope, refundReference: recorded },
         refundsOf: {
           captureReference: capture?.providerReference ?? null,
           startedAt: await runtime.providerEvents.providerAskStart(tx),
@@ -2433,6 +2453,8 @@ async function onReadKept(
   ) {
     await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'FAILED');
   }
+  const recorded = await tellOfRecordedRefund(runtime, tx, intent, actor, read);
+  if (recorded !== undefined) return recorded;
   if (read.finding !== 'SUCCEEDED' && showed === null) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
@@ -2485,6 +2507,38 @@ async function onReadKept(
     reconciliationKind: kind,
     reconciliationItemId:
       open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
+    resolved: true,
+  });
+}
+
+/**
+ * G-COM-005-37: the read of a refund that is recorded as paid. When the provider shows it as failed, another
+ * person confirms that next, so an item stays open that says so. Whatever else it shows moves nothing.
+ * `undefined` for every other request.
+ */
+async function tellOfRecordedRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  read: KeptClosedCallRead,
+): Promise<AdvanceOutcome | undefined> {
+  if (intent.providerOperation !== 'refund') return undefined;
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
+  const refund = refunds.find((r) => r.id === intent.refundId);
+  if (refund?.status !== 'COMPLETED') return undefined;
+  const latest = await latestClosedCallRead(tx, intent.operationId);
+  if (latest?.id !== read.readId || !showsRecordedFailed(latest, refund)) {
+    return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
+  }
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: kind,
+    reconciliationItemId:
+      (await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind)) ??
+      (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
     resolved: true,
   });
 }

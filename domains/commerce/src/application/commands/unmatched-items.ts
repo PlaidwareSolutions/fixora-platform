@@ -21,6 +21,7 @@ import {
   requireExpectedVersion,
   userActor,
 } from './runtime.js';
+import { UNREADABLE_EVENT_KIND } from './unreadable-events.js';
 
 /**
  * G-COM-004-9 and G-COM-005-7 (`docs/implementation/G-COM-004-9-plan.md`; ADR-0019 PC-7, PC-9;
@@ -41,7 +42,11 @@ const KIND_OF_SUBJECT: Readonly<Partial<Record<string, ReconciliationKind>>> = O
   PAYOUT_RELEASE: 'UNMATCHED_PAYOUT',
   PAYOUT_PAID: 'UNMATCHED_PAYOUT',
 });
-const UNMATCHED: ReadonlySet<string | undefined> = new Set(Object.values(KIND_OF_SUBJECT));
+/** The kinds closed here because no payment has them: also events nobody could read (G-COM-006-3). */
+const UNMATCHED: ReadonlySet<string | undefined> = new Set([
+  ...Object.values(KIND_OF_SUBJECT),
+  UNREADABLE_EVENT_KIND,
+]);
 
 /**
  * The item that tells a person about the report, opened once (plan D-3). The caller holds the lock of
@@ -100,6 +105,9 @@ export interface ResolveUnmatchedItemData {
  * payment is known, so "not the payer" and "not of the company being paid" cannot be checked; the
  * audit row names the person. Closing says what a person found: it never settles the report, so a
  * dispute that a later capture joins still stops its payout (plan D-4).
+ *
+ * It also closes the item that lists the provider's unreadable events (G-COM-006-3). Its version moves with
+ * every event added, so it closes only on the list the person read.
  *
  * It also closes the item of a company's onboarding request that has ended, or that the provider never
  * took, which then ends too (G-COM-002-11 (b)): that item

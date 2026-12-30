@@ -58,6 +58,7 @@ import {
   type StripeClient,
   type StripeFetch,
   createStripeClient,
+  accessRefused,
   failure,
   meaningOf,
 } from './transport.js';
@@ -496,7 +497,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
   const rethrow =
     (operation: string) =>
     (meaning: Meaning): never => {
-      throw failure(meaning.kind === 'FAILURE' ? meaning.code : 'PROVIDER_REJECTED', operation);
+      if (meaning.kind !== 'FAILURE') throw failure('PROVIDER_REJECTED', operation);
+      if (meaning.accessRefused === true) throw accessRefused(operation);
+      throw failure(meaning.code, operation);
     };
 
   /**

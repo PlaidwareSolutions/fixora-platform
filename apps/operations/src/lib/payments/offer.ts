@@ -1,4 +1,9 @@
-import type { ProviderAnswer, StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-client';
+import type {
+  ProviderAnswer,
+  ReconciliationItemListResponse,
+  StaffPaymentResponse,
+  StaffPayoutResponse,
+} from '@fixora/api-client';
 
 import { isNoAmount, isSomeLeft } from './money';
 
@@ -60,6 +65,7 @@ const freeing = (
   // freeing a hold twice moves nothing, so it is simply sent again
   not_taken: null,
   not_taken_at: null,
+  refund_shown: null,
 });
 
 /** Every request of the payment, with the ones to free a hold, which Fixora asks by itself. */
@@ -226,16 +232,33 @@ export function waitsForAsker(payout: StaffPayoutResponse): boolean {
   );
 }
 
+const UNREADABLE_REPORTS = 'UNREADABLE_PROVIDER_EVENT';
+
 /**
  * A provider's report that matches no payment (G-COM-004-9): closed on the list itself, by a command of
- * its own. The server refuses any other kind of item there.
+ * its own. So are reports that Fixora could not read (G-COM-006-3). The server refuses any other kind of
+ * item there.
  */
 export const isUnmatched = (item: {
   readonly kind: string;
   readonly payment_id: string | null;
   readonly payout_id: string | null;
 }): boolean =>
-  item.payment_id === null && item.payout_id === null && item.kind.startsWith('UNMATCHED_');
+  item.payment_id === null &&
+  item.payout_id === null &&
+  (item.kind.startsWith('UNMATCHED_') || item.kind === UNREADABLE_REPORTS);
+
+type ListedItem = ReconciliationItemListResponse['items'][number];
+
+export type UnreadableReport = ListedItem['unreadable_events'][number];
+
+/** The reports of such an item that the list shows, and how many it holds; an older API leaves both out. */
+export function unreadableOf(
+  item: Partial<Pick<ListedItem, 'unreadable_events' | 'unreadable_events_total'>>,
+): { readonly reports: readonly UnreadableReport[]; readonly total: number } {
+  const reports = item.unreadable_events ?? [];
+  return { reports, total: item.unreadable_events_total ?? reports.length };
+}
 
 /** What the server says an item is about; an API older than this screen leaves the field out. */
 export const subjectOf = (

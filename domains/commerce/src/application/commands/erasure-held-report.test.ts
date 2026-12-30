@@ -65,6 +65,8 @@ const COMMERCE_TABLES = [
   ['commerce.customer_reference_intents', 'commerce-customer-reference-intent'],
   // FIX-COM-002 Part 11 (migration 0146)
   ['commerce.payee_onboarding_intents', 'commerce-payee-onboarding-intent'],
+  // OD-COM-002-06 (migration 0185)
+  ['commerce.payee_setup_people', 'commerce-payee-setup-person'],
   // G-COM-002-31 (migration 0162)
   ['commerce.check_failures', 'commerce-check-failure'],
   ['commerce.kept_hold_charges', 'commerce-kept-hold-charge'],
@@ -77,6 +79,9 @@ const COMMERCE_TABLES = [
   ['commerce.payout_outcome_reviews', 'commerce-payout-outcome-review'],
   ['commerce.payee_status_readings', 'commerce-payee-status-reading'],
   ['commerce.payee_status_items', 'commerce-payee-status-item'],
+  ['commerce.unreadable_provider_events', 'commerce-unreadable-provider-event'],
+  ['commerce.refund_confirmations', 'commerce-refund-confirmation'],
+  ['commerce.refund_take_backs', 'commerce-refund-take-back'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

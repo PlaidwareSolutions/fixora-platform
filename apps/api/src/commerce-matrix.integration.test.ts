@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { composeCommerceApplication } from '@fixora/domain-commerce/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { money } from '@fixora/money';
+import { PROVIDER_REJECTED } from '@fixora/platform-adapters';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createLogger } from '@fixora/platform-observability';
@@ -11,6 +12,7 @@ import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   fail,
+  scriptedFailure,
   succeed,
 } from '@fixora/platform-payments/testing';
 import {
@@ -176,7 +178,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (41 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -1048,6 +1050,21 @@ describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor ki
       path: () => '/manage/reconciliation-items?status=OPEN',
       allow: { who: ['staff', 'staffStale', 'staffPayeeMember'], status: 200 },
     },
+    {
+      // G-COM-006-3: every event of one item about events nobody could read
+      operationId: 'listUnreadableProviderEvents',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: () => `/manage/reconciliation-items/${randomUUID()}/unreadable-events`,
+      allow: {
+        who: ['staff', 'staffStale', 'staffPayeeMember'],
+        status: 404,
+        code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND',
+      },
+    },
   ];
 
   const call = (row: Row, s: Seed, kind: Kind) =>
@@ -1076,9 +1093,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 40 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 41 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(40);
+    expect(ROWS).toHaveLength(41);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -1096,6 +1113,47 @@ describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor ki
         route.operationId,
       ).toBe(row?.recent);
     }
+  });
+
+  test('listUnreadableProviderEvents answers the events of a real item, page after page (G-COM-006-3)', async () => {
+    const [item] = await sql<{ id: string }>(
+      `INSERT INTO commerce.reconciliation_items (id, kind, currency, difference_minor, detected_at)
+       VALUES ($1, 'UNREADABLE_PROVIDER_EVENT', 'USD', 0, now()) RETURNING id`,
+      [randomUUID()],
+    );
+    const id = String(item?.id);
+    const names = Array.from({ length: 52 }, (_, n) => `evt_page_${String(n).padStart(2, '0')}`);
+    for (const name of names) {
+      await sql(
+        `INSERT INTO commerce.unreadable_provider_events
+           (provider, provider_event_id, event_type, provider_payee_reference, reconciliation_item_id)
+         VALUES ('acme', $1, 'charge.dispute.new_type', 'acct_unknown', $2)
+         RETURNING provider_event_id`,
+        [name, id],
+      );
+    }
+    const page = (after: string) =>
+      get(
+        'listUnreadableProviderEvents',
+        `/manage/reconciliation-items/${id}/unreadable-events${after}`,
+        person('staff').principal,
+      );
+    const first = await page('');
+    expect(first.status).toBe(200);
+    expect(first.data).toMatchObject({ total: 52, next_after: names[49] });
+    expect((first.data as { events: unknown[] }).events[0]).toEqual({
+      event_id: names[0],
+      event_type: 'charge.dispute.new_type',
+      provider_account: 'acct_unknown',
+      payee_organization_id: null,
+    });
+    const second = await page(`?after=${String(names[49])}`);
+    expect(second.status).toBe(200);
+    expect(second.data).toMatchObject({
+      events: [{ event_id: names[50] }, { event_id: names[51] }],
+      total: 52,
+      next_after: null,
+    });
   });
 
   for (const row of ROWS) {
@@ -1258,6 +1316,23 @@ describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor ki
     }
     expect(await fingerprint(s)).toBe(before);
 
+    // G-COM-002-5: a read that the provider refuses (a wrong key) shows on the list of failed jobs
+    const alerts = () =>
+      sql<{ status: string; last_error_code: string }>(
+        `SELECT status, last_error_code FROM platform.job_failures WHERE job_type = 'commerce-staff-provider-reads'`,
+      );
+    fake.scripts.getPaymentStatus.script(scriptedFailure(PROVIDER_REJECTED, 'getPaymentStatus'));
+    const refusedRead = await post(
+      'reconcilePayment',
+      path,
+      person('staff').principal,
+      body('READ', s.version, 'the key was refused'),
+    );
+    expect(refusedRead.status, JSON.stringify(refusedRead.body)).toBe(202);
+    expect(await until(alerts, (found) => found[0]?.status === 'open')).toEqual([
+      { status: 'open', last_error_code: 'PROVIDER_REJECTED' },
+    ]);
+
     fake.scripts.getPaymentStatus.script(
       succeed({
         found: true,
@@ -1288,6 +1363,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor ki
           [s.operationId],
         ),
       (found) => found[0]?.state === 'SUCCEEDED' && found[0].settled_by !== null,
+    );
+    expect((await until(alerts, (found) => found[0]?.status !== 'open'))[0]?.status).toBe(
+      'resolved',
     );
     const pending = await staffView(s.paymentId);
     // a read-settled fact needs a person (ADR-0019 PC-5a option B): still pending
@@ -1333,6 +1411,11 @@ describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor ki
     );
     const staffId = person('staff').userId;
     expect(audit).toEqual([
+      expect.objectContaining({
+        action: 'payment.reconcile.read',
+        actor_id: staffId,
+        reason: 'the key was refused',
+      }),
       expect.objectContaining({
         action: 'payment.reconcile.read',
         actor_id: staffId,

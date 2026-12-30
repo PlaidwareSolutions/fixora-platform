@@ -37,6 +37,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  seenUnpaid,
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
@@ -662,7 +663,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     await arrive();
     expect(await conflicts(of.id)).toBe(1);
     await closeConflict(of);
-    expect(await refusalOf(askFor('refund', of.job, of.id, OTHER_STAFF))).toMatchObject({
+    expect(await refusalOf(askFor('refund', of.job, of.id, THIRD_STAFF))).toMatchObject({
       precondition: 'EARLIER_REFUND_NOT_CHECKED',
     });
     // nothing else is left to ask about it, so a question reads the provider's list again
@@ -904,6 +905,10 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       // together the two later ones would reach the first one's amount, but only this one gives money back
       await refundOf(of, 1_000n);
       expect(await owed()).toBe(2);
+      // each item names its own refund
+      const { refunds, reconciliation_items: items } = await paymentOf(of.id);
+      const named = items.filter((i) => i.status === 'OPEN').map((i) => i.refund_id);
+      expect(new Set(named)).toEqual(new Set([refunds[0]?.id, refunds[1]?.id]));
       expect(await asPayer(of)).toMatchObject([
         { not_paid: 'OWED', amount: { amount_minor: Number(REFUNDED) } },
         { not_paid: 'OWED' },
@@ -926,6 +931,53 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       // staff go on seeing all three, and that nothing is left to do
       expect((await paymentOf(of.id)).refunds).toMatchObject([{ not_paid: 'CLOSED' }, {}, {}]);
       expect(await itemsOf(of.id)).not.toContain('PROVIDER_NOT_APPLIED:OPEN');
+    });
+
+    test('whoever confirmed it does not ask for that money again, by neither command; who only asked the provider may (OD-COM-002-05)', async () => {
+      const of = await endRefund();
+      const { refunds, intents } = await paymentOf(of.id);
+      expect(intents.find((i) => i.refund_id === refunds[0]?.id)).toMatchObject({
+        not_taken_by_user_id: OTHER_STAFF,
+      });
+      const refused = { precondition: 'SECOND_PERSON_NEEDED' };
+      const ask = async (actor: string, minor: bigint) =>
+        inTx(async (tx) =>
+          app.commands.refundPayment(tx, {
+            actor: person(actor),
+            paymentId: of.id,
+            expectedVersion: (await paymentOf(of.id)).version,
+            amount: { amount_minor: Number(minor), currency: 'USD' },
+            reason: 'the customer gets it back',
+          }),
+        );
+      const repeat = async (actor: string) =>
+        inTx(async (tx) =>
+          app.commands.retryDeclinedRefund(tx, {
+            actor: person(actor),
+            paymentId: of.id,
+            refundId: refunds[0]?.id,
+            expectedVersion: (await paymentOf(of.id)).version,
+            reason: 'it never arrived',
+          }),
+        );
+      later();
+      expect(await refusalOf(ask(OTHER_STAFF, 1_000n))).toEqual(refused);
+      expect(await refusalOf(repeat(OTHER_STAFF))).toEqual(refused);
+      // the one who asked the provider: two people have judged it, so a team of two is not stuck
+      const sent = followUpOf(await repeat(STAFF));
+      // it is only on its way: not given back yet, and the page goes on saying so
+      const [replaced] = (await paymentOf(of.id)).refunds;
+      expect(replaced).toHaveProperty('failed_at');
+      expect(replaced).not.toHaveProperty('given_back');
+      fake.scripts.refund.script(done(`re_${randomUUID().slice(0, 12)}`, of.amount));
+      expect(await app.providerCalls.advance(sent)).toMatchObject({ kind: 'APPLIED' });
+      // the money went back, so nothing is asked for again: a new, other refund is open to everybody
+      later();
+      expect((await paymentOf(of.id)).refunds).toMatchObject([
+        { id: refunds[0]?.id, failed_at: expect.any(String) as unknown, given_back: true },
+        { status: 'COMPLETED' },
+      ]);
+      expect(followUpOf(await ask(OTHER_STAFF, 1_000n))).toBeDefined();
     });
 
     test('a staff member closes it, because nothing is owed after all: it is not promised any more', async () => {
@@ -984,6 +1036,88 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect(await asPayer(of)).toMatchObject([{ status: 'COMPLETED' }]);
     });
 
+    const sentAgain = async (of: Asked) => {
+      const { version, refunds } = await paymentOf(of.id);
+      return followUpOf(
+        await inTx((tx) =>
+          app.commands.retryDeclinedRefund(tx, {
+            actor: person(THIRD_STAFF),
+            paymentId: of.id,
+            refundId: refunds.find((r) => r.failed_at === undefined)?.id,
+            expectedVersion: version,
+            reason: 'it never arrived',
+          }),
+        ),
+      );
+    };
+    const isDeclined = async (ask: Asked['ask']) => {
+      fake.scripts.refund.script(
+        succeed({ status: 'DECLINED', providerReference: null, amount: null, occurredAt: AT }),
+      );
+      await app.providerCalls.advance(ask);
+    };
+
+    test('sent again and then declined: the homeowner still reads that it is owed, until it is paid', async () => {
+      const of = await endRefund();
+      later();
+      await isDeclined(await sentAgain(of));
+      const shown = await asPayer(of);
+      expect(shown).toMatchObject([{ status: 'REQUESTED', not_paid: 'OWED' }]);
+      const single = await app.queries.getRefund(
+        { kind: 'payer', userId: of.job.payerUserId },
+        of.id,
+        String(shown[0]?.id),
+      );
+      expect(single).toMatchObject({ not_paid: 'OWED' });
+      const staff = await paymentOf(of.id);
+      const open = staff.reconciliation_items.filter((i) => i.status === 'OPEN');
+      expect(open).toMatchObject([{ kind: 'PROVIDER_DECLINED', refund_id: shown[0]?.id }]);
+      later();
+      await inTx((tx) => seenUnpaid(tx, of.id));
+      const last = await sentAgain(of);
+      fake.scripts.refund.script(done(`re_${randomUUID().slice(0, 12)}`, of.amount));
+      expect(await app.providerCalls.advance(last)).toMatchObject({ kind: 'APPLIED' });
+      expect((await asPayer(of)).map((r) => [r.status, r.not_paid])).toEqual([
+        ['COMPLETED', undefined],
+      ]);
+    });
+
+    test('each item names the refund that it is about, and no other item names one', async () => {
+      const of = await endRefund();
+      const { refunds, reconciliation_items: items } = await paymentOf(of.id);
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) expect(item.refund_id).toBe(refunds[0]?.id);
+      const hold = await lost('authorize');
+      await age(hold, WINDOW + 1);
+      await look(hold);
+      await confirm(hold);
+      const others = (await paymentOf(hold.id)).reconciliation_items;
+      expect(others.length).toBeGreaterThan(0);
+      for (const item of others) expect(item.refund_id).toBeNull();
+    });
+
+    test('while the bank decides a dispute the homeowner is promised nothing; staff still see what is owed', async () => {
+      const of = await endRefund();
+      await report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID().slice(0, 12)}`,
+        amount: of.job.price,
+        dispute: { stage: 'OPENED', disputedReference: of.hold },
+      });
+      const staff = await paymentOf(of.id);
+      expect(staff).toMatchObject({ state: 'DISPUTED', refunds: [{ not_paid: 'OWED' }] });
+      expect(await asPayer(of)).toMatchObject([{ not_paid: 'CLOSED' }]);
+      const viewer = { kind: 'payer' as const, userId: of.job.payerUserId };
+      const refundId = String(staff.refunds[0]?.id);
+      expect(await app.queries.getRefund(viewer, of.id, refundId)).toMatchObject({
+        not_paid: 'CLOSED',
+      });
+      expect(await app.queries.getRefund({ kind: 'staff' }, of.id, refundId)).toMatchObject({
+        not_paid: 'OWED',
+      });
+    });
+
     test('a slow read shows it as paid after all: nobody says that it is owed until that is settled', async () => {
       const of = await lost('refund');
       await age(of, WINDOW + 1);
@@ -1020,7 +1154,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       providerReference: 're_unknown',
       amount: usd(1_000n),
     });
-    expect(await refusalOf(askFor('refund', of.job, of.id, OTHER_STAFF))).toMatchObject({
+    expect(await refusalOf(askFor('refund', of.job, of.id, THIRD_STAFF))).toMatchObject({
       precondition: 'EARLIER_REFUND_NOT_CHECKED',
     });
     expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
@@ -1031,6 +1165,35 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     // one person saw it, so somebody else may ask for the refund; a second one may still look
     expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
     await again(of);
+  });
+
+  test('a team of two gets out of that as well: the one who confirmed looks at the list, the other one asks', async () => {
+    const of = await lost('refund');
+    await age(of, WINDOW + 1);
+    await look(of);
+    await confirm(of);
+    await report({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      operationId: null,
+      providerReference: 're_unknown',
+      amount: usd(1_000n),
+    });
+    const readList = async (actor: string) => {
+      fake.scripts.listRefunds.script(succeed({ complete: true as const, refunds: [] }));
+      await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', actor)), {
+        resolverUserId: actor,
+      });
+    };
+    await readList(STAFF);
+    // one of the two read the list, the other one confirmed that the refund took nothing
+    for (const actor of [STAFF, OTHER_STAFF]) {
+      expect(await refusalOf(askFor('refund', of.job, of.id, actor))).toMatchObject({
+        precondition: 'SECOND_PERSON_NEEDED',
+      });
+    }
+    await readList(OTHER_STAFF);
+    await again(of, STAFF);
   });
 
   test('a hold that already has the raised amount: the raise did arrive', async () => {
@@ -1373,7 +1536,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     });
   });
 
-  async function again(of: Asked): Promise<void> {
+  async function again(of: Asked, actor: string = THIRD_STAFF): Promise<void> {
     switch (of.operation) {
       case 'authorize': {
         expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
@@ -1402,7 +1565,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
         return;
       }
       default: {
-        const ask = await askFor(of.operation, of.job, of.id, THIRD_STAFF);
+        const ask = await askFor(of.operation, of.job, of.id, actor);
         fake.scripts[of.operation].script(
           done(of.operation === 'refund' ? `re_${randomUUID().slice(0, 12)}` : of.hold, of.amount),
         );
