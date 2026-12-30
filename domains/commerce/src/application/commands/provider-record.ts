@@ -48,6 +48,10 @@ import type { CommerceRuntime } from './runtime.js';
  *   gone, because it lapsed or somebody cancelled it at the provider, or that exactly the held amount was
  *   charged (FIX-COM-005 box 4); then a person records that.
  * - The hold of an ended payment that was said to be charged: `false-charge.ts`.
+ * - A refund that the provider answered with "pending" and never reported on (G-COM-002-16). Its request is still
+ *   open. It is read by the provider's own reference from that answer.
+ * - A raise in the same position, or whose answer was lost. The hold is read: when it names this raise and keeps
+ *   exactly its amount, the raise was made.
  */
 
 /** The open items that tell a person about money the provider shows as moved. */
@@ -360,6 +364,11 @@ export async function providerReadStanding(
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
   if (makesHold(intent)) {
     if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
+  } else if (intent.providerOperation === 'adjustAuthorization') {
+    // while it is open its payment stays on the hold: a charge, a release and an end wait for it
+    if (intent.resolution !== null) return 'NO';
+    const recorded = await readPaymentCall(tx, intent.operationId);
+    if (recorded?.status !== 'PENDING' && recorded?.status !== 'UNKNOWN') return 'NO';
   } else if (isReplacedHoldRelease(intent)) {
     // the payment waits for nothing here, and no confirmed read would move it
     return 'NO';
@@ -380,6 +389,8 @@ export async function providerReadStanding(
       ) {
         return 'NO';
       }
+    } else if (intent.resolution === null) {
+      if ((await readPaymentCall(tx, intent.operationId))?.status !== 'PENDING') return 'NO';
     } else if (intent.resolution !== 'RECONCILIATION') return 'NO';
   }
   const call = await readPaymentCallStanding(tx, intent.operationId);
@@ -559,6 +570,9 @@ export async function reportDisagreesWithRead(
   if (fact.providerReference === null) throw new Error('provider read: a finding names its object');
   const release = intent.providerOperation === 'releaseAuthorization';
   const aboutCharge = isCaptureAttempt(intent) || release;
+  let subject: 'CAPTURE' | 'REFUND' | 'AUTHORIZATION_ADJUSTMENT' = 'REFUND';
+  if (aboutCharge) subject = 'CAPTURE';
+  else if (intent.providerOperation === 'adjustAuthorization') subject = 'AUTHORIZATION_ADJUSTMENT';
   const requests = [
     ...(aboutCharge ? (await chargesOf(runtime, tx, intent.paymentId)).requests : []),
     ...(isCaptureAttempt(intent) ? [] : [intent]),
@@ -568,7 +582,7 @@ export async function reportDisagreesWithRead(
   }
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: input.provider,
-    subject: aboutCharge ? 'CAPTURE' : 'REFUND',
+    subject,
     operationIds: requests.map((r) => r.operationId),
     providerReference: fact.providerReference,
   });
