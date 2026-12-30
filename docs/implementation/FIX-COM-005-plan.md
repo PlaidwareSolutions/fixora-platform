@@ -1498,4 +1498,8 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 - If no report comes and nobody asks for the list, nothing notices a refund made by hand.
 - What the contractor's share is after it (OD-W6-06).
 
+**Seen in the provider's sandbox on 2026-12-30 (UTC), once.** A script that is not committed made a test charge and refunded 9.00 of it directly at the provider, with nothing of Fixora's on that refund. The adapter's own list, empty before, then showed exactly that one: paid, with its amount, and under a name that the database can keep. Beside a refund made through the adapter the two were told apart. All 8 checks passed.
+
+**What that run does not prove:** a list of several pages; a refund made by hand that is pending or fails later; and the whole path through the API and the staff page.
+
 Tests: FR in `refund-checks.integration.test.ts`; in the browser `refunds.spec.ts`; `found-refunds.test.tsx`.
