@@ -257,7 +257,9 @@ describe('which commands are offered (D-2): the key and the state the server ans
     for (const shell of [{ staleLists: true }, { readingAgain: true }]) {
       const markup = actionsMarkup(viewOf('IN_PROGRESS', OTHER), { shell });
       const buttons = [
-        ...markup.matchAll(/<button type="button"( disabled="")?>Review and confirm/g),
+        ...markup.matchAll(
+          /<button type="button"( disabled="")? aria-label="[^"]*">Review and confirm/g,
+        ),
       ];
       expect(buttons.length).toBeGreaterThan(0);
       expect(buttons.every((m) => m[1] !== undefined)).toBe(true);
@@ -270,7 +272,11 @@ describe('the forms (D-2)', () => {
   const noteButton = (markup: string): string => {
     const at = markup.indexOf('data-action="note"');
     const section = markup.slice(at, markup.indexOf('</section>', at));
-    return /<button type="button"( disabled="")?>Review and confirm/.exec(section)?.[1] ?? 'on';
+    return (
+      /<button type="button"( disabled="")? aria-label="[^"]*">Review and confirm/.exec(
+        section,
+      )?.[1] ?? 'on'
+    );
   };
 
   it('a note is free text of 1 to 4000 characters with one that is not whitespace', () => {

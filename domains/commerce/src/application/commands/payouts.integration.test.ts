@@ -6725,6 +6725,42 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           });
         });
 
+        test('a report that names a request takes the lock of the request before that of the company, as a send does', async () => {
+          const { s, unknown } = await onceFailed();
+          const request = (await intents(s.payout.id)).at(-1)?.operationId ?? '';
+          const [payee] = await rows<{ id: string }>(
+            'SELECT id FROM commerce.payee_provider_references WHERE provider_payee_reference = $1',
+            [accountOf(s)],
+          );
+          let report: ReturnType<typeof deliver> | undefined;
+          // the place of a send: it holds its request and takes the company next
+          await inTx(async (tx) => {
+            await payoutReleaseIntentRepository.lockReleaseIntent(tx, request);
+            report = fromAccount(accountOf(s), {
+              providerReference: unknown,
+              named: { request, account: accountOf(s) },
+            });
+            await vi.waitFor(
+              async () => {
+                const [found] = await rows<{ waits: boolean }>(
+                  `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+                     AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%') AS waits`,
+                );
+                expect(found?.waits).toBe(true);
+              },
+              { timeout: 20_000, interval: 50 },
+            );
+            // the same lock as `lockPayoutReports`, but without waiting: a report that held it would stand
+            // in a circle with this send
+            const { rows: free } = await tx.query<{ free: boolean }>(
+              'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS free',
+              [`commerce.payout-reports:${payee?.id ?? ''}`],
+            );
+            expect(free).toEqual([{ free: true }]);
+          });
+          expect(await report).toEqual(HELD);
+        });
+
         test('a member of the company cannot close the item that holds its payout; the list names the company', async () => {
           // the list shows the oldest items first and ends at fifty; other tests leave theirs open
           world.now = new Date(world.now.getTime() - 3_600_000);

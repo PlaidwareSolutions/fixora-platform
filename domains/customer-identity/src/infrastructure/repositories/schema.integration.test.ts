@@ -249,7 +249,7 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
       control: () => insertConsent({ scope: `property:${newId()}` }),
     },
     {
-      column: 'consents.consent_type (the five FD-14 keys)',
+      column: 'consents.consent_type (the FD-14 keys)',
       constraint: 'consents_consent_type_fkey',
       rejected: () => insertConsent({ consent_type: 'location' }),
       control: () => insertConsent({ consent_type: 'waitlist' }),

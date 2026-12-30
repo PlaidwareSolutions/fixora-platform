@@ -230,7 +230,7 @@ describe('FIX-COM-001: the record repositories', () => {
       }
     });
 
-    test('G-COM-002-20 (migration 0187): a payout report keeps the company whose account sent it, and only a payout may', async () => {
+    test('G-COM-002-20 (migration 0188): a payout report keeps the company whose account sent it, and only a payout may', async () => {
       const payee = await inTx((tx) =>
         payeeReferenceRepository.recordPayeeReference(tx, {
           payeeOrganizationId: newId(),

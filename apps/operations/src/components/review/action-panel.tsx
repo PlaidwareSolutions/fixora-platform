@@ -44,9 +44,10 @@ export function ActionPanel({
   readonly children?: ReactNode;
 }) {
   const { degraded, staleLists, readingAgain } = useShell();
-  const disabled =
-    degraded !== undefined || staleLists === true || readingAgain === true || action.busy;
-  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, disabled, {
+  // a wait that ends by itself; a list that could not be read is none, so nobody waits for the focus
+  const waiting = readingAgain === true || action.busy;
+  const disabled = degraded !== undefined || staleLists === true || waiting;
+  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, waiting, {
     id,
     refused: action.refusal !== undefined,
   });
@@ -98,6 +99,7 @@ export function ActionPanel({
           ref={trigger}
           type="button"
           disabled={disabled || !valid}
+          aria-label={`Review and confirm: ${title}`}
           onClick={() => {
             onReview?.();
             action.clearRefusal();

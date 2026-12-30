@@ -899,6 +899,7 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
         ),
       );
     await withdraw('marketing');
+    await withdraw('voice_input'); // FIX-ID-010
     await withdraw('ai_training_evaluation');
     await deliver('fixora.customer_identity.consent_withdrawn');
     const blocks = await ta().rows<{ consent_type: string }>(

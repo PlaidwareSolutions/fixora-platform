@@ -948,7 +948,7 @@ export interface ProviderEventFact {
    */
   readonly namedRequest: string | null;
   /**
-   * G-COM-002-20 part 3 (migration 0187): the company whose provider account sent a payout report, when
+   * G-COM-002-20 part 3 (migration 0188): the company whose provider account sent a payout report, when
    * Fixora holds that account; `null` otherwise and for every other subject.
    */
   readonly payeeProviderReferenceId: string | null;

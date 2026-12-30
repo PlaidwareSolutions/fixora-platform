@@ -606,7 +606,7 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 - **Fixtures.** Every object seen agreed with its fixture in every field, and every error shape seen has one. The same two fixtures were never seen.
 - **What it does not show.** Everything named under the second run, and a new hold on the card of a hold that the provider ended by itself after seven days. That Stripe itself makes a new hold for another amount than asked was not seen either: that case is `ALTERED`. The box stayed open with this run; it was closed later the same day by the owner's decision (last section of this plan).
 
-**Fourth run (2026-12-29, head `ed27e02ea`; the whole suite with the seven cases of `listHolds`): no case failed.** 132 of 138 cases passed. It ends as `INCOMPLETE` again, for the same six cases.
+**Fourth run (2026-12-30 UTC, head `5ac908e17`, Stripe API `2026-10-28.endive`; the whole suite with the seven cases of `listHolds`): no case failed.** 132 of 138 cases passed. It ends as `INCOMPLETE` again, for the same six cases. This is the run that counts. The adapter changed after a first one on `ed27e02ea` (2026-12-29: a key or an account that Stripe refuses, and an account answer that must name the account asked for), so it was repeated. Both runs agree case by case: the outcome, who made it, and Stripe's answers.
 
 | Result | Cases | What it shows |
 | --- | ---: | --- |
