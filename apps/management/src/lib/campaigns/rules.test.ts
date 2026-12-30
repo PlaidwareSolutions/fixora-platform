@@ -145,7 +145,7 @@ describe('the campaign rules (FIX-MGMT-010 D-4 to D-9)', () => {
     expect(mayApprove(record, 'second')).toBe(true);
   });
 
-  it('a run is scheduled for a real minute of the computer (Winnipeg here), in the future', () => {
+  it('a run is scheduled for a real minute of the computer (US Central here), in the future', () => {
     expect(instantOf('2027-03-01', '09:30')).toBe('2027-03-01T15:30:00.000Z');
     expect(instantOf('2027-07-01', '09:30')).toBe('2027-07-01T14:30:00.000Z');
     // the hour the clocks jump over
