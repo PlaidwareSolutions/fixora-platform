@@ -155,9 +155,7 @@ export function useLoad<T>(
   }, [key]);
   // a new key or a retry shows loading until its own answer arrives
   const current =
-    stored !== undefined &&
-    stored.key === key &&
-    (stored.token === token || (quiet && stored.result.phase === 'success'));
+    stored?.key === key && (stored.token === token || (quiet && stored.result.phase === 'success'));
   const result: LoadState<T> = current ? stored.result : { phase: 'loading' };
   const ready = result.phase === 'success';
   useEffect(() => {
