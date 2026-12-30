@@ -377,6 +377,8 @@ export class PaymentStub {
   readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
   /** How many payouts that name no request the same list shows (G-COM-005-19). */
   unnamedPayouts = 0;
+  /** Until when that list settles nothing, because the last attempt is too recent. */
+  tooEarlyUntil: string | undefined;
   /** A report arrives before the finding is confirmed. */
   reportSinceRead = false;
   /** Another request of the payout may have paid too. */
@@ -1710,6 +1712,7 @@ export class PaymentStub {
           read_at: AT,
           read_by_user_id: ME_ID,
           ...(this.unnamedPayouts > 0 && { unnamed_payouts: this.unnamedPayouts }),
+          ...(this.tooEarlyUntil !== undefined && { too_early_until: this.tooEarlyUntil }),
         },
         outcome_step: found === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
       });

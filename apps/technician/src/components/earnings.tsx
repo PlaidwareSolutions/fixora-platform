@@ -19,7 +19,7 @@ import {
   isEarningsRefusal,
 } from '../lib/earnings';
 import { ROUTES } from '../lib/routes';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
 
@@ -68,7 +68,7 @@ export function EarningsList({
               data-testid="earnings-job"
               data-work-order-id={job.workOrderId}
             >
-              <span>Job completed {whenUtc(job.completedAt)}</span>
+              <span>Job completed {whenHere(job.completedAt)}</span>
               {job.payouts.length === 0 ? (
                 <p data-testid="payout-none">No payout recorded yet</p>
               ) : (
@@ -90,7 +90,7 @@ export function EarningsList({
                             <code data-testid="payout-status-code">{payout.status}</code>
                           </>
                         )}{' '}
-                        <span>(since {whenUtc(payout.statusChangedAt)})</span>
+                        <span>(since {whenHere(payout.statusChangedAt)})</span>
                       </li>
                     );
                   })}
@@ -118,7 +118,7 @@ export function StaleNotice({
   return (
     <p className="notice" data-tone="blocked" data-testid="earnings-stale" data-reason={reason}>
       <strong>Not current.</strong> {STALE_WORDS[reason]} Fixora last answered at{' '}
-      {whenUtc(view.asOf)}.
+      {whenHere(view.asOf)}.
     </p>
   );
 }
@@ -155,7 +155,7 @@ export function EarningsBody({
       {display.kind === 'stale' ? (
         <StaleNotice view={display.view} reason={display.reason} />
       ) : (
-        <p data-testid="earnings-current">As Fixora answered at {whenUtc(display.view.asOf)}.</p>
+        <p data-testid="earnings-current">As Fixora answered at {whenHere(display.view.asOf)}.</p>
       )}
       <EarningsList view={display.view} headingId={headingId} />
     </>

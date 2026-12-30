@@ -727,6 +727,9 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
       next:
         specifier: 'catalog:'
         version: 16.3.6(@babel/core@7.29.7(supports-color@10.2.2))(@playwright/test@1.64.1)(@types/node@24.19.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -1939,6 +1942,9 @@ importers:
       '@fixora/auth-client':
         specifier: workspace:*
         version: link:../auth-client
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
       react:
         specifier: 'catalog:'
         version: 19.3.0
