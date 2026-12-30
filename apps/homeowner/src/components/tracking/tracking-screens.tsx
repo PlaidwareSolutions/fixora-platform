@@ -15,7 +15,11 @@ import { changes, readRequest } from '../../lib/booking/request-view';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { POLL } from '../../lib/status/polling';
 import { actionRefusalOf } from '../../lib/tracking/action-refusal';
-import { type AppointmentView, readAppointment } from '../../lib/tracking/appointment-view';
+import {
+  type AppointmentView,
+  canChange,
+  readAppointment,
+} from '../../lib/tracking/appointment-view';
 import { readTechnician } from '../../lib/tracking/technician';
 import { type VisitRead, type WorkStage, visitStageOf } from '../../lib/tracking/visit-stage';
 import { stateToSay } from '../../lib/commands';
@@ -33,7 +37,7 @@ import { Protected } from '../protected';
 import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
-import { CancelRequest } from './cancel-request';
+import { type CancelNone, CancelRequest } from './cancel-request';
 import { KeepLooking } from './keep-looking';
 import { ReportedProblem } from './reported-problem';
 import { RequestSteps } from './request-steps';
@@ -43,6 +47,18 @@ import {
   type Mode,
   TechnicianCard,
 } from './tracking-views';
+
+/**
+ * Whether the visit alone can be cancelled, as last read; `unknown`: it could not be read, so neither
+ * "yes" nor "no" may be said. A change that is being sent, or was refused, does not take the last answer
+ * back: the button must not change under a finger.
+ */
+interface VisitCancel {
+  readonly appointmentId: string;
+  readonly offer: 'offered' | 'no' | 'unknown';
+  /** A change of the visit is being sent: another one waits. */
+  readonly busy: boolean;
+}
 
 /**
  * The appointment of one request (FIX-HO-009 D3 to D5). Everything shown is read from the server
@@ -56,6 +72,9 @@ function AppointmentPanel({
   yields,
   onForm,
   onOutcome,
+  cancelBelow,
+  cancelAsked,
+  onCancelOffer,
 }: {
   readonly requestId: string;
   readonly appointmentId: string;
@@ -70,6 +89,11 @@ function AppointmentPanel({
    * was refused or could not be read at all; `current` is false while the card only shows older data.
    */
   readonly onOutcome: (read: VisitRead | undefined, current: boolean) => void;
+  /** The page's one "Cancel" stands for this card's own button. */
+  readonly cancelBelow: boolean;
+  /** Counts each time the person chose there to cancel this visit only: the form opens. */
+  readonly cancelAsked: number;
+  readonly onCancelOffer: (read: VisitCancel) => void;
 }) {
   const { api } = useServices();
   const { state, retry } = useRevalidatingLoad<{
@@ -97,6 +121,12 @@ function AppointmentPanel({
   /** The visit whose refusal the person left: only its own card takes the focus, once, never that of a new visit. */
   const [backTo, setBackTo] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState<Mode>('view');
+  const [asked, setAsked] = useState(cancelAsked);
+  if (asked !== cancelAsked) {
+    setAsked(cancelAsked);
+    forget();
+    setMode('cancel');
+  }
   // a change that is being sent finishes first
   if (yields && mode !== 'view' && action.phase !== 'sending') setMode('view');
   useEffect(() => {
@@ -113,6 +143,16 @@ function AppointmentPanel({
       onOutcome({ appointmentId: readId, outcome: read }, current);
     else if (answered) onOutcome(undefined, false);
   }, [readId, read, answered, current, onOutcome]);
+  const offer =
+    shown === undefined
+      ? 'unknown'
+      : canChange(shown.outcome) && shown.allowance.cancel.length > 0
+        ? 'offered'
+        : 'no';
+  const busy = action.phase === 'sending';
+  useEffect(() => {
+    if (answered) onCancelOffer({ appointmentId, offer, busy });
+  }, [answered, appointmentId, offer, busy, onCancelOffer]);
   /** Shows the visit or one of its forms, and says so to the page. */
   const show = (next: Mode): void => {
     setMode(next);
@@ -195,6 +235,7 @@ function AppointmentPanel({
           setBackTo(undefined);
         }}
         yields={yields}
+        cancelBelow={cancelBelow}
         onReschedule={(w) => {
           void reschedule(w).then(readAgain);
         }}
@@ -347,7 +388,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const [cancelSent, setCancelSent] = useState(false);
   const [left, setLeft] = useState(0);
   /** "No, cancel my request" to the question from Fixora opens the one form that cancels. */
-  const [cancelAsked, setCancelAsked] = useState(0);
+  const [requestCancelAsked, setRequestCancelAsked] = useState(0);
   // one form at a time: the visit's own, or the one for the whole request
   const [form, setForm] = useState<'visit' | 'request' | undefined>(undefined);
   /** A form says that it closed: only its own turn ends, never that of the other one. */
@@ -364,6 +405,8 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     setVisit(read);
     setVisitCurrent(current);
   }, []);
+  const [visitCancel, setVisitCancel] = useState<VisitCancel | undefined>(undefined);
+  const [cancelAsked, setCancelAsked] = useState(0);
   const [work, setWork] = useState<WorkRead>({ stage: 'none', outcome: undefined });
   const reported = useRef<string | undefined>(undefined);
   const { propertyId, caseId } =
@@ -431,6 +474,29 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     visit,
     work: work.stage,
   });
+  const { cancelReasons } = state.data;
+  /** The visit's own card is on the page: work has not started. */
+  const hasCard =
+    isActive(state.data.outcome) && appointmentId !== undefined && work.stage === 'none';
+  const visitOffer =
+    hasCard && visitCancel?.appointmentId === appointmentId ? visitCancel.offer : undefined;
+  /** Neither can be cancelled here, as the server says now; nothing is said while a part is not known. */
+  const cancelNone: CancelNone | undefined =
+    state.stale ||
+    cancelReasons.length > 0 ||
+    (isActive(state.data.outcome) && work.outcome === undefined)
+      ? undefined
+      : underWay
+        ? work.stage === 'in_progress'
+          ? 'work_started'
+          : visitCurrent
+            ? 'under_way'
+            : undefined
+        : (visitStage === 'planned' || visitStage === 'cancelled') &&
+            ['matching', 'manual', 'assigned', 'scheduled'].includes(state.data.outcome) &&
+            (appointmentId === undefined || (visitCurrent && visitOffer === 'no'))
+          ? 'not_here'
+          : undefined;
   // nothing is said to come next from a request that is only the last one read
   const steps = state.stale ? null : (
     <RequestSteps
@@ -471,7 +537,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         mayCancel={state.data.cancelReasons.length > 0}
         reads={{ failed: state.stale, running: reading }}
         onNo={() => {
-          setCancelAsked((n) => n + 1);
+          setRequestCancelAsked((n) => n + 1);
           onForm('request', true);
         }}
         onGone={onQuestionGone}
@@ -492,6 +558,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
                     onForm('visit', open);
                   }}
                   onOutcome={onVisit}
+                  cancelBelow={hasCard && cancelReasons.length > 0}
+                  cancelAsked={cancelAsked}
+                  onCancelOffer={setVisitCancel}
                 />
               )}
             </>
@@ -515,11 +584,19 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
                 ? 'assignment'
                 : 'request'
           }
-          reasons={state.data.cancelReasons}
+          reasons={cancelReasons}
+          visitToo={visitOffer === 'offered'}
+          visitBusy={visitCancel?.busy === true}
+          ready={!hasCard || visitCancel !== undefined}
+          none={cancelNone}
+          onVisit={() => {
+            setCancelAsked((n) => n + 1);
+            onForm('visit', true);
+          }}
           underWay={underWay}
           reads={{ failed: state.stale, running: reading }}
           yields={form === 'visit'}
-          asked={cancelAsked}
+          asked={requestCancelAsked}
           onForm={(open) => {
             onForm('request', open);
           }}
