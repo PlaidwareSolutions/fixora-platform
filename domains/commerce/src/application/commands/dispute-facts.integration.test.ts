@@ -2664,10 +2664,12 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     async function withPayout(
       early?: (send: ReturnType<typeof reports>) => Promise<void>,
       evaluatesTo = early === undefined ? 'HOLD' : 'NOT_ELIGIBLE',
+      beforeHold?: (send: ReturnType<typeof reports>) => Promise<void>,
     ) {
       await drainCaptures();
       const job = seedJob(world);
       const send = reports(job);
+      if (beforeHold !== undefined) await beforeHold(send);
       const { paymentId, answered } = await captureAsked(job, send.charge);
       if (early !== undefined) await early(send);
       await answered();
@@ -3372,7 +3374,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         let commit: () => void = () => undefined;
         const mayCommit = new Promise<void>((resolve) => (commit = resolve));
         let saving: Promise<unknown> = Promise.resolve();
-        const ready = await withPayout(async (send) => {
+        // saved before Fixora knows the hold: from then on such a report and the payment wait for each other
+        const saveLate = async (send: Pick<Ready, 'job' | 'reference' | 'charge'>) => {
           const save = await received(send, 'UPDATED', CLOSED_AT + 5);
           await new Promise<void>((saved, failed) => {
             saving = inTx(async (tx) => {
@@ -3381,7 +3384,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
               await mayCommit;
             }).catch(failed);
           });
-        }, 'HOLD');
+        };
+        const ready = await withPayout(undefined, 'HOLD', saveLate);
         await ended(ready);
         await closeAll(ready.paymentId);
         expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');

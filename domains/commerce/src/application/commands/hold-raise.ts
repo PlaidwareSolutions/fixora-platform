@@ -118,15 +118,17 @@ export async function prepareHoldRaise(
     !(await isRaiseDeclined(runtime, tx, payment, approvedPrice));
   if (raises) {
     const asked = prepareAuthorizationAdjustment(payment, asking);
+    // a hold that may have been charged is not raised; the claim asks again (G-COM-005-24)
+    if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     await requireNoEarlierRequest(runtime, tx, 'adjustAuthorization', payment);
     const held = latestHold(authorizations);
     if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');
     return Object.freeze({ ...asked, held });
   }
   const { replaced, ...asked } = prepareAuthorizationReplacement(payment, { ...asking, now });
-  await requireNoEarlierRequest(runtime, tx, 'replaceAuthorization', payment);
-  // RH-14: with two holds the second one could be charged as well
+  // RH-14: with two holds the second one could be charged as well; the claim asks again
   if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
+  await requireNoEarlierRequest(runtime, tx, 'replaceAuthorization', payment);
   const reason = reasonFor(asked.hold.amount, replaced.amount);
   return Object.freeze({ ...asked, held: replaced, replacement: { reason, heldRanOut: ranOut } });
 }

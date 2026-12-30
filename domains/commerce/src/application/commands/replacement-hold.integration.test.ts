@@ -151,7 +151,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   async function report(
     data: Pick<
       Parameters<typeof paymentWebhookData>[0],
-      'subject' | 'outcome' | 'providerReference' | 'amount' | 'operationId'
+      'subject' | 'outcome' | 'providerReference' | 'amount' | 'operationId' | 'dispute'
     >,
   ) {
     const verified = await verifiedPaymentWebhook(
@@ -532,19 +532,94 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect((await status()).state).not.toBe('CAPTURED');
     });
 
-    test('a charge of the hold is reported before the new one is sent: no second hold', async () => {
-      fake.scripts.replaceAuthorization.script(made());
-      const asked = followUpOf(await ask());
-      await report({
+    const chargeReported = (reference: string, amount: Money) =>
+      report({
         subject: 'CAPTURE',
         outcome: 'CONFIRMED',
-        providerReference: OLD,
-        amount: job.price,
+        providerReference: reference,
+        amount,
         operationId: null,
       });
+    const disputeReported = (reference: string, amount: Money) =>
+      report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID().slice(0, 12)}`,
+        dispute: { stage: 'OPENED', disputedReference: reference },
+        amount,
+        operationId: null,
+      });
+    const NEWS = [
+      ['a report', chargeReported],
+      ['a dispute', disputeReported],
+    ] as const;
+
+    test.each(NEWS)(
+      'G-COM-005-24: %s of a charge before the new hold is asked for: it is refused, with the same card and with another',
+      async (_name, tell) => {
+        await tell(OLD, job.price);
+        for (const card of [undefined, 'pm_other']) {
+          expect(await refusal(ask(card))).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+        }
+        expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+      },
+    );
+
+    test.each(NEWS)(
+      '%s of a charge between the question and the send: no second hold, and a person has it',
+      async (_name, tell) => {
+        fake.scripts.replaceAuthorization.script(made());
+        const asked = followUpOf(await ask());
+        await tell(OLD, job.price);
+        await app.providerCalls.advance(asked);
+        expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+        expect(await amounts()).toHaveLength(1);
+        expect(await itemsOf()).toEqual(['PROVIDER_CALL_NOT_SENT:OPEN']);
+      },
+    );
+
+    /** Whether the report waited while someone else held the payment. */
+    const waitsForThePayment = async (tell: () => Promise<unknown>) => {
+      let told: Promise<unknown> = Promise.resolve();
+      const progress = { ended: false };
+      await inTx(async (tx) => {
+        await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [id]);
+        const end = () => {
+          progress.ended = true;
+        };
+        told = tell();
+        told.then(end, end);
+        const waits = async () => {
+          await tx.query('SELECT pg_stat_clear_snapshot()');
+          const { rows } = await tx.query(
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
+          );
+          return rows.length > 0;
+        };
+        while (!progress.ended && !(await waits())) {
+          await new Promise((next) => setTimeout(next, 10));
+        }
+        expect(progress.ended).toBe(false);
+      });
+      await told;
+    };
+
+    test('a dispute waits for the payment, so no new hold passes it unseen', async () => {
+      const asked = followUpOf(await ask());
+      await waitsForThePayment(() => disputeReported(OLD, job.price));
       await app.providerCalls.advance(asked);
       expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
-      expect(await amounts()).toHaveLength(1);
+    });
+
+    test.each([
+      ['the new hold', () => NEW],
+      ['the earlier hold', () => OLD],
+    ])('a dispute of %s waits for the payment too: no charge passes it', async (_name, which) => {
+      await askAndSend(made());
+      const asked = followUpOf(await charge());
+      await waitsForThePayment(() => disputeReported(which(), NEW_TOTAL));
+      await app.providerCalls.advance(asked);
+      expect(fake.scripts.capture.callCount).toBe(0);
     });
 
     test('RH-15: the job ends while both holds stand: both are freed, with no charge', async () => {
@@ -784,6 +859,63 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         await confirm(next);
         expect(await openItems()).toEqual([]);
         expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+      });
+
+      const settledGone = async (operationId: string, reference: string) => {
+        await look(operationId, gone(reference));
+        await confirm(operationId);
+      };
+      const noCard = async () => {
+        await sweep();
+        return (await staffView()).state;
+      };
+
+      test('the new hold is the one that is gone: the payment ends without a charge, while the job goes on', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        await saidCharged(NEW, NEW_TOTAL);
+        await settledGone(await newRequest(), NEW);
+        expect(await noCard()).toBe('AUTH_FAILED');
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('the new hold is gone while the earlier one is still in doubt: a person keeps an item until that is settled too', async () => {
+        await releaseSaysCharged();
+        await saidCharged(NEW, NEW_TOTAL);
+        await settledGone(await newRequest(), NEW);
+        expect(await noCard()).toBe('AUTH_FAILED');
+        expect(await openItems()).not.toEqual([]);
+        const old = await oldRequest();
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: old });
+        await settledGone(old, OLD);
+        expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED', reported_charge: null });
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('the charge of the new hold was asked for and stopped: it is still owed after that, and is made once', async () => {
+        const asked = followUpOf(await charge());
+        await releaseSaysCharged();
+        await app.providerCalls.advance(asked);
+        expect(fake.scripts.capture.callCount).toBe(0);
+        await settledGone(await oldRequest(), OLD);
+        const after = await staffView();
+        expect(after.state).toBe('CAPTURE_PENDING');
+        expect(await openItems()).toEqual(['PROVIDER_CALL_NOT_SENT:OPEN']);
+        const again = await inTx((tx) =>
+          app.commands.retryDeclinedCapture(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            expectedVersion: after.version,
+            reason: 'the report was false',
+          }),
+        );
+        fake.scripts.capture.script(made(NEW));
+        expect(await app.providerCalls.advance(followUpOf(again))).toMatchObject({
+          kind: 'APPLIED',
+        });
+        expect(fake.sentInputs('capture')).toMatchObject([{ authorizationReference: NEW }]);
       });
 
       test('a newer report of the same hold is not set aside, and a dispute never is', async () => {

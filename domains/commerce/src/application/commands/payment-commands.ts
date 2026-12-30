@@ -431,8 +431,8 @@ export interface CapturePaymentInput extends PaymentCommandInput {
 }
 
 /**
- * ADR-0023 RH-14: no charge while a new hold for the payment may still be made. That a hold of it was said to be
- * charged is asked for every payment (G-COM-005-24).
+ * ADR-0023 RH-14: no charge while a new hold for the payment may still be made. (Once anything says that a
+ * hold of it was charged, also one that a new hold took the place of, the caller refused it already.)
  */
 async function requireOneHold(
   runtime: CommerceRuntime,

@@ -30,6 +30,7 @@ import {
   confirmReportedCharge,
   endUnchargedPayment,
   endUntakenAuthorization,
+  isHoldReplaced,
 } from '../../domain/state-machines/payment-operations.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
@@ -219,7 +220,7 @@ interface ConfirmReadInput {
   readonly intent: ProviderCallIntent;
   readonly reason: string;
   readonly providerReadId: string | null;
-  /** What became of the job, asked before any lock, when the read that is named showed a charge; else `null`. */
+  /** What became of the job, asked before any lock, when the answer needs it; else `null`. */
   readonly jobEnd: JobEnd | null;
 }
 
@@ -372,7 +373,9 @@ async function setReportsAside(
 /**
  * CONFIRM by another person that the hold of an ended payment is gone although it was reported as charged
  * (FIX-COM-005 box 4): every report from before the read no longer counts, so a card may be entered again.
- * Nothing about the payment moves, and it stays ended. For the kept hold of an ended job the same, also when the
+ * Nothing about the payment moves, and it stays ended. While the job goes on and the read shows the hold gone,
+ * the payment ends, as for every hold that is gone; while the hold stands, a charge that was asked for is still
+ * owed, and an item goes on saying so. For the kept hold of an ended job the same, also when the
  * read shows it still on the card: staff then decide about it as usual. Never when a charge of the hold was disputed, and never
  * when it was reported again since the read began. The case of a kept hold stays open: that is another decision.
  * For a hold that Fixora asked to free, that it is gone is what was asked for: the release is recorded as done.
@@ -403,8 +406,44 @@ async function confirmFalseCharge(
       readByUserId,
     );
   }
-  const requests = holdOfRequest(await holdsOf(runtime, tx, payment), intent)?.requests ?? [intent];
-  const items = await itemsOfDoubt(runtime, tx, payment, requests);
+  const open = (
+    await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id)
+  ).filter((item) => item.status === 'OPEN');
+  const decidedByStaff = open.some((item) => item.kind === KEPT_HOLD_ITEM);
+  const { jobEnd } = input;
+  const goesOn = jobEnd === 'RUNNING' || jobEnd === 'COMPLETED_FIRST';
+  const all = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  const hold = holdOfRequest(await holdsOf(runtime, tx, payment), intent);
+  const requests = hold?.requests ?? [intent];
+  // a charge, a raise or a new hold that is still on its way settles first, as for the read itself
+  const moves = ({ providerOperation }: ProviderCallIntent): boolean =>
+    providerOperation === 'capture' ||
+    providerOperation === 'adjustAuthorization' ||
+    providerOperation === 'replaceAuthorization';
+  if (all.some((request) => moves(request) && request.resolution === null)) {
+    throw notApplicable('OPEN');
+  }
+  // one that a new hold took the place of ends nothing: the payment stands on the new one (ADR-0023 RH-14)
+  const latest = hold?.rows.at(-1);
+  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
+  const counts = latest !== undefined && !isHoldReplaced(authorizations, latest.id, null);
+  const waits = payment.state === 'AUTHORIZED' || payment.state === 'CAPTURE_PENDING';
+  if (waits && counts && read.finding === 'DECLINED' && goesOn && !decidedByStaff) {
+    // nothing can be charged on that hold any more, so the homeowner enters a card again (a new payment)
+    const captures = await runtime.payments.listCaptures(tx, payment.id);
+    const ended = endUnchargedPayment(payment, { basis: 'HOLD_GONE', captures });
+    const result = await endPayment(runtime, tx, input, read, ended, readByUserId);
+    await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, payment.id), actor);
+    return result;
+  }
+  // the charge that was asked for is still owed, and nothing else would show it (G-COM-005-24)
+  const owed =
+    payment.state === 'CAPTURE_PENDING' && !decidedByStaff
+      ? await itemsOfOwedCharge(runtime, tx, all.filter(isCaptureAttempt), open, actor)
+      : [];
+  const items = (await itemsOfDoubt(runtime, tx, payment, requests)).filter(
+    (item) => !owed.includes(item.id),
+  );
   for (const { id } of items) await closeItem(runtime, tx, id, actor.userId);
   const release = requests.find((r) => isReplacedHoldRelease(r) && r.resolution !== 'APPLIED');
   if (release !== undefined && read.ofHold === 'HELD') {
@@ -478,6 +517,35 @@ async function itemsOfDoubt(
     (item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM,
   );
 }
+
+/**
+ * The open items that say of a charge only that it took nothing; when there is none, a new one for the last
+ * request. Until the charge is tried again, or its hold ran out, one of them stays (`closingOfChargeItem`).
+ */
+async function itemsOfOwedCharge(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  attempts: readonly ProviderCallIntent[],
+  open: readonly ReconciliationItem[],
+  actor: UserActor,
+): Promise<readonly string[]> {
+  const last = attempts.at(-1);
+  if (last === undefined) throw new Error('confirmFalseCharge: a charge waits without a request');
+  const about = await itemsAbout(runtime, tx, attempts, open);
+  const kept = about.filter((item) => CHARGE_TOOK_NOTHING.has(item.kind));
+  if (kept.length > 0) return kept.map((item) => item.id);
+  const sent = (await readPaymentCallStanding(tx, last.operationId)) !== undefined;
+  const kind = sent ? 'PROVIDER_NOT_APPLIED' : 'PROVIDER_CALL_NOT_SENT';
+  return [await openUnlinkedItem(runtime, tx, last, kind, { actor: personActor(actor) })];
+}
+
+/** What an item says about a charge that certainly took nothing. */
+const CHARGE_TOOK_NOTHING: ReadonlySet<string> = new Set([
+  'PROVIDER_CALL_NOT_SENT',
+  'PROVIDER_NOT_APPLIED',
+  'PROVIDER_DECLINED',
+  'WORK_ORDER_NOT_CHARGEABLE',
+]);
 
 /** A read that was kept for two people: the second one sets the reports aside. `null`: one person confirms it. */
 async function readForTwo(
@@ -1194,8 +1262,11 @@ export async function reconcilePaymentCommand(
       providerReadId === null
         ? undefined
         : await runtime.keptHolds.loadFalseChargeRead(tx, providerReadId);
-    const jobEnd =
-      named?.result === 'CHARGED' ? await jobEndOf(runtime, payment.workOrderId) : null;
+    const asksForJob =
+      named?.result === 'CHARGED' ||
+      (named !== undefined &&
+        (payment.state === 'AUTHORIZED' || payment.state === 'CAPTURE_PENDING'));
+    const jobEnd = asksForJob ? await jobEndOf(runtime, payment.workOrderId) : null;
     const { intent, byRead } = await intentOf(
       runtime,
       tx,

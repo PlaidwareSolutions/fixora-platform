@@ -1512,7 +1512,9 @@ The first payment gets an open item, which cannot be closed. But the second paym
 
 **When the old hold really was charged: built 2026-12-29 (test money only, G-COM-005-16).** Two people record that charge on the ended payment. All of it is owed back, and the newer payment is not charged until all of it was given back.
 
-**The same news about the payment's own hold, before its first charge: built 2026-12-29 (test money only).** The first charge asks for it at the button and again in the claim, and is not sent. Two people settle it as for a kept hold, also while the job goes on, and the homeowner's page no longer says that nothing was charged. Plan: `docs/implementation/FIX-COM-005-plan.md`, last part.
+**The same news about the payment's own hold, before its first charge: built 2026-12-29 (test money only).** The first charge asks for it at the button and again in the claim, and is not sent. Two people settle it as for a kept hold, also while the job goes on, and the homeowner's page no longer says that nothing was charged. A charge that was asked for and not sent stays owed after a false report, and an open item says so. Plan: `docs/implementation/FIX-COM-005-plan.md`, last part.
+
+**An owner decision before live keys:** how a payment ends when a dispute was reported and the provider's record shows no charge. Until it is decided, such a payment waits with staff and nothing is charged.
 
 ### G-COM-005-25 A raise, a charge or a refund the provider did not take can be sent again without a time limit (lead item; found and reproduced by the second review of #863, 2026-12-25; older than that pull request). **Built 2026-12-28 for test money.** **The sandbox run stays owed before live keys.**
 

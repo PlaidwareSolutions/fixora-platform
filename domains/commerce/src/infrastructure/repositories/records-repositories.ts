@@ -1358,7 +1358,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
            JOIN commerce.provider_call_intents i
              ON i.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
           WHERE e.provider = $1 AND e.provider_object_reference = $2
-            AND f.subject = 'AUTHORIZATION' AND i.command = 'AuthorizePayment'
+            AND f.subject = 'AUTHORIZATION'
+            AND i.provider_operation IN ('authorize', 'replaceAuthorization')
           ORDER BY f.created_at, f.provider_event_id LIMIT 1`,
         [input.provider, input.providerReference],
       );

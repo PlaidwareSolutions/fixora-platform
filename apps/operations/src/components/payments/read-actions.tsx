@@ -80,6 +80,8 @@ function ChargeActions({ context, payment, offer: { request, check, confirm } }:
   );
 }
 
+const OWED =
+  'The charge that was asked for is still owed: an open item says so until somebody tries the charge again.';
 /** A new hold in place of an earlier one was made for another amount, and is gone (ADR-0023 RH-14). */
 const NEW_HOLD_AGAIN =
   'The payment does not end: the earlier hold was not changed. The approved total is still not covered, so tell the customer to ask for the new hold again on their payment page.';
@@ -253,16 +255,20 @@ export function reportedWords(
         : isWrongNewHold(payment, request)
           ? NEW_HOLD_AGAIN
           : earlier
-            ? shown === 'HELD'
-              ? 'The newer hold can be charged again when the work is completed. An item stays open, because the earlier hold must still be freed at the provider.'
-              : 'The newer hold can be charged again when the work is completed.'
+            ? `${
+                payment.state === 'CAPTURE_PENDING'
+                  ? OWED
+                  : 'The newer hold can be charged again when the work is completed.'
+              }${shown === 'HELD' ? ' Another item stays open, because the earlier hold must still be freed at the provider.' : ''}`
             : payment.reconciliation_items.some(
                   (item) => item.kind === 'HOLD_NOT_RELEASED' && item.status === 'OPEN',
                 )
               ? 'After that staff decide what becomes of the hold.'
               : shown === 'HELD'
-                ? 'The payment goes on, and the card can be charged when the work is completed.'
-                : 'The payment goes on without a hold: a charge of it will be declined, and after that a check with the provider can end it.';
+                ? payment.state === 'CAPTURE_PENDING'
+                  ? OWED
+                  : 'The payment goes on, and the card can be charged when the work is completed.'
+                : `Nothing can be charged on this hold any more, so the payment ends without a charge, unless the job itself has ended: staff then decide about it. ${NEW_CARD}`;
   return {
     shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,

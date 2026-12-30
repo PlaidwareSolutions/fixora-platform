@@ -1763,6 +1763,7 @@ async function earlierAttemptsStillDeclined(
   const decided = intent.keptHoldDecisionId !== null;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('advance: the intent names no payment');
+  // also a hold that a new one took the place of (ADR-0023 RH-14)
   if (await isEverSaidCharged(runtime, tx, payment)) throw new CaptureRetryBlocked();
   if (earlier.length === 0) return;
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
@@ -1778,7 +1779,8 @@ async function earlierAttemptsStillDeclined(
 /**
  * FIX-COM-005 box 2: a charge or a raise that is sent once more goes out only while nothing says that the hold
  * was charged after all: no report, no answer, no read and no dispute. The provider would know the same id,
- * but what was reported is for a person to settle first. A first send is not asked here (G-COM-005-24).
+ * but what was reported is for a person to settle first. A raise asks at its first send too; the first send of a
+ * charge is asked by `earlierAttemptsStillDeclined` (G-COM-005-24).
  */
 async function noChargeSinceFirstTry(
   runtime: CommerceRuntime,
@@ -1799,8 +1801,9 @@ async function noChargeSinceFirstTry(
   ) {
     return;
   }
+  const raise = intent.providerOperation === 'adjustAuthorization';
   const call = await readPaymentCallStanding(tx, operationId);
-  if (call === undefined || call.attempts < 2) return;
+  if (!raise && (call === undefined || call.attempts < 2)) return;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('advance: the intent names no payment');
   const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(

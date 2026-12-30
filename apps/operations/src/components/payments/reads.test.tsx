@@ -234,9 +234,9 @@ describe('reading a charge and a hold at the provider', () => {
       expect(effect(reported('CHARGED'))).toContain(
         'Fixora then asks the provider to free every other hold of this payment, and never charges one.',
       );
-      // a payment with one hold keeps its words
+      // a payment with one hold ends when that hold is gone
       const one = { ...reported('GONE'), intents: [first] };
-      expect(effect(one)).toContain('goes on without a hold');
+      expect(effect(one)).toContain('ends without a charge');
     });
 
     it('after the charge: a false word leaves it as it is, and a second charge goes to the lead', () => {
