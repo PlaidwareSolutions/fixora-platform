@@ -132,6 +132,14 @@ test('a scroll of the person is never taken back: not by an answer, and typing b
     .poll(async () => Math.abs((await topOf(page, 'propose-kind')) - before))
     .toBeLessThanOrEqual(2);
 
+  // not even when the page changes in the same moment, before the browser has told of the scroll
+  await page.evaluate(() => {
+    window.scrollBy({ top: -100, behavior: 'instant' });
+    document.querySelector('h1')?.append(' ');
+  });
+  await page.waitForTimeout(200);
+  expect(Math.abs((await topOf(page, 'propose-kind')) - before - 100)).toBeLessThanOrEqual(2);
+
   await field(page, 'note-text').focus();
   await page.evaluate(() => {
     window.scrollTo(0, 0);
