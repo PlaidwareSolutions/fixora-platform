@@ -412,6 +412,7 @@ async function confirmFalseCharge(
       actor: personActor(actor),
     });
   }
+  await keepItemOfNextHold(runtime, tx, payment, actor);
   await auditPayment(runtime, tx, {
     actor,
     action: 'payment.reconcile.false-charge',
@@ -631,8 +632,9 @@ async function freeOtherHolds(
  * of another amount than asked, of a hold that Fixora never recorded, or on a payment that had ended
  * (G-COM-005-16). What the provider shows is recorded, whatever the amount, with no fee and so no payout: what
  * the company is paid for it is a named owner's decision. Nobody is charged again, and what is owed back leaves
- * by a refund as any other. Every other hold of the payment is freed (`freeOtherHolds`). A report since the read that says something else stops it. A dispute does not: it is kept with no
- * payment until its charge is recorded, and the regular check then joins it or gives it to a person.
+ * by a refund as any other. Every other hold of the payment is freed (`freeOtherHolds`). A report since the read that says
+ * something else stops it. A dispute does not: it is kept with no payment until its charge is recorded, and
+ * the regular check then joins it or gives it to a person.
  */
 async function confirmHoldChargedByTwo(
   runtime: CommerceRuntime,
@@ -641,13 +643,14 @@ async function confirmHoldChargedByTwo(
   read: ClosedCallRead,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
+  if (PAYMENT_STATES_CHARGED.includes(payment.state)) {
+    throw precondition('CAPTURE_ALREADY_RECORDED');
+  }
   if (input.jobEnd === null) throw notApplicable('READ_REPLACED');
   const job = await recordedChargeFor(runtime, tx, payment, input.jobEnd);
   const holds = await holdsOf(runtime, tx, payment);
   const charged = holdOfRequest(holds, intent);
   const others = holds.filter((hold) => hold !== charged);
-  if (PAYMENT_STATES_CHARGED.includes(payment.state))
-    throw precondition('CAPTURE_ALREADY_RECORDED');
   await requireNoOtherCharge(runtime, tx, others);
   const { fact, readByUserId } = await confirmChargeRead(runtime, tx, input, read, job);
   if (intent.resolution === null) {
@@ -688,14 +691,27 @@ async function confirmHoldChargedByTwo(
     provider_showed: 'CHARGED',
     charge_is_for: job,
   });
-  const [alsoSaid] = await holdsToCheck(runtime, tx, await loadPayment(runtime, tx, payment.id));
-  const about = alsoSaid?.requests[0];
-  if (about === undefined) return result;
-  // every item was closed, and something still names another hold of the payment as charged
+  await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, payment.id), actor);
+  return result;
+}
+
+/**
+ * The items of one hold were closed, and something still says that another hold of the payment was charged: a
+ * person keeps an open item for as long as that lasts.
+ */
+async function keepItemOfNextHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  actor: UserActor,
+): Promise<void> {
+  const about = (await holdsToCheck(runtime, tx, payment))[0]?.requests[0];
+  if (about === undefined) return;
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  if (items.some((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM)) return;
   await openUnlinkedItem(runtime, tx, about, 'PROVIDER_ANSWER_CONFLICT', {
     actor: personActor(actor),
   });
-  return result;
 }
 
 /**

@@ -673,7 +673,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
 
       test('it is gone: a second person sets the word aside, and the new hold is charged, once', async () => {
         await releaseSaysCharged();
-        expect(await status()).toMatchObject({ charge_in_doubt: true });
+        expect(await staffView()).toMatchObject({ charge_in_doubt: true });
         const old = await oldRequest();
         expect((await staffView()).reported_charge).toMatchObject({
           operation_id: old,
@@ -695,7 +695,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         const after = await staffView();
         expect(after).toMatchObject({ state: 'AUTHORIZED', reported_charge: null });
         expect(after.replaced_hold_releases).toMatchObject([{ freed: true }]);
-        expect(await status()).toMatchObject({ charge_in_doubt: false });
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false });
         expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
         expect(fake.sentInputs('capture')).toMatchObject([{ authorizationReference: NEW }]);
       });

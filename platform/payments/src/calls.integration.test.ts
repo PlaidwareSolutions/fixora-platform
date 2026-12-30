@@ -2798,51 +2798,61 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await replaced(same, [first, second])).toBe(false);
     });
 
-    test('G-COM-005-15: a hold is read only for being gone, by its own reference, and gives no fact', async () => {
-      const fake = createScriptedPaymentProvider();
-      const amount = USD(ASKED);
-      const operationId = randomUUID();
-      fake.scripts.authorize.script(
-        succeed({
-          status: 'SUCCEEDED',
+    test.each([
+      { operation: 'authorize', earlier: {} },
+      {
+        operation: 'replaceAuthorization',
+        earlier: { replacedAuthorizationReference: 'pi_before' },
+      },
+    ] as const)(
+      'G-COM-005-15: a hold is read only for being gone, by its own reference, and gives no fact: $operation',
+      async ({ operation, earlier }) => {
+        const fake = createScriptedPaymentProvider();
+        const amount = USD(ASKED);
+        const operationId = randomUUID();
+        fake.scripts[operation].script(
+          succeed({
+            status: 'SUCCEEDED',
+            providerReference: 'pi_wrong',
+            amount: USD(ASKED + 1n),
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        await run(fake, {
+          operation,
+          input: {
+            ...earlier,
+            operationId,
+            customerReference: 'cus_1',
+            paymentMethodReference: 'pm_1',
+            amount,
+          },
+        } as never);
+        const askHold = (holdReference?: string) =>
+          readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+            ...(holdReference === undefined ? {} : { holdReference }),
+          });
+        await expect(askHold()).rejects.toThrow(/reference of its hold/);
+        const none = succeed({ found: false as const });
+        for (const [answered, finding] of [
+          [shows('SUCCEEDED', 'pi_wrong', amount, 'CAPTURE'), 'NOTHING'],
+          [shows('SUCCEEDED', 'pi_wrong', USD(ASKED + 1n), 'CAPTURE'), 'NOTHING'],
+          [shows('PENDING', 'pi_wrong', null, 'CAPTURE'), 'NOTHING'],
+          [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING'],
+          [none, 'NOTHING'],
+          [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), 'NOTHING'],
+          [shows('DECLINED', 'pi_wrong', null, 'CAPTURE'), 'DECLINED'],
+        ] as const) {
+          fake.scripts.getPaymentStatus.script(answered);
+          expect(await askHold('pi_wrong')).toMatchObject({ finding });
+          expect(await latest(operationId)).toMatchObject({ finding, fact: null });
+        }
+        expect(fake.sentInputs('getPaymentStatus')[0]).toEqual({
           providerReference: 'pi_wrong',
-          amount: USD(ASKED + 1n),
-          occurredAt: PROVIDER_TIME,
-        }),
-      );
-      await run(fake, {
-        operation: 'authorize',
-        input: {
-          operationId,
-          customerReference: 'cus_1',
-          paymentMethodReference: 'pm_1',
-          amount,
-        },
-      });
-      const askHold = (holdReference?: string) =>
-        readClosedCall(db(), fake.providers, operationId, CONTEXT, {
-          ...(holdReference === undefined ? {} : { holdReference }),
+          subject: 'CAPTURE',
         });
-      await expect(askHold()).rejects.toThrow(/reference of its hold/);
-      const none = succeed({ found: false as const });
-      for (const [answered, finding] of [
-        [shows('SUCCEEDED', 'pi_wrong', amount, 'CAPTURE'), 'NOTHING'],
-        [shows('SUCCEEDED', 'pi_wrong', USD(ASKED + 1n), 'CAPTURE'), 'NOTHING'],
-        [shows('PENDING', 'pi_wrong', null, 'CAPTURE'), 'NOTHING'],
-        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING'],
-        [none, 'NOTHING'],
-        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), 'NOTHING'],
-        [shows('DECLINED', 'pi_wrong', null, 'CAPTURE'), 'DECLINED'],
-      ] as const) {
-        fake.scripts.getPaymentStatus.script(answered);
-        expect(await askHold('pi_wrong')).toMatchObject({ finding });
-        expect(await latest(operationId)).toMatchObject({ finding, fact: null });
-      }
-      expect(fake.sentInputs('getPaymentStatus')[0]).toEqual({
-        providerReference: 'pi_wrong',
-        subject: 'CAPTURE',
-      });
-    });
+      },
+    );
 
     test('G-COM-004-1: for a refused release the hold is read for being gone, or charged with exactly the held amount; only the charge gives a fact', async () => {
       const fake = createScriptedPaymentProvider();

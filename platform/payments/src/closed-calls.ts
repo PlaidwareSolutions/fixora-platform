@@ -104,13 +104,15 @@ const READ_SUBJECT = Object.freeze({
   capture: 'CAPTURE',
   // the provider's answer about the first hold itself says nothing once the hold is cancelled
   authorize: 'CAPTURE',
+  replaceAuthorization: 'CAPTURE',
   releaseAuthorization: 'CAPTURE',
 } as const);
 
 type ReadOperation = keyof typeof READ_SUBJECT;
 
 /** Read only to see that the hold is gone. */
-const isReadForGone = (operation: string): boolean => operation === 'authorize';
+const isReadForGone = (operation: string): boolean =>
+  operation === 'authorize' || operation === 'replaceAuthorization';
 
 const isReadOperation = (operation: string | undefined): operation is ReadOperation =>
   operation !== undefined && Object.hasOwn(READ_SUBJECT, operation);
