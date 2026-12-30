@@ -165,12 +165,12 @@ Built on `main` `93e0ec7bb`. Tests, the test server and documents only; no produ
 
 | Journey | What the screens show |
 | --- | --- |
-| 1. One job through the four applications | The homeowner lets Fixora hold the confirmed price; the technician completes the work; staff charge it once. The payout waits for a person. **Forced failure:** the provider refuses it; staff see "Failed", the company is told to contact support, and nothing is sent again by itself. Staff send it again; it reads as sent, and as paid only after the provider's report. The company sees one payout of 109.95 USD, the technician the same state and no amount |
+| 1. One job through the four applications | The homeowner lets Fixora hold the confirmed price; the technician completes the work; staff charge it once. The payout waits for a person. **Forced failure:** the provider refuses it; staff see "Failed", the company is told to contact support, and the payout check does not send it again. Staff send it again; it reads as sent, and as paid only after the provider's report. The company sees one payout of 109.95 USD, the technician the same state and no amount |
 | 2. A lost answer, then the refund | **Forced failure:** the answer to the charge never comes. Staff find it in the list, ask the provider and confirm its answer; the card is charged once. The refund is given in two parts, and the homeowner sees each |
 
 **Stand-ins:** the provider behind the server and its card form in the browser; the staff identity provider's backend; the visit up to the arrival, and the technician's steps up to the after-work photo, through the routes (their screens are the proof of FIX-VS-005 and FIX-VS-006); the worker's schedule (its consumer runs in process, each payout job is run once on request); test versions of the rules. No card, no provider and no money are involved.
 
-**Not covered:** the raise of the hold after a scope change in this journey (it is in `ho-013-payment-live.spec.ts`); a timeout of the payout; a payout reported failed after it was sent (both in CI, test 8a); Staging.
+**Not covered:** that a charge needs the completed work. It does not: the owner decided that a charge is allowed before the completion (`docs/01-business/founder-decisions/founder-round-25.md`, item 7; "only after completion" was not chosen). In both journeys staff charge after it, and the journeys prove no rule about that. Also not covered: the raise of the hold after a scope change in this journey (it is in `ho-013-payment-live.spec.ts`); a timeout of the payout; a payout reported failed after it was sent (both in CI, test 8a); Staging.
 
 **Found while building it:** a staff page that is left before the server answered keeps the request as unanswered and offers no new refund. That is by design (FIX-OPSW-008 D-15), and the run waits for the page's answer as a person should.
 
@@ -181,4 +181,4 @@ Built on `main` `93e0ec7bb`. Tests, the test server and documents only; no produ
 | P1 | The homeowner's page names a part refund as a full charge | 2 |
 | P2 | The provider's report that a payout was paid leaves it as sent | 1 |
 
-**Evidence:** both journeys passed twice before the breaks on a developer's Mac, once alone and once with the browser specs that share the test server (FIX-HO-013, FIX-CON-010, FIX-TECH-013, FIX-VS-005, 006, 008, 009 and 010): 91 of 91.
+**Evidence:** both journeys passed twice before the breaks on a developer's Mac, once alone and once with the browser specs that share the test server (FIX-HO-013, FIX-CON-010, FIX-TECH-013, FIX-VS-005, 006, 008, 009 and 010): 91 of 91. After the review, joined with `main` `17a3df5aa`: journey 2 also sets up the payout of its charge, so nothing is left for a later run on the same server; both journeys passed twice in one server start.

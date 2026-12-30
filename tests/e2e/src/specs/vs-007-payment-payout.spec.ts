@@ -334,7 +334,7 @@ test.describe
     await expect(staff.getByTestId('payout-amount')).toHaveText('$109.95');
     expect((await moneySent()).payouts).toEqual(before.payouts);
 
-    // forced failure: the provider refuses the payout, nothing sends it again by itself
+    // forced failure: the provider refuses the payout, and the payout check does not send it again
     const boss = await opened(newTab(browser, CONTRACTOR_ORIGIN, company.admin));
     const row = boss.getByTestId('payout-row');
     await answerNextPayment({ answer: 'payout-declined' });
@@ -400,7 +400,7 @@ test.describe
     // staff ask what happened; the answer counts only once it is confirmed
     const request = staff.locator('[data-request]').last();
     const operation = (await request.getAttribute('data-request')) ?? '';
-    await answerNextPayment({ answer: 'charge-record', amount_minor: PRICE });
+    const charge = await answerNextPayment({ answer: 'charge-record', amount_minor: PRICE });
     await confirmed(staff, `ask-${operation}`);
     await expect(async () => {
       await staff.reload();
@@ -415,6 +415,18 @@ test.describe
     await reads(staff, 'payment-state', 'Charged');
     await expect(staff.locator('[data-item][data-status="OPEN"]')).toHaveCount(0);
     expect((await moneySent()).charges).toEqual([...before.charges, String(PRICE)]);
+
+    // the worker's job makes its payout, which stays with staff: a refund follows
+    await answerNextPayment({
+      answer: 'charge-record',
+      amount_minor: PRICE,
+      charge,
+      card_fee_minor: CARD_FEE,
+    });
+    expect(await runPayoutJob('create-payouts')).toMatchObject({ created: 1 });
+    // that changed the payment, so staff read it again before they act
+    await staff.reload();
+    await expect(staff.getByRole('link', { name: /^Open payout / })).toBeVisible();
 
     // the refund, in two parts
     const refund = async (typed: string, minor: number, state: string): Promise<void> => {
