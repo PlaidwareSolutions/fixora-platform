@@ -343,7 +343,7 @@ export interface NotTakenCheck {
   readonly startedAt: Date;
   readonly readByUserId: string;
   /**
-   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15; migration `0187`).
+   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15).
    * Empty for every other read.
    */
   readonly shownHolds: readonly string[];

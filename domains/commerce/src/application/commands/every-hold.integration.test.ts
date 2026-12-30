@@ -615,6 +615,38 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     });
   });
 
+  test('a second report while a person closes the item about the first: that closing is refused, and the next one works', async () => {
+    const of = await twoHolds();
+    await ended(of, bothGone(of));
+    await report(of, { reference: 'pi_third' });
+    const [item] = await openItems(of);
+    let close = (): void => undefined;
+    let begun = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (close = resolve));
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const closing = inTx(async (tx) => {
+      await tx.query('SELECT now()');
+      begun();
+      await gate;
+      await app.commands.resolveReconciliationItem(tx, {
+        actor: person(STAFF),
+        paymentId: of.id,
+        reconciliationItemId: item?.id,
+        reason: 'looked at the provider',
+        expectedVersion: item?.version,
+      });
+    });
+    await started;
+    await report(of, { reference: 'pi_fourth' });
+    close();
+    // nobody has looked at the second one: the item stays, and the person closes it once they have
+    expect(await appRejection(closing)).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(await openItems(of)).toEqual([item]);
+    await cardRefused(of);
+    await closeItems(of);
+    await cardWorks(of);
+  });
+
   describe('a hold that only the list showed', () => {
     const third = (of: Asked) => [...bothGone(of), shown(of, `${of.hold}_3`)];
     const NEWS = [

@@ -85,7 +85,7 @@ let kept: {
   reportAt: Date;
   report: boolean;
   reportOf: string | null;
-  items: { kind: string; status: string; updatedAt?: Date }[];
+  items: { kind: string; status: string; createdAt?: Date; updatedAt?: Date }[];
   refundChecks: { operationId: string; refundsShown: string }[];
   state: string;
   unknownRefundAt: Date | null;
@@ -408,6 +408,17 @@ describe('a request that two people ended is in nobody’s way (NT-7)', () => {
     kept.items = [closed(READ_AT)];
     expect(await hold()).toBe('EARLIER_REQUEST_UNDECIDED');
     kept.items = [closed(after)];
+    expect(await hold()).toBeUndefined();
+    // the regular check's own item counts too, but not one from before the read, which the confirmation closed
+    const checks = (createdAt: Date) => ({
+      kind: 'PROVIDER_OUTCOME_UNKNOWN',
+      status: 'RESOLVED',
+      createdAt,
+      updatedAt: after,
+    });
+    kept.items = [checks(before)];
+    expect(await hold()).toBe('EARLIER_REQUEST_UNDECIDED');
+    kept.items = [checks(after)];
     expect(await hold()).toBeUndefined();
     // one without its name goes by its time
     kept.items = [];

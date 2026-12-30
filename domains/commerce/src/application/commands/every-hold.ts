@@ -220,6 +220,9 @@ async function goneAtTheEnd(runtime: EndRecords, tx: Transaction, request: Ended
  * `NONE`; `OPEN`, news that no person has dealt with; `CLOSED`, a person closed the item about it since. News is
  * a hold that the read did not show, whenever its report was saved, and any later one without its name.
  * `undefined` when no such read ended it.
+ *
+ * When no item about the news is open, the regular check opens one of its own kind, and closing that one counts as
+ * well. One from before the read does not: the confirmation closed it.
  */
 export async function holdNewsAfterTheEnd(
   runtime: EndRecords,
@@ -236,12 +239,31 @@ export async function holdNewsAfterTheEnd(
   const last = Math.max(...news.map((report) => report.storedAt.getTime()));
   return items.some(
     (item) =>
-      item.kind === 'PROVIDER_ANSWER_CONFLICT' &&
+      (item.kind === 'PROVIDER_ANSWER_CONFLICT' ||
+        (item.kind === 'PROVIDER_OUTCOME_UNKNOWN' && item.createdAt >= end.since)) &&
       item.status === 'RESOLVED' &&
       item.updatedAt.getTime() >= last,
   )
     ? 'CLOSED'
     : 'OPEN';
+}
+
+/**
+ * Whether this item was closed too early: something was told of a hold after the closing began, and a closing that
+ * begins now would count for it. The person has not seen that report, so they look and close again. The item is
+ * closed in this transaction already, under the lock of the request.
+ */
+export async function isClosedBeforeNews(
+  runtime: EndRecords & Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  request: EndedRequest,
+  itemId: string,
+): Promise<boolean> {
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, request.operationId);
+  if ((await holdNewsAfterTheEnd(runtime, tx, request, items)) !== 'OPEN') return false;
+  const last = new Date(8.64e15);
+  const later = items.map((item) => (item.id === itemId ? { ...item, updatedAt: last } : item));
+  return (await holdNewsAfterTheEnd(runtime, tx, request, later)) === 'CLOSED';
 }
 
 async function isOfOtherRequest(
