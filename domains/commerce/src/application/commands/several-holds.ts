@@ -11,6 +11,7 @@ import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.
 import { isReplacedHoldRelease } from './capture-attempts.js';
 import { isHoldEverSaidCharged, saidOfHolds } from './ended-payments.js';
 import { type PaymentHold, holdSubjectOf, holdsOf, isHoldSaidCharged, makesHold } from './holds.js';
+import { keylessReportsOfNewHold } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -56,8 +57,9 @@ export async function severalHoldsOf(
 
 /**
  * Whether the provider reported anything about these holds, or about their request, since then: a read counts only
- * when it is newer than the latest report about any of them. What it says about the recorded charge of the payment
- * (`recorded`) is about that one alone.
+ * when it is newer than the latest report about any of them. A report about a new hold that names only the hold, and
+ * not its request, counts too. What is said about the recorded charge of the payment (`recorded`) is about that one
+ * alone.
  */
 export async function isAnyReportedSince(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
@@ -68,15 +70,21 @@ export async function isAnyReportedSince(
   since: EventOrder,
   recorded: readonly (string | null)[] = [],
 ): Promise<boolean> {
-  for (const subject of ['CAPTURE', holdSubjectOf(intent)] as const) {
-    for (const { reference } of holds) {
-      if (recorded.includes(reference)) continue;
-      const reports = await runtime.providerEvents.listRequestReports(tx, {
-        provider: payment.provider,
+  const { provider } = payment;
+  for (const { reference } of holds) {
+    if (recorded.includes(reference)) continue;
+    const ofRequest = (subject: 'CAPTURE' | ReturnType<typeof holdSubjectOf>) =>
+      runtime.providerEvents.listRequestReports(tx, {
+        provider,
         subject,
         operationIds: [intent.operationId],
         providerReference: reference,
       });
+    for (const reports of [
+      await ofRequest('CAPTURE'),
+      await ofRequest(holdSubjectOf(intent)),
+      await keylessReportsOfNewHold(runtime, tx, provider, intent, reference),
+    ]) {
       const counts = reports.some(
         (r) =>
           r.storedOrder >= since &&
