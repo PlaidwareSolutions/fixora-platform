@@ -100,6 +100,7 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
 const ACTED: Partial<Record<PortMethod, keyof typeof references>> = {
   authorize: 'authorization',
   adjustAuthorization: 'authorization',
+  replaceAuthorization: 'replacement',
   capture: 'capture',
   refund: 'refund',
   getPaymentStatus: 'capture',
@@ -112,6 +113,7 @@ const references = {
   customer: 'cus_1',
   paymentMethod: 'pm_1',
   authorization: 'pi_1',
+  replacement: 'pi_2',
   capture: 'ch_1',
   refund: 're_1',
   payout: 'po_1',
@@ -236,6 +238,7 @@ describe('the suite finds what it is for', () => {
       [
         'authorize',
         'adjustAuthorization',
+        'replaceAuthorization',
         'releaseAuthorization',
         'capture',
         'refund',

@@ -24,7 +24,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   PayoutFollowUp,
@@ -58,6 +57,7 @@ import {
   seedProfile,
   usd,
   seedPayeeReference,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**

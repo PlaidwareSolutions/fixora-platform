@@ -24,6 +24,7 @@ import {
 } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import { requireState } from '../../domain/state-machines/common.js';
+import { needsActivePayee, prepareHoldRaise } from './hold-raise.js';
 import { isPayeeReadyForHold } from './payee-status.js';
 import { type HeldKind, conflictWasClosed, heldItemOf, openHeldItem } from './held-asks.js';
 import {
@@ -43,7 +44,7 @@ import { untakenHoldsNeedReview } from './untaken-holds.js';
 
 /**
  * `PreparePaymentEntry` (G-COM-002-1; `docs/implementation/G-COM-002-1-plan.md`, D-1 to D-10): the
- * payer of a `CREATED` payment asks for the provider's card entry. The payer's customer reference
+ * payer of a `CREATED` payment, or of one that needs a new hold, asks for the provider's card entry. The payer's customer reference
  * is reused, or created once on the payee's provider account (ADR-0021 SC-2 option A, direct
  * charges; SC-3 item 1), and a fresh payment entry is made for it. Nothing here runs in a caller's
  * transaction: the command opens short transactions of its own (each writes `commerce` and the
@@ -98,7 +99,7 @@ export interface PaymentEntryDto {
 const unavailable = (): AppError => new AppError(COMMERCE_PAYMENT_ENTRY_UNAVAILABLE);
 const held = (): AppError => new AppError(COMMERCE_PAYMENT_ENTRY_HELD);
 
-/** The only state card entry serves: the payment waits for its authorization (plan D-7). */
+/** Card entry serves a payment that waits for its first hold (plan D-7), or for a new one (`checkedPayment`). */
 const ENTRY_STATES: readonly string[] = Object.freeze(['CREATED']);
 
 function contextOf(
@@ -127,19 +128,26 @@ async function checkedPayment(
   providers: RegisteredPaymentProviders,
   actor: UserActor,
   paymentId: string,
-): Promise<Payment> {
+): Promise<{ readonly payment: Payment; readonly asksCompany: boolean }> {
   const payment = await database.transaction((tx) => loadPayment(runtime, tx, paymentId));
   // the actor first: a caller who is not the payer learns nothing more than an unknown id gives
   if (payment.payerUserId !== actor.userId) throw notParticipant();
   if (payment.provider !== providers.provider) {
     throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
   }
+  if (payment.state === 'AUTHORIZED') {
+    // ADR-0023 RH-11: another card, for a new hold. Every refusal of that ask is the answer here as well
+    const asked = await database.transaction((tx) =>
+      prepareHoldRaise(runtime, tx, { payment, actor, otherCard: true }),
+    );
+    return { payment, asksCompany: needsActivePayee(asked) };
+  }
   requireState(payment.state, ENTRY_STATES, 'preparePaymentEntry');
   // G-COM-002-2: no card is asked for while a hold for it would be refused
   if (await database.transaction((tx) => untakenHoldsNeedReview(runtime, tx, payment))) {
     throw held();
   }
-  return payment;
+  return { payment, asksCompany: true };
 }
 
 type Asked =
@@ -410,11 +418,17 @@ export async function preparePaymentEntryCommand(
   return observed(runtime, name, paymentId, async () => {
     const providers = requireProviders(runtime);
     const database = requireDatabase(runtime);
-    const payment = await checkedPayment(runtime, database, providers, actor, paymentId);
+    const { payment, asksCompany } = await checkedPayment(
+      runtime,
+      database,
+      providers,
+      actor,
+      paymentId,
+    );
     // FIX-SVC-006 hand-off: no customer for a work order that can no longer be charged
     await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
     // G-COM-002-7: no card is asked for while the company could not be paid; a person is told first
-    if (!(await isPayeeReadyForHold(runtime, payment, name, input.cancellation))) {
+    if (asksCompany && !(await isPayeeReadyForHold(runtime, payment, name, input.cancellation))) {
       throw new AppError(COMMERCE_PAYEE_NOT_READY);
     }
     const customerReference = await customerReferenceOf(

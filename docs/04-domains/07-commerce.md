@@ -1304,6 +1304,23 @@ FAILED -> PAID
 - **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm` with the reason, the read and its result. `commerce.payout_outcome_reviews` keeps who read, who confirmed and the reference found paid; a read is confirmed once and no row is deleted.
 - **Still without a command** (register G-COM-005-19): a request sent more often than payouts are named for it, a payout that no reference names, a `RELEASED` or `PAID` payout that holds the reference of another provider payout than the one found paid (`PROVIDER_REFERENCE_MISMATCH`; the item stays open), one paid with another amount, and two that were paid.
 
+# Amendment 2026-12-29: a new hold for a new total, or for a hold that ran out (sections 5, 7, 8 and 16; ADR-0023 RH-11 to RH-15; G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer.
+
+- **Section 5: no state and no arrow is new.** The payment stays `AUTHORIZED`. The new hold is its next numbered hold, and a charge takes the newest one, as after a raise.
+- **Section 7: `AdjustAuthorization`** (the payer) now has two ways. The hold is raised where the account can do that. Otherwise, after a declined raise, and always with another card, a new hold is asked for and takes the place of the old one. The command accepts the reference of another card.
+- **Also for a hold that ran out.** A hold older than the provider keeps one (seven days) can be replaced for the same approved price. A younger one of the same price cannot (`SCOPE_VERSION_ALREADY_HELD`).
+- **The company's account (G-COM-002-7).** A new hold of the same total, once the earlier one ran out, needs an active account at the provider, as a first hold does, on any card; otherwise `COMMERCE_PAYEE_NOT_READY`. A higher total for approved extra work never waits for it, on any card.
+- **Refused** while an earlier request of the kind is open or unclear, once a charge was asked for, and once anything says that a hold of this payment was charged (`CHARGE_REPORTED`). The database holds the rule of one open replacement for each payment.
+- **Section 7, Command contract.** `ReleaseReplacedHold` (Internal): frees one replaced hold, whole and once. It has no route and no permission. It is recorded together with the new hold and sent by the regular check of the card holds. The payment does not move. When it is refused or unclear a person gets an item, and nothing waits for it.
+- **`CapturePayment`** is refused with `CHARGE_REPORTED` when anything says that a replaced hold was charged. The same is asked again just before the send.
+- **Declined.** Nothing changes: the old hold stays, the new total is not shown as held, and a person gets an item. The homeowner can come back at any time and enter another card.
+- **Unclear.** Nobody is charged and nothing further is asked for until it is settled. A person asks the provider; what it shows is confirmed as for a first hold. When it shows nothing, two people end the request after the 23 hours (G-COM-002-16), and it can be asked for again.
+- **`PreparePaymentEntry`** also serves a payment that waits for a new hold, not only one without any hold.
+- **Section 8: `GetPaymentStatus`** says besides `hold_raise` why a new hold is needed and that two holds may show for a short time (`hold_replacement`).
+- **Not decided, so not built: OD-COM-001-01.** Whether staff may charge the old total when no card holds the new one, and who then carries the difference.
+
 # Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** It extends the rule of the amendment for G-COM-005-16 to every charged payment that does not read `DISPUTED`. No state, arrow, event, permission or table changes.
@@ -1333,3 +1350,11 @@ It replaces "the payee is active exactly when it is recorded" (amendment 2026-12
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the new kind `PAYEE_NOT_READY`: one open item per company. It names no payment and no payout; the staff list names the company. Staff close it with a reason; a member of the company may not.
 - **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
 - **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.
+
+# Amendment 2026-12-29: a hold names what the payer saw (G-COM-005-33; sections 7, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- `AuthorizePayment` and `AdjustAuthorization` carry the approved scope version that the payer read with its price (`scope_version_id`). When another one stands, the answer is `VERSION_CONFLICT` and nothing is asked. The payment's own version does not tell, because approving extra work does not change the payment.
+- **The API.** `authorizePaymentV2` and `adjustAuthorizationV2` require it. The first versions are retired in place and hold nothing.
+- The amount is still read by the server and never sent. `CreatePayment` holds nothing and names no scope.
