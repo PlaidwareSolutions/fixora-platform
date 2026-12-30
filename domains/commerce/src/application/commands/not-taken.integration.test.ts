@@ -22,7 +22,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { FollowUp } from '../../contracts/application.js';
+import type { CommerceOutboxEventInput, FollowUp } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -303,6 +303,18 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       });
 
     test('two people end it, never earlier than for one that did not arrive, and a new card is taken', async () => {
+      const appended: CommerceOutboxEventInput[] = [];
+      const announced = (paymentId: string) =>
+        appended.filter((e) => e.aggregate_id === paymentId).map((e) => e.event_type);
+      app = composeFor(db(), world, fake.providers, {
+        outbox: {
+          async append(tx, input) {
+            await tx.query('SELECT 1');
+            appended.push(input);
+            return input;
+          },
+        },
+      });
       const of = await lost('authorize');
       expect(await look(of, null)).toBeNull();
       await age(of, WINDOW + 1);
@@ -313,21 +325,12 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
       expect(await itemsOf(of.id)).toEqual(['PROVIDER_OUTCOME_UNKNOWN:RESOLVED']);
       // no card was declined, so nothing is announced that counts against the homeowner
-      const announced = await inTx(
-        async (tx) =>
-          (
-            await tx.query<{ n: string }>(
-              `SELECT count(*)::text AS n FROM platform.outbox_events
-                WHERE aggregate_id = $1 AND event_type = 'PAYMENT_AUTHORIZATION_FAILED'`,
-              [of.id],
-            )
-          ).rows[0]?.n,
-      );
-      expect(announced).toBe('0');
+      expect(announced(of.id)).not.toContain('fixora.commerce.payment_authorization_failed');
       const next = await newPayment(of.job);
       fake.scripts.authorize.script(done('pi_next', of.job.price));
       await app.providerCalls.advance(await askFor('authorize', of.job, next));
       expect((await paymentOf(next)).state).toBe('AUTHORIZED');
+      expect(announced(next)).toContain('fixora.commerce.payment_authorized');
     });
 
     test('a report of another hold since the look: that look is not confirmed', async () => {
