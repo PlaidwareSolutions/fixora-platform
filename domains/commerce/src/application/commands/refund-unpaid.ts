@@ -76,7 +76,7 @@ async function provablyUnpaid(
   if (!(await endedUnpaid(runtime, tx, intent))) return false;
   // a read that showed it as still pending, or in an answer nobody could read: an item told a person,
   // and only a newer read of the same refund says otherwise
-  if ((await readRefundRecord(tx, operationId)).unclear) return false;
+  if ((await readRefundRecord(runtime, tx, operationId)).unclear) return false;
   return !(await runtime.providerEvents.hasUnplacedRefundReport(tx, provider));
 }
 

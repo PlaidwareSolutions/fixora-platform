@@ -400,6 +400,40 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     expect(await itemsOf(...both)).toHaveLength(2);
   });
 
+  test('the staff list names the record at the provider and the reported amount; the audit of the close does not', async () => {
+    const ref = `acct_needle/${reference('re')}`;
+    const full = await deliver({
+      subject: 'REFUND',
+      providerReference: ref,
+      amount: usd(8_700n),
+    });
+    const bare = await deliver({ subject: 'REFUND', providerReference: null, amount: null });
+    await sweepAfter(11);
+    const { items } = await app.queries.listReconciliationItems('OPEN');
+    const recordOf = async (eventId: string) => {
+      const [item] = await itemsOf(eventId);
+      return items.find((i) => i.id === item?.id)?.provider_record;
+    };
+    expect(await recordOf(full)).toEqual({
+      reference: ref,
+      amount: { amount_minor: 8_700, currency: 'USD' },
+      occurred_at: AT.toISOString(),
+    });
+    expect(await recordOf(bare)).toEqual({
+      reference: null,
+      amount: null,
+      occurred_at: AT.toISOString(),
+    });
+    const [item] = await itemsOf(full);
+    await close(item);
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (row) => row.resource_id === item?.id,
+    );
+    expect(audit).toHaveLength(1);
+    expect(JSON.stringify(audit)).not.toContain('needle');
+    expect(JSON.stringify(appended)).not.toContain('needle');
+  });
+
   describe('the staff close', () => {
     const opened = async () => {
       const eventId = await deliver({ subject: 'REFUND', providerReference: reference('re') });

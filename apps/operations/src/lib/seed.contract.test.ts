@@ -688,6 +688,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
 
   it.each([
     ['listReconciliationItems', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['listUnreadableProviderEvents', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['getPaymentAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['getPayoutAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['capturePaymentV2', 'post', PAYMENT_ACTION_KEY.capture],

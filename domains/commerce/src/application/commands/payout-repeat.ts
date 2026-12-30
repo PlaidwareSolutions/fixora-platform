@@ -23,6 +23,7 @@ import {
   eligibilityFactsOf,
   loadPayoutForStaff,
   releaseRuleOf,
+  requireNotSetUpBy,
   toPayoutDto,
 } from './payout-commands.js';
 import { earlierRequestsRefuse } from './payout-start-again.js';
@@ -215,6 +216,7 @@ export async function repeatPayoutReleaseCommand(
     const payment = await runtime.payments.loadPayment(tx, asked.paymentId);
     if (payment === undefined) throw new Error(`${name}: the payout names no payment`);
     if (actor.userId === payment.payerUserId) throw notParticipant();
+    await requireNotSetUpBy(runtime, tx, asked, actor);
     if (asked.provider !== providers.provider) {
       throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }

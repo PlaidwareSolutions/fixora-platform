@@ -71,6 +71,7 @@ test('a new address: asked for with a reason, shown once and nowhere else', asyn
   const statement = page.getByTestId('new-setup-address-statement');
   await expect(statement).toContainText('It is shown once, on this page');
   await expect(statement).toContainText('An earlier address may still work until its own end');
+  await expect(statement).toContainText('another staff member must');
   await expect(statement).toContainText('stay on this page until the answer is here');
   await expect(statement).toContainText('This moves no money');
   await expectAccessible(page, 'the confirmation');

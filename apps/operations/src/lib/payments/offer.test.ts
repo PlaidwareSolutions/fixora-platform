@@ -13,12 +13,20 @@ import {
   requestInWords,
 } from './labels';
 import {
+  NEW_HOLD_ITEM,
+  NEW_HOLD_SINCE_ITEM,
+  REPLACED_HOLD_FREED_ITEM,
+  REPLACED_HOLD_ITEM,
+  newHoldItem,
+} from './new-hold';
+import {
   type PaymentState,
   type PayoutState,
   callOffer,
   isUnsentRefund,
   canClose,
   isAboutPayout,
+  kindOf,
   paymentOffer,
   payoutOffer,
   releaseOffer,
@@ -117,6 +125,85 @@ describe('a hold that is being freed (G-COM-004-1 step 3)', () => {
     const about = item({ id: 'item', status: 'OPEN' });
     expect(isAboutPayout(freeing, about)).toBe(false);
     expect(canClose(freeing, about)).toBe(false);
+  });
+});
+
+describe('a new hold in place of an earlier one (ADR-0023 RH-11, RH-12)', () => {
+  const answer = { status: 'DECLINED', amount: null, needs_confirmation: false } as const;
+  const closed = { resolution: 'RECONCILIATION', provider_answer: answer } as const;
+  const release = {
+    operation_id: 'earlier',
+    amount: { amount_minor: 30000, currency: 'USD' as const },
+    asked_at: '2026-12-29T12:00:00.000Z',
+    resolved_at: null,
+    reconciliation_item_id: 'about-earlier',
+    provider_read: null,
+    freed: false,
+    ...closed,
+  };
+  const of = payment({
+    replaced_hold_releases: [release],
+    intents: [
+      intent({
+        command: 'AdjustAuthorization',
+        replaces_hold: true,
+        reconciliation_item_id: 'about-new',
+        ...closed,
+      }),
+      intent({
+        operation_id: 'raise',
+        command: 'AdjustAuthorization',
+        reconciliation_item_id: 'about-raise',
+        ...closed,
+      }),
+    ],
+  });
+  const about = (id: string, kind = 'PROVIDER_DECLINED') => newHoldItem(of, item({ id, kind }));
+
+  it('each request has a name of its own, and the state of the payment is still its hold', () => {
+    expect(requestsOf(of).map(kindOf)).toEqual([
+      'NewHold',
+      'AdjustAuthorization',
+      'ReleaseReplacedHold',
+    ]);
+    expect(stateOf(of)).toBe('AUTHORIZED');
+    // an API older than this screen leaves the field out
+    const older = Object.fromEntries(
+      Object.entries(of).filter(([field]) => field !== 'replaced_hold_releases'),
+    ) as typeof of;
+    expect(requestsOf(older)).toHaveLength(2);
+  });
+
+  it('the item says what is not covered; one whose outcome is not known keeps its own words', () => {
+    expect(about('about-new')).toBe(NEW_HOLD_ITEM);
+    expect(about('about-earlier')).toBe(REPLACED_HOLD_ITEM);
+    expect(about('about-raise')).toBeUndefined();
+    expect(about('about-new', 'PROVIDER_OUTCOME_UNKNOWN')).toBeUndefined();
+    expect(NEW_HOLD_ITEM.before).toMatch(/not covered.*nothing was charged.*another card/);
+  });
+
+  it('once it is over, the item says that nothing is left to do', () => {
+    const hold = (authorized_at: string) => ({
+      id: 'hold',
+      sequence_number: 2,
+      scope_version_id: 'scope',
+      amount: { amount_minor: 30000, currency: 'USD' as const },
+      authorized_at,
+    });
+    const asked = of.intents[0]?.asked_at ?? '';
+    const at = (ms: number) => new Date(Date.parse(asked) + ms).toISOString();
+    const newItem = item({ id: 'about-new', kind: 'PROVIDER_DECLINED' });
+    const earlier = { ...of, authorizations: [hold(at(-60_000))] };
+    expect(newHoldItem(earlier, newItem)).toBe(NEW_HOLD_ITEM);
+    const since = { ...of, authorizations: [hold(at(-60_000)), hold(at(60_000))] };
+    expect(newHoldItem(since, newItem)).toBe(NEW_HOLD_SINCE_ITEM);
+    const freed = { ...of, replaced_hold_releases: [{ ...release, freed: true }] };
+    const freeItem = item({ id: 'about-earlier', kind: 'PROVIDER_DECLINED' });
+    expect(newHoldItem(freed, freeItem)).toBe(REPLACED_HOLD_FREED_ITEM);
+    for (const text of [NEW_HOLD_SINCE_ITEM, REPLACED_HOLD_FREED_ITEM]) {
+      expect(text.before).toContain('close this item');
+      expect(text.before).not.toMatch(/cannot be charged|not covered/);
+    }
   });
 });
 

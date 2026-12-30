@@ -17,6 +17,7 @@ import { when } from '../review/labels';
 import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NO_RELEASE_AFTER,
   PaymentCommand,
   type PaymentContext,
   ReasonField,
@@ -66,6 +67,7 @@ export function LostRecord<T extends Answer>({
   const next = nextSteps(last);
   const name = lostName(subject);
   const whose = subject === 'customer' ? 'this customer' : 'this company';
+  const after = subject === 'company' ? ` ${NO_RELEASE_AFTER}` : '';
   const found = last?.createdAt ?? null;
   const madeAt = found === null ? '' : when(found);
   const said = last === undefined ? undefined : recoveryWords(subject, last.result, madeAt || null);
@@ -136,7 +138,7 @@ export function LostRecord<T extends Answer>({
           id={`confirm-${id}`}
           reportAs="confirm_record"
           title={`Confirm the ${name} made ${madeAt}`}
-          statement={`This looks once more. If the provider still shows exactly one, made ${madeAt}, Fixora stores it for ${whose} and closes the item under your name. This cannot be undone: a stored ${name} is never replaced. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+          statement={`This looks once more. If the provider still shows exactly one, made ${madeAt}, Fixora stores it for ${whose} and closes the item under your name. This cannot be undone: a stored ${name} is never replaced. ${MOVES_NO_MONEY}${after} ${NEEDS_SIGN_IN}`}
           valid={confirm.valid}
           send={() => send({ action: 'CONFIRM', createdAt: found }, confirm.toSend)}
         >
@@ -153,7 +155,7 @@ export function LostRecord<T extends Answer>({
             subject === 'company'
               ? ' A setup address may come with the answer. It is shown once, on this page: have a direct way to the company ready, and stay on this page until the answer is here. If you leave the page, sign out, or another action asks you to sign in again before that, the address is lost and cannot be shown again.'
               : ''
-          } ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+          } ${MOVES_NO_MONEY}${after} ${NEEDS_SIGN_IN}`}
           valid={repeat.valid}
           send={() => send({ action: 'REPEAT' }, repeat.toSend)}
         >
@@ -172,7 +174,7 @@ export function LostRecord<T extends Answer>({
                   subject === 'company' ? ' No setup address comes with it.' : ''
                 }`
               : 'If the provider refused the request, this ends it, and you can close the item next. If the request can still be sent again, nothing changes.'
-          } Nothing is sent to the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+          } Nothing is sent to the provider. ${MOVES_NO_MONEY}${after} ${NEEDS_SIGN_IN}`}
           valid={answer.valid}
           send={() => send({ action: 'CONFIRM', createdAt: null }, answer.toSend)}
         >
