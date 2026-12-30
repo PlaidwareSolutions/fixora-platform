@@ -151,6 +151,8 @@ export interface OwnAnswer {
   readonly providerReference: string | null;
   /** `null` when it named none, or was saved before amounts were kept. */
   readonly amount: Money | null;
+  /** When the answer was saved (database clock). */
+  readonly savedAt: Date;
 }
 
 /**
@@ -167,6 +169,7 @@ export async function listOwnAnswers(
     readonly state: PaymentCallState;
     readonly conflict: boolean;
     readonly provider_reference: string | null;
+    readonly saved_at: Date;
     readonly amount_minor: string | null;
     readonly currency: string | null;
     readonly [column: string]: unknown;
@@ -181,6 +184,7 @@ export async function listOwnAnswers(
           row.amount_minor === null || row.currency === null
             ? null
             : money(BigInt(row.amount_minor), row.currency),
+        savedAt: row.saved_at,
       }),
     ),
   );
