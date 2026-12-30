@@ -99,6 +99,7 @@ import {
   readNeedsTwo,
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
+import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
 import { holdsOf, isAnswerSetAside, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import { severalHoldsOf } from './several-holds.js';
@@ -166,6 +167,10 @@ export const RECONCILIATION_KINDS = Object.freeze([
   // G-COM-004-1 step 3: the job ended and Fixora could not free the card hold by itself; also when a
   // charge is in the way, or when the work was completed first
   'HOLD_NOT_RELEASED',
+  // G-COM-002-27: the card was charged, and the job ended before its work was completed (taken back or
+  // cancelled during the charge or after it), or its completion has not reached Commerce for days. The payout is
+  // refused, and nobody decided who gets the money
+  'CHARGED_JOB_ENDED',
   // G-COM-002-6: a capture whose payout the creation sweep could not create (the provider's record
   // shows no fee or another amount, or the payee share does not exceed the fee, F-6)
   'PAYOUT_NOT_CREATED',
@@ -2734,6 +2739,8 @@ async function keepFalseChargeRead(
     (item) =>
       item.status === 'OPEN' &&
       item.kind !== KEPT_HOLD_ITEM &&
+      // it asks who gets the money of a charge, never about a hold (G-COM-002-27)
+      item.kind !== CHARGED_JOB_ITEM &&
       (!made || AWAITS_PERSON.has(item.kind)),
   );
   const kind = 'CONFIRMATION_REQUIRED';
