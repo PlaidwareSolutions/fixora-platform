@@ -467,3 +467,10 @@ Recorded under the owner's standing delegation for specification amendments (202
 
 - **Section 10, Events consumed.** `REQUEST_CLOSED_BEFORE_WORK` (Marketplace Fulfillment, version 1), by the consumer `engagement.request-closed-before-work` under its own registered system actor. It makes one in-app notice of the service updates for the person who made the request. The recipient is read from Fulfillment by the request, as for the other notices.
 - **The wording is a template** under the same key, written and activated by staff. None is in the code, and without one no notice is made.
+
+# Amendment 2026-12-30: G-ID-009-4, part 2 (the homeowner is told that a question waits)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03; `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`). The text above is unchanged and reads together with this note. It adds no command, state, route, permission or migration.
+
+- **Section 10, Events consumed.** `HOMEOWNER_QUESTION_ASKED` (Marketplace Fulfillment, version 1), by the consumer `engagement.homeowner-question-asked` under its own registered system actor. It makes one in-app notice of the service updates for the person who made the request, who is the one who can answer. When the event is handled, the question must still be open (Fulfillment) and that person must still have the home (Customer & Identity `GetPropertyAccess`). Otherwise no notice is made, and nothing is recorded for a person to work on.
+- **The wording is a template** under the same key, written and activated by staff, with the neutral text of OD-W7-13. The question itself is only on the page of the request. Without a template no notice is made.
