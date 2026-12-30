@@ -1,6 +1,6 @@
 # FIX-SEC-005 - Staff session backend-for-frontend and edge access for both staff applications
 
-**Status:** IN PROGRESS (Parts 1, 2a, 2b and 3a merged; Part 3b built in the repository: the four hosts, the manifests and the edge baseline, with the live proof still to run by the owner, runbook `docs/runbooks/staff-edge-access.md`; 3c the session store; plan `docs/implementation/FIX-SEC-005-plan.md` sections 14 and 15)
+**Status:** IN PROGRESS (Parts 1, 2a, 2b and 3a merged; Part 3b built in the repository: the four hosts, the manifests and the edge baseline, with the live proof under way: first sign-in and sessions over a redeploy recorded on Staging on 2026-12-30, AC-14 not met, runbook `docs/runbooks/staff-edge-access.md`; 3c the session store; plan `docs/implementation/FIX-SEC-005-plan.md` sections 14 to 17)
 **Wave:** 8 - Operations Hardening
 **Sequence:** unnumbered row (`-`) at the head of the Wave 8 sequence (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). First of the minimal Operations surface before invited users (OD-W8-16 A); runs beside FIX-OPS-001.
 **Priority:** P0

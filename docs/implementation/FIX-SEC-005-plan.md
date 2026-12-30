@@ -817,3 +817,38 @@ Built on `main` at `daf61817c`. **Changed:** `platform/security/edge/baseline.js
 **Proof.** `redis-store.test.ts` (round trip, sealed contents, TTL, tamper and swap, absence, outage), `layer-redis.test.ts` (sign-in, state, sign-out through Redis; 503 and revoke on an outage), the unchanged layer and stream suites on the memory store, `staff-app.test.ts` (setting present, blank, malformed without the value in the message), `manifest.test.mjs` (the reference on exactly the two staff services), `keys.test.ts`.
 
 **Not proven here.** A session surviving a real redeploy against the real Redis: the owner's check after the apply is to sign in, redeploy the service and reload (the page must still be signed in). Review fixes: an independent review found the layer rewritten from a stale base (stream passthrough dropped); restored and re-tested before this record.
+
+## 17. The live proof on Staging, part of the way (2026-12-30)
+
+The facts and their times are in `docs/runbooks/staff-edge-access.md`, "The first sign-in on Staging". In short: the owner signed in on both staff hosts with the Access one-time code, Fixora's email code and the authenticator app; both home pages loaded; both services were redeployed and both pages were still signed in after a reload. This closes the point that section 16 left as "Not proven here", for Staging.
+
+**Correction to sections 15 and 15.2.** They say that one Access application covers the four hostnames. Since 2026-12-29 it covers the two Staging hosts. The two Development hosts must be put back before their DNS records are made.
+
+### 17.1 The acceptance boxes
+
+No box is ticked by this section, and none is narrowed.
+
+| Box | What the repository proves | What Staging adds | Still missing |
+| --- | --- | --- | --- |
+| AC-11 | Browser and unit tests for both applications (sections 5 and 12.4) | A sign-in through the real provider works on both hosts | Nothing in the box's own words, which ask for a browser test. The review decides whether it is ticked. The live look at the cookie belongs to AC-14 |
+| AC-12 | Browser and unit tests for both applications (sections 5 and 12.4) | Nothing: no sign-out and no refusal was recorded | Nothing in the box's own words. The review decides whether it is ticked |
+| The written check | Section 2, for both applications: no new deployable | Nothing | Nothing. The review decides whether it is ticked |
+| AC-14 | Nothing: it asks for a live proof | Sign-in and challenge, on both applications | The list in 17.2. **Not met** |
+
+### 17.2 What AC-14 still needs
+
+| Point | State |
+| --- | --- |
+| Sign-in, both applications | Recorded on Staging |
+| Challenge (the authenticator's 6 digits), both applications | Recorded on Staging |
+| Enrolment (setting up the authenticator app) | Not recorded as a step of its own |
+| A refusal for a session older than the limit, both applications | Open. The first look is due about 00:15 UTC on 2026-12-31. See 17.3 |
+| The `HttpOnly` session, both applications | Not looked at live. In the browser's tools, on each host: `__Host-fixora-ops` and `__Host-fixora-mgmt` are marked `HttpOnly` and `Secure`, and `document.cookie` does not show them |
+| The provider checks of G-SEC-005-1 (end of section 10) | Not run: the lockout after wrong codes; a session check does not extend the session; an authenticator check does not extend it |
+| Which environment counts | Open. AC-14 says "both applications" and does not name an environment; the runbook's record table also has a Development row. Whoever closes the requirement decides. Until then the wider reading holds: Development too |
+
+Two more points stand outside the box. ADR-0022 is still "Proposed" until the owner confirms the record. Rule R-1 is lifted only when AC-14 is recorded and both hosts are behind Access with origin lock.
+
+### 17.3 What the 8-hour look can and cannot show
+
+The cookie's lifetime, the stored session and the provider session are all set to the same 8 hours. At the limit the browser no longer sends the cookie, so the page most likely asks for a sign-in and the API is never asked. That shows that a session does not outlive the limit. It does not show the API's own refusal, `AUTH_SESSION_TOO_OLD`, which the box names as "a refusal for a session older than the limit"; that refusal is proven by tests only (sections 5 and 12.4). If the look ends that way, the record says so, and whoever closes the requirement decides whether it is enough.
