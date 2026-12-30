@@ -854,6 +854,56 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
       },
     );
 
+    test('G-COM-005-42: a part was given back another way, one made by hand covered the rest and failed: exactly the rest is owed again, and only that can be written down', async () => {
+      const of = await declined();
+      await givenOutside(of, 2_000);
+      const hand = byHand(3_000);
+      await look(of, 'DECLINED', { others: [hand] });
+      await recordFound(of);
+      expect((await appRejection(propose(of, 1))).details).toEqual({
+        precondition: 'REFUND_NOT_OWED',
+      });
+      later();
+      await look(of, 'DECLINED', { others: [{ ...hand, status: 'DECLINED' }] });
+      later();
+      const payment = await paymentOf(of.paymentId);
+      const failed = payment.failed_found_refunds?.[0];
+      await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(THIRD_STAFF),
+          paymentId: of.paymentId,
+          operationId: failed?.operation_id,
+          action: 'TAKE_BACK_FOUND_REFUND',
+          reason: 'the provider shows it as failed',
+          expectedVersion: payment.version,
+          providerReadId: failed?.id,
+        }),
+      );
+      await closeItems(of.paymentId, THIRD_STAFF, ['PROVIDER_ANSWER_CONFLICT']);
+      expect(await refundOf(of)).toMatchObject({
+        not_paid: 'OWED',
+        still_owed_amount: wire(3_000),
+      });
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_DECLINED']);
+      // called paid once more: nothing is written down until people know
+      later();
+      await look(of, 'DECLINED', { others: [hand] });
+      expect(await refused(propose(of, 3_000, OTHER_STAFF))).toEqual({
+        precondition: 'REFUND_NOT_OWED',
+      });
+      later();
+      await look(of, 'DECLINED', { others: [{ ...hand, status: 'DECLINED' }] });
+      await closeItems(of.paymentId, THIRD_STAFF, ['PROVIDER_ANSWER_CONFLICT']);
+      expect(await refused(propose(of, 3_001, OTHER_STAFF))).toEqual({
+        precondition: 'MORE_THAN_OWED',
+      });
+      await propose(of, 3_000, OTHER_STAFF);
+      await confirmOutside(of, THIRD_STAFF);
+      expect(await refundOf(of)).toMatchObject({ given_back_outside: [{}, {}] });
+      expect(await openKinds(of.paymentId)).toEqual([]);
+      expect((await payerSees(of))?.still_owed_amount ?? wire(0)).toEqual(wire(0));
+    });
+
     test('one that is recorded has no request, so nothing can be written down for it', async () => {
       const of = await declined();
       await look(of, 'DECLINED', { others: [byHand(2_000)] });
