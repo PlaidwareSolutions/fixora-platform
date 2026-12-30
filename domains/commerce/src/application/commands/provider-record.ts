@@ -24,6 +24,7 @@ import {
   referencesOf,
   reportsCountFrom,
 } from './holds.js';
+import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -194,9 +195,18 @@ export async function providerReadStanding(
     const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
     if (payment?.state !== 'VOID_PENDING') return 'NO';
   } else {
-    if (intent.resolution !== 'RECONCILIATION') return 'NO';
     const refund = await refundOf(runtime, tx, intent);
-    if (refund === undefined || refund.status === 'COMPLETED') return 'NO';
+    if (refund === undefined) return 'NO';
+    if (refund.status === 'COMPLETED') {
+      // G-COM-005-37: recorded as paid, and said to have failed since
+      const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+      if (
+        payment === undefined ||
+        !(await isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent))
+      ) {
+        return 'NO';
+      }
+    } else if (intent.resolution !== 'RECONCILIATION') return 'NO';
   }
   const call = await readPaymentCallStanding(tx, intent.operationId);
   if (call === undefined) return 'NO';
@@ -227,8 +237,7 @@ export async function isStepRecorded(
  * Whether the provider's own record shows this refund as paid, or the payment's hold as charged, while
  * Fixora has not recorded it. Until a person records it, nothing more of the payment is refunded and
  * the card is not asked again (`chargeReported`): the money may already have moved. A charge counts for
- * whatever amount. A refund exactly as asked only: one paid for another amount cannot be confirmed, and its
- * item may be closed.
+ * whatever amount, and so does a refund: two people confirm one of another amount (G-COM-005-17).
  */
 export async function isShownDoneOnly(
   runtime: Pick<CommerceRuntime, 'intents' | 'payments' | 'keptHolds' | 'providerEvents'>,
@@ -242,7 +251,7 @@ export async function isShownDoneOnly(
     return isHoldShownCharged(runtime, tx, payment);
   }
   if (intent.providerOperation !== 'refund') return false;
-  if ((await readRefundRecord(tx, intent.operationId)).paid !== 'AS_ASKED') return false;
+  if ((await readRefundRecord(runtime, tx, intent.operationId)).paid === null) return false;
   return !(await isStepRecorded(runtime, tx, intent));
 }
 
@@ -266,13 +275,13 @@ export const isPendingItem = (
  * caller holds the intent's lock.
  */
 export async function mayStillBePaid(
-  runtime: Pick<CommerceRuntime, 'intents' | 'payments'>,
+  runtime: Pick<CommerceRuntime, 'intents' | 'payments' | 'providerEvents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
   item: Pick<ReconciliationItem, 'id' | 'kind'>,
 ): Promise<boolean> {
   if (!isPendingItem(intent, item) || (await isStepRecorded(runtime, tx, intent))) return false;
-  return (await readRefundRecord(tx, intent.operationId)).mayStillBePaid;
+  return (await readRefundRecord(runtime, tx, intent.operationId)).mayStillBePaid;
 }
 
 /**
@@ -312,7 +321,8 @@ export async function repeatsConfirmedRead(
   intent: ProviderCallIntent,
   fact: PaymentProviderFact,
 ): Promise<boolean> {
-  const read = (await latestClosedCallRead(tx, intent.operationId))?.fact;
+  const latest = await latestClosedCallRead(tx, intent.operationId);
+  const read = latest?.otherRefund ?? latest?.fact;
   return (
     read?.outcome === 'CONFIRMED' &&
     fact.outcome === 'CONFIRMED' &&

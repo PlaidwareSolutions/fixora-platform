@@ -362,6 +362,23 @@ describe('FIX-MGMT-008 the business settings over PostgreSQL', () => {
     expect((await step('decline', bob, validated.data)).data.status).toBe('DECLINED');
   });
 
+  test('a contact in use that the rules no longer accept is a failed read, not "no contact"', async () => {
+    const read = (placeholdersPermitted: boolean) =>
+      createSupportContactSource({ database: db(), placeholdersPermitted }).read();
+    expect(await read(true)).toBeNull();
+    await putInUse({ kind: 'change', value: FIRST });
+    await adm().rows(
+      'ALTER TABLE platform.business_settings DISABLE TRIGGER ALL, DROP CONSTRAINT business_settings_value_check',
+    );
+    await adm().rows(
+      "UPDATE platform.business_settings SET value = jsonb_set(value, '{phone}', '\"911\"') RETURNING version",
+    );
+    await adm().rows('ALTER TABLE platform.business_settings ENABLE TRIGGER ALL');
+    for (const permitted of [true, false]) {
+      await expect(read(permitted)).rejects.toThrow('support contact is not valid: phone');
+    }
+  });
+
   test('the database holds the same rules for anything else that writes', async () => {
     const insert = (value: unknown, more = '', setting: string = SUPPORT_CONTACT) =>
       constraintOf(

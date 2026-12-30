@@ -368,8 +368,12 @@ export async function onIntentWithPerson(
     fact.outcome !== 'DECLINED' &&
     (linked?.kind === 'PROVIDER_DECLINED' ||
       (linked?.kind === 'PROVIDER_NOT_APPLIED' && (await tookNothing(tx, intent)) === 'REJECTED'));
+  // G-COM-005-37: two people took the record back, so there may be no item that the request itself names
+  const takenBack = intent.providerOperation === 'refund' && intent.notTakenAt !== null;
   const refundAfterDecline =
-    intent.providerOperation === 'refund' && fact.outcome !== 'DECLINED' && linked !== undefined;
+    intent.providerOperation === 'refund' &&
+    fact.outcome !== 'DECLINED' &&
+    (linked !== undefined || takenBack);
   if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
   const untaken = contradictsUntaken(intent, linked?.kind, fact);
   if (refundAfterDecline || untaken) {
@@ -394,6 +398,8 @@ export async function onIntentWithPerson(
   if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {
     return settled('KEPT', linked.id);
   }
+  // the same news once more, after two people acted on it
+  if (fact.outcome === 'DECLINED' && takenBack && linked === undefined) return settled('KEPT');
   const itemId = await openUnlinkedItem(
     runtime,
     tx,

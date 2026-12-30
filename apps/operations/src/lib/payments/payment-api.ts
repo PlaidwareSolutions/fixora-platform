@@ -9,6 +9,7 @@ import {
   type PayoutCommandResponse,
   type ProposeKeptHoldChargeRequest,
   type ReconciliationItemListResponse,
+  type UnreadableProviderEventListResponse,
   type RecoverCustomerRecordResponse,
   type RecoverPayeeAccountRequest,
   type RecoverPayeeAccountResponse,
@@ -104,6 +105,23 @@ export const readOpenItems = (
     deps,
     (correlationId) =>
       deps.api.call('listReconciliationItems', { query: { status: 'OPEN' }, correlationId }),
+    paymentRefusalOf,
+  );
+
+/** The reports an item holds that nobody could read, all of them, 50 a page (G-COM-006-3). */
+export const readUnreadableReports = (
+  deps: PaymentDeps,
+  reconciliationItemId: string,
+  after: string | null,
+): Promise<PaymentResult<UnreadableProviderEventListResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('listUnreadableProviderEvents', {
+        params: { reconciliationItemId },
+        ...(after === null ? {} : { query: { after } }),
+        correlationId,
+      }),
     paymentRefusalOf,
   );
 

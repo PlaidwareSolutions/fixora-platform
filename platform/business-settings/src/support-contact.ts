@@ -4,7 +4,7 @@ import { isRecord } from '@fixora/shared-types';
  * The support contact (FIX-MGMT-008 Part 2): what the support pages show. The apps build a `tel:` and
  * a `mailto:` link from it, so a phone number and an address are accepted only in a form that holds
  * nothing else; the hours are the one free line, and never part of a link. The database repeats these
- * rules (`platform.business_setting_value_valid`).
+ * rules (`platform.business_setting_value_valid`), except the word an example's hours may hold.
  */
 export interface SupportContact {
   /** `+1` and ten digits. */
@@ -21,6 +21,8 @@ export const MAX_HOURS_LENGTH = 80;
 
 const PHONE = /^\+1[2-9][0-9]{2}[2-9][0-9]{6}$/;
 const EMAIL = /^[a-z0-9]+([._-][a-z0-9]+)*@([a-z0-9]+(-+[a-z0-9]+)*\.)+[a-z]{2,24}$/;
+/** The mark of an example: in the hours of a real contact it would call that contact made up. */
+const PLACEHOLDER_WORD = /placeholder/i;
 const HOURS = /^[A-Za-z0-9][A-Za-z0-9 ,.:;&()-]{1,78}[A-Za-z0-9.)]$/;
 /** 555-0100 to 555-0199, in any area code: kept for fiction. */
 const RESERVED_PHONE = /^\+1[0-9]{3}55501[0-9]{2}$/;
@@ -54,6 +56,7 @@ export function readSupportContact(input: unknown): SupportContactReading {
   ) {
     if (RESERVED_PHONE.test(phone) !== placeholder) wrong.add('phone');
     if (RESERVED_EMAIL.test(email) !== placeholder) wrong.add('email');
+    if (!placeholder && PLACEHOLDER_WORD.test(hours)) wrong.add('hours');
     const fields = [...wrong].sort();
     if (fields.length === 0) {
       return { ok: true, value: Object.freeze({ phone, email, hours, placeholder }) };

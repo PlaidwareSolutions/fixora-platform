@@ -125,6 +125,10 @@ const NO_SUCH = {
 
 const NO_RAISE =
   'Stripe does not raise a hold on this account (incremental authorization is not enabled)';
+/**
+ * The cases this host has no way to make. `unproven-cases.json` must list exactly these, and live
+ * payments stay closed while it lists one: a case that can be made leaves both.
+ */
 const LASTING: Partial<Record<`${PortMethod}: ${PortOutcome}`, string>> = {
   'adjustAuthorization: SUCCEEDED': NO_RAISE,
   'adjustAuthorization: PENDING': NO_RAISE,

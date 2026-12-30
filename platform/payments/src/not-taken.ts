@@ -27,7 +27,8 @@ import { READ_CALL_SQL, READ_STARTED_SQL, REPEATABLE_UNTIL_SQL } from './sql.js'
  *
  * - a first hold: no hold of the customer since the request was made carries its id, in a list that was read
  *   to its end (never a search, which can lag behind);
- * - a refund: the same for the refunds of the charge;
+ * - a refund: the same for the refunds of the charge. One that carries its id and failed or was cancelled proves
+ *   it too, and so does one the owning domain recorded for another refund (`recordedElsewhere`);
  * - a charge: the hold is still on the card and was not charged. A hold is charged at most once;
  * - a raise: the hold still has the amount it had before; or it is gone and was never charged, so the raise
  *   keeps nothing on the card, whether it arrived or not (`holdGone`).
@@ -41,6 +42,8 @@ export interface NotTakenScope extends StatusReadScope {
   readonly holdReference?: ProviderReference;
   /** A raise: the amount of that hold before it. */
   readonly heldAmount?: Money;
+  /** A refund: what the owning domain recorded as other refunds of the charge. */
+  readonly recordedElsewhere?: readonly ProviderReference[];
 }
 
 export interface NotTakenRead {
@@ -82,7 +85,7 @@ function proofOf(
       readonly showsRequest: (answer: StatusAnswer) => boolean;
     }
   | undefined {
-  const { holdReference, heldAmount, ...byId } = scope;
+  const { holdReference, heldAmount, recordedElsewhere = [], ...byId } = scope;
   if (
     row.operation === 'authorize' ||
     row.operation === 'replaceAuthorization' ||
@@ -91,10 +94,18 @@ function proofOf(
     const subject = MONEY_OPERATION_SUBJECT[row.operation] as
       'AUTHORIZATION' | 'AUTHORIZATION_REPLACEMENT' | 'REFUND';
     const query = { operationId: row.operation_id, ...byId, notBefore: row.claimed_at };
+    const proves = (answer: StatusAnswer): boolean =>
+      answer.found
+        ? // an id on two refunds is an answer nobody can read, so this is the only one
+          row.operation === 'refund' &&
+          answer.subject === 'REFUND' &&
+          (answer.status === 'DECLINED' ||
+            (answer.status === 'SUCCEEDED' && recordedElsewhere.includes(answer.providerReference)))
+        : answer.nothingTaken === true;
     return {
       ask: (providers, context) => readBoundStatus(providers, subject, query, context),
-      proves: (answer) => !answer.found && answer.nothingTaken === true,
-      showsRequest: (answer) => answer.found,
+      proves,
+      showsRequest: (answer) => answer.found && !proves(answer),
     };
   }
   if (row.operation !== 'capture' && row.operation !== 'adjustAuthorization') return undefined;

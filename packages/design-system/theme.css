@@ -136,7 +136,8 @@ header.shell {
   align-items: center;
   gap: 0.5rem;
   color: var(--text);
-  font-size: 1.5rem;
+  /* with enlarged text the name grows as far as its longest word fits the smallest phone */
+  font-size: min(1.5rem, 9vw);
   font-weight: 800;
   letter-spacing: -0.04em;
 }
@@ -348,7 +349,9 @@ input[type='checkbox'] {
     border: 0;
     background: none;
     color: #e1efeb;
-    font-size: 0.6875rem;
+    /* enlarged text: as large as the longest label fits; a person who sets their browser to larger text
+       gets the links in the header instead, at full size (below 18rem) */
+    font-size: min(0.6875rem, calc(var(--dock) * 0.02 + 5.1px));
     white-space: nowrap;
   }
   /* the bar's colour belongs to the links themselves too, so their contrast never rests on what lies
@@ -498,23 +501,26 @@ header.shell li > a,
 header.shell li > button {
   white-space: nowrap;
 }
-@media (min-width: 19rem) {
-  .brand {
-    white-space: nowrap;
-  }
-}
 @media (min-width: 18rem) and (max-width: 47.99rem) {
-  /* sign out sits at the top right, beside the logo; the other links always start on the next row */
-  .has-dock header.shell nav {
+  /* sign out sits at the top right, beside the name, or on its own row where both do not fit (enlarged
+     text); the other links always start on the next row */
+  .has-dock:not(.workspace) header.shell {
+    justify-content: flex-start;
+    gap: 0.25rem 0.375rem;
+  }
+  .has-dock:not(.workspace) header.shell :is(nav, ul) {
+    display: contents;
+  }
+  .has-dock:not(.workspace) .brand {
+    margin-right: auto;
+  }
+  .has-dock:not(.workspace) header.shell::after {
+    content: '';
+    order: 1;
     flex-basis: 100%;
   }
-  .has-dock .brand {
-    max-width: calc(100% - 7rem);
-  }
-  .has-dock header.shell li:last-child > button {
-    position: absolute;
-    top: 0.75rem;
-    right: 1rem;
+  .has-dock:not(.workspace) header.shell li:not(:last-child) {
+    order: 2;
   }
 }
 @media (min-width: 18rem) and (max-width: 23rem) {
