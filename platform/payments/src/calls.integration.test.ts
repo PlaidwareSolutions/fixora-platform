@@ -2096,7 +2096,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
           db(),
           fake.providers,
           operationId,
-          { references, reports: 2, undeclined: 1, listedAttempts: 3 },
+          { references, reports: 2, undeclined: 1, listedAttempts: 1 },
           account,
           CONTEXT,
           (_tx, { finding, paidReference }) => {
@@ -2111,7 +2111,9 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       // too soon after the last attempt: one whose answer was lost may still make a payout
       expect(await list([one('po_b', 'SUCCEEDED'), one('po_a', 'DECLINED')])).toBe('NOTHING true');
       expect(await list([one('po_a', 'DECLINED')])).toBe('NOTHING false');
-      expect(await latest(operationId)).toMatchObject({ finding: 'NOTHING', fact: null });
+      const early = await latest(operationId);
+      expect(early).toMatchObject({ finding: 'NOTHING', fact: null });
+      expect(early?.tooEarlyUntil?.getTime()).toBeGreaterThan(early?.readAt.getTime() ?? Infinity);
       expect(await row(operationId)).toEqual(before);
       kept.length = 0;
       await db().transaction((tx) => setTestPaymentCall(tx, operationId, 'LONG_AGO'));
@@ -2122,7 +2124,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(kept).toEqual(['PAID po_b']);
       expect(await latest(operationId)).toMatchObject({
         finding: 'PAID',
-        basis: { references: ['po_a', 'po_b'], reports: 2, undeclined: 1, listedAttempts: 3 },
+        basis: { references: ['po_a', 'po_b'], reports: 2, undeclined: 1, listedAttempts: 1 },
         fact: { providerReference: 'po_b', outcome: 'CONFIRMED', needsConfirmation: true },
       });
       expect(await list([one('po_a', 'DECLINED'), one('po_b', 'DECLINED')])).toBe('FAILED false');
@@ -2142,7 +2144,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await latest(operationId)).toMatchObject({
         finding: 'NOTHING',
         fact: null,
-        basis: { references: [], listedAttempts: 3 },
+        basis: { references: [], listedAttempts: 1 },
       });
       expect(await list([one('po_b', 'DECLINED')], ['po_a'])).toBe('NOTHING false');
       expect(await list([one('po_a', 'DECLINED'), one('po_b', 'PENDING')])).toBe('NOTHING true');
@@ -2167,7 +2169,10 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await list([one('po_a', 'SUCCEEDED', null)], ['po_a'])).toBe('PAID true');
       expect(await latest(operationId)).toMatchObject({ unnamedPayouts: 0 });
       expect(await list(null)).toBe('NOTHING false');
-      expect(await latest(operationId)).toMatchObject({ unnamedPayouts: null });
+      expect(await latest(operationId)).toMatchObject({
+        unnamedPayouts: null,
+        tooEarlyUntil: null,
+      });
       // one of another Fixora request is not
       expect(await list([failed, one('po_y', 'SUCCEEDED', randomUUID())])).toBe('FAILED false');
 

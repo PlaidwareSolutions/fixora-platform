@@ -738,7 +738,7 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **The same when a refund recorded as paid** is later reported for another amount.
 - **A read that shows the refund** as paid for another amount or under another reference, or an answer that cannot be read, opens a `PROVIDER_ANSWER_CONFLICT` item. Nothing can be confirmed from it, as before. Only money shown as gone back makes a refund that was sent again count once more; a later read that shows it as not paid undoes that.
 - **A read that shows the refund as still pending** opens a `CONFIRMATION_REQUIRED` item. No other refund of the payment is asked for or sent, and the item cannot be closed (`CONFIRMATION_WAITING`), until a read shows that same refund as paid (it is confirmed), as paid for another amount (an item of its own says so) or as not paid. What a read showed, and which refund it was about, is kept with the read (migration `0166`, a provisional number; G-COM-002-33).
-- **Section 15.** `payment.reconcile.read-result` also says what an answer that proves nothing showed. `payment.refund.not-sent` records a refund that was closed instead of sent, with a fixed reason code and the operation ids. `payment.refund.changed-by-read` records a refund that a read made count, or fail, again.
+- **Section 15.** `payment.reconcile.read-result` also says what an answer that proves nothing showed. `payment.refund.not-sent` records a refund that was closed instead of sent, with a fixed reason code and the operation ids: `SAME_PERSON` when the refund itself could leave, but whoever asked for it had dealt with the dispute; `DISPUTE` while the dispute stops every refund. `payment.refund.changed-by-read` records a refund that a read made count, or fail, again.
 
 # Amendment 2026-12-28: a refund that took nothing no longer stops the payout (G-COM-005-28; section 7)
 
@@ -1048,7 +1048,7 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Nothing is settled** when the list is not complete, a payout named for the request is missing from it, none belongs to the request, one is still on its way, two were paid, or the amount differs. Nor when a payout that a report named for this request carries the operation id of another request: nobody can say whose it is. Nor when the list was read within five minutes of the moment until which the request's last attempt could answer. Also not when the list holds a payout of the same amount that did not fail and carries no operation id: it may be the one. The payout stays blocked, with its item open.
 - **An empty list proves nothing.** Nobody can confirm from it that the request never arrived.
 - **A "paid" report that names the request only in the payout's own data** (G-COM-002-20) still moves nothing, and it still ends one person's read of the named payouts. The whole list can be read after it, and must show that payout. A report that names no payout stops this read too.
-- **Payouts that carry no operation id, did not fail and have another amount** settle nothing by themselves. `provider_read.unnamed_payouts` says how many there are, and the staff page tells whoever confirms to look at them first.
+- **Payouts that carry no operation id, did not fail and have another amount** settle nothing by themselves. `provider_read.unnamed_payouts` says how many there are, and the staff page tells whoever confirms to look at them first. When the list settled nothing, the page says why: `provider_read.too_early_until` when it was asked for too soon, or these payouts, because one of the same amount may be the one.
 - **Not offered** for a request that provably moved no money (`StartPayoutAgain` serves it), nor for one that the provider was too busy for and about which nothing was said, while `RepeatPayoutRelease` can still send it.
 - **`CONFIRM` is refused** once the request was sent again or anything was reported since the read (`REPORT_SINCE_READ`).
 
@@ -1082,7 +1082,24 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **The item stays as long as the doubt.** While something says that a hold was charged and that charge is not the recorded one, the payment has an open item about that hold, and the last one cannot be closed (`REQUEST_STUCK`). It opens at once when a report names a hold that a newer one replaced, also after that hold was reported freed.
 - **Section 8.** Staff see each such hold and can ask about it from the payment. The homeowner reads that a person is checking while a doubt lasts, and after a recorded charge that the bank may still show another hold for a short time, that a hold is not a charge, and to contact support about a second charge.
 - **Not decided, so without a command:** two charges of one job. The first is recorded; the second keeps an open item that cannot be closed while the provider shows that charge or a dispute of it was reported, nothing is paid out or refunded by itself, and an owner's rule is needed. Who bears the difference when the charge is lower than the approved price is OD-COM-001-01.
-- **Without a command yet:** one request for a new hold about which two holds were named, one of them said to be charged. A read asks about one hold, so nobody can ask, the item stays, and nothing is charged. It blocks live keys (G-HO-013-H5-1).
+- **One request about which several holds were named** is settled hold by hold: the amendment of 2026-12-30 below.
+
+# Amendment 2026-12-30: one request, several holds, and one of them may be charged (sections 5, 7 and 8; ADR-0023 RH-16; G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It adds no command, state, arrow, event, permission or table: `ReconcilePayment` settles each hold, one person with `READ` and another with `CONFIRM`.
+
+**The case.** The provider named two different holds for one request: a request for a new hold in place of an earlier one, or a first request once something said that one of its holds was charged. One that is gone says nothing about the other, so until now nobody could ask and the payment waited for good.
+
+- **One hold at a time.** Fixora picks the hold and asks for exactly that one: first one that something says was charged, then the others. After a look that showed the hold neither gone nor charged, the next look asks about another one. While a charge or another request about the money of this payment is on its way, nobody asks.
+- **Two people for each hold,** whatever the read showed, never the payer and never a member of the company.
+- **A read counts only while it is the newest news.** Any report about any of these holds, or about their request, that is stored after the read began refuses the confirmation (`REPORT_DISAGREES`), and a hold that was already settled is asked about again. Reports about a charge that is recorded are not counted: they are about that one.
+- **Gone:** the hold is settled, and nothing else moves while another one is left. The open item stays, and closing the last one is refused (`REQUEST_STUCK`).
+- **Charged:** the charge is recorded with its real amount, as in the amendments above. An earlier hold of the payment is freed only after that, by the regular check. The page shows the charged amount beside the approved one before anybody confirms.
+- **Every hold is gone:** a first request ends its payment (`AUTHORIZATION_PENDING` to `AUTH_FAILED`), and a card can be entered again. A request for a new hold ends, the earlier hold goes on, and the homeowner can ask again. When a hold of a first request was also told of without its name, or one that names no request, the homeowner's whole list is read next (amendment "every hold of a request is gone").
+- **A dispute always wins:** a hold whose charge was disputed is never confirmed as gone.
+- **Two of them were charged:** the first is recorded; the second is not, and its item cannot be closed. That case needs an owner's rule (above).
+- **Without a command yet:** a request for a new hold that two people had ended as "it never arrived", and for which several holds were reported afterwards, one of them said to be charged. Nobody can ask about one of them, the item stays, and nothing is charged. It blocks live keys (G-HO-013-H5-1).
+- **Section 8.** `reported_charge.holds_to_settle` says how many of the holds are left.
 
 # Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)
 

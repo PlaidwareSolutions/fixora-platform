@@ -15,6 +15,7 @@ import {
   INSERT_STUCK_PAYOUT_READ_SQL,
   LATEST_PAYOUT_FAILURE_READ_SQL,
   LATEST_PAYOUT_READ_SQL,
+  STANDING_PAYOUT_FINDINGS_SQL,
   NEWEST_PAYOUT_READ_SQL,
   READ_CALL_SQL,
   READ_STARTED_SQL,
@@ -485,6 +486,11 @@ export interface SilentPayoutRead {
    * them by hand (G-COM-005-19); `null` when that list was not read, or not to its end.
    */
   readonly unnamedPayouts: number | null;
+  /**
+   * The whole list was read too soon after the last attempt, so it settled nothing; from this moment on it can
+   * (`PAYOUT_LIST_SETTLES_AFTER_SECONDS`). `null` for every other read, and once the request was sent again.
+   */
+  readonly tooEarlyUntil: Date | null;
 }
 
 /** The latest finding that every payout of a stuck request had failed (G-COM-005-9). */
@@ -559,6 +565,25 @@ export async function latestSilentPayoutRead(
   return keptPayoutRead(tx, operationId, null, 'latestSilentPayoutRead');
 }
 
+/**
+ * What the kept reads of this call found, as far as a report may contradict it: the newest one, whatever is known of
+ * its start. A read that the version before the counter keeps during a deploy proves nothing by itself, but it
+ * contradicts (G-COM-005-39), and it takes away nothing that an earlier one found.
+ */
+export async function standingPayoutFindings(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly Exclude<SilentPayoutFinding, 'NOTHING'>[]> {
+  const where = 'standingPayoutFindings';
+  assertTransaction(tx, where);
+  assertOperationId(operationId, where);
+  const { rows } = await tx.query<{ readonly finding: Exclude<SilentPayoutFinding, 'NOTHING'> }>(
+    STANDING_PAYOUT_FINDINGS_SQL,
+    [operationId],
+  );
+  return Object.freeze(rows.map((row) => row.finding));
+}
+
 /** One kept read of this payout call by its id; `undefined` when there is none. */
 export async function payoutReadOfId(
   tx: Transaction,
@@ -613,12 +638,23 @@ async function keptPayoutRead(
   if (asked === null || (basis === null && !isAcceptedPayout(row))) {
     throw new Error(`${where}: the call of a kept read is not an accepted payout`);
   }
+  let tooEarlyUntil: Date | null = null;
+  if (read.finding === 'NOTHING' && read.attempts_listed !== null) {
+    const call = await readPaymentCallStanding(tx, operationId);
+    if (call?.attempts === read.attempts_listed) {
+      const from = new Date(
+        call.answerPossibleUntil.getTime() + PAYOUT_LIST_SETTLES_AFTER_SECONDS * 1000,
+      );
+      if (read.started_at < from) tooEarlyUntil = from;
+    }
+  }
   return Object.freeze({
     id: read.read_id,
     finding: read.finding,
     readAt: read.started_at,
     basis,
     unnamedPayouts: read.unnamed_payouts,
+    tooEarlyUntil,
     fact:
       read.finding === 'NOTHING'
         ? null

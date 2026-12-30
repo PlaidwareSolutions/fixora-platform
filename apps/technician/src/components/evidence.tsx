@@ -37,7 +37,7 @@ import {
 import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, partsPath, scopePath } from '../lib/routes';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { type UploadLink, putObject, xhrTransport } from '../lib/uploader';
 import { isExpiredAnswer } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
@@ -310,7 +310,7 @@ function ItemView({
       {item.status === 'attached' && item.attachedAt !== null ? (
         <p data-testid="evidence-item-attached">
           <strong>Attached. Fixora confirmed it</strong>{' '}
-          <time dateTime={item.attachedAt}>{whenUtc(item.attachedAt)}</time>.
+          <time dateTime={item.attachedAt}>{whenHere(item.attachedAt)}</time>.
         </p>
       ) : item.status === 'open' ? (
         <p data-testid="evidence-item-open">

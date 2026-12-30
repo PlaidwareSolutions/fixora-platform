@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import type { Settled } from '../lib/appointment-actions';
 import type { AppointmentView } from '../lib/appointments';
 import { createActionIntentStore } from '../lib/action-intents';
+import { zoneOf } from '../lib/zoned-time';
 import {
+  AreaWindow,
   type Detail,
   DetailBody,
   announcementOf,
@@ -43,8 +45,10 @@ const ready = (a = appt()): Detail => ({ phase: 'ready', appointment: a, form: '
 describe('the appointment detail (FIX-TECH-004)', () => {
   it('shows window, state and area; with no server section there is no address, contact or action', () => {
     const out = html(ready());
-    expect(out).toContain('Arrival window (<span data-testid="appointment-zone">UTC</span>)');
-    expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
+    expect(out).toContain(
+      'Arrival window (<span data-testid="appointment-zone">Central Time (America/Winnipeg)</span>)',
+    );
+    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
     expect(out).toContain('Scheduled.');
     expect(out).toContain('77406');
     expect(out).toContain('No address or contact is shown here.');
@@ -59,7 +63,7 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     const out = html(ready(appt({ timeZone: 'America/Chicago' })));
     expect(out).toContain('Central Time (America/Chicago)');
     expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
-    expect(out).not.toContain('Times are in UTC');
+    expect(out).not.toContain('did not state');
   });
   it('draws no brief link, and does not crash, when the request id is not a UUID', () => {
     for (const requestId of ['a\uD800', '..', '', 'REQUEST-ID']) {
@@ -102,15 +106,42 @@ describe('the appointment detail (FIX-TECH-004)', () => {
       expect(html(ready(appt({ state }))), state).not.toMatch(/data-testid="(reschedule|cancel)"/);
     }
   });
-  it('the reschedule form labels its inputs UTC and sends nothing by itself', () => {
+  it('the reschedule form names the zone of the device and sends nothing by itself', () => {
     const out = html({
       phase: 'ready',
       appointment: appt({ allowed: ['RESCHEDULE'] }),
       form: 'reschedule',
     });
-    expect(out).toContain('New start (UTC)');
+    expect(out).toContain('>New start</label>');
+    expect(out).toContain(
+      'Enter the times in <span data-testid="reschedule-zone">Central Time (America/Winnipeg)</span>',
+    );
+    expect(out).not.toContain('UTC');
+    expect(out).not.toContain('The job is in');
+    // before anything is typed: the job is in another zone
+    expect(
+      html({
+        phase: 'ready',
+        appointment: appt({ allowed: ['RESCHEDULE'], timeZone: 'America/Denver' }),
+        form: 'reschedule',
+      }),
+    ).toContain(
+      'The job is in Mountain Time (America/Denver); the form says what your window is there.',
+    );
     expect(out).toContain('type="datetime-local"');
     expect(out).toContain('nothing changes until it confirms');
+  });
+  it('says what a typed window is at the job, only when that is another zone than the one typed in', () => {
+    const area = (stated: string | null, start = '2030-02-01T09:00') =>
+      renderToStaticMarkup(
+        <AreaWindow start={start} end="2030-02-01T11:00" zone={zoneOf(stated)} />,
+      );
+    expect(area('America/Denver')).toContain(
+      'At the job, in Mountain Time (America/Denver), this is Fri, Feb 1, 8:00 AM MST to Fri, Feb 1, 10:00 AM MST.',
+    );
+    expect(area('America/Chicago')).toBe('');
+    expect(area(null)).toBe('');
+    expect(area('America/Denver', '')).toBe('');
   });
   it('the cancel form offers only the listed reasons and no free text', () => {
     const out = html({
