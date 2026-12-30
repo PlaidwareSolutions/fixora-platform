@@ -171,8 +171,10 @@ export function ReviewQueue() {
       {routed === undefined ? null : (
         <p className="done" role="status" data-testid="routed">
           Case {shortRef(routed.caseId)} is in the queue.{' '}
-          <Link href={`/ops/ai-review/${routed.reviewId}`}>Open the review</Link>. Routing does not
-          clear a refusal and does not start AI analysis.
+          <Link className="in-text" href={`/ops/ai-review/${routed.reviewId}`}>
+            Open the review
+          </Link>
+          . Routing does not clear a refusal and does not start AI analysis.
         </p>
       )}
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}

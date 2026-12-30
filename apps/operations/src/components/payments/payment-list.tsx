@@ -431,7 +431,7 @@ function Cases({ cases }: { readonly cases: ReturnType<typeof usePaymentCases> }
           <ul className="plain-rows" data-testid="payment-cases">
             {state.data.cases.map((c) => (
               <li key={c.id}>
-                <Link href={`/ops/cases/${encodeURIComponent(c.id)}`}>
+                <Link className="in-text" href={`/ops/cases/${encodeURIComponent(c.id)}`}>
                   Open case {shortRef(c.id)}
                 </Link>
                 : {caseStateLabel(c.state)}, opened {when(c.opened_at)}.{' '}
