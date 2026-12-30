@@ -79,6 +79,8 @@ export async function earlierRequestsRefuse(
     readonly payoutId: string;
     readonly userId: string | undefined;
     readonly except?: string;
+    /** `except` was sent before (`unplacedReports`). */
+    readonly resent?: boolean;
     readonly sinceRepeatId?: string;
   },
 ): Promise<Precondition | undefined> {

@@ -5941,6 +5941,121 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect((await retry(s.payout.id, THIRD_STAFF)).outcome).toBe('changed');
         });
 
+        describe('the only request of a payout, sent again', () => {
+          const onlyRequestBusy = async () => {
+            const s = await held();
+            const first = followUpOf(await release(s.payout.id)); // by OTHER_STAFF
+            fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+            await app.payoutCalls.advance(first);
+            return { s, first, reference: `po_${randomUUID().slice(0, 8)}` };
+          };
+          const repeat = async (s: Seeded, actor: string) => {
+            const { version } = await payoutNow(s.payout.id);
+            return inTx((tx) =>
+              app.commands.repeatPayoutRelease(tx, {
+                actor: person(actor),
+                payoutId: s.payout.id,
+                expectedVersion: version,
+                reason: 'the provider was busy',
+              }),
+            );
+          };
+          const sends = () => fake.scripts.createPayout.callCount;
+
+          test('the report before the button: refused, and the staff view offers nothing', async () => {
+            const { s, reference } = await onlyRequestBusy();
+            await fromAccount(accountOf(s), { providerReference: reference });
+            await expect(repeat(s, STAFF)).rejects.toMatchObject(unmatched);
+            expect(await wayOut(s.payout.id)).toBeNull();
+            expect(sends()).toBe(1);
+          });
+
+          test('the report between the button and the send: nothing is sent', async () => {
+            const { s, reference } = await onlyRequestBusy();
+            const asked = followUpOf(await repeat(s, STAFF));
+            await fromAccount(accountOf(s), { providerReference: reference });
+            expect(await app.payoutCalls.advance(asked)).toMatchObject({ kind: 'RECONCILIATION' });
+            expect(sends()).toBe(1);
+          });
+
+          test('the report between the last check and the claim: the claim sends nothing', async () => {
+            const { s, reference } = await onlyRequestBusy();
+            const asked = followUpOf(await repeat(s, STAFF));
+            let reported = false;
+            const raced = racedClaim(async () => {
+              expect((await intents(s.payout.id)).at(-1)?.resolution).toBeNull();
+              await fromAccount(accountOf(s), { providerReference: reference });
+              reported = true;
+            });
+            expect(await raced.payoutCalls.advance(asked)).toMatchObject({
+              kind: 'RECONCILIATION',
+            });
+            expect(reported).toBe(true);
+            expect(sends()).toBe(1);
+          });
+
+          test('a first send does not hold itself: a report of the company before it, and one before its claim', async () => {
+            const s = await held();
+            await fromAccount(accountOf(s));
+            const first = followUpOf(await release(s.payout.id));
+            fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+            const raced = racedClaim(async () => {
+              await fromAccount(accountOf(s));
+            });
+            expect((await raced.payoutCalls.advance(first)).kind).toBe('APPLIED');
+            expect(sends()).toBe(1);
+          });
+
+          test('the way out when the releaser closed the item (G-COM-005-23): a third person who judged nothing presses after it, and it goes out once', async () => {
+            const { s, first, reference } = await onlyRequestBusy();
+            await fromAccount(accountOf(s), { providerReference: reference });
+            await sweepReports();
+            await closeReport(reference, OTHER_STAFF);
+            await expect(repeat(s, OTHER_STAFF)).rejects.toMatchObject({
+              details: { precondition: 'SECOND_PERSON_NEEDED' },
+            });
+            const asked = followUpOf(await repeat(s, STAFF));
+            expect(asked.operationId).toBe(first.operationId);
+            fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+            expect((await app.payoutCalls.advance(asked)).kind).toBe('APPLIED');
+            await app.payoutCalls.advance(asked);
+            expect(sends()).toBe(2);
+          });
+
+          test('somebody else closed the item: they are refused, another person sends it', async () => {
+            const { s, reference } = await onlyRequestBusy();
+            await fromAccount(accountOf(s), { providerReference: reference });
+            await sweepReports();
+            await closeReport(reference, STAFF);
+            await expect(repeat(s, STAFF)).rejects.toMatchObject({
+              details: { precondition: 'SECOND_PERSON_NEEDED' },
+            });
+            expect((await repeat(s, THIRD_STAFF)).outcome).toBe('changed');
+          });
+        });
+
+        test('a member of the company cannot close the item that holds its payout; the list names the company', async () => {
+          const { s, unknown } = await onceFailed();
+          await fromAccount(accountOf(s), { providerReference: unknown });
+          await sweepReports();
+          const named = (await app.queries.listReconciliationItems('OPEN')).items.filter(
+            (item) =>
+              item.kind === 'UNMATCHED_PAYOUT' &&
+              item.payee_organization_id === s.payeeOrganizationId,
+          );
+          expect(named).toHaveLength(1);
+          const member = randomUUID();
+          world.memberships.set(member, [s.payeeOrganizationId]);
+          await expect(closeReport(unknown, member)).rejects.toMatchObject({
+            code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+          });
+          await expect(retry(s.payout.id, THIRD_STAFF)).rejects.toMatchObject(unmatched);
+          // a member of another company may
+          world.memberships.set(member, [randomUUID()]);
+          await closeReport(unknown, member);
+          expect((await retry(s.payout.id, THIRD_STAFF)).outcome).toBe('changed');
+        });
+
         test('G-COM-005-23: the person who retried closes such an item: a third person sends the busy request again, unless the first closes another one meanwhile', async () => {
           const { s, unknown } = await onceFailed();
           const again = followUpOf(await retry(s.payout.id));

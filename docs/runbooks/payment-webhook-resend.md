@@ -19,3 +19,11 @@ Fixora keeps the marker that recognises a repeated payment webhook for 30 days (
 Commerce keeps its own record of every payment event it recorded, by Stripe's event id, and never deletes it. A resent event that is already there moves no money and changes no state; the answer is still 202.
 
 An event Fixora never recorded is new to it, however old, and is applied like any other. To find out what happened to a payment whose event is more than 15 days old, use the payment's reconciliation item and the status read, not a resend.
+
+## Going back to a version from before migration `commerce-payout-report-company`
+
+From that version on, a stored payout report can name the account it came from and no request. An older worker or API refuses such a report as unreadable and does not record it (G-COM-002-20, part 3). The migration itself can stay: the older version ignores the new column.
+
+1. Before you go back, let the worker finish the payment reports that are waiting.
+2. While the older version runs, look at Stripe for payouts of that time before anybody sends a payout again.
+3. After you are on the new version again, resend the refused payout events from the Dashboard, within 15 days.

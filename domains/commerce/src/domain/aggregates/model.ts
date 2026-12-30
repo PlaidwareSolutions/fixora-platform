@@ -759,6 +759,11 @@ export interface ReconciliationRepository {
    * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
    * that names the payout, or names or is linked by any of its release requests.
    */
+  /** The companies whose provider accounts sent the payout reports this item is about. */
+  companiesOfPayoutReport(
+    tx: Transaction,
+    reconciliationItemId: string,
+  ): Promise<readonly string[]>;
   closedPayoutConflict(
     tx: Transaction,
     payoutId: string,

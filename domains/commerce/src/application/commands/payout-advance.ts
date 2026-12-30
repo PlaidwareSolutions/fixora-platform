@@ -12,6 +12,7 @@ import {
   callPaymentProvider,
   markAnswerCompared,
   readPaymentCall,
+  readPaymentCallStanding,
   readSilentPayout,
   readStuckPayout,
   readUncomparedAnswer,
@@ -501,12 +502,15 @@ async function payeeOfRequest(runtime: PayoutRuntime, operationId: string): Prom
   return intent;
 }
 
-/** The request about to be sent, as the check of the earlier ones reads it. */
-/** Who the send is made for: whoever repeated the release last (`repeatRefusal` has the releaser too). */
-const askedFor = (intent: PayoutReleaseIntent) => ({
+/**
+ * The request about to be sent, as the check of the earlier ones reads it, for whoever repeated it last
+ * (`repeatRefusal` asks about the releaser too). `resent`: it was sent before.
+ */
+const askedFor = (intent: PayoutReleaseIntent, resent: boolean) => ({
   payoutId: intent.payoutId,
   userId: intent.repeat?.askedByUserId ?? intent.askedByUserId,
   except: intent.operationId,
+  resent,
 });
 
 /**
@@ -579,7 +583,10 @@ async function withholdIfNotEligible(
       // retry; known too, so it comes before an unanswered read: the first payout may have been made
       if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
       // G-COM-002-19, G-COM-005-9 (C, D): nor may an earlier request still turn out to have paid
-      if ((await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined) {
+      if (
+        (await earlierRequestsRefuse(runtime, tx, askedFor(intent, recorded !== undefined))) !==
+        undefined
+      ) {
         return 'NOT_ELIGIBLE';
       }
       if (eligible) return 'ELIGIBLE';
@@ -744,9 +751,11 @@ async function advanceInContext(
           }
         }
         // G-COM-002-19, G-COM-005-9 (C, D): the same for a request that may still turn out to have paid
+        // the claim has counted the attempt about to go out, so a first send reads one
+        const attempts = (await readPaymentCallStanding(tx, operationId))?.attempts ?? 0;
         if (
           intent !== undefined &&
-          (await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined
+          (await earlierRequestsRefuse(runtime, tx, askedFor(intent, attempts > 1))) !== undefined
         ) {
           throw new SendWithheld();
         }

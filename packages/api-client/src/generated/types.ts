@@ -3741,7 +3741,7 @@ export type ProviderAnswer = {
   readonly needs_confirmation: boolean;
 };
 
-/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the onboarding of a contractor company, and then payee_organization_id names the company. */
+/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the account of a contractor company. payee_organization_id names that company, and also the company whose account sent a payout report that matches nothing (UNMATCHED_PAYOUT); null when no company is known. */
 export type ReconciliationItemListResponse = {
   readonly items: ReadonlyArray<{
     readonly id: string;

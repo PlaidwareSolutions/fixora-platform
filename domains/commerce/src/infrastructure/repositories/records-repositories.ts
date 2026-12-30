@@ -135,6 +135,14 @@ const SINCE_REPEAT = (instant: string, param: string): string =>
 const assertRepeatId = (operation: string, id: string | undefined): void => {
   assertThat(id === undefined || isUuid(id), operation, 'sinceRepeatId', 'a lowercase uuid');
 };
+/** The company of each payout report that the item `item` is about: its own, or of the same payout. */
+const COMPANIES_OF_REPORT = (item: string): string => `SELECT DISTINCT p.payee_organization_id
+  FROM commerce.provider_events own
+  JOIN commerce.provider_events e ON e.id = own.id OR (e.provider = own.provider
+    AND e.provider_object_reference = own.provider_object_reference)
+  JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+  JOIN commerce.payee_provider_references p ON p.id = f.payee_provider_reference_id
+ WHERE own.id = ${item}.provider_event_id AND ${item}.kind = 'UNMATCHED_PAYOUT'`;
 const ITEM_VERSION_SQL = 'SELECT version FROM commerce.reconciliation_items WHERE id = $1';
 
 /** Whether a check of payment `$1`, whichever, listed a loss or found something that does not rule one out. */
@@ -323,7 +331,8 @@ export function createReconciliationRepository(): ReconciliationRepository {
                      JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
                     WHERE o.reconciliation_item_id = reconciliation_items.id),
                   (SELECT s.payee_organization_id FROM commerce.payee_status_items s
-                    WHERE s.reconciliation_item_id = reconciliation_items.id)
+                    WHERE s.reconciliation_item_id = reconciliation_items.id),
+                  (${COMPANIES_OF_REPORT('reconciliation_items')} ORDER BY 1 LIMIT 1)
                 ) AS payee_organization_id
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
           ORDER BY detected_at, id LIMIT $1`,
@@ -453,6 +462,23 @@ export function createReconciliationRepository(): ReconciliationRepository {
         [operationId, userId, sinceRepeatId ?? null],
       );
       return rows.length > 0;
+    },
+
+    async companiesOfPayoutReport(tx: Transaction, reconciliationItemId) {
+      const operation = 'companiesOfPayoutReport';
+      assertTransaction(tx, operation);
+      assertThat(
+        isUuid(reconciliationItemId),
+        operation,
+        'reconciliationItemId',
+        'a lowercase uuid',
+      );
+      const { rows } = await tx.query<{ readonly payee_organization_id: string } & QueryRow>(
+        `SELECT c.payee_organization_id FROM commerce.reconciliation_items i
+          CROSS JOIN LATERAL (${COMPANIES_OF_REPORT('i')}) c WHERE i.id = $1`,
+        [reconciliationItemId],
+      );
+      return Object.freeze(rows.map((row) => row.payee_organization_id));
     },
 
     async closedPayoutConflict(tx: Transaction, payoutId, userId, sinceRepeatId) {

@@ -1104,9 +1104,11 @@ Based on the design adopted on 2026-12-25 (register, G-COM-002-20). Recommended 
 | P22-D1 | The payments port carries `payoutAccount` for every payout report; a request named without an account stays refused | The adapter knows the account; only Commerce knows the company |
 | P22-D2 | The recorder keeps the company's own reference row on the fact, never the account's text | One place holds account ids; no copy that can differ |
 | P22-D3 | The rule is a step of `earlierPayoutInTheWay`, after what the reports say about the requests themselves | One rule for the retry, the start again, the repeat and the claim |
-| P22-D4 | "Not older" is counted from the first earlier request that was sent, less five minutes | A request that never left cannot have paid; two clocks differ |
+| P22-D4 | "Not older" is counted from the first request that was sent before, less five minutes. A request that is sent again counts itself; a first send does not | A request that never left cannot have paid; two clocks differ |
 | P22-D5 | A report whose item no person has closed yet holds, also before the background job opened the item | The gap between report and item must not let a payout go |
 | P22-D6 | A lock on the company, taken after the locks of the requests, by the recorder of an unjoined payout report and by the claim | A report that is still being saved is seen; one order, so neither waits for the other in a circle |
+| P22-D7 | The item's company comes from the report. The list names it, and its members cannot close the item | Closing it lets a payout to that company go |
+| P22-D8 | The rule of G-COM-005-23 is built in the same pull request | Without it, a payout whose releaser closed the item could not be sent by anybody until the 23 hours end |
 
 **Tests:** `payouts.integration.test.ts`, "G-COM-002-20 part 3", and the tables "every order of up to three reports", in which a report without a request now comes from the company's account; `records-repository.integration.test.ts` (migration 0180); the payments port and the Stripe verifier.
 

@@ -206,6 +206,8 @@ export async function earlierPayoutInTheWay(
     readonly payoutId: string;
     readonly userId: string | undefined;
     readonly except?: string;
+    /** `except` was sent before, so that send counts as an earlier one for `unplacedReports`. */
+    readonly resent?: boolean;
     /** Only what `userId` did since this repeat was asked for refuses them (G-COM-005-23). */
     readonly sinceRepeatId?: string;
   },
@@ -247,17 +249,25 @@ const REPORT_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
  * that was sent may be about it, whatever its amount. It waits until it is joined to a request, or until a
  * person has looked at the provider and closed its item with a reason.
  *
+ * A request that is sent again (`resent`) counts itself: its own first send may have paid. A first send
+ * has nothing before it, so it is not held.
+ *
  * A report of an account Fixora does not hold stops nothing: it is not this company's.
  */
 async function unplacedReports(
   runtime: Pick<PayoutRuntime, 'releaseIntents' | 'providerEvents'>,
   tx: Transaction,
-  input: { readonly payoutId: string; readonly except?: string; readonly sinceRepeatId?: string },
+  input: {
+    readonly payoutId: string;
+    readonly except?: string;
+    readonly resent?: boolean;
+    readonly sinceRepeatId?: string;
+  },
 ): Promise<readonly UnplacedPayoutReport[]> {
   // oldest first; one that was never sent cannot have paid
   let first: PayoutReleaseIntent | undefined;
   for (const request of await runtime.releaseIntents.listReleaseIntents(tx, input.payoutId)) {
-    if (request.operationId === input.except) continue;
+    if (request.operationId === input.except && input.resent !== true) continue;
     if ((await readPaymentCallStanding(tx, request.operationId)) === undefined) continue;
     first = request;
     break;

@@ -57,6 +57,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-7: whether an unmatched dispute is open (one)
     // G-COM-005-9, rule E: the captures whose fee could not be read (one)
     // G-COM-002-2: whether a report about a call is recorded (one)
+    // G-COM-002-20 part 3: the companies of a payout report's item (one)
     // G-COM-005-5: the payment of a recorded dispute, and the start, the record and the latest of a
     // staff check of a payment's disputes (four)
     // G-COM-005-9: the reports of a stuck payout's request, and who closed its items (two)
@@ -84,7 +85,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-COM-005 box 4: the reads of a payout with contradicting reports, and who confirmed them (three)
     // G-COM-002-7: the answers about a company's account and the item about one (seven)
     // G-COM-002-20 part 3: the reports about a company's payout that name nobody (one)
-    expect(entries).toHaveLength(148);
+    expect(entries).toHaveLength(149);
   });
 
   test.each(entries)('$name', async ({ call }) => {

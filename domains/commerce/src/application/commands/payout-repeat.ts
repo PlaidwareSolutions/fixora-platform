@@ -110,6 +110,8 @@ export async function repeatRefusal(
     const inTheWay = await earlierRequestsRefuse(runtime, tx, {
       payoutId: payout.id,
       except: operationId,
+      // only a request that was sent is ever repeated
+      resent: true,
       ...person,
     });
     if (inTheWay !== undefined) return inTheWay;
