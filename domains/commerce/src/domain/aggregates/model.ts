@@ -846,6 +846,12 @@ export interface ReconciliationRepository {
     operationId: string,
     kind: string,
   ): Promise<string | undefined>;
+  /**
+   * G-COM-005-15: one more report belongs to this open item. Its version moves, so a person who loaded the page
+   * before the report cannot close the item. A resolved item stays as it is, and so does one that this report
+   * joined before: the regular check looks at a report once more, which is no news.
+   */
+  reportJoinedItem(tx: Transaction, itemId: string, providerEventId: string): Promise<void>;
   /** G-COM-002-13: whether an item of that kind was ever recorded for the operation, open or closed. */
   hasItemOfOperation(tx: Transaction, operationId: string, kind: string): Promise<boolean>;
 }
