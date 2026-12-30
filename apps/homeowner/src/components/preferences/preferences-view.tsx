@@ -197,6 +197,19 @@ export function ChoiceView({
       {offered === undefined ? (
         <p className="help" data-testid="preference-not-now">
           {PREFERENCE_WORDS.notNow}
+          {/* a choice with a note waits for something on the Privacy page */}
+          {note !== undefined ? (
+            <>
+              {' '}
+              <Link
+                className="in-text"
+                href={ROUTES.accountPrivacy}
+                data-testid="preference-consent-link"
+              >
+                {PREFERENCE_WORDS.toConsent}
+              </Link>
+            </>
+          ) : null}
         </p>
       ) : (
         <p className="choice-switch">

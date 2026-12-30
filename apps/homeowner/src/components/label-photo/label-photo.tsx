@@ -100,6 +100,11 @@ export function LabelPhoto({
     setSeen(saved);
     if (phase.kind === 'used') setPhase({ kind: 'ready' });
   }
+  // once the person has changed a value from a photo it is theirs, also when they put it back
+  const kept = Object.entries(filled).filter(
+    ([name, text]) => current[name as LabelNumber]?.trim() === text,
+  );
+  if (kept.length < Object.keys(filled).length) setFilled(Object.fromEntries(kept));
   if (!offered) return null;
 
   const show = (next: LabelPhase): void => {

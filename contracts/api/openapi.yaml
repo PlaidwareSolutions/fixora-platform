@@ -1599,7 +1599,7 @@ paths:
     post:
       operationId: resolveUnmatchedReconciliationItem
       summary: 'Resolve the reconciliation item of an unmatched provider report (staff)'
-      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
+      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). The item of a payout report (UNMATCHED_PAYOUT) is never closed by a member of the company whose account sent it (COMMERCE_ACTOR_NOT_PERMITTED). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -2492,7 +2492,7 @@ paths:
     post:
       operationId: retryFailedPayout
       summary: 'Retry a failed payout (staff)'
-      description: 'RetryFailedPayout (FIX-COM-002 Part 10; owner decision 2026-12-02: a staff member retries a failed payout, nothing retries on its own). FAILED -> RELEASE_PENDING. Everything a release checks is checked again: refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed, refused to the payer and to a member of the payee company; refused (COMMERCE_PRECONDITION_NOT_MET, PAYEE_SET_UP_BY_YOU) to a person who had a hand in setting up the account of that company, and the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). A new release request under a new operation id is recorded before the provider is asked after the commit; the failed attempt keeps its own request. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
+      description: 'RetryFailedPayout (FIX-COM-002 Part 10; owner decision 2026-12-02: a staff member retries a failed payout, nothing retries on its own). FAILED -> RELEASE_PENDING. Everything a release checks is checked again: refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed, refused to the payer and to a member of the payee company; refused (COMMERCE_PRECONDITION_NOT_MET, PAYEE_SET_UP_BY_YOU) to a person who had a hand in setting up the account of that company, and the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Refused (COMMERCE_PRECONDITION_NOT_MET) with the same conditions as startPayoutAgain while the company may already have the money, such as PAYOUT_REPORT_UNMATCHED. A new release request under a new operation id is recorded before the provider is asked after the commit; the failed attempt keeps its own request. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
       security:
         - bearerAuth: []
       parameters:
@@ -2589,7 +2589,7 @@ paths:
     post:
       operationId: repeatPayoutRelease
       summary: 'Send a payout again that the provider did not take (staff)'
-      description: 'RepeatPayoutRelease (G-COM-005-9; owner decision 2026-12-24, test money only): a second staff member asks again for a payout the provider was too busy to take or could not be reached for. The same request goes out under the same operation id, only within 23 hours of the first one, so the provider answers with the first payout if it did arrive. The payout stays RELEASE_PENDING until an answer. Refused (COMMERCE_PRECONDITION_NOT_MET) to the person who released it or who closed an item about a dispute of its payment or about two answers that disagree about the payout, or who confirmed that an earlier, stuck request of the payout failed (SECOND_PERSON_NEEDED), for any other last result or while a repeat is on its way (REPEAT_NOT_APPLICABLE), after the window (REPEAT_WINDOW_OVER), once the provider reported anything about the payout (PROVIDER_REPORTED), and while two answers wait for a person (EARLIER_ANSWER_IN_CONFLICT) or an older request may still have paid (EARLIER_REQUEST_UNDECIDED). Refused to the payer and to a member of the payee company; refused (COMMERCE_PRECONDITION_NOT_MET, PAYEE_SET_UP_BY_YOU) to a person who had a hand in setting up the account of that company; the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Nothing repeats on its own. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
+      description: 'RepeatPayoutRelease (G-COM-005-9; owner decision 2026-12-24, test money only): a second staff member asks again for a payout the provider was too busy to take or could not be reached for. The same request goes out under the same operation id, only within 23 hours of the first one, so the provider answers with the first payout if it did arrive. The payout stays RELEASE_PENDING until an answer. Refused (COMMERCE_PRECONDITION_NOT_MET) to the person who released it, and to a person who judged anything about it: closed an item about a dispute or a refund of its payment or about two answers that disagree about the payout, asked for a check of the disputes, confirmed what the provider shows of a refund of its payment, or confirmed that an earlier, stuck request of the payout failed (SECOND_PERSON_NEEDED). When the person who released it judged something, somebody else may ask after that; what the releaser judges after the ask stops the send (G-COM-005-23). Refused to everybody when the person who released it closed such an item before Fixora kept the time of a closing (JUDGED_AT_UNKNOWN_TIME). Refused also for any other last result or while a repeat is on its way (REPEAT_NOT_APPLICABLE), after the window (REPEAT_WINDOW_OVER), once the provider reported anything about the payout (PROVIDER_REPORTED), while two answers wait for a person (EARLIER_ANSWER_IN_CONFLICT) or an older request may still have paid (EARLIER_REQUEST_UNDECIDED), and while the provider reported, since the first request that was sent, this one included, a payout made or paid to this company that names no request and no payout Fixora knows, and nobody closed the item about it (PAYOUT_REPORT_UNMATCHED). Refused to the payer and to a member of the payee company; refused (COMMERCE_PRECONDITION_NOT_MET, PAYEE_SET_UP_BY_YOU) to a person who had a hand in setting up the account of that company; the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Nothing repeats on its own. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
       security:
         - bearerAuth: []
       parameters:
@@ -2686,7 +2686,7 @@ paths:
     post:
       operationId: startPayoutAgain
       summary: 'Start a refused or withheld payout again (staff)'
-      description: 'StartPayoutAgain (G-COM-005-9, rules C and D of 2026-12-24; test money only; nothing starts a payout again on its own). For a payout still RELEASE_PENDING whose last release request the payout provider clearly refused, once the cause is fixed (say what was fixed in the reason), or that Fixora withheld and never sent. The payout keeps its state. A new release request under a new operation id is recorded before the provider is asked after the commit; the replaced request keeps its record and its open item is closed under this person. COMMERCE_PRECONDITION_NOT_MET names why not: EARLIER_ANSWER_IN_CONFLICT (two answers about an earlier request wait for a person), EARLIER_REQUEST_UNDECIDED (an earlier request is open, never answered, was sent more than once without an answer to every attempt and a reported failure, has no clear outcome, or a provider report speaks against what it proved, also once the alert about that report is closed), SECOND_PERSON_NEEDED (this person closed such a conflict, or an item about a dispute of the payment). Everything a release checks is checked again (COMMERCE_PAYOUT_NOT_ELIGIBLE), here and just before the send. Refused to the payer and to a member of the payee company; refused (COMMERCE_PRECONDITION_NOT_MET, PAYEE_SET_UP_BY_YOU) to a person who had a hand in setting up the account of that company, and while no payout provider is composed (COMMERCE_PROVIDER_NOT_CONFIGURED). Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
+      description: 'StartPayoutAgain (G-COM-005-9, rules C and D of 2026-12-24; test money only; nothing starts a payout again on its own). For a payout still RELEASE_PENDING whose last release request the payout provider clearly refused, once the cause is fixed (say what was fixed in the reason), or that Fixora withheld and never sent. The payout keeps its state. A new release request under a new operation id is recorded before the provider is asked after the commit; the replaced request keeps its record and its open item is closed under this person. COMMERCE_PRECONDITION_NOT_MET names why not: EARLIER_ANSWER_IN_CONFLICT (two answers about an earlier request wait for a person), EARLIER_REQUEST_UNDECIDED (an earlier request is open, never answered, was sent more than once without an answer to every attempt and a reported failure, has no clear outcome, or a provider report speaks against what it proved, also once the alert about that report is closed), PAYOUT_REPORT_UNMATCHED (since the first request the provider reported a payout made or paid to this company that names no request and no payout Fixora knows, and nobody closed the item about it), SECOND_PERSON_NEEDED (this person closed such a conflict, the item about such a report, or an item about a dispute of the payment). Everything a release checks is checked again (COMMERCE_PAYOUT_NOT_ELIGIBLE), here and just before the send. Refused to the payer and to a member of the payee company; refused (COMMERCE_PRECONDITION_NOT_MET, PAYEE_SET_UP_BY_YOU) to a person who had a hand in setting up the account of that company, and while no payout provider is composed (COMMERCE_PROVIDER_NOT_CONFIGURED). Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
       security:
         - bearerAuth: []
       parameters:
@@ -44359,6 +44359,10 @@ components:
           items:
             $ref: '#/components/schemas/PayoutReleaseRequestStatus'
         way_out: { type: [string, 'null'], enum: [SEND_SAME_AGAIN, null] }
+        way_out_refused:
+          description: 'G-COM-005-23: why nobody is offered `way_out`. JUDGED_AT_UNKNOWN_TIME: the person who released the payout closed an item about it before Fixora kept the time of a closing, so repeatPayoutRelease is refused to everybody. Null otherwise. An older server leaves it out.'
+          type: [string, 'null']
+          enum: [JUDGED_AT_UNKNOWN_TIME, null]
         stuck_step:
           type: [string, 'null']
           enum: [START_NEW, ASK_PROVIDER, CONFIRM_FOUND, null]
@@ -44549,6 +44553,7 @@ components:
           charge_difference,
           charge_in_doubt,
           dispute_return,
+          dispute_left_aside,
           kept_hold_decisions,
           reported_charge,
           recorded_charge,
@@ -44619,11 +44624,19 @@ components:
           type: boolean
         dispute_return:
           $ref: '#/components/schemas/DisputeReturn'
+        dispute_left_aside:
+          description: "G-COM-005-34, test money: a refund leaves this amount aside, and only the rest of the charge can be refunded, by another person than the one who checked. Set while dispute_return is undecided because the provider's list, read to its end, lacks a dispute that Fixora knows: the highest amount that was reported of each dispute, together. It does not say that the bank gave it back: no payout goes and no other payment is charged by it. Null for every other payment."
+          type: [object, 'null']
+          required: [amount_minor, currency]
+          additionalProperties: false
+          properties:
+            amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
+            currency: { type: string, pattern: '^[A-Z]{3}$' }
         recorded_charge:
           description: 'G-COM-005-16: whether two staff members took this charge into the record from the provider. No payout follows from such a charge.'
           type: boolean
         reported_charge:
-          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
+          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request. All four fields are null when no read settles it (G-COM-005-29): what the provider said about a hold names two holds, one without its name, or a request of another kind, or a confirmation of what was shown is always refused, because it may be about a hold of another payment. Nothing is offered then, and the commerce lead decides.'
           type: [object, 'null']
           required: [operation_id, read_by_user_id, shown, charged_amount]
           additionalProperties: false
@@ -44801,12 +44814,13 @@ components:
                   found: { type: string, enum: [SUCCEEDED, DECLINED, NOTHING] }
                   read_at: { type: string, format: date-time }
               not_taken:
-                description: 'G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged.'
+                description: 'G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged. With every_hold (G-COM-005-15) the provider told of a hold and no single one can be asked about: the read shows whether every hold of the payer since the request is gone and was never charged.'
                 type: [object, 'null']
-                required: [possible_from, read]
+                required: [possible_from, every_hold, read]
                 additionalProperties: false
                 properties:
                   possible_from: { type: string, format: date-time }
+                  every_hold: { type: boolean }
                   read:
                     type: [object, 'null']
                     required: [id, nothing_taken, hold_gone, read_at, read_by_user_id]
@@ -44815,12 +44829,12 @@ components:
                       id: { type: string, format: uuid }
                       nothing_taken: { type: boolean }
                       hold_gone:
-                        description: 'A raise only: the hold itself is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
+                        description: 'A raise, or every_hold: the hold itself, or every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
                         type: boolean
                       read_at: { type: string, format: date-time }
                       read_by_user_id: { type: string, format: uuid }
               not_taken_at:
-                description: 'When a second person confirmed that the request never arrived at the provider (G-COM-002-16), or that a refund took nothing of its own (G-COM-005-17, G-COM-005-13), or that a charge which was declined after an unanswered try did not charge the card (G-COM-005-12 d); null otherwise.'
+                description: 'When a second person confirmed that the request never arrived at the provider (G-COM-002-16), or that a refund took nothing of its own (G-COM-005-17, G-COM-005-13), or that every hold it can have made is gone (G-COM-005-15), or that a charge which was declined after an unanswered try did not charge the card (G-COM-005-12 d); null otherwise.'
                 type: [string, 'null']
                 format: date-time
               not_taken_by_user_id:
@@ -44956,7 +44970,7 @@ components:
           description: 'True while a person must still confirm an answer that came after it had been lost, before it is applied (ADR-0019 PC-5a). False once the request is resolved.'
           type: boolean
     ReconciliationItemListResponse:
-      description: 'The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the onboarding of a contractor company, and then payee_organization_id names the company.'
+      description: 'The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the account of a contractor company. payee_organization_id names that company, and also the company whose account sent a payout report that matches nothing (UNMATCHED_PAYOUT); null when no company is known.'
       type: object
       required: [items, truncated]
       additionalProperties: false

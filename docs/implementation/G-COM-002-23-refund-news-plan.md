@@ -38,6 +38,8 @@ The audit record of each read says which of these was shown (`provider_showed`).
 
 RN-1 holds because an item can be closed only by somebody who saw it, so by a transaction that began after the one that opened it. News that the asking did not see was therefore closed later than the asking began. When the two overlap in the other direction, the refund is not sent although staff saw the item closed: they ask again.
 
+**Open item G-COM-002-34 (low).** That last case stops a refund without need, and staff must ask for it again. No money goes out wrongly and nothing stays stuck. The moment of closing kept since G-COM-005-23 (`closed_at`) does not cure it: it is later than the start of the closing, so it would stop more refunds. The cure is to keep the moment at which the second refund was asked for as well, and to compare the two moments.
+
 ### 1.2 Which newer answer ends a doubt (G-COM-002-33)
 
 Every read that proves nothing is kept with what it showed and which refund of the provider's it was about (`closedCallDoubts`). A newer read ends it as follows:
@@ -85,7 +87,7 @@ Before, a refund asked for before the first one was recorded as paid went out af
 
 - **News after the send** stops nothing. A person gets an item.
 - **A report with no name Fixora knows** connects to no payment: G-COM-005-13, point 5. It blocks live keys.
-- **A refund that was tried and then stopped by this rule** cannot be withdrawn and keeps counting, as before for the other stops (G-COM-002-29). It fails closed.
+- **A refund that was tried and then stopped by this rule** cannot be withdrawn and keeps counting, as before for the other stops. It fails closed. Since 2026-12-29 two people can end it with the provider's record (G-COM-002-29).
 - **Before live keys (G-COM-002-33, checklist Z-99):** a refund shown as pending once, and after that only as not found or in answers nobody can read, keeps its item, and further refunds are refused.
 - **A refund that the provider shows as pending for good** keeps its item, and nothing more of that payment is refunded in Fixora. It fails closed.
 - **A read kept before migration `0166`** does not say what it showed. It is treated as a doubt that any newer "not paid" clears. Such rows exist only in test environments.

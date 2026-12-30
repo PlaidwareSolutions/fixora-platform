@@ -222,6 +222,8 @@ export function paymentWebhookData(input: {
   readonly operationId?: string | null;
   /** G-COM-002-20: what a payout's own data names, and the account it came from. */
   readonly named?: { readonly request: string; readonly account: string };
+  /** G-COM-002-20 part 3: the account a payout report came from, when its data names nothing. */
+  readonly payoutAccount?: string;
   /** P2-D3: a dispute's stage and disputed charge, when the provider stated them. */
   readonly dispute?: PaymentDisputeDetail;
 }): JsonObject {
@@ -236,6 +238,7 @@ export function paymentWebhookData(input: {
     ...(input.named === undefined
       ? {}
       : { named_request: input.named.request, provider_account: input.named.account }),
+    ...(input.payoutAccount === undefined ? {} : { provider_account: input.payoutAccount }),
     ...(input.dispute === undefined
       ? {}
       : {

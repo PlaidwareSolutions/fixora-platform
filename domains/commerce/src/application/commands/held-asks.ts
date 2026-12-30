@@ -5,6 +5,7 @@ import {
   isPaymentCallInRepeatWindow,
   markRecordsCompared,
   readPaymentCall,
+  readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
 import type { CustomerReferenceIntentRepository } from '../../domain/aggregates/model.js';
@@ -95,6 +96,17 @@ export async function openHeldItem(
       ? await hasOpenConflict(runtime, tx, ask.operationId)
       : (await heldItemOf(runtime, tx, ask.operationId)) !== undefined;
   if (known) return;
+  await openItemOfAsk(runtime, tx, ask, kind, operation, actor);
+}
+
+async function openItemOfAsk(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  ask: { readonly operationId: string; readonly paymentId: string | null },
+  kind: HeldKind | typeof SPARE_KIND,
+  operation: string,
+  actor: CommerceEventActor,
+): Promise<void> {
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
     kind,
@@ -107,6 +119,45 @@ export async function openHeldItem(
   await handOver(runtime, tx, operation, [], actor, [
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
   ]);
+}
+
+/**
+ * A spare customer record or account may stand at the provider. Not one of `HELD_KINDS`: the party has its
+ * reference, so nothing waits for this item, neither a card nor a new setup address.
+ */
+const SPARE_KIND = 'CONFIRMATION_REQUIRED' satisfies ReconciliationKind;
+
+/**
+ * Ends an ask of a party whose reference is recorded already under another ask, as an older version of the
+ * server can leave it: the recorded one stays the party's, and this ask is never sent again. When the provider
+ * made a second one, or nobody knows, a person hears of it once. A call that may still be answered is left
+ * alone: its own request comes here with the answer. Under the ask's lock, which a send takes too. `end`
+ * writes the resolution and its audit row.
+ */
+export async function endSpareAsk(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  ask: {
+    readonly operationId: string;
+    readonly paymentId: string | null;
+    readonly resolution: string | null;
+  },
+  recorded: string,
+  operation: string,
+  end: (resolution: 'RECORDED' | 'NOT_APPLIED') => Promise<void>,
+): Promise<void> {
+  const { operationId } = ask;
+  if ((await readPaymentCallStanding(tx, operationId))?.answerExpected === true) return;
+  const call = await readPaymentCall(tx, operationId);
+  const untaken = call === undefined || call.status === 'NOT_APPLIED';
+  if (ask.resolution === null) await end(untaken ? 'NOT_APPLIED' : 'RECORDED');
+  if (untaken || (call.status === 'SUCCEEDED' && call.providerReference === recorded)) return;
+  // the saved-answers sweep tells a person of two answers to one ask (G-COM-002-28)
+  if (await hasUncomparedRecord(tx, operationId)) return;
+  for (const kind of [SPARE_KIND, ...HELD_KINDS]) {
+    if (await runtime.reconciliation.hasItemOfOperation(tx, operationId, kind)) return;
+  }
+  await openItemOfAsk(runtime, tx, ask, SPARE_KIND, operation, PROVIDER_ANSWER_ACTOR);
 }
 
 /**
