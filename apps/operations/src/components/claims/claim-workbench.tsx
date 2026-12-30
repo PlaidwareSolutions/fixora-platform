@@ -13,7 +13,7 @@ import { shortRef } from '../review/labels';
 import { ClaimActionForm, type ClaimContext } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS, EVIDENCE_KIND } from './labels';
-import { Coded, Done, Empty, Fact, Loading, When } from '../blocks';
+import { Coded, DoneHere, type DoneMessage, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -40,9 +40,9 @@ export function PayoutHold({
   }
   return (
     <p className="notice" data-testid="payout-hold" data-holds="true">
-      While this claim is open, the payout of its work order is held (the placeholder rule: any open
-      claim holds the payout). This screen shows no payout and moves no money, and no remediation
-      (rework, refund, credit or insurance) can be started from it.
+      While this claim is open, a payout of its work order that was not sent yet waits. Any open
+      claim holds it back. This screen shows no payout and moves no money, and no rework, refund,
+      credit or insurance can be started from it. <small>(Placeholder)</small>
     </p>
   );
 }
@@ -178,7 +178,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
   const shell = useShell();
   const { reporter } = useServices();
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
   const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
@@ -197,7 +197,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
           deps,
           scope: claimScope(claimId),
           onDone: (message) => {
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefetch: refresh,
@@ -232,7 +232,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
           is kept.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
           That is not a claim reference.

@@ -272,13 +272,15 @@ describe('actions are switched off while the server cannot be reached (AC-12; B2
 
   it('the same form is enabled when the server answers', () => {
     const markup = body({ safety_escalation_recorded: true }, { drafts: ready });
-    expect(markup).toMatch(/<button type="button">Review and confirm/);
+    expect(markup).toMatch(/<button type="button" aria-label="[^"]*">Review and confirm/);
     expect(markup).not.toContain('Fixora cannot be reached');
   });
 
   it('the button is disabled and the text says so, and the typed fields stay', () => {
     const markup = body({ safety_escalation_recorded: true }, { degraded: true, drafts: ready });
-    expect(markup).toMatch(/<button type="button" disabled="">Review and confirm/);
+    expect(markup).toMatch(
+      /<button type="button" disabled="" aria-label="[^"]*">Review and confirm/,
+    );
     expect(markup).toContain('Fixora cannot be reached');
     expect(markup).toContain('value="GUIDE_ONE"');
   });
@@ -309,7 +311,9 @@ describe('actions are switched off while the lists may be out of date (minor 2)'
         />
       </ShellContext.Provider>,
     );
-    expect(markup).toMatch(/<button type="button" disabled="">Review and confirm/);
+    expect(markup).toMatch(
+      /<button type="button" disabled="" aria-label="[^"]*">Review and confirm/,
+    );
     expect(markup).toContain('The list could not be read again');
   });
 });
@@ -317,8 +321,8 @@ describe('actions are switched off while the lists may be out of date (minor 2)'
 describe('send-back shows the returns used', () => {
   it('names the count and does not claim the limit', () => {
     const markup = body({ evidence_returns_used: 1 });
-    expect(markup).toContain('Sent back 1 time(s) already');
-    expect(markup).toContain('The limit is Fixora');
+    expect(markup).toContain('It has been sent back once already.');
+    expect(markup).toContain('Fixora allows only so many returns');
   });
 });
 

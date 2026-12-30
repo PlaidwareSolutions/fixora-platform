@@ -1,7 +1,7 @@
 import type { ClientSettings } from '../settings';
 import type { ServicePayment } from './load';
 import { howMuchBack, orderOf } from './money';
-import type { ChargedFor, HoldRaise, PaymentState, PaymentView } from './read';
+import type { ChargedFor, HoldRaise, PaymentState, PaymentView, RaiseView } from './read';
 
 /**
  * The plain-words payment status (FIX-HO-013 D-4, D-5, D-10, D-11; OD-W6-19 option A): a total copy
@@ -28,8 +28,11 @@ export interface StatusCopy {
   readonly support: boolean;
 }
 
-/** `checking`: an unclear authorization. `chargeChecking`: a charge that a person at Fixora has. */
-export type PaymentCopyKey = PaymentState | 'checking' | 'chargeChecking';
+/**
+ * `checking`: an unclear authorization. `chargeChecking`: a charge that a person at Fixora has. `refundChecking`: a
+ * refund that Fixora recorded as paid and that the card provider said since had failed.
+ */
+export type PaymentCopyKey = PaymentState | 'checking' | 'chargeChecking' | 'refundChecking';
 
 /** Each server state's words. A state the contract adds fails `status.test.ts` until placed. */
 export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.freeze({
@@ -89,6 +92,12 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
     text: 'Fixora refunded the charge. Each refund is listed below.',
     support: false,
   },
+  // it may have failed after it was recorded, so nothing here says that the money went back (G-COM-005-37)
+  refundChecking: {
+    title: 'A person at Fixora is checking a refund',
+    text: 'The card provider told Fixora that a refund of this charge may not have gone through. A person at Fixora is checking it, and this page shows the result. You do not need to do anything. Each refund is listed below.',
+    support: true,
+  },
   DISPUTED: {
     title: 'This payment is disputed',
     text: 'A dispute was opened on this payment. A person at Fixora handles it.',
@@ -96,6 +105,8 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
   },
 });
 
+const hasRefundInQuestion = ({ refunds }: PaymentView): boolean =>
+  refunds.some((refund) => refund.inQuestion);
 /**
  * G-COM-005-16: the words that say "nothing was charged" or offer a new card, while an earlier payment of the
  * same work was charged and not yet given back: they speak of this payment only.
@@ -110,9 +121,15 @@ export const BESIDE_TEXT: Readonly<Partial<Record<PaymentCopyKey, string>>> = Ob
 });
 
 /** All of an earlier payment's charge was given back: refunded, or by the bank after a dispute. */
-const isGivenBack = ({ state, difference }: PaymentView): boolean =>
-  state === 'REFUNDED' ||
-  (difference !== null && difference.owedBack === null && !difference.undecided);
+const isGivenBack = (payment: PaymentView): boolean => {
+  const { state, difference } = payment;
+  // one that a person checks may not have arrived (G-COM-005-37)
+  if (hasRefundInQuestion(payment)) return false;
+  return (
+    state === 'REFUNDED' ||
+    (difference !== null && difference.owedBack === null && !difference.undecided)
+  );
+};
 
 /** An earlier payment of the same work was charged, and not all of it was given back. */
 export function besideOwed(data: ServicePayment): boolean {
@@ -188,6 +205,12 @@ export function differenceWords(payment: PaymentView): DifferenceWords | null {
 export function copyKey(payment: PaymentView): PaymentCopyKey {
   if (payment.state === 'AUTHORIZATION_PENDING' && !payment.waiting) return 'checking';
   if (payment.state === 'CAPTURE_PENDING' && !payment.waiting) return 'chargeChecking';
+  if (
+    (payment.state === 'REFUNDED' || payment.state === 'PARTIALLY_REFUNDED') &&
+    hasRefundInQuestion(payment)
+  ) {
+    return 'refundChecking';
+  }
   // G-COM-005-24: held, and something said that it was charged: "Nothing has been charged" may be untrue
   if (payment.state === 'AUTHORIZED' && payment.chargeInDoubt) return 'chargeChecking';
   return payment.state;
@@ -310,8 +333,10 @@ export interface RaiseCopy {
   readonly text: string;
   /** The button that asks for the raise; absent where the server allows no request. */
   readonly ask?: string;
-  /** What the button does; shown only together with it. */
+  /** What the buttons do; shown only together with one. */
   readonly askText?: string;
+  /** The same with a card that is entered now; only for a new hold. */
+  readonly otherCard?: string;
   readonly support: boolean;
 }
 
@@ -340,6 +365,102 @@ export const RAISE_COPY: Readonly<Record<HoldRaise, RaiseCopy>> = Object.freeze(
     support: true,
   },
 });
+
+/**
+ * G-HO-013-H5-1: a new hold instead of a raise. That the bank may show two holds is said in every state, so
+ * always before the person presses. `checking` is also said while something reports a charge of the earlier hold,
+ * so it promises nothing about that. Drafts like every other sentence here (OD-W6-12).
+ */
+export const NEW_HOLD_WORDS = Object.freeze({
+  /** Only while the earlier hold still stands. */
+  twoHolds:
+    'Your bank may show both holds for a short time. Once the new one is confirmed, Fixora asks the card provider to end the earlier one. Fixora never charges both.',
+  what: 'You can ask the card provider for a new hold of the total above, on the card of your earlier hold or on another one. A hold is not a charge.',
+  otherCard: 'Use another card',
+  ask: { NEW_TOTAL: 'Hold the new total', HOLD_RAN_OUT: 'Hold the total again' },
+  /** The server takes the card of the hold that stood, never the last one that was tried. */
+  again: 'Use the card of your earlier hold',
+  needed: {
+    held: 'You approved a new total. Your card still holds the earlier amount.',
+    ranOutNewTotal: 'You approved a new total, and the earlier hold on your card has run out.',
+    ranOut: 'The hold on your card has run out. Nothing was charged.',
+  },
+  notRaised: {
+    held: 'Fixora has no confirmation of a new hold. The earlier hold stays, and nothing was charged.',
+    ranOut: 'Fixora has no confirmation of a new hold. Nothing was charged.',
+    /** The provider's own no. It does not say whether the earlier hold still stands, so neither does this. */
+    cardNotAccepted:
+      'The card provider did not accept a hold of the new total on the card that was used. This request charged nothing.',
+    cardNotAcceptedAgain:
+      'The card provider did not accept a new hold on the card that was used. This request charged nothing.',
+  },
+  /** After a no: the same press would only bring the same answer. */
+  otherWay:
+    'You can use another card for a new hold of the total above, or contact support. A hold is not a charge.',
+  waiting:
+    'Fixora asked the card provider for a new hold of the total above and has no final answer yet. This request never charges your card.',
+  checking:
+    'Something about the holds on your card is not clear yet. A person at Fixora is checking it. Until that is settled, Fixora charges nothing more, and your bank may show more than one hold. You do not need to do anything now.',
+});
+
+/** After the charge of a payment that had two holds. A draft like the words above (OD-W6-12). */
+export const OTHER_HOLD_AFTER_CHARGE =
+  'Your bank may still show another hold for this work for a short time. A hold is not a charge, and it ends by itself. If your bank shows a second charge, contact Fixora support.';
+
+/** The words for where a raise, or a new hold in its place, stands. */
+export function raiseCopyOf({ standing, newHold }: RaiseView): RaiseCopy {
+  if (newHold === undefined) return RAISE_COPY[standing];
+  const { bothMayShow, reason } = newHold;
+  const words = NEW_HOLD_WORDS;
+  const also = (text: string): string => (bothMayShow ? `${text} ${words.twoHolds}` : text);
+  const asks = { askText: also(words.what), otherCard: words.otherCard } as const;
+  switch (standing) {
+    case 'NEEDED':
+      return {
+        text: bothMayShow
+          ? words.needed.held
+          : reason === 'NEW_TOTAL'
+            ? words.needed.ranOutNewTotal
+            : words.needed.ranOut,
+        ask: words.ask[reason],
+        ...asks,
+        support: false,
+      };
+    case 'NOT_RAISED':
+      if (newHold.cardNotAccepted !== undefined) {
+        return {
+          text:
+            reason === 'NEW_TOTAL'
+              ? words.notRaised.cardNotAccepted
+              : words.notRaised.cardNotAcceptedAgain,
+          // the card of the earlier hold was not declined for this total, so it may still work
+          ...(newHold.cardNotAccepted === 'ENTERED_CARD' ? { ask: words.again } : {}),
+          askText: also(words.otherWay),
+          otherCard: words.otherCard,
+          support: true,
+        };
+      }
+      return {
+        text: bothMayShow ? words.notRaised.held : words.notRaised.ranOut,
+        ask: words.again,
+        ...asks,
+        support: true,
+      };
+    case 'WAITING':
+      return { text: also(words.waiting), support: false };
+    case 'CHECKING':
+      return { text: words.checking, support: true };
+  }
+}
+
+/** The status of an authorized payment whose hold the card provider no longer keeps: nothing is held now. */
+export const RAN_OUT_COPY: StatusCopy = Object.freeze({
+  title: 'The hold on your card has run out',
+  text: 'The card provider no longer holds the amount below on your card. Nothing has been charged.',
+  support: false,
+});
+export const isHoldRanOut = (raise: RaiseView | null): boolean =>
+  raise?.newHold?.bothMayShow === false;
 
 /** D-11: the states in which the server may still move the payment without the person. */
 const MOVING: ReadonlySet<PaymentState> = new Set<PaymentState>([
@@ -371,9 +492,12 @@ export function refreshDelay(data: ServicePayment, unsettled = false): number | 
   return known.length === 0 ? undefined : Math.min(...known);
 }
 
+const isMoving = (payment: PaymentView): boolean =>
+  MOVING.has(payment.state) || hasRefundInQuestion(payment);
+
 function pastDelay(past: readonly PaymentView[]): number | undefined {
   if (past.some((payment) => payment.waiting)) return PAYMENT_POLL.waitingMs;
-  return past.some((payment) => MOVING.has(payment.state)) ? PAYMENT_POLL.movingMs : undefined;
+  return past.some(isMoving) ? PAYMENT_POLL.movingMs : undefined;
 }
 
 function currentDelay(
@@ -381,11 +505,13 @@ function currentDelay(
   unsettled: boolean,
 ): number | undefined {
   const payment = data.payment;
+  // what is shown is of two moments: never leave it standing for a minute
+  if (data.moving === true) return PAYMENT_POLL.waitingMs;
   if (payment?.release === 'RELEASED') return undefined;
   if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;
   if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;
   // H-5: the status and the payment are two reads, so the provider may have answered in between. The
   // page shows the status read's word, so while that word is "waiting" it is read again soon
   if (payment.waiting || data.raise?.standing === 'WAITING') return PAYMENT_POLL.waitingMs;
-  return MOVING.has(payment.state) ? PAYMENT_POLL.movingMs : undefined;
+  return isMoving(payment) ? PAYMENT_POLL.movingMs : undefined;
 }

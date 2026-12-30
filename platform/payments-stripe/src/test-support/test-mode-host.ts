@@ -14,7 +14,7 @@ import { isProviderFailure } from '@fixora/platform-adapters';
 import type { MutatingOperation } from '@fixora/platform-payments';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from '../adapter.js';
-import { composite, idempotencyKey, isAccountId } from '../references.js';
+import { OPERATION_METADATA_KEY, composite, idempotencyKey, isAccountId } from '../references.js';
 import { type StripeFetch, createStripeClient } from '../transport.js';
 
 /**
@@ -125,6 +125,10 @@ const NO_SUCH = {
 
 const NO_RAISE =
   'Stripe does not raise a hold on this account (incremental authorization is not enabled)';
+/**
+ * The cases this host has no way to make. `unproven-cases.json` must list exactly these, and live
+ * payments stay closed while it lists one: a case that can be made leaves both.
+ */
 const LASTING: Partial<Record<`${PortMethod}: ${PortOutcome}`, string>> = {
   'adjustAuthorization: SUCCEEDED': NO_RAISE,
   'adjustAuthorization: PENDING': NO_RAISE,
@@ -139,6 +143,8 @@ const LASTING: Partial<Record<`${PortMethod}: ${PortOutcome}`, string>> = {
 const ALTERED: Partial<Record<`${PortMethod}: ${PortOutcome}`, (body: Obj) => unknown>> = {
   'authorize: PENDING': (body) => ({ ...body, status: 'processing' }),
   'authorize: OTHER_AMOUNT': (body) => ({ ...body, amount_capturable: OTHER }),
+  'replaceAuthorization: PENDING': (body) => ({ ...body, status: 'processing' }),
+  'replaceAuthorization: OTHER_AMOUNT': (body) => ({ ...body, amount_capturable: OTHER }),
   'capture: PENDING': (body) => ({ ...body, status: 'processing' }),
   'capture: OTHER_AMOUNT': (body) => ({ ...body, amount_received: OTHER }),
   'refund: OTHER_AMOUNT': (body) => ({ ...body, amount: OTHER }),
@@ -160,28 +166,34 @@ const LOST_ANSWER_ONLY: ReadonlySet<PortMethod> = new Set([
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
+  'listHolds',
   'findCustomerReferences',
   'onboardPayee',
   'createOnboardingAddress',
   'getPayeeStatus',
   'getPayoutStatus',
+  'listPayouts',
   'findPayees',
 ]);
 
 /**
  * Calls whose own input can hold nothing that Stripe refuses with its request id. A company it does not
  * know and a wrong key are refused without one, which the adapter keeps as unclear (ADR-0021 SC-8,
- * amendment 2026-12-24): see `beyond`.
+ * amendment 2026-12-24): see `beyond`. A new hold in place of an earlier one is here too: what is wrong with
+ * its input shows when the earlier hold is read, before the new one is asked for.
  */
 const SPOILED_REFUSAL: ReadonlySet<PortMethod> = new Set([
   'createCustomerReference',
+  'replaceAuthorization',
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
+  'listHolds',
   'findCustomerReferences',
   'getPayeeStatus',
   'createPayout',
   'getPayoutStatus',
+  'listPayouts',
   'findPayees',
 ]);
 const UNKNOWN_FIELD = 'fixora_port_suite_unknown';
@@ -222,7 +234,8 @@ async function closedPort(): Promise<number> {
 
 /**
  * The adapter's connection for one case. The stage applies to one request only: the first, or for a
- * call that changes something the first that carries its key (a refund reads the charge before).
+ * call that changes something the first that carries its key (a refund reads the charge before, and a new
+ * hold on the same card reads the earlier hold).
  */
 function wire(options: TestModeOptions, stage: Stage, otherKey?: string, keyed = false) {
   const keys: string[] = [];
@@ -288,8 +301,9 @@ function wire(options: TestModeOptions, stage: Stage, otherKey?: string, keyed =
 }
 
 /** The object a call makes, whose id only Stripe can say. */
-const MAKES: Partial<Record<PortMethod, 'authorization' | 'refund' | 'payout'>> = {
+const MAKES: Partial<Record<PortMethod, 'authorization' | 'replacement' | 'refund' | 'payout'>> = {
   authorize: 'authorization',
+  replaceAuthorization: 'replacement',
   refund: 'refund',
   createPayout: 'payout',
 };
@@ -374,7 +388,45 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
       )
     ).id;
   const hold = (cents = HOLD) => pay(cents, 'manual');
+  /**
+   * A payment that names a card Stripe refuses and was never confirmed, so it holds nothing. Such a card can
+   * hold no money first, and the adapter only reads the card from the earlier hold: the refusal of the new
+   * hold is Stripe's own.
+   */
+  const unheldOnRefusedCard = async () =>
+    (
+      await stripe.paymentIntents.create(
+        {
+          amount: HOLD,
+          currency: 'usd',
+          customer: await customer(),
+          payment_method: await card('pm_card_chargeCustomerFail'),
+          allowed_payment_method_types: ['card'],
+          capture_method: 'manual',
+        },
+        on,
+      )
+    ).id;
   const charge = (cents = CAPTURED, token?: string, fee = 0) => pay(cents, 'automatic', token, fee);
+
+  /** A hold of a customer who has no others: a list of every hold must not show those of other cases. */
+  const holdOf = async (owner: string) => {
+    const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: owner }, on);
+    const intent = await stripe.paymentIntents.create(
+      {
+        amount: HOLD,
+        currency: 'usd',
+        customer: owner,
+        payment_method: method.id,
+        allowed_payment_method_types: ['card'],
+        capture_method: 'manual',
+        confirm: true,
+        off_session: true,
+      },
+      on,
+    );
+    return intent.id;
+  };
 
   const available = async () => {
     const balance = await stripe.balance.retrieve({}, on);
@@ -491,6 +543,10 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         };
       case 'adjustAuthorization':
         return { authorization: at(refused ? NO_SUCH.payment : await hold()) };
+      case 'replaceAuthorization': {
+        const earlier = await (outcome === 'DECLINED' ? unheldOnRefusedCard() : hold());
+        return { customer: at(await customer()), authorization: at(earlier) };
+      }
       case 'releaseAuthorization': {
         if (refused) return { authorization: at(NO_SUCH.payment) };
         if (outcome === 'DECLINED') return { authorization: at(await charge()) };
@@ -552,6 +608,14 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         }
         return { capture: at(intent), refund: at(paid) };
       }
+      case 'listHolds': {
+        const owner = (await stripe.customers.create({ metadata: {} }, on)).id;
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return { customer: at(owner) };
+        const gone = await holdOf(owner);
+        await stripe.paymentIntents.cancel(gone, {}, on);
+        if (outcome === 'SEVERAL') await holdOf(owner);
+        return { customer: at(owner), authorization: at(gone) };
+      }
       case 'findCustomerReferences': {
         if (refused) return base;
         await customer(); // a record of another call, next to the ones looked for
@@ -594,6 +658,26 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           return { payout: at(payout) };
         }
         return { payout: at(await payOut(PAID_OUT)) };
+      case 'listPayouts': {
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return base;
+        await fund(2 * PAID_OUT);
+        const named = await stripe.payouts.create(
+          {
+            amount: PAID_OUT,
+            currency: 'usd',
+            metadata: { [OPERATION_METADATA_KEY]: operationId },
+          },
+          on,
+        );
+        if (outcome === 'SEVERAL') await payOut(PAID_OUT);
+        await until(
+          async () =>
+            (await stripe.payouts.retrieve(named.id, {}, on)).status === 'paid' ? true : undefined,
+          300,
+          'Stripe has not marked the test payout paid yet: run again later',
+        );
+        return { ...base, payout: at(named.id) };
+      }
       case 'findPayees': {
         if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return {};
         const found = await make('onboardPayee', operationId);
@@ -789,6 +873,7 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
       customer: at(NO_SUCH.customer),
       paymentMethod: 'pm_FixoraNoSuchCard',
       authorization: at(NO_SUCH.payment),
+      replacement: at(NO_SUCH.payment),
       capture: at(NO_SUCH.payment),
       refund: at('re_FixoraNoSuchRefund'),
       payout: at(NO_SUCH.payout),

@@ -14,6 +14,7 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+adjustAuthorizationV2
 approveAiRollout
 approveBusinessSettingChange
 approveFeatureFlagRollout
@@ -29,6 +30,7 @@ assignTechnicianSkills
 attachCompletionEvidence
 authorizeOpsManualAction
 authorizePayment
+authorizePaymentV2
 cancelAccountDeletion
 cancelAppointmentAsHomeowner
 cancelAppointmentAsTechnician
@@ -212,6 +214,7 @@ getTechnicianServiceZones
 getTechnicianSkills
 getUnreadNotificationCount
 getUser
+getVoiceInputConsent
 getWaitlistDemand
 getWebhookDelivery
 getWebhookDeliveryV2
@@ -245,6 +248,7 @@ listClaims
 listComplaints
 listContractorCredentials
 listContractorPayouts
+listContractorPayoutsV2
 listDiagnosticCases
 listEndedAssignmentWorkOrders
 listEquipment
@@ -288,6 +292,7 @@ listTechnicians
 listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUnreadableProviderEvents
 listUsers
 listVisitsForStaff
 listWarranties

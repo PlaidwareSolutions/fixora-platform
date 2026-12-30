@@ -25,6 +25,7 @@ export type {
   AdjustAuthorizationInput,
   ReleaseAuthorizationAnswer,
   ReleaseAuthorizationInput,
+  ReplaceAuthorizationInput,
   AuthorizeInput,
   CaptureInput,
   CreateCustomerReferenceInput,
@@ -60,6 +61,10 @@ export type {
   ProviderReference,
   RecordOperation,
   RefundInput,
+  HoldListAnswer,
+  HoldListItem,
+  PayoutListAnswer,
+  PayoutListItem,
   RefundListAnswer,
   RefundListItem,
   StatusAnswer,
@@ -68,10 +73,17 @@ export type {
 } from './ports.js';
 export {
   PAYMENT_WEBHOOK_ACKNOWLEDGED_ONLY,
+  UNREADABLE_EVENT_ACCOUNT_PATTERN,
+  UNREADABLE_EVENT_ID_PATTERN,
+  UNREADABLE_EVENT_TYPE_PATTERN,
+  type UnreadablePaymentEvent,
   acknowledgedOnlyPayload,
   acknowledgedOnlyReason,
   payeeChangedPayload,
   payeeChangedReference,
+  unreadableEventOf,
+  unreadableEventPayload,
+  unreadableReceiptId,
 } from './acknowledged.js';
 export { PROVIDER_REFERENCE_PATTERN, isProviderReference } from './answers.js';
 export { FIXORA_INITIATED_SUBJECT_OPERATION, isFixoraInitiatedSubject } from './ports.js';
@@ -119,6 +131,7 @@ export {
   observeProviderFact,
   readCaptureProcessingFee,
   readChargeDisputes,
+  readAccountPayouts,
   readChargeRefunds,
   readPayeeStatus,
   rejoinPaymentFact,
@@ -155,8 +168,12 @@ export type {
   ClosedCallReadOutcome,
   KeptClosedCallRead,
 } from './closed-calls.js';
-export { paymentCallRepeatableUntil, readNothingTaken } from './not-taken.js';
-export type { NotTakenRead, NotTakenScope } from './not-taken.js';
+export {
+  paymentCallRepeatableUntil,
+  readHoldsSinceRequest,
+  readNothingTaken,
+} from './not-taken.js';
+export type { HoldsRead, NotTakenRead, NotTakenScope } from './not-taken.js';
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,
@@ -183,6 +200,7 @@ export {
   newestPayoutReadOf,
   payoutReadOfId,
   readSilentPayout,
+  readPayoutByList,
   readStuckPayout,
 } from './silent-payouts.js';
 export type {

@@ -34,12 +34,14 @@ import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
-import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { requestInTheWay, requireNoEarlierRequest } from './earlier-requests.js';
 import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
-import { isDisputeOnlyReported } from './refund-attempts.js';
-import { prepareHoldRaise } from './hold-raise.js';
+import { isDisputeOnlyReported, refundsNotCounted } from './refund-attempts.js';
+import { needsActivePayee, prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
+import { stillTellsOfOtherRequest } from './provider-record.js';
+import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import { isPayeeActive } from './payee-status.js';
@@ -63,6 +65,7 @@ import {
   readId,
   requestInvalid,
   requireExpectedVersion,
+  requireSeenScope,
   requireProviders,
   userActor,
 } from './runtime.js';
@@ -209,7 +212,15 @@ export interface PaymentCommandInput {
   readonly expectedVersion?: unknown;
 }
 
-export interface AuthorizePaymentInput extends PaymentCommandInput {
+/**
+ * A hold is asked for by a person who saw what they approve: the body's `scope_version_id`. Never optional, so
+ * that no caller forgets it (G-COM-005-33).
+ */
+export interface HoldCommandInput extends PaymentCommandInput {
+  readonly scopeVersionId: unknown;
+}
+
+export interface AuthorizePaymentInput extends HoldCommandInput {
   /** The provider's opaque reference of the method entered on its own page (never card data). */
   readonly paymentMethodReference: unknown;
 }
@@ -252,6 +263,7 @@ export async function authorizePaymentCommand(
     );
     if (profile === undefined) throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
     requireExpectedVersion(payment.version, input.expectedVersion);
+    requireSeenScope(payment, price, input.scopeVersionId);
     // the card entry is refused before this; a card entered earlier is refused here
     if (await untakenHoldsNeedReview(runtime, tx, payment)) {
       throw precondition('EARLIER_HOLDS_NEED_REVIEW');
@@ -285,28 +297,48 @@ export async function authorizePaymentCommand(
 
 // AdjustAuthorization ---------------------------------------------------------------------------
 
+export interface AdjustAuthorizationInput extends HoldCommandInput {
+  /** Another card the payer entered on the provider's page: its opaque reference (never card data). */
+  readonly paymentMethodReference?: unknown;
+}
+
 /**
  * `AdjustAuthorization` (FIX-COM-003 D-7; OD-W6-03: the hold rises on approved extra work): the
  * payer asks for a hold of the approved price of a newer scope version, strictly higher than the
  * latest hold. The payment stays `AUTHORIZED`; the root is saved under the version read.
+ *
+ * ADR-0023 RH-11 (G-HO-013-H5-1): where the hold cannot be raised, was declined to be raised, or ran out, and
+ * always with another card, a new hold is asked for instead. The one it replaces is freed once the new one is
+ * confirmed (`applyFact`).
  */
 export async function adjustAuthorizationCommand(
   runtime: CommerceRuntime,
   tx: Transaction,
-  input: PaymentCommandInput,
+  input: AdjustAuthorizationInput,
 ): Promise<CommandResult<PaymentCommandData>> {
   const name = 'AdjustAuthorization';
   const actor = userActor(input.actor, name);
   const paymentId = readId(input.paymentId, 'payment_id');
   return observed(runtime, name, paymentId, async () => {
+    const card = input.paymentMethodReference;
+    if (card !== undefined && !isProviderReference(card)) {
+      throw requestInvalid(['payment_method_reference']);
+    }
     requireProviders(runtime);
     const payment = await loadPayment(runtime, tx, paymentId);
     requirePayerActor(payment, actor);
+    const otherCard = card !== undefined;
     const asked = await prepareHoldRaise(runtime, tx, {
       payment,
       actor,
       expectedVersion: input.expectedVersion,
+      seenScopeVersionId: input.scopeVersionId,
+      otherCard,
     });
+    // G-COM-002-7: before anything is saved; `askBeforeFirstHold` asked the provider and told a person
+    if (needsActivePayee(asked) && (await isPayeeActive(runtime, tx, payment)) !== true) {
+      throw new AppError(COMMERCE_PAYEE_NOT_READY);
+    }
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
@@ -315,15 +347,20 @@ export async function adjustAuthorizationCommand(
       scopeVersionId: asked.hold.scopeVersionId,
       paymentAuthorizationId: asked.held.id,
       askedByUserId: actor.userId,
+      ...(asked.replacement === undefined ? {} : { replacesHold: { otherCard } }),
     });
     await auditPayment(runtime, tx, {
       actor,
       action: 'payment.authorization.adjust',
       before: payment,
       after: saved,
-      extra: { operation_id: intent.operationId, scope_version_id: asked.hold.scopeVersionId },
+      extra: {
+        operation_id: intent.operationId,
+        scope_version_id: asked.hold.scopeVersionId,
+        replaces_hold: asked.replacement !== undefined,
+      },
     });
-    return respond(runtime, tx, 'changed', paymentId, intent);
+    return respond(runtime, tx, 'changed', paymentId, intent, {}, card);
   });
 }
 
@@ -403,6 +440,23 @@ export interface CapturePaymentInput extends PaymentCommandInput {
 }
 
 /**
+ * ADR-0023 RH-14: no charge while a new hold for the payment may still be made. (Once anything says that a
+ * hold of it was charged, also one that a new hold took the place of, the caller refused it already.)
+ */
+async function requireOneHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<void> {
+  if (payment.state !== 'AUTHORIZED') return;
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
+    if (intent.providerOperation !== 'replaceAuthorization') continue;
+    const reason = await requestInTheWay(runtime, tx, intent);
+    if (reason !== undefined) throw precondition(reason);
+  }
+}
+
+/**
  * `CapturePayment` (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge;
  * OD-COM-001-01: exactly the held approved price; OD-W6-05: refused with no active fee policy, BEFORE
  * any write and before the provider is asked). `AUTHORIZED -> CAPTURE_PENDING`; the fee policy
@@ -429,6 +483,7 @@ export async function capturePaymentCommand(
     // comes after this ask, and then the claim of the call sees it
     await runtime.payments.lockPayment(tx, paymentId);
     if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
+    await requireOneHold(runtime, tx, payment);
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = requestCapture(payment, {
@@ -526,20 +581,16 @@ export async function retryDeclinedCaptureCommand(
       authorizations,
       currentApprovedPrice: price,
       amount: held?.amount ?? price.amount,
-      standing: await readCaptureStanding(
-        runtime,
-        tx,
-        payment,
-        authorizations,
-        attempts,
-        actor.userId,
-      ),
+      standing: await readCaptureStanding(runtime, tx, payment, attempts, actor.userId),
       now: runtime.clock(),
     });
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
     // the one that says that the hold stays is not about the charge: it stays until the card was charged
-    const closed = items.filter((i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED');
+    const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
+    const closed = items.filter(
+      (i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED' && !toldOfOther.has(i.id),
+    );
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     // a decided charge that was declined, or a newer proposal: nobody is told that amount any more
@@ -623,31 +674,29 @@ export async function refundPaymentCommand(
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23: one that ended without reaching the provider does not block its own repeat
-    const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+    // RS-16: nor does a declined one that paid ones gave back, or give back together with this one
+    const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, paymentId, refunds, {
+      asking: amount.amountMinor,
+      userId: actor.userId,
+    });
     const now = runtime.clock();
     const asked = prepareRefund(payment, {
       actor: personOf(actor),
       captures,
-      refunds: refunds.filter((refund) => !tookNothing.has(refund.id)),
+      refunds: refunds.filter(({ id }) => !tookNothing.has(id) && !givenBack.has(id)),
       amount,
       requestedAt: now,
       ...(await returnedOf(runtime, tx, payment)),
     });
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
+    const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
+    const notPaid = await refundsNotPaidOf(runtime, tx, intents);
     const covered = await closeOwedRefundItems(
       runtime,
       tx,
       paymentId,
-      // by itself, or together with later refunds that are paid or on their way
-      (owed) =>
-        refunds
-          .filter(
-            (r) =>
-              r.requestedAt > owed.requestedAt && r.status !== 'FAILED' && !tookNothing.has(r.id),
-          )
-          .reduce((sum, r) => sum + r.amount.amountMinor, amount.amountMinor) >=
-        owed.amount.amountMinor,
+      (owed) => isRefundCovered(owed, { refunds, notPaid }, { asking: amount.amountMinor }),
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);
@@ -682,6 +731,7 @@ export async function refundPaymentCommand(
         ...(tookNothing.size === 0
           ? {}
           : { refunds_that_took_nothing: [...tookNothing].join(',') }),
+        ...(givenBack.size === 0 ? {} : { declined_refunds_given_back: [...givenBack].join(',') }),
         ...(covered.length === 0 ? {} : { closed_reconciliation_item_ids: covered.join(',') }),
       },
     });

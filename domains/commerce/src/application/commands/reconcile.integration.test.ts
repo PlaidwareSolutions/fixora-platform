@@ -23,7 +23,6 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -42,6 +41,7 @@ import {
   seedPayeeReference,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { applyResult } from './advance.js';
 
@@ -180,7 +180,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     expect(now.intents.map((intent) => intent.resolution)).toEqual(['RECONCILIATION']);
     expect(now.state).toBe('AUTHORIZATION_PENDING');
     expect(fake.scripts.authorize.callCount).toBe(1);
-    // G-COM-005-29: no command moves this hold, so the alert that shows it cannot be closed
+    // G-COM-005-29: only two people end this, after a read, so the alert that shows it cannot be closed
     const item = now.reconciliation_items[0];
     const closing = await appRejection(
       inTx((tx) =>

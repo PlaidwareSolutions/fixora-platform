@@ -4,6 +4,7 @@ import {
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
   type ProviderFailureCode,
+  accessRefusedFailure,
   providerFailure,
 } from '@fixora/platform-adapters';
 import type { ErrorDefinition } from '@fixora/platform-errors';
@@ -196,6 +197,10 @@ export function failure(code: ProviderFailureCode, operation: string): Error {
   return providerFailure(DEFINITIONS[code], { provider: STRIPE_PROVIDER_NAME, operation });
 }
 
+/** The unclear failure of a call whose key or account Stripe refuses without its request id (`isAccessRefusal`). */
+export const accessRefused = (operation: string): Error =>
+  accessRefusedFailure({ provider: STRIPE_PROVIDER_NAME, operation });
+
 /** What a Stripe error means for the port (SC-8). */
 export type StripeErrorMeaning =
   /** A card decline: the provider answered and nothing is held. */
@@ -212,6 +217,8 @@ export type StripeErrorMeaning =
        * `releaseAuthorization` only; every other call keeps the unclear outcome.
        */
       readonly unexpectedIntent?: unknown;
+      /** `401` or `403` with an error of Stripe's own kind, but no request id: see `isAccessRefusal`. */
+      readonly accessRefused?: true;
     };
 
 function field(value: unknown, key: string): unknown {
@@ -240,6 +247,19 @@ export type StripeApi = 'v1' | 'v2';
 function isStripesOwn(error: Stripe.errors.StripeError, api: StripeApi): boolean {
   const requestId: unknown = error.requestId;
   if (typeof requestId !== 'string' || !requestId.startsWith('req_')) return false;
+  return hasStripesShape(error, api);
+}
+
+/**
+ * G-COM-002-5: Stripe refuses a wrong key (`401`) and an account the key may not use (`403`) without a request id
+ * (sandbox, 2026-12-29). That proves too little for a money call, so the outcome stays unclear. But the error has
+ * Stripe's own shape, and waiting does not mend it, so the failure says so for whoever watches the reads.
+ */
+function isAccessRefusal(error: Stripe.errors.StripeError, api: StripeApi): boolean {
+  return (error.statusCode === 401 || error.statusCode === 403) && hasStripesShape(error, api);
+}
+
+function hasStripesShape(error: Stripe.errors.StripeError, api: StripeApi): boolean {
   const code: unknown = error.code;
   return api === 'v2'
     ? typeof code === 'string' && code !== ''
@@ -254,7 +274,7 @@ function isStripesOwn(error: Stripe.errors.StripeError, api: StripeApi): boolean
  * | a connection failure before the send | `PROVIDER_UNAVAILABLE` |
  * | a timeout, a connection dropped after the send | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `429` `lock_timeout` without a request id | `PROVIDER_UNAVAILABLE` (Stripe did not process it, so it has no request id) |
- * | any other status without Stripe's own request id and error type | `PROVIDER_OUTCOME_UNKNOWN` (something in between answered) |
+ * | any other status without Stripe's own request id and error type | `PROVIDER_OUTCOME_UNKNOWN` (something in between answered); a wrong key (`401`) or account (`403`) too, marked by `accessRefusedFailure` |
  * | `idempotency_error` (any status; a type in v1, a code in v2), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted); a release reads the intent Stripe attaches |
  * | `429` | `PROVIDER_UNAVAILABLE` |
@@ -289,7 +309,13 @@ export function meaningOf(error: unknown, api: StripeApi = 'v1'): StripeErrorMea
   if (status === 429 && error.code === 'lock_timeout' && error.requestId === undefined) {
     return { kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' };
   }
-  if (!isStripesOwn(error, api)) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+  if (!isStripesOwn(error, api)) {
+    return {
+      kind: 'FAILURE',
+      code: 'PROVIDER_OUTCOME_UNKNOWN',
+      ...(isAccessRefusal(error, api) ? { accessRefused: true as const } : {}),
+    };
+  }
   if (
     error.rawType === 'idempotency_error' ||
     error.type === 'StripeIdempotencyError' ||

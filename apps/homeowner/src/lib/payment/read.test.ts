@@ -65,18 +65,58 @@ describe('FIX-HO-013 D-3: the payment status allowlist', () => {
       kind: 'payment',
       id: PAY,
       state: 'AUTHORIZED',
+      version: 2,
       raise: null,
       chargedBeside: [],
     });
   });
 
+  it('G-HO-013-H5-1: a new hold in place of the earlier one, also when only the hold ran out', () => {
+    const read = (raise: unknown, newHold: unknown) => {
+      const answer = parsePaymentStatus(statusBody({ state: 'AUTHORIZED', raise, newHold }), WO);
+      return answer.kind === 'payment' ? answer.raise : answer.kind;
+    };
+    const more = { reason: 'NEW_TOTAL', standing: 'NEEDED', both_holds_may_show: true };
+    expect(read('NEEDED', more)).toEqual({
+      standing: 'NEEDED',
+      paymentId: PAY,
+      version: 2,
+      newHold: { reason: 'NEW_TOTAL', bothMayShow: true },
+    });
+    const ranOut = { reason: 'HOLD_RAN_OUT', standing: 'WAITING', both_holds_may_show: false };
+    expect(read(null, ranOut)).toMatchObject({
+      standing: 'WAITING',
+      newHold: { reason: 'HOLD_RAN_OUT', bothMayShow: false },
+    });
+    for (const card of ['EARLIER_CARD', 'ENTERED_CARD', 'BOTH_CARDS']) {
+      expect(read('NOT_RAISED', { ...more, method_not_accepted: card })).toMatchObject({
+        newHold: { cardNotAccepted: card },
+      });
+    }
+    // a word this page does not know changes nothing about what it offers
+    expect(read('NEEDED', { ...more, method_not_accepted: 'OTHER' })).toMatchObject({
+      newHold: { reason: 'NEW_TOTAL', bothMayShow: true },
+    });
+    // the page must say that two holds may show before the person asks, so it guesses nothing here
+    for (const bad of [
+      { ...more, both_holds_may_show: undefined },
+      { ...more, reason: 'OTHER' },
+      { ...more, standing: 'DONE' },
+      'NEW_TOTAL',
+    ]) {
+      expect(read('NEEDED', bad)).toBe('unreadable');
+    }
+  });
+
   it('H-5: an answer without `hold_raise` (an older API) offers nothing and stays readable', () => {
     const older: Record<string, unknown> = { ...statusBody({ state: 'AUTHORIZED' }).payment };
     delete older.hold_raise;
+    delete older.hold_replacement;
     expect(parsePaymentStatus({ work_order_id: WO, payment: older }, WO)).toEqual({
       kind: 'payment',
       id: PAY,
       state: 'AUTHORIZED',
+      version: 2,
       raise: null,
       chargedBeside: [],
     });

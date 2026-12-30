@@ -38,6 +38,8 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.kept_hold_charges': out(OPEN),
   'commerce.kept_hold_decisions': out(OPEN),
   'commerce.payee_amounts': out(OPEN),
+  'commerce.payee_onboarding_intents': out(OPEN),
+  'commerce.payee_setup_people': out(OPEN),
   'commerce.payee_status_items': out(OPEN),
   'commerce.payment_authorizations': out(OPEN),
   'commerce.payment_captures': out(OPEN),
@@ -61,8 +63,12 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.reconciliation_items': out(OPEN),
   'commerce.refund_checks': out(OPEN),
   'commerce.not_taken_reads': out(OPEN),
+  'commerce.not_taken_read_holds': out(OPEN),
   'commerce.not_taken_confirmations': out(OPEN),
+  'commerce.refund_confirmations': out(OPEN),
+  'commerce.refund_take_backs': out(OPEN),
   'commerce.refunds': out(OPEN),
+  'commerce.unreadable_provider_events': out(OPEN),
   'commerce.work_order_service_facts': out(OPEN),
 
   // the cases and a list of the files; not the answers, the transcripts or the estimates
@@ -245,8 +251,9 @@ const idNameOf = (table: string): string =>
 
 /**
  * Tables that lead to a person although nobody said what the copy does with them: the register calls them
- * "no person", and a column points to a table of the list, by a foreign key or by its name. An id kept
- * under a general name (`aggregate_id`, `subject_id`) is not recognised.
+ * "no person", and a column points to a table of the list, by a foreign key or by its name
+ * (`asked_by_user_id` is an account). An id kept under a general name (`aggregate_id`, `subject_id`), or
+ * under another name of a staff member (`created_by_user_id`), is not recognised.
  */
 export function leadsUnsaid(
   columns: ReadonlyMap<string, readonly LeadingColumn[]>,
@@ -258,7 +265,9 @@ export function leadsUnsaid(
     .flatMap(([table, named]) =>
       named.flatMap(({ name, references }) => {
         const to =
-          references !== null && copy[references] !== undefined ? references : names.get(name);
+          references !== null && copy[references] !== undefined
+            ? references
+            : names.get(name === 'asked_by_user_id' ? 'user_id' : name);
         return to === undefined
           ? []
           : [`${table}.${name}: leads to ${to}, and the copy's list does not name it`];

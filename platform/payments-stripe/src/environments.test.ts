@@ -9,6 +9,9 @@ import {
   PRODUCTION_PAYMENT_APPROVAL,
   productionProvider,
 } from './environments.js';
+import { UNPROVEN_PAYMENT_CASES } from './unproven-cases.js';
+
+const APPROVED = { record: 'docs/01-business/founder-decisions/some-decision.md' };
 
 /** ADR-0021 SC-10, amendment of 2026-12-29: what each environment may do is code, never configuration. */
 describe('the payment provider of each environment', () => {
@@ -25,6 +28,17 @@ describe('the payment provider of each environment', () => {
     }
   });
 
+  test('no environment raises a hold while a case of a raise is unproven (G-HO-013-H5-2)', () => {
+    // a raise that arrived while its answer and its report were lost could not be told apart from one that did not
+    const unproven = UNPROVEN_PAYMENT_CASES.filter((one) =>
+      one.case.startsWith('adjustAuthorization: '),
+    );
+    const raising = APP_ENVIRONMENTS.filter(
+      (env) => PAYMENT_ENVIRONMENTS[env].holdRaises !== 'withheld',
+    );
+    expect(unproven.length === 0 ? [] : raising).toEqual([]);
+  });
+
   test('Development and Staging take test keys only; Production may select no provider', () => {
     const rules = APP_ENVIRONMENTS.map((env) => {
       const { provider, keys } = PAYMENT_ENVIRONMENTS[env];
@@ -39,13 +53,18 @@ describe('the payment provider of each environment', () => {
   });
 
   test('only an approval that names a decision record opens Production', () => {
-    expect(productionProvider(null)).toBe('refused');
+    expect(productionProvider(null, [])).toBe('refused');
     for (const record of ['', 'yes', 'docs/adr/some-record.md', '../founder-decisions/x.md']) {
-      expect(productionProvider({ record }), record).toBe('refused');
+      expect(productionProvider({ record }, []), record).toBe('refused');
     }
-    expect(
-      productionProvider({ record: 'docs/01-business/founder-decisions/some-decision.md' }),
-    ).toBe('allowed');
+    expect(productionProvider(APPROVED, [])).toBe('allowed');
+  });
+
+  test('no approval opens Production while one payment case is unproven, and today some are', () => {
+    expect(productionProvider(APPROVED, UNPROVEN_PAYMENT_CASES.slice(0, 1))).toBe('refused');
+    // the row of Production is made with the list as it is
+    expect(UNPROVEN_PAYMENT_CASES.length).toBeGreaterThan(0);
+    expect(productionProvider(APPROVED)).toBe('refused');
   });
 
   test('no row can be changed while the service runs', () => {

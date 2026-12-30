@@ -5,13 +5,17 @@ import { AppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
   type CallOutcome,
+  type KeptPayoutRead,
   type PaymentCallRequest,
   type PaymentCallResult,
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
+  type SilentPayoutReadOutcome,
   callPaymentProvider,
   markAnswerCompared,
   readPaymentCall,
+  readPaymentCallStanding,
+  readPayoutByList,
   readSilentPayout,
   readStuckPayout,
   readUncomparedAnswer,
@@ -46,6 +50,7 @@ import {
   earlierAnswerInConflict,
   eligibilityFactsOf,
   releaseRuleOf,
+  wasSetUpBySender,
 } from './payout-commands.js';
 import { type PayeeAt, askPayeeStatusInTime, tellOfPayee } from './payee-status.js';
 import {
@@ -62,6 +67,7 @@ import {
   isStuck,
   openItemOfRelease,
   payoutFailureInDoubt,
+  readsWholeList,
   resolveApplied,
 } from './payout-stuck.js';
 import { closedItemHoldingPayout, refundsThatMayTakeMoney } from './refund-unpaid.js';
@@ -177,6 +183,9 @@ export async function openItem(
     facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
     // G-COM-005-9: the new item takes over from "not taken", which no longer holds
     if (REPLACES_REPEATED_ITEM.has(kind)) await closeRepeatedItem(runtime, tx, intent);
+  } else if (options.providerEventId !== undefined) {
+    // G-COM-005-15: whoever loaded the page before this report has not seen it
+    await runtime.reconciliation.reportJoinedItem(tx, itemId, options.providerEventId);
   }
   if (options.resolve) {
     await runtime.releaseIntents.resolveReleaseIntent(tx, intent.operationId, {
@@ -501,11 +510,15 @@ async function payeeOfRequest(runtime: PayoutRuntime, operationId: string): Prom
   return intent;
 }
 
-/** The request about to be sent, as the check of the earlier ones reads it. */
-const askedFor = (intent: PayoutReleaseIntent) => ({
+/**
+ * The request about to be sent, as the check of the earlier ones reads it, for whoever repeated it last
+ * (`repeatRefusal` asks about the releaser too). `resent`: it was sent before.
+ */
+const askedFor = (intent: PayoutReleaseIntent, resent: boolean) => ({
   payoutId: intent.payoutId,
-  userId: intent.askedByUserId,
+  userId: intent.repeat?.askedByUserId ?? intent.askedByUserId,
   except: intent.operationId,
+  resent,
 });
 
 /**
@@ -563,21 +576,27 @@ async function withholdIfNotEligible(
       // 2. G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the
       // release, and the same for an item about a refund (G-COM-005-28); asked again later, the same person is still refused, so an open claim or risk
       // question does not keep the request waiting
-      if (await closedItemHoldingPayout(runtime, tx, payout.paymentId, intent.askedByUserId)) {
+      const { repeat } = intent;
+      // of a repeat, the next rule judges both people (G-COM-005-23)
+      if (
+        repeat === null &&
+        (await closedItemHoldingPayout(runtime, tx, payout.paymentId, intent.askedByUserId))
+      ) {
         return 'NOT_ELIGIBLE';
       }
-      const { repeat } = intent;
-      if (
-        repeat !== null &&
-        (await repeatRefusal(runtime, tx, intent, payout, repeat.askedByUserId)) !== null
-      ) {
+      // OD-COM-002-06: nor may one who sends it have had a hand in setting up the company's account
+      if (await wasSetUpBySender(runtime, tx, intent)) return 'NOT_ELIGIBLE';
+      if (repeat !== null && (await repeatRefusal(runtime, tx, intent, payout, repeat)) !== null) {
         return 'NOT_ELIGIBLE';
       }
       // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
       // retry; known too, so it comes before an unanswered read: the first payout may have been made
       if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'NOT_ELIGIBLE';
       // G-COM-002-19, G-COM-005-9 (C, D): nor may an earlier request still turn out to have paid
-      if ((await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined) {
+      if (
+        (await earlierRequestsRefuse(runtime, tx, askedFor(intent, recorded !== undefined))) !==
+        undefined
+      ) {
         return 'NOT_ELIGIBLE';
       }
       if (eligible) return 'ELIGIBLE';
@@ -717,7 +736,11 @@ async function advanceInContext(
         // one of them holds its lock until it is saved (`lockRequestsOfHeldReport`), so the checks
         // below see it. Oldest first, as every command that locks more than one
         const asked = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
-        if (asked !== undefined) await lockReleaseRequests(runtime, tx, asked.payoutId);
+        if (asked !== undefined) {
+          await lockReleaseRequests(runtime, tx, asked.payoutId);
+          // part 3: and the company, whose report may name none of them (`lockCompanyOfHeldReport`)
+          await runtime.payeeReferences.lockPayoutReports(tx, asked.payeeProviderReferenceId);
+        }
         await intentStillOpen((claim) =>
           runtime.releaseIntents.lockReleaseIntent(claim, operationId),
         )(tx);
@@ -726,21 +749,26 @@ async function advanceInContext(
         if (intent !== undefined && (await earlierAnswerInConflict(runtime, tx, intent.payoutId))) {
           throw new SendWithheld();
         }
+        if (intent !== undefined && (await wasSetUpBySender(runtime, tx, intent))) {
+          throw new SendWithheld();
+        }
         // G-COM-005-9: the window and every other condition of a repeat, on Fixora's own records
         if (intent !== undefined && intent.repeat !== null) {
           const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
           if (
             payout === undefined ||
             !(await isRepeatsOwnAttempt(tx, intent.repeat, operationId)) ||
-            (await repeatRefusal(runtime, tx, intent, payout, intent.repeat.askedByUserId)) !== null
+            (await repeatRefusal(runtime, tx, intent, payout, intent.repeat)) !== null
           ) {
             throw new SendWithheld();
           }
         }
         // G-COM-002-19, G-COM-005-9 (C, D): the same for a request that may still turn out to have paid
+        // the claim has counted the attempt about to go out, so a first send reads one
+        const attempts = (await readPaymentCallStanding(tx, operationId))?.attempts ?? 0;
         if (
           intent !== undefined &&
-          (await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined
+          (await earlierRequestsRefuse(runtime, tx, askedFor(intent, attempts > 1))) !== undefined
         ) {
           throw new SendWithheld();
         }
@@ -811,25 +839,44 @@ async function askAboutSilentPayout(
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
-  const read =
-    about.basis === undefined
-      ? await readSilentPayout(database, providers, operationId, context)
-      : await readStuckPayout(database, providers, operationId, about.basis, context, (tx, kept) =>
-          about.way === 'OUTCOME' && reader !== undefined
-            ? runtime.payoutReviews.recordRead(tx, {
-                providerReadId: kept.id,
-                payoutId: found.payout.id,
-                operationId,
-                finding: kept.finding,
-                paidReference: kept.paidReference,
-                readAt: kept.readAt,
-                readByUserId: reader,
-              })
-            : Promise.resolve(),
-        );
+  const keepWith = (tx: Transaction, kept: KeptPayoutRead): Promise<void> =>
+    about.way === 'OUTCOME' && reader !== undefined
+      ? runtime.payoutReviews.recordRead(tx, {
+          providerReadId: kept.id,
+          payoutId: found.payout.id,
+          operationId,
+          finding: kept.finding,
+          paidReference: kept.paidReference,
+          readAt: kept.readAt,
+          readByUserId: reader,
+        })
+      : Promise.resolve();
+  const { basis } = about;
+  let read: SilentPayoutReadOutcome;
+  if (basis === undefined) {
+    read = await readSilentPayout(database, providers, operationId, context);
+  } else if (readsWholeList(basis)) {
+    const { intent } = found;
+    const payee = await database.transaction((tx) =>
+      runtime.payeeReferences.loadPayeeReferenceById(tx, intent.payeeProviderReferenceId),
+    );
+    if (payee === undefined) throw new Error('payout advance: the intent names no account');
+    const account = { payeeReference: payee.providerPayeeReference, notBefore: intent.askedAt };
+    read = await readPayoutByList(
+      database,
+      providers,
+      operationId,
+      basis,
+      account,
+      context,
+      keepWith,
+    );
+  } else {
+    read = await readStuckPayout(database, providers, operationId, basis, context, keepWith);
+  }
   if (read.kind === 'NOT_ACCEPTED') return undefined;
   if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
-  if (about.basis !== undefined && read.shownNotFailed) {
+  if (basis !== undefined && read.shownNotFailed) {
     const itemId = await tellOfLateRead(runtime, operationId, actor);
     if (itemId !== undefined) {
       return Object.freeze({

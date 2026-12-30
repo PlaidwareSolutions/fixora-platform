@@ -30,7 +30,7 @@ import { isUrgent } from '../../lib/queues/urgent';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { LiveStatus } from '../live-status';
 import { UrgentMark } from '../queues/incident-notice';
-import { shortRef, when } from '../review/labels';
+import { shortRef } from '../review/labels';
 import { AuditHistorySection } from './audit-history';
 import { CaseAgeSection } from './case-age';
 import { CaseNotice } from './case-notice';
@@ -45,7 +45,7 @@ import {
   ResolveForm,
   TakeForm,
 } from './case-forms';
-import { Cell, Done, Fact, Loading, Records, When } from '../blocks';
+import { Cell, DoneHere, type DoneMessage, Fact, Loading, Records, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 
@@ -206,7 +206,7 @@ export function CaseAssignments({ view, userId }: DetailsProps) {
               <Cell label="From">
                 <When iso={a.assigned_at} />
               </Cell>
-              <Cell label="Until">{a.ended_at === null ? 'Now' : when(a.ended_at)}</Cell>
+              <Cell label="Until">{a.ended_at === null ? 'Now' : <When iso={a.ended_at} />}</Cell>
             </tr>
           ))}
         </Records>
@@ -342,7 +342,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
   const shell = useShell();
   const { reporter, session, notices } = useServices();
   const [notice, setNotice] = useState<CaseRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/cases' });
@@ -363,7 +363,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           userId: shell.userId,
           onDone: (message) => {
             setNotice(undefined);
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefusal: (refusal) => {
@@ -416,7 +416,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           typed is kept.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {notice === undefined ? null : (
         <CaseNotice refusal={notice} reads={{ failed: readFailed, running: busy }} />
       )}

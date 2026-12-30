@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
+import { expectLargeTextFits } from '../baseline-checks';
 import {
   DISCONNECTED,
   type MeAnswer,
@@ -88,11 +89,13 @@ test('the claims in one state: what the server listed, the navigation entry and 
   await enter(page, cs, '/ops/claims');
   await expect(page.getByRole('heading', { name: 'Claims', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Claims');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   const rows = page.locator('[data-section="claim-list"] tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(page.getByTestId('claim-list-truncated')).toBeVisible();
   await axe(page);
+  await expectLargeTextFits(page);
   await page.getByLabel('Show claims that are').selectOption('REVIEW');
   await expect(rows).toHaveCount(1);
   await expect(rows.nth(0)).toContainText('In review');
@@ -207,6 +210,44 @@ test('withdraw a claim opened in error: closed with no outcome', async ({ page }
   noViolations(cs);
 });
 
+test('after the last step the message is heard, and a person on the keyboard is left at it', async ({
+  page,
+}) => {
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'EVIDENCE_GATHERING', version: 2 })];
+  await enter(page, cs, workbench(1));
+  await expect(status(page)).toHaveText('Gathering evidence');
+  const review = panel(page, 'claim-withdraw').getByRole('button', {
+    name: 'Review and confirm: Withdraw the claim (opened in error)',
+    exact: true,
+  });
+  await expect(review).toHaveText('Review and confirm');
+  // said once: the status keeps its words until it is known whether the focus will say them
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      const words = document.querySelector('[data-testid="done"] > *');
+      const live = words?.parentElement?.role === 'status';
+      if (words !== null)
+        seen.push(`${live ? 'status' : 'text'}, ${words.ariaHidden === 'true' ? 'kept' : 'given'}`);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
+  await review.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Closed');
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  await expect.poll(async () => (await seen()).at(-1)).toBe('text, given');
+  expect((await seen())[0]).toBe('status, kept');
+  expect(await seen()).not.toContain('status, given');
+  // the closed claim has no action left, so the pressed button is gone
+  await expect(panel(page, 'claim-withdraw')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'withdrawn' })).toBeFocused();
+  noViolations(cs);
+});
+
 test('the payout hold is stated while open and no money control exists (AC-2)', async ({
   page,
 }) => {
@@ -220,7 +261,7 @@ test('the payout hold is stated while open and no money control exists (AC-2)', 
     }),
   ];
   await enter(page, cs, workbench(1));
-  await expect(page.getByTestId('payout-hold')).toContainText('any open claim holds the payout');
+  await expect(page.getByTestId('payout-hold')).toContainText('Any open claim holds it back.');
   await expect(page.getByTestId('payout-hold')).toContainText('moves no money');
   const actions = page.locator('[data-section="actions"] [data-action]');
   await expect(actions).toHaveCount(1);

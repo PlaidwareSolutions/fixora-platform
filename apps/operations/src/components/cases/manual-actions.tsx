@@ -20,6 +20,7 @@ import {
   actionOffer,
   isRecordId,
   kindEntry,
+  outcomeNextStep,
   proposableKinds,
   recordedInputOf,
   recordedInputText,
@@ -32,7 +33,6 @@ import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
 import { SupportReference } from './case-notice';
-import { whenText } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { ReasonSelect } from '../reason-select';
 import { type CaseContext, applied } from './case-forms';
@@ -90,6 +90,10 @@ const targetText = (action: OpsManualActionView): string =>
       ? shortRef(action.target_id)
       : action.target_id
   }`;
+
+/** The reason as the list words it, in quotes; one that is on no list any more is read from its code. */
+const reasonWords = (kind: string, code: string): string =>
+  `“${kindEntry(kind)?.reasons?.find((o) => o.code === code)?.label ?? readableCode(code)}”`;
 
 const recordedSentence = (action: OpsManualActionView): string => {
   const parts = recordedInputText(action);
@@ -223,7 +227,7 @@ function ProposeKind({
       reportAs="propose"
       reports={STARTED_REPORTS}
       title="Propose a manual action"
-      statement={`Propose "${entry.label}" on ${subject}, with the reason ${listed ? reason : ''}.${recorded} ${entry.changes} Nothing changes until it is authorized and executed.`}
+      statement={`Propose "${entry.label}" on ${subject}, with the reason ${listed ? reasonWords(entry.kind, reason) : ''}.${recorded} ${entry.changes} Nothing changes until it is authorized and executed.`}
       valid={listed && targetValid && input !== undefined}
       send={() =>
         proposeAction(
@@ -314,7 +318,7 @@ function ActionSteps({
           reportAs="authorize"
           reports={STARTED_REPORTS}
           title={`Authorize "${label}" (${ref})`}
-          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, Fixora refuses the person who proposed it.`}
+          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${reasonWords(action.action_kind, action.reason_code)}.${recordedSentence(action)} Where a second person is required, Fixora refuses the person who proposed it.`}
           send={() => authorizeAction(context.deps, context.caseId, action.id, action.version)}
           done={() => `"${label}" is authorized. It waits to be executed.`}
         />
@@ -393,15 +397,23 @@ export function ManualActionsSection({
                   <p data-testid="action-state">{ACTION_STATE_TEXT[a.state]}</p>
                   {a.outcome_code === null ? null : (
                     <p>
-                      Outcome: <Coded code={a.outcome_code} />
+                      Outcome: <Coded code={a.outcome_code} />{' '}
+                      {outcomeNextStep(a.action_kind, a.outcome_code)}
                     </p>
                   )}
                   <p className="row-note">
                     Proposed by {shortRef(a.proposed_by_user_id)}, <When iso={a.proposed_at} />
-                    {a.authorized_by_user_id === null || a.authorized_at === null
-                      ? ''
-                      : `; authorized by ${shortRef(a.authorized_by_user_id)}, ${whenText(a.authorized_at)}`}
-                    {a.finished_at === null ? '' : `; finished ${whenText(a.finished_at)}`}
+                    {a.authorized_by_user_id === null || a.authorized_at === null ? null : (
+                      <>
+                        ; authorized by {shortRef(a.authorized_by_user_id)},{' '}
+                        <When iso={a.authorized_at} />
+                      </>
+                    )}
+                    {a.finished_at === null ? null : (
+                      <>
+                        ; finished <When iso={a.finished_at} />
+                      </>
+                    )}
                   </p>
                   {context === undefined ? null : (
                     // a re-read that moves the action is a new panel: no confirmation survives it

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
@@ -30,8 +30,19 @@ import {
   DispatchNotice,
   TECHNICIAN_LIST,
 } from './dispatch-notice';
+import { CustomerTries } from './customer-tries';
 import { dispatchReason, requestStateLabel } from './labels';
-import { Cell, Done, Empty, Fact, Loading, Records, RowHead, When } from '../blocks';
+import {
+  Cell,
+  DoneHere,
+  type DoneMessage,
+  Empty,
+  Fact,
+  Loading,
+  Records,
+  RowHead,
+  When,
+} from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -66,21 +77,6 @@ function WhoHasIt({
       {technician} was assigned here, and the request has changed since. This screen cannot show
       whether they still have it, or whether they are already on the way.
     </>
-  );
-}
-
-/** What the last command did, with the focus: the button that sent it can be far down the page. */
-function DoneHere({ message }: { readonly message: { readonly text: string } }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // whoever went on to fill in something else meanwhile is not taken away from it
-    if (document.activeElement?.matches('input, select, textarea') === true) return;
-    box.current?.focus();
-  }, [message]);
-  return (
-    <div ref={box} tabIndex={-1}>
-      <Done>{message.text}</Done>
-    </div>
   );
 }
 
@@ -170,7 +166,7 @@ export function DispatchWorkbenchBody({
               </p>
             ) : (
               <Records
-                label="Candidates"
+                label="Candidates (list)"
                 caption="In the order they would be offered the job"
                 columns={['Technician', 'Rank', 'Eligibility when listed', 'Withdrawn']}
               >
@@ -220,6 +216,10 @@ export function DispatchWorkbenchBody({
               </ul>
             )}
           </section>
+          {/* the tries stay readable after the close; a request that never waited has none to show */}
+          {offers.includes('record_contact') || (request.homeowner_contacts ?? []).length > 0 ? (
+            <CustomerTries contacts={request.homeowner_contacts} />
+          ) : null}
           <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
             <h2 id="actions-title">Actions</h2>
             {notice === undefined || placed ? null : (
@@ -244,6 +244,7 @@ export function DispatchWorkbenchBody({
                 action={action}
                 version={request.version}
                 candidates={candidates}
+                contacts={request.homeowner_contacts}
                 workOrdersHidden={workOrders === 'not_permitted'}
               />
             ))}
@@ -264,7 +265,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const shell = useShell();
   const { reporter } = useServices();
   const [notice, setNotice] = useState<DispatchAnswer | undefined>(undefined);
-  const [done, setDone] = useState<{ readonly text: string } | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
   // the case the server named on this screen (Part 2, P2-3): kept until Refresh or a reload
   const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
   const [told, setTold] = useState(NOTHING_TOLD);
@@ -335,7 +336,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           typed is kept.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <DoneHere message={done} />}
+      {/* the button that sent it can be far down the page */}
+      {done === undefined ? null : <DoneHere message={done} settled far />}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
           That is not a request reference.

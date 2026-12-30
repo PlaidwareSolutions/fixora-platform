@@ -326,6 +326,13 @@ export type EffectiveConsentResponse = {
   }>;
 };
 
+/** The consent to voice input of the acting user (FIX-ID-010). */
+export type VoiceInputConsentResponse = {
+  readonly offered: boolean;
+  readonly current_version: string | null;
+  readonly status: "NOT_GRANTED" | "GRANTED" | "WITHDRAWN" | "OUTDATED";
+};
+
 /** Every consent record of the acting user, oldest first. */
 export type ConsentHistoryResponse = {
   readonly history: ReadonlyArray<{
@@ -3167,9 +3174,23 @@ export type PaymentVersionRequest = {
   readonly expected_version: number;
 };
 
+/** The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, the approved scope version the payer read with it, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount. */
+export type AdjustAuthorizationRequest = {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
+  readonly payment_method_reference?: string;
+};
+
 /** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
 export type AuthorizePaymentRequest = {
   readonly expected_version: number;
+  readonly payment_method_reference: string;
+};
+
+/** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
+export type AuthorizePaymentV2Request = {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
   readonly payment_method_reference: string;
 };
 
@@ -3404,13 +3425,14 @@ export type ResolveUnmatchedReconciliationItemResponse = {
   };
 };
 
-/** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number. */
+/** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one. */
 export type PaymentAuthorization = {
   readonly id: string;
   readonly sequence_number: number;
   readonly scope_version_id: string;
   readonly amount: PositiveMoney;
   readonly authorized_at: string;
+  readonly replaces_hold?: true;
 };
 
 /** A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person. */
@@ -3421,7 +3443,7 @@ export type PaymentRequestStatus = {
   readonly status: "WAITING" | "RESOLVED";
 };
 
-/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. */
+/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. amount is what was asked for, and once the refund is COMPLETED what was given back. */
 export type RefundResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3430,7 +3452,12 @@ export type RefundResponse = {
   readonly requested_at: string;
   readonly completed_at: string | null;
   readonly failed_at?: string;
+  readonly asked_amount?: PositiveMoney;
   readonly not_paid?: "OWED" | "CLOSED";
+  readonly in_question?: boolean;
+  readonly covered?: boolean;
+  readonly given_back?: boolean;
+  readonly still_owed_amount?: PositiveMoney;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -3511,7 +3538,7 @@ export type PayoutCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
-/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. outcome_step says that the reports about this request contradict each other and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain. */
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. provider_read.unnamed_payouts is present only when the company's whole payout list was read and shows payouts that name no request and did not fail, and says how many: somebody may have made them by hand, so a person looks at them before confirming (G-COM-005-19). outcome_step says that the reports about this request contradict each other, or that a payout may exist that nobody named for it, and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain. */
 export type PayoutReleaseRequestStatus = {
   readonly operation_id: string;
   readonly asked_by_user_id: string;
@@ -3524,6 +3551,7 @@ export type PayoutReleaseRequestStatus = {
     readonly found: "PAID" | "FAILED" | "NOTHING";
     readonly read_at: string;
     readonly read_by_user_id: string | null;
+    readonly unnamed_payouts?: number;
   } | null;
   readonly outcome_step: "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly outcome: "PAID" | "NOT_PAID" | null;
@@ -3545,8 +3573,10 @@ export type StaffPayoutResponse = {
   readonly created_at: string;
   readonly release_requests: readonly PayoutReleaseRequestStatus[];
   readonly way_out: "SEND_SAME_AGAIN" | null;
+  readonly way_out_refused?: "JUDGED_AT_UNKNOWN_TIME" | null;
   readonly stuck_step: "START_NEW" | "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly unmatched_dispute_open: boolean;
+  readonly set_up_by_user_ids?: readonly string[];
 };
 
 /** The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed. */
@@ -3559,6 +3589,12 @@ export type PaymentStatusResponse = {
     readonly version: number;
     readonly state_changed_at: string;
     readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
+    readonly hold_replacement: {
+      readonly reason: "NEW_TOTAL" | "HOLD_RAN_OUT";
+      readonly standing: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING";
+      readonly both_holds_may_show: boolean;
+      readonly method_not_accepted?: "EARLIER_CARD" | "ENTERED_CARD" | "BOTH_CARDS";
+    } | null;
     readonly hold_release: "PENDING" | "RELEASED" | null;
   } | null;
 };
@@ -3587,6 +3623,30 @@ export type ContractorPayoutsResponse = {
       readonly amount_minor: number;
       readonly currency: string;
     } | null;
+    readonly decided_at: string;
+  }>;
+  readonly pay_waiting: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly since: string;
+  }>;
+};
+
+/** The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference. */
+export type ContractorPayoutsV2Response = {
+  readonly contractor_id: string;
+  readonly as_of: string;
+  readonly has_more: boolean;
+  readonly payouts: ReadonlyArray<{
+    readonly payout_id: string;
+    readonly work_order_id: string;
+    readonly status: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+    readonly status_changed_at: string;
+    readonly recorded_at: string;
+    readonly amount: PositiveMoney;
+  }>;
+  readonly unfinished_jobs: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly outcome: "NOTHING_CHARGED" | "BEING_CHARGED" | "BEING_CHECKED" | "CHARGED";
     readonly decided_at: string;
   }>;
   readonly pay_waiting: ReadonlyArray<{
@@ -3632,6 +3692,10 @@ export type StaffPaymentResponse = {
   readonly charge_difference: ChargeDifference;
   readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
+  readonly dispute_left_aside: {
+    readonly amount_minor: number;
+    readonly currency: string;
+  } | null;
   readonly recorded_charge: boolean;
   readonly reported_charge: {
     readonly operation_id: string | null;
@@ -3657,6 +3721,21 @@ export type StaffPaymentResponse = {
     } | null;
     readonly provider_answer: ProviderAnswer;
   } | null;
+  readonly replaced_hold_releases: ReadonlyArray<{
+    readonly operation_id: string;
+    readonly amount: PositiveMoney;
+    readonly asked_at: string;
+    readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+    readonly resolved_at: string | null;
+    readonly reconciliation_item_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
+    readonly provider_answer: ProviderAnswer;
+    readonly freed: boolean;
+  }>;
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: ReadonlyArray<{
@@ -3672,6 +3751,7 @@ export type StaffPaymentResponse = {
   readonly intents: ReadonlyArray<{
     readonly operation_id: string;
     readonly command: "AuthorizePayment" | "AdjustAuthorization" | "CapturePayment" | "RefundPayment";
+    readonly replaces_hold?: true;
     readonly amount: PositiveMoney;
     readonly asked_by_user_id: string;
     readonly asked_at: string;
@@ -3686,6 +3766,7 @@ export type StaffPaymentResponse = {
     } | null;
     readonly not_taken: {
       readonly possible_from: string;
+      readonly every_hold: boolean;
       readonly read: {
         readonly id: string;
         readonly nothing_taken: boolean;
@@ -3695,10 +3776,20 @@ export type StaffPaymentResponse = {
       } | null;
     } | null;
     readonly not_taken_at: string | null;
+    readonly not_taken_by_user_id?: string | null;
+    readonly refund_shown: {
+      readonly amount: PositiveMoney;
+      readonly needs_second_person: boolean;
+      readonly read_by_user_id: string | null;
+    } | null;
+    readonly refund_failed?: {
+      readonly read_by_user_id: string;
+    };
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
+    readonly refund_id?: string | null;
     readonly about_dispute: boolean;
     readonly id: string;
     readonly kind: string;
@@ -3743,7 +3834,7 @@ export type ProviderAnswer = {
   readonly needs_confirmation: boolean;
 };
 
-/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the onboarding of a contractor company, and then payee_organization_id names the company. */
+/** The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the account of a contractor company. payee_organization_id names that company, and also the company whose account sent a payout report that matches nothing (UNMATCHED_PAYOUT); null when no company is known. */
 export type ReconciliationItemListResponse = {
   readonly items: ReadonlyArray<{
     readonly id: string;
@@ -3755,8 +3846,33 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly unreadable_events: readonly UnreadableProviderEvent[];
+    readonly unreadable_events_total: number;
+    readonly provider_record: {
+      readonly reference: string | null;
+      readonly amount: {
+        readonly amount_minor: number;
+        readonly currency: string;
+      } | null;
+      readonly occurred_at: string;
+    } | null;
   }>;
   readonly truncated: boolean;
+};
+
+/** An event of the payment provider that Fixora could not read (G-COM-006-3), for the staff member who looks it up there. payee_organization_id is the company Fixora holds that account for, null when it holds none. */
+export type UnreadableProviderEvent = {
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly provider_account: string;
+  readonly payee_organization_id: string | null;
+};
+
+/** One page of the events an item of kind UNREADABLE_PROVIDER_EVENT holds, oldest first (G-COM-006-3). next_after is null on the last page. */
+export type UnreadableProviderEventListResponse = {
+  readonly events: readonly UnreadableProviderEvent[];
+  readonly total: number;
+  readonly next_after: string | null;
 };
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
@@ -5335,6 +5451,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: ContractorPayoutsResponse;
   };
+  readonly listContractorPayoutsV2: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorPayoutsV2Response;
+  };
   readonly updateContractorProfile: {
     readonly params: { readonly contractorId: string; };
     readonly query: undefined;
@@ -6643,6 +6765,12 @@ export interface OperationTypes {
     readonly body: ResolveReconciliationItemRequest;
     readonly data: ResolveUnmatchedReconciliationItemResponse;
   };
+  readonly listUnreadableProviderEvents: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: UnreadableProviderEventListResponse;
+  };
   readonly listRefusedCompletions: {
     readonly params: undefined;
     readonly query: { readonly after?: string; };
@@ -7141,6 +7269,12 @@ export interface OperationTypes {
     readonly body: AcceptTermsRequest;
     readonly data: TermsAcceptanceResponse;
   };
+  readonly getVoiceInputConsent: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: VoiceInputConsentResponse;
+  };
   readonly listNotifications: {
     readonly params: undefined;
     readonly query: { readonly limit?: number; readonly after?: string; };
@@ -7207,10 +7341,22 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly adjustAuthorizationV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: AdjustAuthorizationRequest;
+    readonly data: PaymentCommandResponse;
+  };
   readonly authorizePayment: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: AuthorizePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly authorizePaymentV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: AuthorizePaymentV2Request;
     readonly data: PaymentCommandResponse;
   };
   readonly preparePaymentEntry: {

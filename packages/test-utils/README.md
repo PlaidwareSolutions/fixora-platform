@@ -23,6 +23,11 @@ export default defineFixoraTestConfig();
 The defaults run tests in the Node environment from `src/**/*.test.ts`, refuse to pass when a
 package has no tests, and clear and restore mocks and stubs between tests.
 
+Integration suites use `defineFixoraIntegrationConfig`. Vitest cannot stop a test that reaches its time
+limit; it runs on and disturbs the next ones. After such a time-out the rest of that file is therefore
+reported as skipped, "not run because the one before timed out" (`@fixora/test-utils/stop-after-timeout`).
+The timed-out test still fails the run.
+
 This package deliberately defines no platform contract such as a `Clock` port; those belong to
 the platform requirements that need them. It depends on no other Fixora package so it can never
 form a dependency cycle with the packages it helps test.

@@ -246,6 +246,8 @@ blockquote {
   padding: 0 1rem;
   color: var(--muted);
   font-size: 0.875rem;
+  /* "About this app": a build number has no place to break and was wider than a phone */
+  overflow-wrap: anywhere;
 }
 
 /* FIX-TECH-019 (accessibility baseline, plan D-2 A3): touch targets of at least 44 x 44 CSS px at
@@ -253,7 +255,7 @@ blockquote {
    the "About this app" summary; buttons and inputs already have it above. A link inside a sentence
    keeps its line (WCAG 2.5.8 inline exception). */
 header.shell a,
-p > a:only-child {
+p > a:only-child:where(:not(.in-text)) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -268,6 +270,77 @@ summary {
 select {
   font: inherit;
   min-height: 44px;
+}
+
+/* FIX-TECH-023: the photo of a label above the part's optional details; the picture beside its values
+   where there is room, under each other on a phone */
+/* a fieldset is as wide as its longest word unless told otherwise: with large text it left the page */
+fieldset {
+  min-inline-size: 0;
+}
+.label-photo {
+  margin: 1rem 0;
+  padding: 0.75rem min(1rem, 3vw);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.label-photo h4 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.label-read {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.5rem 1rem;
+  align-items: start;
+}
+.label-picture {
+  display: block;
+  width: 100%;
+  max-height: 20rem;
+  object-fit: contain;
+}
+/* each value has the whole width under its name: it is compared character by character */
+.label-photo dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin: 0;
+}
+.label-photo dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.label-photo code {
+  font-size: 1.0625rem;
+}
+.label-help {
+  display: block;
+}
+.label-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.label-photo button {
+  max-width: 100%;
+  padding-inline: min(1.4rem, 4vw);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.label-photo button.secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+.label-news {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* FIX-TECH-019 (plan D-2 A9): nothing animates today; this guard keeps a later transition or

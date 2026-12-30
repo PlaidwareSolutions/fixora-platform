@@ -21,6 +21,7 @@ import {
   requireExpectedVersion,
   userActor,
 } from './runtime.js';
+import { UNREADABLE_EVENT_KIND } from './unreadable-events.js';
 
 /**
  * G-COM-004-9 and G-COM-005-7 (`docs/implementation/G-COM-004-9-plan.md`; ADR-0019 PC-7, PC-9;
@@ -32,6 +33,7 @@ import {
 const KIND_OF_SUBJECT: Readonly<Partial<Record<string, ReconciliationKind>>> = Object.freeze({
   AUTHORIZATION: 'UNMATCHED_AUTHORIZATION',
   AUTHORIZATION_ADJUSTMENT: 'UNMATCHED_AUTHORIZATION',
+  AUTHORIZATION_REPLACEMENT: 'UNMATCHED_AUTHORIZATION',
   // G-COM-004-1: the report of a release, by its key, for which no call is on record
   AUTHORIZATION_RELEASE: 'UNMATCHED_AUTHORIZATION',
   CAPTURE: 'UNMATCHED_CAPTURE',
@@ -40,7 +42,11 @@ const KIND_OF_SUBJECT: Readonly<Partial<Record<string, ReconciliationKind>>> = O
   PAYOUT_RELEASE: 'UNMATCHED_PAYOUT',
   PAYOUT_PAID: 'UNMATCHED_PAYOUT',
 });
-const UNMATCHED: ReadonlySet<string | undefined> = new Set(Object.values(KIND_OF_SUBJECT));
+/** The kinds closed here because no payment has them: also events nobody could read (G-COM-006-3). */
+const UNMATCHED: ReadonlySet<string | undefined> = new Set([
+  ...Object.values(KIND_OF_SUBJECT),
+  UNREADABLE_EVENT_KIND,
+]);
 
 /**
  * The item that tells a person about the report, opened once (plan D-3). The caller holds the lock of
@@ -58,7 +64,16 @@ export async function tellPersonOfUnmatched(
   if (reference !== null) {
     await runtime.reconciliation.lockProviderObject(tx, kept.event.provider, reference);
   }
-  const covering = await runtime.reconciliation.findUnmatchedItemFor(tx, kept.event.id, kind);
+  const find = () => runtime.reconciliation.findUnmatchedItemFor(tx, kept.event.id, kind);
+  let covering = await find();
+  // an open one: whoever loaded the list before this report has not seen it (G-COM-005-15). Closed meanwhile, it
+  // may cover the report no longer
+  if (
+    covering !== undefined &&
+    !(await runtime.reconciliation.reportJoinedItem(tx, covering, kept.event.id))
+  ) {
+    covering = await find();
+  }
   if (covering !== undefined) return Object.freeze({ itemId: covering, opened: false });
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
@@ -96,9 +111,13 @@ export interface ResolveUnmatchedItemData {
  * `ResolveUnmatchedReconciliationItem` (plan D-8): a named staff member (the route: `payment.reconcile`,
  * two factors within 15 minutes) closes one open item of an unmatched report. An item of a payment, or
  * of another kind, is refused: those keep their own close, which checks the payment first. Here no
- * payment is known, so "not the payer" and "not of the company being paid" cannot be checked; the
- * audit row names the person. Closing says what a person found: it never settles the report, so a
+ * payment is known, so "not the payer" cannot be checked; the audit row names the person. A payout report
+ * says from whose account it came, so a member of that company is refused: closing its item lets a payout
+ * to that company go (G-COM-002-20, part 3). Every other report names no company. Closing says what a person found: it never settles the report, so a
  * dispute that a later capture joins still stops its payout (plan D-4).
+ *
+ * It also closes the item that lists the provider's unreadable events (G-COM-006-3). Its version moves with
+ * every event added, so it closes only on the list the person read.
  *
  * It also closes the item of a company's onboarding request that has ended, or that the provider never
  * took, which then ends too (G-COM-002-11 (b)): that item
@@ -130,8 +149,13 @@ export async function resolveUnmatchedItemCommand(
     const company =
       onboarding?.payeeOrganizationId ?? (await runtime.payeeStatuses.payeeOfItem(tx, item.id));
     if (!unmatched && company === undefined) throw refused('NOT_UNMATCHED');
-    if (company !== undefined && (await organizationsOf(runtime, actor.userId)).includes(company)) {
-      throw notParticipant();
+    const companies =
+      company === undefined
+        ? await runtime.reconciliation.companiesOfPayoutReport(tx, item.id)
+        : [company];
+    if (companies.length > 0) {
+      const own = await organizationsOf(runtime, actor.userId);
+      if (companies.some((one) => own.includes(one))) throw notParticipant();
     }
     requireExpectedVersion(item.version, input.expectedVersion);
     if (item.status !== 'OPEN') throw refused('RESOLVED');

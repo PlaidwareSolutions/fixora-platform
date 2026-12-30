@@ -38,13 +38,16 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmAuthorizationRelease,
+  confirmAuthorizationReplacement,
   endRefusedRelease,
   confirmCapture,
   endUntakenAuthorization,
   endUnchargedPayment,
   failAuthorization,
   openDispute,
+  takeBackRefund,
   prepareAuthorizationAdjustment,
+  prepareAuthorizationReplacement,
   prepareRefund,
   requestAuthorization,
   requestAuthorizationRelease,
@@ -102,12 +105,14 @@ import {
  * (G-COM-005-14), also before one was asked for (G-COM-002-16).
  */
 const HOLD_ENDED = ['AUTHORIZED>AUTH_FAILED', 'CAPTURE_PENDING>AUTH_FAILED'];
-const isHoldEnded = (edge: string): boolean => HOLD_ENDED.includes(edge);
-const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isHoldEnded)];
+/** And a refund that was recorded as paid and failed at the provider afterwards (G-COM-005-37). */
+const REFUND_TAKEN_BACK = ['PARTIALLY_REFUNDED>CAPTURED', 'REFUNDED>PARTIALLY_REFUNDED'];
+const isOfPayment = (edge: string): boolean => [...HOLD_ENDED, ...REFUND_TAKEN_BACK].includes(edge);
+const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isOfPayment)];
 // section 5 as drawn, with the arrows of the dated amendment of 2026-12-02 (the failed payout)
 const PAYOUT_EDGES = [
   ...specificationEdges('Payout'),
-  ...amendmentEdges().filter((edge) => !isHoldEnded(edge)),
+  ...amendmentEdges().filter((edge) => !isOfPayment(edge)),
 ];
 
 function outcome(run: () => unknown): { readonly code: string } | { readonly value: unknown } {
@@ -176,12 +181,13 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02), the two of a payout corrected by two people (2026-12-29) and the two of a hold that ended (G-COM-005-14, G-COM-002-16)', () => {
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02), the two of a payout corrected by two people (2026-12-29), the two of a hold that ended (G-COM-005-14, G-COM-002-16) and the two of a refund taken back (G-COM-005-37)', () => {
     expect(amendmentEdges().sort()).toEqual([
       ...HOLD_ENDED,
       'FAILED>PAID',
       'FAILED>RELEASE_PENDING',
       'PAID>FAILED',
+      ...REFUND_TAKEN_BACK,
       'RELEASED>FAILED',
     ]);
   });
@@ -270,7 +276,7 @@ describe('every machine is well formed', () => {
     expect(PAYOUT_MACHINE.states).toBe(PAYOUT_STATES);
     expect(PAYMENT_MACHINE.initial).toBe('CREATED');
     expect(PAYOUT_MACHINE.initial).toBe('NOT_ELIGIBLE');
-    expect([...PAYMENT_MACHINE.terminal]).toEqual(['REFUNDED', 'DISPUTED', 'VOIDED']);
+    expect([...PAYMENT_MACHINE.terminal]).toEqual(['DISPUTED', 'VOIDED']);
     // a payout recorded as paid can turn out failed (FIX-COM-005 box 4)
     expect([...PAYOUT_MACHINE.terminal]).toEqual([]);
   });
@@ -372,6 +378,13 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
           refundId: refund(usd(4_000n)).id,
           fact: confirmed({ subject: 'REFUND', amount: usd(4_000n) }),
         }),
+  takeBackRefund: (p) =>
+    takeBackRefund(p, {
+      refunds: [refund(usd(4_000n), 'COMPLETED')],
+      refundId: refund(usd(4_000n)).id,
+      readByUserId: 'staff-who-asked',
+      confirmedByUserId: 'staff-who-confirms',
+    }),
   openDispute: (p) =>
     openDispute(p, {
       appliedAt: APPLIED_AT,
@@ -469,7 +482,8 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
   test.each(
     PAYMENT_STATES.flatMap((s) => PAYMENT_OPERATIONS.map((o) => [s, o] as const))
       // G-COM-005-5: a further dispute, which moves no state (`openFurtherDispute` below)
-      .filter(([s, o]) => !(s === 'DISPUTED' && o === 'openDispute')),
+      // and a record taken back beside a dispute (G-COM-002-26): the payment stays DISPUTED
+      .filter(([s, o]) => !(s === 'DISPUTED' && (o === 'openDispute' || o === 'takeBackRefund'))),
   )('Payment %s x %s', (state: PaymentState, operation: PaymentOperation) => {
     const to = targetOf(PAYMENT_MACHINE, state, operation);
     const result = outcome(() => PAYMENT_RUNS[operation](payment(state)));
@@ -499,6 +513,13 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
     },
   );
 
+  test('G-COM-002-26: a refund that failed afterwards is taken back beside a dispute without a move', () => {
+    expect(PAYMENT_RUNS.takeBackRefund(payment('DISPUTED'))).toMatchObject({
+      change: { state: 'DISPUTED' },
+      transitions: [],
+    });
+  });
+
   test('the refusal names the machine, the state and the operation; on a provider path it asks for reconciliation (review M2)', () => {
     try {
       PAYMENT_RUNS.confirmCapture(payment('AUTHORIZED'));
@@ -521,6 +542,9 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
 const PLANNED_CHILD_STATES = {
   prepareAuthorizationAdjustment: ['AUTHORIZED'],
   confirmAuthorizationAdjustment: ['AUTHORIZED'],
+  // ADR-0023 RH-11: a new hold in place of the one that is held
+  prepareAuthorizationReplacement: ['AUTHORIZED'],
+  confirmAuthorizationReplacement: ['AUTHORIZED'],
   prepareRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   // G-COM-005-5: one more dispute of a payment already disputed
   openFurtherDispute: ['DISPUTED'],
@@ -547,6 +571,26 @@ describe('operations that move no state run only in their states', () => {
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
         fact: confirmed({ subject: 'AUTHORIZATION_ADJUSTMENT', amount: PRICE_2.amount }),
+      }),
+    prepareAuthorizationReplacement: (p) =>
+      prepareAuthorizationReplacement(p, {
+        actor: PAYER,
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+        now: authorization(1).authorizedAt,
+      }),
+    confirmAuthorizationReplacement: (p) =>
+      confirmAuthorizationReplacement(p, {
+        askedUnder: OPERATION_ID,
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+        replacedAuthorizationId: authorization(1).id,
+        fact: confirmed({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          amount: PRICE_2.amount,
+          providerReference: 'pi_TEST_2',
+        }),
       }),
     prepareRefund: (p) =>
       prepareRefund(p, {
@@ -608,6 +652,7 @@ describe('operations that move no state run only in their states', () => {
           otherItemOpen: false,
           conflictClosedByActor: false,
         },
+        stillOwed: null,
         requestedAt: NOW,
       }),
     withdrawUnsentRefund: (p) =>

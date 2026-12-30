@@ -155,16 +155,23 @@ describe('the Service Execution composition', () => {
     expect(() => composeServiceApplication({ logger })).toThrow(/outbox is required/);
   });
 
-  test('OD-SVC-003-04 option D: the property-access adapter passes Customer & Identity property ids through; a failure propagates', async () => {
+  test('OD-SVC-003-04 option D: the property-access adapter passes Customer & Identity property and organization ids through; a failure propagates', async () => {
     const port = createServicePropertyAccessAdapter({
       getPropertyAccess: (userId: string) =>
         userId === ID(9)
           ? Promise.reject(new Error('identity down'))
           : Promise.resolve({ userId, propertyIds: userId === ID(1) ? [ID(5), ID(6)] : [] }),
+      getOrganizationMemberships: (userId: string) =>
+        userId === ID(9)
+          ? Promise.reject(new Error('identity down'))
+          : Promise.resolve({ userId, organizationIds: userId === ID(1) ? [ID(7)] : [] }),
     });
     expect(await port.propertyIdsOfUser(ID(1))).toEqual([ID(5), ID(6)]);
     expect(await port.propertyIdsOfUser(ID(2))).toEqual([]);
     await expect(port.propertyIdsOfUser(ID(9))).rejects.toThrow('identity down');
+    expect(await port.organizationIdsOfUser(ID(1))).toEqual([ID(7)]);
+    expect(await port.organizationIdsOfUser(ID(2))).toEqual([]);
+    await expect(port.organizationIdsOfUser(ID(9))).rejects.toThrow('identity down');
   });
 
   test('founder round 25: the bootstrap composes the provisional close reasons and the property-access port over the decision-pool facade', async () => {

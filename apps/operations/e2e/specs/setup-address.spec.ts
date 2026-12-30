@@ -71,12 +71,13 @@ test('a new address: asked for with a reason, shown once and nowhere else', asyn
   const statement = page.getByTestId('new-setup-address-statement');
   await expect(statement).toContainText('It is shown once, on this page');
   await expect(statement).toContainText('An earlier address may still work until its own end');
+  await expect(statement).toContainText('another staff member must');
   await expect(statement).toContainText('stay on this page until the answer is here');
   await expect(statement).toContainText('This moves no money');
   await expectAccessible(page, 'the confirmation');
   await confirmButton(page).click();
   await expect(address(page)).toHaveValue(ADDRESS);
-  await expect(page.getByTestId('setup-address-panel')).toContainText('2026-12-25 11:00 UTC');
+  await expect(page.getByTestId('setup-address-panel')).toContainText('Dec 25, 2026, 5:00 AM CST');
   await expect(section(page).getByLabel('Reason (required)')).toHaveValue('');
   await expect(page.locator('a[href*="ONE-TIME"]')).toHaveCount(0);
   await expectAccessible(page, 'the address');

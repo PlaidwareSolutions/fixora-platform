@@ -18,7 +18,7 @@ import { useClaimDeps, useClaimList } from '../../lib/claims/use-claim-data';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef } from '../review/labels';
-import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import { CheckedField, NOT_AN_IDENTIFIER, OPENS_BELOW } from '../checked-field';
 import { OpenedRecord, type OpenedNow, openedNow } from './opened-record';
 import { ClaimCommand } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
@@ -54,6 +54,7 @@ function OpenById() {
         value={value}
         invalid={value !== '' && !valid}
         error={NOT_AN_IDENTIFIER}
+        hint={OPENS_BELOW}
         onChange={setValue}
       />
       {valid ? (
@@ -98,7 +99,7 @@ function OpenClaimForm({
         readBack
         reportAs="open_claim"
         title="Open a claim on a work order"
-        statement="This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, the payout of the work order is held (the placeholder rule: any open claim holds the payout); no block, suspension or notification follows."
+        statement="This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, a payout of the work order that was not sent yet waits: any open claim holds it back. No block, suspension or notification follows. (Placeholder)"
         valid={isUuid(wo) && (inc === '' || isUuid(inc))}
         send={() => openClaim(deps, wo, inc)}
         done={(answer) => {

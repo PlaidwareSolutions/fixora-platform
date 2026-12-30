@@ -10,6 +10,7 @@ import { when } from '../review/labels';
 import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NeedsAnotherPerson,
   NOT_FOR_PARTIES,
   PaymentCommand,
   type PaymentContext,
@@ -147,6 +148,7 @@ export function ConfirmReadForm({
   effect,
   valid = true,
   applied,
+  byAnotherPerson = false,
 }: StepProps & {
   readonly read: ProviderRead;
   readonly found: string;
@@ -155,6 +157,8 @@ export function ConfirmReadForm({
   readonly valid?: boolean;
   /** The message once it is applied, where the ordinary one does not fit. */
   readonly applied?: string;
+  /** The server refuses it from whoever asked the provider: said to everybody, and the button stays. */
+  readonly byAnotherPerson?: boolean;
 }) {
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
@@ -187,6 +191,7 @@ export function ConfirmReadForm({
       }}
     >
       <p data-testid={testId}>{found}</p>
+      {byAnotherPerson ? <NeedsAnotherPerson who="Whoever asked the provider" /> : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

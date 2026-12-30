@@ -1,10 +1,12 @@
 import type {
   KeptHoldOptionsResponse,
+  ReconciliationItemListResponse,
   RecoverCustomerRecordResponse,
   PayeeOnboardingAddressResponse,
   RecoverPayeeAccountResponse,
   StaffPaymentResponse,
   StaffPayoutResponse,
+  UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
 
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
@@ -94,10 +96,12 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   fee_splits: [],
   hold_release: null,
   hold_release_request: null,
+  replaced_hold_releases: [],
   unfinished_work_charge: null,
   charge_difference: null,
   charge_in_doubt: false,
   dispute_return: null,
+  dispute_left_aside: null,
   recorded_charge: false,
   kept_hold_decisions: [],
   reported_charge: null,
@@ -124,8 +128,10 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   created_at: AT,
   release_requests: [],
   way_out: null,
+  way_out_refused: null,
   stuck_step: null,
   unmatched_dispute_open: false,
+  set_up_by_user_ids: [],
   ...overrides,
 });
 
@@ -157,6 +163,8 @@ export const stubIntent = (n: number, overrides: Partial<StubIntent> = {}): Stub
   provider_read: null,
   not_taken: null,
   not_taken_at: null,
+  not_taken_by_user_id: null,
+  refund_shown: null,
   ...overrides,
 });
 
@@ -283,11 +291,22 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
 /** Less than the hold: it is recorded as it is. */
 export const REPORTED_AMOUNT = { amount_minor: 4500, currency: 'USD' };
 
+/** OD-COM-002-06: whoever helped to set up the company does not send its payout. */
+const setUpByMe = (payout: StubPayout): boolean =>
+  (payout.set_up_by_user_ids ?? []).includes(ME_ID);
+
 export class PaymentStub {
   payments: StubPayment[] = [];
   payouts: StubPayout[] = [];
   /** Items tied to no payment, listed beside the payments' own open items. */
   looseItems: StubItem[] = [];
+  /** The reports of a loose item nobody could read (G-COM-006-3): the list shows ten of them. */
+  unreadable: UnreadableProviderEventListResponse['events'] = [];
+  /** What the provider's report behind an item is about, by the item's id (G-COM-004-9). */
+  readonly providerRecords = new Map<
+    string,
+    ReconciliationItemListResponse['items'][number]['provider_record']
+  >();
   /** The lost records, by the identifier of their item. */
   readonly lost = new Map<string, LostAsk>();
   truncated = false;
@@ -297,10 +316,14 @@ export class PaymentStub {
   providerAnswers = false;
   /** What the provider's list says that the bank gave back of a recorded charge, once it is checked. */
   bankGaveBack: StubIntent['amount'] | undefined = undefined;
+  /** What the check leaves aside for a dispute that the provider does not show. */
+  leftAside: StubIntent['amount'] | undefined = undefined;
   /** What the provider shows when the disputes are checked; none: the read was interrupted. */
   disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
   refundRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
+  /** The provider paid another amount than Fixora asked for: two people are needed (G-COM-005-17). */
+  refundPaidAmount: StubIntent['amount'] | undefined = undefined;
   /** The same about a charge or a hold whose request was closed. */
   requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** What the provider shows of a hold that was reported as charged; `null` for nothing clear. */
@@ -334,6 +357,8 @@ export class PaymentStub {
   startRefused: string | undefined;
   /** What the provider shows when a person asks about a payout. */
   readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
+  /** How many payouts that name no request the same list shows (G-COM-005-19). */
+  unnamedPayouts = 0;
   /** A report arrives before the finding is confirmed. */
   reportSinceRead = false;
   /** Another request of the payout may have paid too. */
@@ -410,6 +435,13 @@ export class PaymentStub {
         payment_id,
         payout_id,
         payee_organization_id: this.lost.get(item.id)?.companyId ?? null,
+        ...(item.kind === 'UNREADABLE_PROVIDER_EVENT'
+          ? {
+              unreadable_events: this.unreadable.slice(0, 10),
+              unreadable_events_total: this.unreadable.length,
+            }
+          : { unreadable_events: [], unreadable_events_total: 0 }),
+        provider_record: this.providerRecords.get(item.id) ?? null,
       });
       return ok({
         items: [
@@ -436,6 +468,15 @@ export class PaymentStub {
             newest_untaken_incident_opened_at: null,
           },
         ],
+      });
+    }
+    if (/^\/api\/v1\/manage\/reconciliation-items\/[0-9a-f-]{36}\/unreadable-events$/.test(path)) {
+      const from = this.unreadable.findIndex((one) => one.event_id === query.after) + 1;
+      const events = this.unreadable.slice(from, from + 50);
+      return ok({
+        events,
+        total: this.unreadable.length,
+        next_after: from + 50 < this.unreadable.length ? (events.at(-1)?.event_id ?? null) : null,
       });
     }
     if (path === `/api/v1/manage/ops/queues/${QUEUE_ID}/cases`) {
@@ -727,6 +768,7 @@ export class PaymentStub {
         if (payment.dispute_return !== null && this.bankGaveBack !== undefined) {
           payment.dispute_return = { undecided: false, amount: { ...this.bankGaveBack } };
         }
+        payment.dispute_left_aside = this.leftAside ?? null;
       }
       return answer;
     }
@@ -765,6 +807,9 @@ export class PaymentStub {
       // the read follows the answer
       if (this.chargeShown === 'equal') this.setUpPayout(payment);
       return answer;
+    }
+    if ((name === 'refund' || name === 'refund-retry') && this.judgedByMe(payment)) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'SECOND_PERSON_NEEDED' });
     }
     if (name === 'refund') {
       if (payment.state !== 'CAPTURED' && payment.state !== 'PARTIALLY_REFUNDED') {
@@ -810,7 +855,11 @@ export class PaymentStub {
     const refused = (reason: string) =>
       err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
     const refund = payment.refunds.find((r) => r.id === intent.refund_id);
-    if (intent.resolution === 'RECONCILIATION' && refund?.status === 'REQUESTED') {
+    if (
+      refund !== undefined &&
+      (refund.in_question === true ||
+        (intent.resolution === 'RECONCILIATION' && refund.status === 'REQUESTED'))
+    ) {
       return this.reconcileClosedRefund(payment, refund, intent, fields);
     }
     if (fields.action === 'READ' && payment.refund_list_operation_id === intent.operation_id) {
@@ -1110,11 +1159,13 @@ export class PaymentStub {
     payment: StubPayment,
     operation: string,
     found: NonNullable<StubIntent['provider_read']>['found'],
+    refund_shown: StubIntent['refund_shown'] = null,
+    failed: Partial<Pick<StubIntent, 'refund_failed'>> = {},
   ): void {
     const provider_read = { id: uuid(9950 + this.counter), found, read_at: AT };
     const store = (): void => {
       payment.intents = payment.intents.map((i) =>
-        i.operation_id === operation ? { ...i, provider_read } : i,
+        i.operation_id === operation ? { ...i, provider_read, refund_shown, ...failed } : i,
       );
     };
     this.waitingReads.push(store);
@@ -1124,7 +1175,6 @@ export class PaymentStub {
     for (const store of this.waitingReads.splice(0)) store();
   }
 
-  /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
   /** A request that never arrived: ended by another person than the one who asked (G-COM-002-16). */
   private endUnarrived(
     payment: StubPayment,
@@ -1149,6 +1199,7 @@ export class PaymentStub {
     return ok({ payment, result: 'APPLIED' });
   }
 
+  /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
   private reconcileClosedRefund(
     payment: StubPayment,
     refund: StubPayment['refunds'][number],
@@ -1156,12 +1207,63 @@ export class PaymentStub {
     fields: Record<string, unknown>,
   ): ApiAnswer {
     if (fields.action === 'READ') {
-      this.readProvider(payment, intent.operation_id, this.refundRead);
+      this.readProvider(
+        payment,
+        intent.operation_id,
+        this.refundRead,
+        this.refundRead !== 'SUCCEEDED'
+          ? null
+          : {
+              amount: this.refundPaidAmount ?? intent.amount,
+              needs_second_person: this.refundPaidAmount !== undefined,
+              read_by_user_id: ME_ID,
+            },
+        // recorded as paid, and failed since (G-COM-005-37)
+        refund.in_question === true && this.refundRead === 'DECLINED'
+          ? { refund_failed: { read_by_user_id: ME_ID } }
+          : {},
+      );
       return this.waiting({ payment });
     }
     if (fields.provider_read_id !== intent.provider_read?.id) {
       return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'READ_REPLACED' });
     }
+    const { refund_failed: failed, ...rest } = intent;
+    if (failed !== undefined) {
+      if (failed.read_by_user_id === ME_ID) {
+        return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', {
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+      }
+      const { id, payment_id, amount, requested_at } = refund;
+      payment.version += 1;
+      payment.state = 'CAPTURED';
+      payment.refunds = payment.refunds.map((r) =>
+        r === refund
+          ? {
+              id,
+              payment_id,
+              amount,
+              requested_at,
+              status: 'REQUESTED' as const,
+              completed_at: null,
+              not_paid: 'OWED' as const,
+            }
+          : r,
+      );
+      payment.intents = payment.intents.map((i) =>
+        i === intent
+          ? { ...rest, resolution: 'RECONCILIATION' as const, resolved_at: AT, not_taken_at: AT }
+          : i,
+      );
+      this.closeItems(payment, intent.reconciliation_item_id);
+      return ok({ payment, result: 'APPLIED' });
+    }
+    const shown = intent.refund_shown;
+    if (shown?.needs_second_person === true && shown.read_by_user_id === ME_ID) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'SECOND_PERSON_NEEDED' });
+    }
+    const given = shown?.amount ?? refund.amount;
     payment.version += 1;
     payment.state = 'PARTIALLY_REFUNDED';
     payment.refunds = payment.refunds.map((r) =>
@@ -1170,10 +1272,11 @@ export class PaymentStub {
             // recorded as paid: it is no longer given up
             id: r.id,
             payment_id: r.payment_id,
-            amount: r.amount,
+            amount: given,
             status: 'COMPLETED' as const,
             requested_at: r.requested_at,
             completed_at: AT,
+            ...(given.amount_minor === r.amount.amount_minor ? {} : { asked_amount: r.amount }),
           }
         : r,
     );
@@ -1268,6 +1371,16 @@ export class PaymentStub {
     return ok({ payment, result: 'APPLIED' });
   }
 
+  /** This person confirmed that an earlier refund paid nothing, and it is not given back (OD-COM-002-05). */
+  private judgedByMe(payment: StubPayment): boolean {
+    return payment.refunds.some(
+      (r) =>
+        r.completed_at === null &&
+        r.given_back !== true &&
+        payment.intents.some((i) => i.refund_id === r.id && i.not_taken_by_user_id === ME_ID),
+    );
+  }
+
   private closeItems(payment: StubPayment, id: string | null | undefined): void {
     payment.reconciliation_items = payment.reconciliation_items.map((i) =>
       i.id === id && i.status === 'OPEN'
@@ -1313,6 +1426,9 @@ export class PaymentStub {
     if (payout === undefined) return err(404, 'COMMERCE_PAYOUT_NOT_FOUND');
     if (fields.expected_version !== payout.version) {
       return err(409, 'VERSION_CONFLICT', { current_version: payout.version });
+    }
+    if (name !== 'evaluate' && name !== 'payout-reconcile' && setUpByMe(payout)) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'PAYEE_SET_UP_BY_YOU' });
     }
     if (name === 'evaluate') {
       if (payout.state !== 'NOT_ELIGIBLE') return err(409, 'COMMERCE_INVALID_STATE_TRANSITION');
@@ -1443,7 +1559,13 @@ export class PaymentStub {
     if (fields.action === 'READ') {
       const found = this.readFinds;
       change({
-        provider_read: { id: uuid(9901), found, read_at: AT, read_by_user_id: ME_ID },
+        provider_read: {
+          id: uuid(9901),
+          found,
+          read_at: AT,
+          read_by_user_id: ME_ID,
+          ...(this.unnamedPayouts > 0 && { unnamed_payouts: this.unnamedPayouts }),
+        },
         outcome_step: found === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
       });
       return this.waiting({ payout });

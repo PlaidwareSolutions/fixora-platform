@@ -38,6 +38,7 @@ export const PREFERENCE_WORDS = Object.freeze({
   stale: 'Fixora could not be reached just now, so these choices may be out of date.',
   inbox: 'Your notifications',
   privacy: 'Privacy and consents',
+  toConsent: 'Go to the Privacy page',
 });
 
 /** The confirm state's heading and explanation (D-20). */

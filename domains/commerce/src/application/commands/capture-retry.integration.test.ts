@@ -32,7 +32,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   FollowUp,
@@ -63,6 +62,7 @@ import {
   seedProfile,
   seenUnpaid,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -1277,6 +1277,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
           provider: fake.providers.provider,
           operationIds: [p.first.operationId],
           holdReferences: [p.hold],
+          otherHolds: [],
           since: null,
         }),
       );
@@ -1289,6 +1290,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
             provider,
             operationIds: [],
             holdReferences: [p.hold],
+            otherHolds: [],
             since: null,
           }),
         );

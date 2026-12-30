@@ -23,7 +23,12 @@ import {
   callPaymentProvider,
   claimPaymentCall,
 } from './calls.js';
-import { type NotTakenScope, paymentCallRepeatableUntil, readNothingTaken } from './not-taken.js';
+import {
+  type NotTakenScope,
+  paymentCallRepeatableUntil,
+  readHoldsSinceRequest,
+  readNothingTaken,
+} from './not-taken.js';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -142,6 +147,26 @@ const KINDS: readonly {
       hold(HELD, { subject: 'CAPTURE', status: 'PENDING', amount: null }),
     ],
   },
+  {
+    call: (operationId) => ({
+      operation: 'replaceAuthorization',
+      input: {
+        operationId,
+        replacedAuthorizationReference: 'pi_0',
+        customerReference: 'cus_1',
+        amount: HELD,
+      },
+    }),
+    scope: { customerReference: 'cus_1' },
+    asks: {
+      subject: 'AUTHORIZATION_REPLACEMENT',
+      customerReference: 'cus_1',
+      notBefore: expect.any(Date) as unknown,
+    },
+    proof: nothing({ nothingTaken: true }),
+    silent: [nothing()],
+    shown: [hold(HELD, { subject: 'AUTHORIZATION_REPLACEMENT' })],
+  },
 ];
 
 function kindAt(at: number): (typeof KINDS)[number] {
@@ -253,6 +278,33 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
     expect(await read()).not.toMatchObject({ nothingTaken: true });
   });
 
+  test('a refund that is there and gave nothing back itself proves it too; a hold never does (RS-8, RS-9)', async () => {
+    const fake = createScriptedPaymentProvider();
+    const asked = async (at: number, answer: ReturnType<typeof hold>, known: string[] = []) => {
+      const id = randomUUID();
+      const { call, scope } = kindAt(at);
+      await lost(fake, call(id));
+      fake.scripts.getPaymentStatus.script(answer);
+      return readNothingTaken(db(), fake.providers, id, CONTEXT, {
+        ...scope,
+        recordedElsewhere: known,
+      });
+    };
+    const refund = (over: object) => hold(USD(500n), { subject: 'REFUND', ...over });
+    const paid = refund({ providerReference: 're_1' });
+    const proven = { nothingTaken: true, showsRequest: false };
+    const shows = { nothingTaken: false, showsRequest: true };
+    expect(await asked(1, refund({ status: 'DECLINED', amount: null }))).toMatchObject(proven);
+    expect(await asked(1, paid, ['re_1'])).toMatchObject(proven);
+    expect(await asked(1, paid, ['re_2'])).toMatchObject(shows);
+    expect(
+      await asked(1, refund({ providerReference: 're_1', status: 'PENDING', amount: null }), [
+        're_1',
+      ]),
+    ).toMatchObject(shows);
+    expect(await asked(0, hold(HELD, { status: 'DECLINED', amount: null }))).toMatchObject(shows);
+  });
+
   test('no call, one that is still out, and one of another kind are not asked about', async () => {
     const fake = createScriptedPaymentProvider();
     const read = (id: string) => readNothingTaken(db(), fake.providers, id, CONTEXT, {});
@@ -288,6 +340,69 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
       db().transaction(() => readNothingTaken(db(), fake.providers, randomUUID(), CONTEXT, {})),
     ).rejects.toThrow(/inside a caller/);
     expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+  });
+
+  test('G-COM-005-15: the holds of the customer since the request, taken only whole and well formed', async () => {
+    const fake = createScriptedPaymentProvider();
+    const id = randomUUID();
+    await lost(fake, kindAt(0).call(id));
+    const read = () => readHoldsSinceRequest(db(), fake.providers, id, CONTEXT, 'cus_1');
+    const gone = { providerReference: 'pi_1', operationId: id, gone: true };
+    const stands = { providerReference: 'pi_2', operationId: null, gone: false };
+    fake.scripts.listHolds.script(
+      succeed({ complete: true, holds: [{ ...gone, extra: 'dropped' }, stands] }),
+      succeed({ complete: false, holds: [gone] }),
+    );
+    const before = Date.now() - 1_000;
+    const found = await read();
+    expect(found).toMatchObject({
+      listed: { complete: true, holds: [gone, stands] },
+      failureCode: null,
+    });
+    expect(found?.startedAt.getTime()).toBeGreaterThan(before);
+    expect(fake.sentInputs('listHolds')).toEqual([
+      { customerReference: 'cus_1', notBefore: expect.any(Date) as unknown },
+    ]);
+    expect(await read()).toMatchObject({ listed: { complete: false }, failureCode: null });
+    for (const answer of [
+      {},
+      { complete: true },
+      { complete: 'yes', holds: [gone] },
+      { complete: true, holds: [gone, gone] },
+      { complete: true, holds: [{ ...gone, gone: 'yes' }] },
+      { complete: true, holds: [{ ...gone, operationId: undefined }] },
+      { complete: true, holds: [{ operationId: null, gone: true }] },
+    ]) {
+      fake.scripts.listHolds.script(succeed(answer));
+      expect(await read()).toMatchObject({
+        listed: { complete: false },
+        failureCode: 'PROVIDER_INVALID_RESPONSE',
+      });
+    }
+    fake.scripts.listHolds.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listHolds'));
+    expect(await read()).toMatchObject({
+      listed: { complete: false },
+      failureCode: PROVIDER_UNAVAILABLE.code,
+    });
+  });
+
+  test('G-COM-005-15: the holds are asked for only for a first hold that is not on its way', async () => {
+    const fake = createScriptedPaymentProvider();
+    const read = (id: string) => readHoldsSinceRequest(db(), fake.providers, id, CONTEXT, 'cus_1');
+    expect(await read(randomUUID())).toBeUndefined();
+    const out = randomUUID();
+    await db().transaction((tx) =>
+      claimPaymentCall(tx, { provider: fake.providers.provider, call: kindAt(0).call(out) }),
+    );
+    expect(await read(out)).toBeUndefined();
+    const raise = randomUUID();
+    await lost(fake, kindAt(3).call(raise));
+    expect(await read(raise)).toBeUndefined();
+    await expect(
+      readHoldsSinceRequest(db(), fake.providers, out, CONTEXT, undefined as never),
+    ).rejects.toThrow(TypeError);
+    await expect(db().transaction(() => read(out))).rejects.toThrow(/inside a caller/);
+    expect(fake.scripts.listHolds.callCount).toBe(0);
   });
 
   test('until when it may be sent again counts from the first claim', async () => {

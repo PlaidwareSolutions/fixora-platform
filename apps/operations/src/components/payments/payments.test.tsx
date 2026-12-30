@@ -385,6 +385,7 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     expect(markup.replace(/\s+/g, ' ')).toContain(
       'or confirmed that a stuck earlier try of this payout failed',
     );
+    expect(markup.replace(/\s+/g, ' ')).toContain('what the provider shows of a refund');
     expect(markup).toContain('It needs a second person');
     expect(markup.replace(/\s+/g, ' ')).toContain('asked for a check of its disputes');
     expect(markup).not.toContain('data-testid="handed-over"');
@@ -407,6 +408,30 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     });
     expect(actions(reader)).toEqual([]);
     expect(reader).toContain('data-testid="not-your-action"');
+  });
+
+  it('its releaser closed an item at an unknown time: no button, and what to do instead (G-COM-005-23)', () => {
+    const blocked = payoutPage(
+      stuck(SOMEBODY, { way_out: null, way_out_refused: 'JUDGED_AT_UNKNOWN_TIME' }),
+    );
+    expect(actions(blocked)).toEqual([]);
+    expect(blocked).toContain('data-testid="cannot-send-again"');
+    expect(blocked).not.toContain('data-testid="handed-over"');
+    expect(blocked.replace(/\s+/g, ' ')).toContain('have the provider send its report again');
+    // later on the provider can be asked: one way on, not two notes
+    const [request] = stuck(SOMEBODY).release_requests;
+    if (request === undefined) throw new Error('no request');
+    const readable = payoutPage(
+      stuck(SOMEBODY, {
+        way_out: null,
+        way_out_refused: 'JUDGED_AT_UNKNOWN_TIME',
+        release_requests: [{ ...request, outcome_step: 'ASK_PROVIDER' }],
+      }),
+    );
+    expect(readable).not.toContain('data-testid="cannot-send-again"');
+    const older = stuck(SOMEBODY, { way_out: null });
+    Reflect.deleteProperty(older, 'way_out_refused');
+    expect(payoutPage(older)).toContain('data-testid="handed-over"');
   });
 
   it('an unmatched dispute is warned about on the page', () => {
@@ -490,7 +515,24 @@ describe('a stuck payout that can be started again or read (section 4d)', () => 
       const markup = payoutPage(stuck('CONFIRM_FOUND', readAt(found)));
       expect(actions(markup)).toEqual(['payout-confirm', 'payout-ask']);
       expect(markup).toContain(`the provider showed this payout as ${found}`);
+      expect(markup).not.toContain('data-testid="unnamed-payouts"');
     }
+  });
+
+  it('payouts that name no request are told before the confirmation (G-COM-005-19)', () => {
+    const shown = (count: number) => {
+      const { provider_read } = readAt('FAILED');
+      return payoutPage(
+        stuck(null, {
+          provider_read: { ...provider_read, unnamed_payouts: count },
+          outcome_step: 'CONFIRM_FOUND',
+        }),
+      );
+    };
+    expect(actions(shown(1))).toContain('payout-confirm');
+    expect(text(shown(1))).toContain('also has 1 payout that names no request of Fixora');
+    expect(text(shown(2))).toContain('also has 2 payouts that name no request of Fixora');
+    expect(text(shown(2))).toContain('before you confirm');
   });
 
   it('each button needs its own key', () => {
@@ -559,6 +601,79 @@ describe('a dispute that matches no payment (G-COM-005-7)', () => {
   });
 });
 
+describe('whoever helped to set up the company does not send its payout: said to everybody, the server refuses (OD-COM-002-06, D-9)', () => {
+  const NOTE = 'Whoever helped to set up this company’s bank account';
+  const byMe = { set_up_by_user_ids: [PERSON_ID] };
+
+  it.each([
+    ['HOLD', () => payout({ state: 'HOLD', ...byMe })],
+    ['FAILED', () => payout({ state: 'FAILED', ...byMe })],
+    [
+      'the same request again',
+      () =>
+        payout({
+          state: 'RELEASE_PENDING',
+          version: 4,
+          way_out: 'SEND_SAME_AGAIN',
+          release_requests: [
+            release({
+              resolution: 'RECONCILIATION',
+              provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+            }),
+          ],
+          ...byMe,
+        }),
+    ],
+    [
+      'a new request',
+      () =>
+        payout({
+          state: 'RELEASE_PENDING',
+          version: 4,
+          stuck_step: 'START_NEW',
+          release_requests: [
+            release({
+              resolution: 'RECONCILIATION',
+              provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+            }),
+          ],
+          ...byMe,
+        }),
+    ],
+  ] as const)(
+    '%s: the button is there for whoever set it up too, beside who cannot send',
+    (_name, data) => {
+      const markup = payoutPage(data());
+      expect(markup).toContain(NOTE);
+      expect(markup).toContain('cannot send money to it: the server refuses that');
+      expect(markup).toContain('If nobody else can');
+      expect(
+        actions(markup).some((one) => /^payout-(release|retry|start|send-same)$/.test(one)),
+      ).toBe(true);
+      // the same page for everybody
+      expect(markup).toBe(payoutPage({ ...data(), set_up_by_user_ids: [PAYOUT_ID] }));
+    },
+  );
+
+  it('nobody is known to have set it up, or an older server does not say: the button is there, without the sentence', () => {
+    const usual = actions(payoutPage(payout({ state: 'HOLD' })));
+    expect(usual).not.toEqual([]);
+    expect(payoutPage(payout({ state: 'HOLD' }))).not.toContain(NOTE);
+    const older = { ...payout({ state: 'HOLD' }) };
+    Reflect.deleteProperty(older, 'set_up_by_user_ids');
+    expect(actions(payoutPage(older))).toEqual(usual);
+    expect(payoutPage(older)).not.toContain(NOTE);
+  });
+
+  it('nothing to send now, or no right to send: no note', () => {
+    expect(payoutPage(payout({ state: 'PAID', ...byMe }))).not.toContain(NOTE);
+    const checks = payoutPage(payout({ state: 'HOLD', ...byMe }), {
+      permissions: ['payout.evaluate'],
+    });
+    expect(checks).not.toContain(NOTE);
+  });
+});
+
 describe('two people for a disputed payout: shown, never worked out (D-9)', () => {
   const closedByMe = payment({
     state: 'DISPUTED',
@@ -598,7 +713,40 @@ describe('the lists and the notice', () => {
     payment_id: PAYMENT_ID as string | null,
     payout_id: PAYOUT_ID as string | null,
     payee_organization_id: null,
+    unreadable_events: [] as {
+      event_id: string;
+      event_type: string;
+      provider_account: string;
+      payee_organization_id: string | null;
+    }[],
+    unreadable_events_total: 0,
+    provider_record: null,
   };
+
+  it('names the record to look up at the provider and the reported amount, only when a report did', () => {
+    const shown = (provider_record: unknown) =>
+      show(() => (
+        <ItemTable
+          data={{ items: [{ ...row, provider_record: provider_record as null }], truncated: false }}
+        />
+      )).replace(/<!-- -->/g, '');
+    const at = '2026-12-20T09:30:00.000Z';
+    const full = shown({ reference: 'acct_a1/re_b2', amount: usd(1250), occurred_at: at });
+    expect(full).toContain('<code>re_b2</code>, in the company account <code>acct_a1</code>');
+    expect(full).toContain('Reported amount: $12.50. Reported for Dec 20, 2026, 3:30 AM CST.');
+    expect(shown({ reference: 'plain', amount: null, occurred_at: at })).toContain(
+      'Look up at the provider: <code>plain</code>. It names no amount.',
+    );
+    const nameless = shown({ reference: null, amount: null, occurred_at: at });
+    expect(nameless).toContain('names no record');
+    expect(nameless).toContain('Search at the provider by the time.');
+    expect(shown({ reference: null, amount: usd(1250), occurred_at: at })).toContain(
+      'Search at the provider by the amount and the time.',
+    );
+    expect(full).not.toContain('Search at the provider');
+    // no report, or an API that does not send the field yet
+    for (const none of [null, undefined]) expect(shown(none)).not.toContain('at the provider');
+  });
 
   it('links each item to its payment and payout, and says when it has neither', () => {
     const markup = show(() => (
@@ -642,6 +790,50 @@ describe('the lists and the notice', () => {
     expect(form('UNMATCHED_REFUND')).toContain('Reason (required)');
     expect(form('UNMATCHED_REFUND')).not.toContain('does not stop a payout');
     expect(form('UNMATCHED_DISPUTE')).toContain('does not stop a payout');
+  });
+
+  it('reports nobody could read are listed by number, type and account, and closed here', () => {
+    const item = {
+      ...unmatched,
+      kind: 'UNREADABLE_PROVIDER_EVENT',
+      unreadable_events: [
+        {
+          event_id: 'evt_1',
+          event_type: 'charge.dispute.created',
+          provider_account: 'acct_1',
+          payee_organization_id: COMPANY_ID,
+        },
+        {
+          event_id: 'evt_2',
+          event_type: 'refund.updated',
+          provider_account: 'acct_2',
+          payee_organization_id: null,
+        },
+      ],
+      unreadable_events_total: 37,
+    };
+    expect(table(item, true)).toContain('Close it below');
+    const form = (one: typeof item) =>
+      show((context) => <CloseUnmatchedForm context={context} item={one} />);
+    for (const text of ['evt_1', 'charge.dispute.created', 'acct_1', 'does not stop a payout']) {
+      expect(form(item)).toContain(text);
+    }
+    // some of them, of how many, with a way to every one; and whose account each is
+    const markup = form(item).replace(/<!-- -->/g, '');
+    expect(markup).toContain('2 of 37 reports shown.');
+    expect(markup).toContain('Show every report</button>');
+    expect(markup).toContain(`/ops/credentials/companies/${COMPANY_ID}`);
+    expect(markup).toContain('the account’s name at the provider shows which company it is');
+    expect(form({ ...item, unreadable_events_total: 2 })).not.toContain(
+      'Show every report</button>',
+    );
+    // an API older than this screen does not send the fields
+    const older = {
+      ...item,
+      unreadable_events: undefined,
+      unreadable_events_total: undefined,
+    } as unknown as typeof item;
+    expect(form(older)).not.toContain('evt_1');
   });
 
   it('a refused payout lists each condition in words', () => {
@@ -727,6 +919,9 @@ describe('a lost customer record or company account (section 4c)', () => {
     payment_id: null,
     payout_id: null,
     payee_organization_id: COMPANY_ID,
+    unreadable_events: [],
+    unreadable_events_total: 0,
+    provider_record: null,
   });
   const company = (kind: string, mayOnboard: boolean, mayClose: boolean) =>
     show((context) => (

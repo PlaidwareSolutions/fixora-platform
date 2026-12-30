@@ -78,7 +78,11 @@ const PAYEE_COLUMNS = `id, payment_id, currency, payee_organization_id, payment_
   platform_fee_minor::text AS platform_fee_minor, amount_minor::text AS amount_minor, created_at`;
 const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, status,
   provider_reference, requested_at, completed_at, failed_at, replaces_refund_id, created_at,
-  updated_at`;
+  updated_at, (SELECT c.amount_minor::text FROM commerce.refund_confirmations c
+    WHERE c.refund_id = refunds.id AND refunds.status = 'COMPLETED'
+    ORDER BY c.confirmed_at DESC, c.provider_read_id LIMIT 1) AS confirmed_minor,
+  (SELECT max(t.taken_back_at) FROM commerce.refund_take_backs t
+    WHERE t.refund_id = refunds.id) AS taken_back_at`;
 const PROCESSING_FEE_COLUMNS = `id, payment_id, currency, payment_capture_id,
   amount_minor::text AS amount_minor, provider_reference, recorded_at, created_at`;
 const DISPUTE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, provider,
@@ -173,6 +177,8 @@ interface RefundRow extends QueryRow {
   readonly completed_at: Date | null;
   readonly failed_at: Date | null;
   readonly replaces_refund_id: string | null;
+  readonly confirmed_minor: string | null;
+  readonly taken_back_at: Date | null;
   readonly created_at: Date;
   readonly updated_at: Date;
 }
@@ -276,10 +282,13 @@ const toRefund = (row: RefundRow): Refund =>
     id: row.id,
     paymentId: row.payment_id,
     amount: amountOf(row.amount_minor, row.currency),
+    confirmedAmount:
+      row.confirmed_minor === null ? null : amountOf(row.confirmed_minor, row.currency),
     status: row.status,
     providerReference: row.provider_reference,
     requestedAt: row.requested_at,
     completedAt: row.completed_at,
+    ...(row.taken_back_at === null ? {} : { takenBackAt: row.taken_back_at }),
     failedAt: row.failed_at,
     replacesRefundId: row.replaces_refund_id,
     createdAt: row.created_at,
@@ -841,6 +850,86 @@ export function createPaymentRepository(): PaymentRepository {
              provider_reference = coalesce($4, provider_reference), updated_at = now()
            WHERE id = $1 AND payment_id = $2 RETURNING ${REFUND_COLUMNS}`,
           [input.refundId, paymentId, input.completedAt, input.providerReference ?? null],
+        )
+      ).rows[0];
+      if (row === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+      return Object.freeze({ refund: toRefund(row), rootVersion });
+    },
+
+    async recordRefundConfirmation(tx: Transaction, paymentId, input) {
+      const operation = 'recordRefundConfirmation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      for (const field of [
+        'refundId',
+        'providerReadId',
+        'readByUserId',
+        'confirmedByUserId',
+      ] as const) {
+        assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+      }
+      assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.refund_confirmations
+           (refund_id, payment_id, provider_read_id, read_by_user_id, confirmed_by_user_id,
+            amount_minor, currency)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING refund_id`,
+        [
+          input.refundId,
+          paymentId,
+          input.providerReadId,
+          input.readByUserId,
+          input.confirmedByUserId,
+          ...amountParams(input.amount),
+        ],
+      );
+    },
+
+    async takeBackRefund(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'takeBackRefund';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      for (const field of [
+        'refundId',
+        'operationId',
+        'providerReadId',
+        'readByUserId',
+        'confirmedByUserId',
+      ] as const) {
+        assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+      }
+      for (const field of ['completedAt', 'takenBackAt', 'readAt'] as const) {
+        assertThat(isDate(input[field]), operation, field, 'a valid Date');
+      }
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.refund_take_backs
+           (refund_id, payment_id, operation_id, provider_read_id, read_by_user_id,
+            confirmed_by_user_id, completed_at, taken_back_at, read_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING refund_id`,
+        [
+          input.refundId,
+          paymentId,
+          input.operationId,
+          input.providerReadId,
+          input.readByUserId,
+          input.confirmedByUserId,
+          input.completedAt,
+          input.takenBackAt,
+          input.readAt,
+        ],
+      );
+      const row = (
+        await write<RefundRow>(
+          tx,
+          `UPDATE commerce.refunds SET status = 'REQUESTED', completed_at = NULL, updated_at = now()
+           WHERE id = $1 AND payment_id = $2 RETURNING ${REFUND_COLUMNS}`,
+          [input.refundId, paymentId],
         )
       ).rows[0];
       if (row === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);

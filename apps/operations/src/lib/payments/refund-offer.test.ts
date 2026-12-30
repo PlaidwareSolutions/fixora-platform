@@ -90,9 +90,36 @@ describe('a refund whose request was closed with a person', () => {
       resolution: 'RECONCILIATION' as const,
       provider_answer: answer(status),
       provider_read: read(found),
+      refund_shown:
+        found === 'SUCCEEDED'
+          ? { amount: usd(5000), needs_second_person: false, read_by_user_id: 'reader' }
+          : null,
     };
     expect(offered(refund(), request)).toEqual(waiting);
     expect(offered(refund({ failed_at: AT }), request)).toEqual(over);
+  });
+
+  it('the server says which amount was paid and who confirms it; an API without the field has the old rule', () => {
+    const closed = {
+      resolution: 'RECONCILIATION' as const,
+      provider_answer: answer('DECLINED'),
+      provider_read: read('SUCCEEDED'),
+    };
+    const shown = { amount: usd(3000), needs_second_person: true, read_by_user_id: 'reader' };
+    expect(offerOf(refund(), { ...closed, refund_shown: shown })).toMatchObject({
+      again: false,
+      confirm: { amount: usd(3000), needsTwo: true },
+    });
+    // shown as paid, but nobody can confirm it now: ask again, and never send it again
+    expect(offered(refund(), { ...closed, refund_shown: null })).toEqual(['check']);
+    const old = Object.fromEntries(
+      Object.entries(
+        intent({ command: 'RefundPayment', refund_id: refund().id, ...closed }),
+      ).filter(([name]) => name !== 'refund_shown'),
+    ) as PaymentIntent;
+    expect(refundOffer(payment({ refunds: [refund()], intents: [old] }), refund())).toMatchObject({
+      confirm: { amount: old.amount, needsTwo: false },
+    });
   });
 
   it('names the read that is confirmed', () => {
@@ -100,8 +127,9 @@ describe('a refund whose request was closed with a person', () => {
       resolution: 'RECONCILIATION',
       provider_answer: answer('DECLINED'),
       provider_read: read('SUCCEEDED'),
+      refund_shown: { amount: usd(5000), needs_second_person: false, read_by_user_id: null },
     });
-    expect(offer).toMatchObject({ confirm: { id: READ_ID, read_at: AT } });
+    expect(offer).toMatchObject({ confirm: { read: { id: READ_ID, read_at: AT } } });
   });
 });
 
@@ -140,6 +168,9 @@ it('says paid, given up or waiting; a given-up refund is never shown as waited f
   expect(refundInWords(refund({ status: 'COMPLETED', completed_at: AT }), at)).toBe(
     'refunded on 2026-12-20',
   );
+  expect(
+    refundInWords(refund({ status: 'COMPLETED', completed_at: AT, asked_amount: usd(9000) }), at),
+  ).toContain('Fixora asked for $90.00');
   expect(refundInWords(refund({ failed_at: AT }), at)).toBe(
     'given up on 2026-12-20, because it was sent again or withdrawn',
   );
@@ -150,6 +181,16 @@ it('says paid, given up or waiting; a given-up refund is never shown as waited f
   expect(refundInWords(refund({ not_paid: 'OWED' }), at, true)).toBe('did not go through');
   expect(refundInWords(refund({ not_paid: 'CLOSED' }), at)).toBe(
     'did not go through, and a staff member closed it',
+  );
+  // it promises no more than the other refund does
+  expect(refundInWords(refund({ not_paid: 'CLOSED', covered: true }), at)).toBe(
+    'did not go through, and a newer refund counts in its place: see that one',
+  );
+  expect(refundInWords(refund({ not_paid: 'CLOSED', covered: true, given_back: true }), at)).toBe(
+    'did not go through, and another refund gave this money back',
+  );
+  expect(refundInWords(refund({ not_paid: 'OWED', still_owed_amount: usd(3000) }), at)).toBe(
+    'did not go through. Another refund gave back a part, and the customer still has to get $30.00: ask for a new refund of that amount',
   );
 });
 
@@ -167,4 +208,10 @@ it('names the refunds the payment already lists; the one sent again and one give
   // one that did not go through is no refund that the customer got
   expect(alreadyListed(of({ ...one, not_paid: 'OWED' }))).toBe('');
   expect(alreadyListed(of(one, { ...other, not_paid: 'OWED' }), one)).toBe('');
+  // but a declined one can be sent again itself: another one beside it could pay twice
+  const declined = payment({
+    refunds: [{ ...one, not_paid: 'OWED' }],
+    intents: [intent({ refund_id: one.id, provider_answer: answer('DECLINED') })],
+  });
+  expect(alreadyListed(declined)).toBe(warning('$50.00'));
 });

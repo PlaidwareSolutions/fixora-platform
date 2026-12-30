@@ -19,7 +19,7 @@ import {
   openComplaint,
 } from '../../lib/complaints/complaint-api';
 import { useComplaintList } from '../../lib/complaints/use-complaint-data';
-import { readableCode } from '../../lib/words';
+import { COMPLAINT_CATEGORIES, complaintCategory } from '../../lib/risk-lists';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { OpenedRecord, type OpenedNow, openedNow } from '../claims/opened-record';
@@ -27,12 +27,13 @@ import { ClaimCommand } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { QueueWaiting, useWaitingQueue } from '../queues/waiting-in-queue';
 import { shortRef } from '../review/labels';
-import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import { CheckedField, NOT_AN_IDENTIFIER, OPENS_BELOW } from '../checked-field';
 import type { ListStatus } from '../exceptions/list-section';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
 import { ReportedProblems } from './reported-problems';
 import { WorkOrderField, workOrderOf } from './work-order-field';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
+import { ReasonSelect } from '../reason-select';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -62,6 +63,7 @@ function OpenById() {
         value={value}
         invalid={value !== '' && !isUuid(trimmed)}
         error={NOT_AN_IDENTIFIER}
+        hint={OPENS_BELOW}
         onChange={setValue}
       />
       {isUuid(trimmed) ? (
@@ -142,7 +144,7 @@ function OpenComplaintForm({
         readBack
         reportAs="open_complaint"
         title="Open a complaint on a work order"
-        statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category code you typed, which must be on the approved list of complaint categories in force; Fixora refuses any other code. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule)."
+        statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category you chose. Fixora refuses a category that is not on the list in force. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows."
         valid={isUuid(wo) && kind !== undefined && CODE_PATTERN.test(code)}
         send={() =>
           kind === undefined
@@ -194,24 +196,20 @@ function OpenComplaintForm({
             ))}
           </select>
         </div>
-        <div className="field">
-          <label htmlFor="complaint-category">Category code (from the approved list)</label>
-          <input
-            id="complaint-category"
-            value={category}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={category !== '' && !CODE_PATTERN.test(code)}
-            aria-describedby="complaint-category-hint"
-            onChange={(event) => {
-              setCategory(event.target.value);
-            }}
-          />
-          <p id="complaint-category-hint" className="hint">
-            Capital letters, digits and underscores, as on the approved list. The list cannot be
-            shown here yet.
-          </p>
-        </div>
+        <ReasonSelect
+          id="complaint-category"
+          label="Category"
+          none="Choose a category"
+          value={category}
+          options={COMPLAINT_CATEGORIES}
+          onChange={setCategory}
+          hint={
+            <>
+              Choose what fits best. The final list is not approved yet.{' '}
+              <small>(Placeholder)</small>
+            </>
+          }
+        />
       </ClaimCommand>
     </section>
   );
@@ -349,7 +347,7 @@ export function ComplaintList() {
                     </Link>
                   </RowHead>
                   <Cell label="About">{SUBJECT_KIND[c.subject_kind]}</Cell>
-                  <Cell label="Category">{readableCode(c.category_code)}</Cell>
+                  <Cell label="Category">{complaintCategory(c.category_code)}</Cell>
                   <Cell label="State">
                     <span className="chip">{COMPLAINT_STATUS[c.status]}</span>
                   </Cell>

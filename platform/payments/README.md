@@ -17,7 +17,7 @@ network call. It is built to **ADR-0019 (Accepted by the owner on 2026-11-25, wi
 
 `PaymentGateway` (`createCustomerReference`, `createPaymentEntry`, `authorize`, `adjustAuthorization`,
 `releaseAuthorization`, `capture`, `refund`, `getPaymentStatus`, `listDisputes`, `listRefunds`) and `MarketplacePayoutProvider` (`onboardPayee`,
-`getPayeeStatus`, `createPayout`, `getPayoutStatus`): the section 41 names plus `createPaymentEntry`,
+`getPayeeStatus`, `createPayout`, `getPayoutStatus`, `listPayouts`): the section 41 names plus `createPaymentEntry`,
 the provider's own card entry (a provider-hosted page or provider-hosted fields; no Fixora page reads
 card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`; amounts are `Money`
 (ADR-0018); every mutating input carries the Fixora `operationId`, which an adapter sends as the
@@ -86,7 +86,7 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   `markAnswerCompared(tx, operationId, outcome)` in its own transaction, under its request's lock, when
   it deals with the answer; `listUncomparedAnswers` gives its sweep the answers without a mark, and
   `readUncomparedAnswer` tells whether one is waiting. `listOwnAnswers` gives every kept answer of a
-  call with the reference and, since 0159, the amount it named, compared or not (G-COM-002-19), and
+  call with the reference, the time it was saved and, since 0159, the amount it named, compared or not (G-COM-002-19), and
   `findCallOfAnswer` the call that named a provider object (G-COM-002-20). The time it was saved also ends the wait that
   `readPaymentCallStanding` reports: from then on the call can answer nothing more.
 - **A second, different customer or payee reference** is kept in the same table (G-COM-002-28,

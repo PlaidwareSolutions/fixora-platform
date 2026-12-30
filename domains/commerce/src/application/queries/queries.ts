@@ -1,9 +1,11 @@
 import { AppError } from '@fixora/platform-errors';
 
+import type { Payment } from '../../domain/aggregates/model.js';
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
-import { holdRaiseOf } from '../commands/hold-raise.js';
+import { holdOfferOf } from '../commands/hold-raise.js';
 import {
   type CommerceRuntime,
+  approvedPriceOf,
   approvedScopeOf,
   notParticipant,
   partiesOf,
@@ -17,15 +19,12 @@ import {
   type StaffPaymentDto,
   publishedStateOf,
   toPaymentDto,
-  toRefundDto,
+  toPayerRefundDto,
+  toStaffRefundDto,
   toStaffPaymentDto,
 } from './dto.js';
-import {
-  type StaffPaymentRuntime,
-  readPaymentFacts,
-  readStaffPaymentFacts,
-  refundsNotPaidOf,
-} from './facts.js';
+import type { StaffPaymentRuntime } from './facts.js';
+import { heldPaymentNow, paymentFactsNow, staffPaymentFactsNow } from './one-moment.js';
 
 /**
  * The Part 1 queries of specification section 8 (FIX-COM-002 plan section 3): each runs in its own
@@ -52,11 +51,13 @@ export async function getPayment(
 ): Promise<PaymentDto> {
   assertViewer(viewer);
   const id = readId(paymentId, 'payment_id');
-  return requireDatabase(runtime).transaction(async (tx) => {
-    const facts = await readPaymentFacts(runtime, tx, id);
-    if (facts.payment.payerUserId !== viewer.userId) throw notParticipant();
-    return toPaymentDto(facts);
-  });
+  return requireDatabase(runtime).transaction(async (tx) =>
+    toPaymentDto(
+      await paymentFactsNow(runtime, tx, id, ({ payment }) => {
+        if (payment.payerUserId !== viewer.userId) throw notParticipant();
+      }),
+    ),
+  );
 }
 
 /** `GetPayment`, the staff view: with the fee split, the intents, the items and the payouts. */
@@ -66,7 +67,7 @@ export async function getPaymentAsStaff(
 ): Promise<StaffPaymentDto> {
   const id = readId(paymentId, 'payment_id');
   return requireDatabase(runtime).transaction(async (tx) =>
-    toStaffPaymentDto(await readStaffPaymentFacts(runtime, tx, id)),
+    toStaffPaymentDto(await staffPaymentFactsNow(runtime, tx, id)),
   );
 }
 
@@ -92,7 +93,20 @@ export async function getPaymentStatus(
     const own = payments
       .filter((p) => !p.besideLive)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
-    const main = own.find((p) => p.state !== 'AUTH_FAILED') ?? own[0];
+    const found = own.find((p) => p.state !== 'AUTH_FAILED') ?? own[0];
+    const actor = { type: 'user', userId: viewer.userId } as const;
+    // only a held payment has an offer, and its hold may be made while the offer is worked out
+    const offerNow = async (held: Payment) => {
+      // another domain is asked before the payment may be locked, once; a refusal is part of the offer
+      const price = approvedPriceOf(runtime, held.workOrderId, held.currency);
+      await price.catch(() => undefined);
+      return heldPaymentNow(runtime, tx, held, (payment) =>
+        holdOfferOf(runtime, tx, { payment, actor, approvedPrice: () => price }),
+      );
+    };
+    const { payment: main, result: offer } =
+      found?.state === 'AUTHORIZED' ? await offerNow(found) : { payment: found, result: null };
+    const newHold = offer?.replacement ?? null;
     return Object.freeze({
       work_order_id: id,
       charged_beside: Object.freeze(payments.filter((p) => p.besideLive).map((p) => p.id)),
@@ -105,10 +119,18 @@ export async function getPaymentStatus(
               version: main.version,
               state_changed_at: main.stateChangedAt.toISOString(),
               // FIX-HO-013 H-5: the rules of `AdjustAuthorization`, as a statement
-              hold_raise: await holdRaiseOf(runtime, tx, {
-                payment: main,
-                actor: { type: 'user', userId: viewer.userId },
-              }),
+              hold_raise: offer?.raise ?? null,
+              hold_replacement:
+                newHold === null
+                  ? null
+                  : Object.freeze({
+                      reason: newHold.reason,
+                      standing: newHold.standing,
+                      both_holds_may_show: newHold.bothHoldsMayShow,
+                      ...(newHold.cardNotAccepted === null
+                        ? {}
+                        : { method_not_accepted: newHold.cardNotAccepted }),
+                    }),
             }),
     });
   });
@@ -125,12 +147,12 @@ export async function getRefund(
   const id = readId(paymentId, 'payment_id');
   const refund = readId(refundId, 'refund_id');
   return requireDatabase(runtime).transaction(async (tx) => {
-    const payment = await runtime.payments.loadPayment(tx, id);
-    if (payment === undefined) throw notParticipant();
-    if (viewer.kind === 'payer' && payment.payerUserId !== viewer.userId) throw notParticipant();
-    const found = (await runtime.payments.listRefunds(tx, id)).find((r) => r.id === refund);
+    const facts = await paymentFactsNow(runtime, tx, id, ({ payment }) => {
+      if (viewer.kind === 'payer' && payment.payerUserId !== viewer.userId) throw notParticipant();
+    });
+    const found = facts.refunds.find((r) => r.id === refund);
     if (found === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
-    const intents = await runtime.intents.listIntentsForPayment(tx, id);
-    return toRefundDto(found, (await refundsNotPaidOf(runtime, tx, intents)).get(found.id));
+    if (viewer.kind === 'staff') return toStaffRefundDto(found, facts);
+    return toPayerRefundDto(found, facts);
   });
 }

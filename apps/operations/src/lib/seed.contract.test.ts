@@ -269,7 +269,7 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     },
   );
 
-  it('the ten operations exist in the contract with the paths and methods the screens call', () => {
+  it('the operations exist in the contract with the paths and methods the screens call', () => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const base = '/api/v1/manage';
     const expected: [string, string, string][] = [
@@ -292,6 +292,16 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
       ['escalateManualDispatch', 'post', `${base}/service-requests/{requestId}/escalate:`],
       ['assignTechnician', 'post', `${base}/service-requests/{requestId}/assign:`],
       ['takeOverServiceRequest', 'post', `${base}/service-requests/{requestId}/take-over:`],
+      [
+        'recordHomeownerContact',
+        'post',
+        `${base}/service-requests/{requestId}/homeowner-contacts:`,
+      ],
+      [
+        'closeServiceRequestBeforeWork',
+        'post',
+        `${base}/service-requests/{requestId}/close-before-work:`,
+      ],
     ];
     for (const [id, method, path] of expected) {
       const at = contract.indexOf(`  ${path}\n    ${method}:\n      operationId: ${id}\n`);
@@ -316,6 +326,8 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     expect(permissionOf('assignTechnician')).toBe('dispatch.assign');
     expect(permissionOf('listTechniciansForRequest')).toBe('dispatch.assign');
     expect(permissionOf('takeOverServiceRequest')).toBe('dispatch.assign');
+    expect(permissionOf('recordHomeownerContact')).toBe('dispatch.assign');
+    expect(permissionOf('closeServiceRequestBeforeWork')).toBe('dispatch.assign');
     expect(permissionOf('listWorkOrdersForServiceRequestAsStaff')).toBe('work-order.staff-read');
   });
 });
@@ -688,6 +700,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
 
   it.each([
     ['listReconciliationItems', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['listUnreadableProviderEvents', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['getPaymentAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['getPayoutAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['capturePaymentV2', 'post', PAYMENT_ACTION_KEY.capture],

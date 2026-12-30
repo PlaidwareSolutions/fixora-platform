@@ -156,6 +156,7 @@ import {
 import {
   SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
+  createServicePropertyAccessAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
   createServiceTradeAdapter,
@@ -980,6 +981,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     ),
     technicians: createServiceTechnicianAdapter(fulfillmentSupply),
     trades: createServiceTradeAdapter(fulfillmentSupply),
+    // as the bootstrap: without it no path is confirmed and no work order closed by staff
+    propertyAccess: createServicePropertyAccessAdapter(identityFacade),
     // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
     objectStore: storage.store,
     evidenceLimits: {
@@ -1923,7 +1926,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           return;
         }
         if (request.method === 'GET' && url.pathname === '/payments/holds') {
-          send(response, 200, { holds: payments.holdsAsked(), raises: payments.raisesAsked() });
+          send(response, 200, {
+            holds: payments.holdsAsked(),
+            raises: payments.raisesAsked(),
+            new_holds: payments.newHoldsAsked(),
+          });
           return;
         }
         // FIX-VS-008 Part 2a: the worker's Home learning consumers on or off (off by default), with

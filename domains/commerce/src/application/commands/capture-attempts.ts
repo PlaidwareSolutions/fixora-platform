@@ -1,6 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
-  closedCallShowedCharge,
+  latestClosedCallRead,
   listOwnAnswers,
   readPaymentCall,
   readPaymentCallStanding,
@@ -8,11 +8,17 @@ import {
 
 import type {
   Payment,
-  PaymentAuthorization,
   ProviderCallIntent,
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import type { CaptureStanding } from '../../domain/state-machines/payment-operations.js';
+import {
+  type SaidOfHolds,
+  holdsOf,
+  isHoldSaidCharged,
+  releaseSaidCharged,
+  reportsCountFrom,
+} from './holds.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -87,66 +93,90 @@ export async function itemsAbout(
   return about;
 }
 
-/** Every request about the hold of the payment: to make it, to charge it and to free it. */
-export const isAboutHold = (intent: Pick<ProviderCallIntent, 'providerOperation'>): boolean =>
-  intent.providerOperation === 'authorize' ||
-  intent.providerOperation === 'capture' ||
-  intent.providerOperation === 'releaseAuthorization';
+/**
+ * The request to free a hold that a new one took the place of (ADR-0023 RH-12). It is about that hold only:
+ * the payment does not move, and no rule about the release of an ended job goes for it.
+ */
+export const isReplacedHoldRelease = (intent: Pick<ProviderCallIntent, 'command'>): boolean =>
+  intent.command === 'ReleaseReplacedHold';
 
 /**
- * G-COM-005-12: whether the provider's own record showed the hold of the payment as charged when a person
- * asked, for whatever amount and under whichever request. It counts until a newer read of that request shows
- * the hold gone, or two people found it to be false (`since`).
+ * Whether the provider confirmed that a replaced hold is gone: to the request itself, in a report after it had
+ * refused the request, or in its record, when two people confirmed that. Never while anything still says that the
+ * hold was charged.
  */
-export async function isHoldShownCharged(
-  runtime: Pick<CommerceRuntime, 'intents'>,
+export async function isReplacedHoldFreed(
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'intents' | 'keptHolds'>,
   tx: Transaction,
-  paymentId: string,
-  since: Date | null,
+  payment: Payment,
+  release: ProviderCallIntent,
 ): Promise<boolean> {
-  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
-    if (isAboutHold(intent) && (await closedCallShowedCharge(tx, intent.operationId, since))) {
+  if (release.resolution === 'APPLIED') return true;
+  if (release.resolution === null) return false;
+  const requests = (await holdsOf(runtime, tx, payment)).find((hold) =>
+    hold.requests.some((request) => request.operationId === release.operationId),
+  )?.requests ?? [release];
+  const since = await reportsCountFrom(runtime, tx, payment.id, requests);
+  if (await releaseSaidCharged(runtime, tx, payment, release, since)) return false;
+  for (const read of await runtime.keptHolds.listFalseChargeReads(tx, payment.id)) {
+    if (!requests.some((request) => request.operationId === read.operationId)) continue;
+    const latest = await latestClosedCallRead(tx, read.operationId);
+    if (latest?.id === read.providerReadId && latest.finding === 'DECLINED') return true;
+  }
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'AUTHORIZATION_RELEASE',
+    operationIds: [release.operationId],
+    providerReference: null,
+  });
+  return reports.some((report) => report.outcome === 'CONFIRMED');
+}
+
+/** What the items about these requests to charge say against their records, for `isHoldSaidCharged`. */
+export async function conflictsAbout(
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  attempts: readonly ProviderCallIntent[],
+  about: readonly ReconciliationItem[],
+): Promise<SaidOfHolds['conflicts']> {
+  const conflicts: { item: ReconciliationItem; operationId: string }[] = [];
+  for (const item of about) {
+    if (item.kind !== 'PROVIDER_ANSWER_CONFLICT') continue;
+    const operationId =
+      attempts.find((a) => a.reconciliationItemId === item.id)?.operationId ??
+      (await runtime.reconciliation.operationOfItem(tx, item.id));
+    if (operationId !== undefined) conflicts.push({ item, operationId });
+  }
+  return conflicts;
+}
+
+/**
+ * Whether anything ever said that a hold of the payment was charged, by one of `attempts` or outside them, and two
+ * people did not find it to be false for that hold (FIX-COM-005 box 4). `about`: every item about the attempts.
+ * `ever`: also what was found to be false.
+ */
+export async function isChargeReported(
+  runtime: Pick<
+    CommerceRuntime,
+    'providerEvents' | 'intents' | 'payments' | 'keptHolds' | 'reconciliation'
+  >,
+  tx: Transaction,
+  payment: Payment,
+  attempts: readonly ProviderCallIntent[],
+  about: readonly ReconciliationItem[],
+  ever = false,
+  /** Only the hold that this request is about, when the payment has several (ADR-0023 RH-14). */
+  of?: Pick<ProviderCallIntent, 'operationId'>,
+): Promise<boolean> {
+  const holds = await holdsOf(runtime, tx, payment);
+  const conflicts = await conflictsAbout(runtime, tx, attempts, about);
+  for (const hold of holds) {
+    if (of !== undefined && !hold.requests.some((r) => r.operationId === of.operationId)) continue;
+    if (await isHoldSaidCharged(runtime, tx, payment, hold, holds, { attempts, conflicts, ever })) {
       return true;
     }
   }
   return false;
-}
-
-/**
- * Whether anything ever said that one of `attempts` charged the card, a dispute of its hold as well, because only
- * a charge can be disputed. `about`: every item about them.
- */
-export async function isChargeReported(
-  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
-  tx: Transaction,
-  payment: Payment,
-  authorizations: readonly PaymentAuthorization[],
-  attempts: readonly ProviderCallIntent[],
-  about: readonly ReconciliationItem[],
-  /** Two people found every earlier word about a charge to be false (FIX-COM-005 box 4). */
-  since: Date | null = null,
-): Promise<boolean> {
-  if (await isHoldShownCharged(runtime, tx, payment.id, since)) return true;
-  const { provider } = payment;
-  const holds = authorizations.flatMap((a) =>
-    a.providerReference === null ? [] : [a.providerReference],
-  );
-  // never set aside, not even by two people
-  if (await runtime.providerEvents.isDisputedCharge(tx, { provider, references: holds }))
-    return true;
-  return (
-    (await runtime.providerEvents.hasReportedCharge(tx, {
-      paymentId: payment.id,
-      provider,
-      operationIds: attempts.map((a) => a.operationId),
-      holdReferences: holds,
-      since,
-    })) ||
-    // an answer of an attempt disagreed with its record, now or before (PC-9)
-    about.some(
-      (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && (since === null || i.createdAt >= since),
-    )
-  );
 }
 
 /** The items that say that a charge was never sent. */
@@ -160,7 +190,6 @@ export async function readCaptureStanding(
   runtime: CommerceRuntime,
   tx: Transaction,
   payment: Payment,
-  authorizations: readonly PaymentAuthorization[],
   attempts: readonly ProviderCallIntent[],
   /** The person who asks; none when the claim checks again. */
   userId?: string,
@@ -173,6 +202,8 @@ export async function readCaptureStanding(
   let everyDeclineProven = attempts.length > 0;
   /** The items that only say what is proven: the charge took nothing. */
   const settled = new Set<string>();
+  /** Those that only tell of the other request that the number of an ended one had carried. */
+  const ofOther = new Set<string>();
   for (const attempt of attempts) {
     let proven = await tookNothing(tx, attempt);
     if (proven === null && attempt.resolution === 'RECONCILIATION') {
@@ -186,6 +217,8 @@ export async function readCaptureStanding(
     if (proven !== 'REJECTED') continue;
     for (const item of await runtime.reconciliation.listItemsOfOperation(tx, attempt.operationId)) {
       settled.add(item.id);
+      if (attempt.notTakenAt !== null && item.kind === 'PROVIDER_CALL_MISMATCH')
+        ofOther.add(item.id);
     }
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
@@ -196,19 +229,14 @@ export async function readCaptureStanding(
     i.kind === 'HOLD_NOT_RELEASED' ||
     i.kind === 'PROVIDER_DECLINED' ||
     (settled.has(i.id) && (i.kind === 'PROVIDER_NOT_APPLIED' || NOT_SENT_KINDS.has(i.kind)));
-  const chargeReported = await isChargeReported(
-    runtime,
-    tx,
-    payment,
-    authorizations,
-    attempts,
-    about,
-    await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
-  );
+  const chargeReported = await isChargeReported(runtime, tx, payment, attempts, about);
   return Object.freeze({
     everyDeclineProven,
     chargeReported,
-    otherItemOpen: items.some((i) => i.status === 'OPEN' && !raisesNoDoubt(i)),
+    otherItemOpen: items.some(
+      // two people saw that this hold was not charged: the item only tells of the other request (G-COM-005-29)
+      (i) => i.status === 'OPEN' && !raisesNoDoubt(i) && !ofOther.has(i.id),
+    ),
     // OD-COM-002-05: whoever judged a doubt about a charge does not also charge again. The declined or
     // rejected item itself raises none: its answer is proven, and the retry closes it. Whoever confirmed that an
     // attempt took nothing judged it, whatever kind of item it was shown by

@@ -12,14 +12,14 @@ One joint session. It proves the Wave 5 exit gate on Staging: a technician does 
 | --- | --- | --- |
 | Runner | presses every button on the Homeowner and Technician screens | the two test accounts, a phone for the Technician |
 | Staff A | the named engineer (OD-W5-02): reads the staff lists, confirms a path, writes the policy version | `platform_admin`, authenticator enrolled |
-| Staff B | approves, activates and retires the policy version. **A different person from Staff A**: the author cannot approve on Staging | `platform_admin`, authenticator enrolled |
+| Staff B | approves, activates and retires the policy version. **A different staff account from Staff A's**: the author cannot approve. On Staging one person may hold both (N1) | `platform_admin`, authenticator enrolled |
 | Lead engineer | hands over each command with its ids, reads Staging's logs and database (read only), writes the run record | read access to Staging on Railway |
 
 No session, code, secret or one-time link goes into chat, a ticket or the run record.
 
 ## What is needed before the session
 
-In plain words: two people of the group sign in as staff, one person plays the homeowner and the technician, and the lead engineer watches. Allow about two hours, spread over two days (step 1 below says why). **Ready** means the repository or an earlier run record shows it. **Unknown** means only a look at Staging can tell. **Missing** means the session cannot be completed without it.
+In plain words: one or two people of the group sign in with the two staff accounts, one person plays the homeowner and the technician, and the lead engineer watches. Allow about two hours, spread over two days (step 1 below says why). **Ready** means the repository or an earlier run record shows it. **Unknown** means only a look at Staging can tell. **Missing** means the session cannot be completed without it.
 
 **Missing today, so do these first:**
 
@@ -30,7 +30,7 @@ In plain words: two people of the group sign in as staff, one person plays the h
 
 | # | What | State | How to check | Only the group can give it |
 | --- | --- | --- | --- | --- |
-| N1 | Staff A and Staff B: two different people, each `platform_admin` with an authenticator. Staff B must differ, because the author of a policy version cannot approve it | Staff A chosen; **missing:** Staff B's confirmed login | each runs `staff-sign-in.mjs --environment staging`, then `getCurrentUserContext` with the staff script | **yes** |
+| N1 | Staff A and Staff B: two separate staff accounts, each `platform_admin` with an authenticator of its own. The server refuses the author of a policy version as its approver, so one account is not enough. **In this run one person may hold both and sign in with them in turn: on Staging only; the live site needs two people** (answer 1 of the owner record of 2026-12-26, `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`; that it means this run is engineering's reading there) | Staff A chosen; **missing:** Staff B's confirmed login | each runs `staff-sign-in.mjs --environment staging`, then `getCurrentUserContext` with the staff script | **yes** |
 | N2 | A Runner with a phone and a computer, and a lead engineer | Runner chosen 2026-12-24 | ask | **yes** |
 | N3 | The Staging identity project's id and secret, typed by Staff A and Staff B at the hidden prompts of the sign-in helper | **missing** for this session: nobody has said it is at hand | the helper signs in | **yes** |
 | N4 | The Homeowner's test account and its mailbox (sign-in codes), with a home in the pilot area | unknown: it worked on 2026-11-26 | sign in; open the home | **yes** (the mailbox) |
@@ -263,6 +263,7 @@ Nothing below is on `main` on 2026-12-29. When one merges before the session, ch
 
 From the code only; not rehearsed again and not tried on Staging.
 
+- N1 and Staff B: two staff accounts, which one person may hold in this run (owner record of 2026-12-26, answer 1). The sheet asked for two different people. The server's rule is unchanged. Write in the run record whether one person or two held them.
 - N8: the photo setting is in the repository now, so its state is "live value unknown" instead of "missing".
 - N5: a newly onboarded technician may be used when the first run's mailbox is not at hand.
 - The people: separate accounts and no shared household are what the server checks; two aliases of one mailbox are fine.

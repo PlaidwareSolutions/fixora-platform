@@ -174,9 +174,124 @@ export async function expectTitle(page: Page): Promise<void> {
   await expect(page.locator('title')).toHaveCount(1);
 }
 
+/** One visible h1, no skipped heading level, one main, named navigation, named controls. */
+async function structure(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const visible = (el: Element): boolean => el.getClientRects().length > 0;
+    const headings = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(visible);
+    const first = headings.filter((h) => h.tagName === 'H1').length;
+    if (first !== 1) problems.push(`h1 count ${String(first)}`);
+    let last = 0;
+    for (const heading of headings) {
+      const level = Number(heading.tagName.slice(1));
+      if (level > last + 1) {
+        problems.push(`heading ${String(last)} to ${String(level)}: ${heading.textContent}`);
+      }
+      last = level;
+    }
+    if (document.querySelectorAll('main').length !== 1) problems.push('not exactly one main');
+    for (const nav of document.querySelectorAll('nav')) {
+      if ((nav.getAttribute('aria-label') ?? '') === '') problems.push('navigation with no name');
+    }
+    for (const el of document.querySelectorAll<HTMLInputElement>('input, select, textarea')) {
+      if (!visible(el)) continue;
+      const named =
+        (el.labels?.length ?? 0) > 0 ||
+        el.hasAttribute('aria-label') ||
+        el.hasAttribute('aria-labelledby');
+      if (!named) problems.push(`control with no name: ${el.outerHTML.slice(0, 80)}`);
+    }
+    for (const el of document.querySelectorAll('[tabindex]')) {
+      if (Number(el.getAttribute('tabindex')) > 0) problems.push('positive tabindex');
+    }
+    for (const el of document.querySelectorAll('*')) {
+      const { transitionDuration, animationDuration } = getComputedStyle(el);
+      if (/[1-9]/.test(`${transitionDuration} ${animationDuration}`)) {
+        problems.push(`moves, with no reduced-motion rule: ${el.tagName}`);
+      }
+    }
+    return problems;
+  });
+}
+
+export interface SeenReport {
+  readonly kind?: string;
+  readonly name?: string;
+  readonly route?: string;
+  readonly state?: string;
+  readonly correlationId?: string;
+}
+
+export interface Seen {
+  readonly reports: SeenReport[];
+  readonly urls: string[];
+  readonly logs: string[];
+  /** The policy violations the browser reported. */
+  readonly policy: string[];
+  /** The console's arguments still being read as values; await them before judging `logs`. */
+  readonly pending: Promise<void>[];
+}
+
+/** Records what leaves the page from now on: request URLs, the console, and the app's reports. */
+export function record(page: Page): Seen {
+  const seen: Seen = { reports: [], urls: [], logs: [], policy: [], pending: [] };
+  page.on('request', (request) => seen.urls.push(request.url()));
+  page.on('console', (message) => {
+    const text = message.text();
+    seen.logs.push(text);
+    // the text of a logged object is a short preview of it: its whole value is kept as well
+    for (const arg of message.args()) {
+      const whole = arg.jsonValue().then(
+        (value: unknown) => {
+          seen.logs.push(JSON.stringify(value));
+        },
+        () => undefined,
+      );
+      seen.pending.push(whole);
+    }
+    if (/Content Security Policy/i.test(text)) seen.policy.push(text);
+    if (!text.startsWith('[fixora report]')) return;
+    const value = message.args()[1];
+    // a later navigation destroys the context a pending read belongs to: that report is not needed
+    void value?.jsonValue().then(
+      (report: SeenReport) => {
+        seen.reports.push(report);
+      },
+      () => undefined,
+    );
+  });
+  return seen;
+}
+
+/** Every storage entry, database name and script-readable cookie of the page, as text. */
+export async function stored(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const dump = (store: Storage): string[] =>
+      Array.from({ length: store.length }, (_, i) => {
+        const key = store.key(i) ?? '';
+        return `${key}=${store.getItem(key) ?? ''}`;
+      });
+    const databases = (await indexedDB.databases()).map((db) => db.name ?? '');
+    return [
+      ...dump(window.localStorage),
+      ...dump(window.sessionStorage),
+      ...databases,
+      document.cookie,
+    ]
+      .filter((entry) => entry !== '')
+      .join('\n');
+  });
+}
+
 /** axe with the WCAG 2.2 AA rule tags (OD-W8-26 A), on the page as it is now. */
 export async function axe(page: Page): Promise<void> {
   await expectTitle(page);
+  // for somebody who asked their computer for less motion, nothing moves
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const problems = await structure(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(problems, 'headings, landmarks, names and motion').toEqual([]);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
@@ -273,4 +388,18 @@ export async function holdReads(page: Page, end: string): Promise<() => void> {
     held = false;
     for (const go of waiting) go();
   };
+}
+
+/**
+ * Makes the access check of the layout fail as it starts, after the sign-in page is drawn: nothing below
+ * the layout can answer for that, so `global-error.tsx` replaces the whole page.
+ */
+export async function breakTheLayout(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const real = document.addEventListener.bind(document);
+    document.addEventListener = (type: string, listener: EventListener, options?: unknown) => {
+      if (type === 'visibilitychange') throw new Error('the layout cannot be drawn');
+      real(type, listener, options as AddEventListenerOptions);
+    };
+  });
 }

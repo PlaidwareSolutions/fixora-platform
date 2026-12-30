@@ -149,6 +149,10 @@ export function stripeStandIn(
           metadata,
         };
       case 'payment_intents': {
+        if (method === 'GET' && id === '') {
+          const of = [...intents.values()].filter((one) => one.customer === form.get('customer'));
+          return list(of.reverse());
+        }
         if (id === '') {
           if (!customers.some((one) => one.id === form.get('customer'))) {
             throw refuse(400, 'resource_missing');
@@ -167,12 +171,19 @@ export function stripeStandIn(
             customer: form.get('customer'),
             livemode: false,
             latest_charge: make('ch'),
+            payment_method: form.get('payment_method'),
             status: manual ? 'requires_capture' : 'succeeded',
             metadata,
             card,
             fee: Number(form.get('application_fee_amount') ?? 0) || null,
           };
-          if (card === 'pm_card_chargeCustomerFail') {
+          if (form.get('confirm') !== 'true') {
+            Object.assign(intent, {
+              status: 'requires_confirmation',
+              amount_capturable: 0,
+              latest_charge: null,
+            });
+          } else if (card === 'pm_card_chargeCustomerFail') {
             throw refuse(402, 'card_declined', 'card_error', {
               payment_intent: { ...intent, status: 'requires_payment_method' },
             });

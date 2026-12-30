@@ -67,6 +67,10 @@ const ready = <T,>(data: T, stale?: QueueRefusal): Loaded<T, QueueRefusal> =>
 const counts = (markup: string): string[] =>
   [...markup.matchAll(/data-testid="open-count">(\d+)</g)].map((m) => m[1] ?? '');
 
+/** The markup with the time elements taken away: a sentence reads through its time. */
+const wordsOf = (...args: Parameters<typeof markupOf>): string =>
+  markupOf(...args).replace(/<\/?time[^>]*>/g, '');
+
 describe('the home’s queue sections (D-2, D-3)', () => {
   it('says what waits in one queue, exactly as answered, with the way there', () => {
     const of = (key: string) =>
@@ -74,7 +78,7 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     expect(of('DISPATCH')).toContain('7 cases open.');
     expect(of('DISPATCH')).toContain('Cases in the Dispatch queue');
     expect(of('SAFETY')).toContain('NOT COUNTED');
-    expect(of('DISPATCH')).toContain('28 Nov 2026, 12:00 UTC');
+    expect(of('DISPATCH')).toContain('Nov 28, 2026, 6:00 AM CST');
     expect(of('DISPATCH')).toContain(`href="/ops/queues/${QUEUES[0]?.id ?? 'x'}"`);
     expect(of('SAFETY')).toContain('No case is open.');
     // no answer about the queue is never "none is open": left out, failed, or not read again
@@ -106,7 +110,7 @@ describe('the home’s queue sections (D-2, D-3)', () => {
   it('shows each queue’s open count, oldest time and age exactly as answered', () => {
     const markup = markupOf(<QueueSections state={ready(QUEUES)} now={NOW} />);
     expect(counts(markup)).toEqual(['7', '3', '0']);
-    expect(markup).toContain('28 Nov 2026, 12:00 UTC');
+    expect(markup).toContain('Nov 28, 2026, 6:00 AM CST');
     expect(markup).toContain('3 days');
     expect(markup).toContain('3 hours');
     expect(markup).toContain(
@@ -193,10 +197,10 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     );
     expect(reviewCountAge(count, undefined, false)).toBe(count);
     expect(reviewCountAge(undefined, count, true)).toBeUndefined();
-    const old = markupOf(
+    const old = wordsOf(
       <ReviewTile state={ready(4)} readAt={count} queuesReadAt="2026-12-01T11:32:52.000Z" />,
     );
-    expect(old).toContain('Read 1 Dec 2026, 11:27:01 UTC');
+    expect(old).toContain('Read Dec 1, 2026, 5:27:01 AM CST');
   });
 
   it('G-OPS-004-10 D-10: what could not be checked is said, never shown as none', () => {
@@ -222,8 +226,8 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
     const older = QUEUES.map(asOlderApi);
     const line = (state: Parameters<typeof LastRead>[0]['state'], offline = false) =>
-      markupOf(<LastRead state={state} readAt={readAt} offline={offline} />);
-    expect(line(ready(QUEUES))).toContain('Last read 1 Dec 2026, 11:58:07 UTC.');
+      wordsOf(<LastRead state={state} readAt={readAt} offline={offline} />);
+    expect(line(ready(QUEUES))).toContain('Last read Dec 1, 2026, 5:58:07 AM CST.');
     expect(line(ready(QUEUES))).toContain('within about a minute');
     for (const not of [
       line(ready(QUEUES, refusal)),
@@ -251,7 +255,7 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     expect(markup).toContain(
       '2 incidents are open and nobody has taken them. They may involve an injury, so look at them first.',
     );
-    expect(markup).toContain('1 Dec 2026, 11:00 UTC');
+    expect(markup).toContain('Dec 1, 2026, 5:00 AM CST');
     expect(markup).toContain(`href="/ops/queues/${QUEUES[1]?.id ?? 'x'}?assignee=unassigned"`);
     for (const none of [ready(QUEUES), { phase: 'loading' } as const]) {
       const quiet = markupOf(<IncidentNotice state={none} />);
@@ -266,8 +270,8 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     const readAt = '2026-12-01T11:58:07.000Z';
     const old = markupOf(<IncidentNotice state={ready(waiting, refusal)} readAt={readAt} />);
     expect(old).toContain('Urgent: incident</h2>');
-    expect(old).toContain(
-      'This was read 1 Dec 2026, 11:58:07 UTC. It could not be read again since.',
+    expect(old.replace(/<\/?time[^>]*>/g, '')).toContain(
+      'This was read Dec 1, 2026, 5:58:07 AM CST. It could not be read again since.',
     );
     expect(markup).not.toContain('incident-age');
   });
@@ -371,13 +375,17 @@ describe('the queue page (D-4 to D-7)', () => {
       </ShellContext.Provider>,
     );
     expect(
-      markup.match(/<button type="button" class="secondary" disabled="">Take<\/button>/g),
+      markup.match(
+        /<button type="button" class="secondary" disabled="" aria-label="Take: case [0-9a-f]{8}">Take<\/button>/g,
+      ),
     ).toHaveLength(3);
   });
 
   it('shows the short references, each linking to its case workspace (D-7; FIX-OPSW-010 D-6)', () => {
     const markup = markupOf(<QueuePageBody page={PAGE} now={NOW} take={take} />);
-    expect(markup).toContain(`<a href="/ops/cases/${CASES[0]?.id ?? 'x'}">00000800</a>`);
+    expect(markup).toContain(
+      `<a aria-label="Open case 00000800" href="/ops/cases/${CASES[0]?.id ?? 'x'}">00000800</a>`,
+    );
     expect(markup).not.toContain(CASES[0]?.subject_id ?? 'x');
     expect(markup.match(/href="\/ops\/cases\//g)).toHaveLength(CASES.length);
   });
