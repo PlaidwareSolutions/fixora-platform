@@ -5,6 +5,7 @@ import { AppError } from '@fixora/platform-errors';
 import type {
   ItemSettlement,
   PayeeOnboardingIntentRepository,
+  PayeeReferenceRepository,
   ReconciliationItem,
   SweepFact,
 } from '../../domain/aggregates/model.js';
@@ -19,7 +20,7 @@ import {
   settledBy,
 } from './alert-settlement.js';
 import { mayEndUntaken } from './held-asks.js';
-import { auditOnboarding } from './payee-onboarding.js';
+import { auditOnboarding, endIfSpare } from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -132,7 +133,7 @@ export interface ResolveUnmatchedItemData {
  * every event added, so it closes only on the list the person read.
  *
  * It also closes the item of a company's onboarding request that has ended, or that the provider never
- * took, which then ends too (G-COM-002-11 (b)): that item
+ * took, which then ends too (G-COM-002-11 (b)), or of one beside an account that the company has already: that item
  * names no payment either, and while it is open the company cannot be onboarded again. Here the company
  * is known, so its own members are refused. The same holds for the item about a company's account at the
  * provider (G-COM-002-7): closing it changes no answer of the provider, and the next payment or payout it
@@ -142,7 +143,10 @@ export interface ResolveUnmatchedItemData {
  * refused (`OUTSIDE_NEEDS_TWO`): two people end it (`SettleReconciliationItemOutside`).
  */
 export async function resolveUnmatchedItemCommand(
-  runtime: CommerceRuntime & { readonly onboardingIntents: PayeeOnboardingIntentRepository },
+  runtime: CommerceRuntime & {
+    readonly onboardingIntents: PayeeOnboardingIntentRepository;
+    readonly payeeReferences: PayeeReferenceRepository;
+  },
   tx: Transaction,
   input: ResolveUnmatchedItemInput,
 ): Promise<CommandResult<ResolveUnmatchedItemData>> {
@@ -175,7 +179,10 @@ export async function resolveUnmatchedItemCommand(
 
 /** The close itself, or the step of two people that ends in it; the item is still open when it was only stated. */
 export async function closeUnmatchedItem(
-  runtime: CommerceRuntime & { readonly onboardingIntents: PayeeOnboardingIntentRepository },
+  runtime: CommerceRuntime & {
+    readonly onboardingIntents: PayeeOnboardingIntentRepository;
+    readonly payeeReferences: PayeeReferenceRepository;
+  },
   tx: Transaction,
   input: {
     readonly actor: UserActor;
@@ -223,24 +230,28 @@ export async function closeUnmatchedItem(
     if (settled === undefined) return item;
   }
   if (onboarding?.resolution === null) {
-    // the company would stay refused with nothing showing it
-    if (!(await mayEndUntaken(runtime, tx, item.id, onboarding.operationId))) {
-      throw notApplicable('INTENT_OPEN');
+    const { operationId: asked } = onboarding;
+    // the company has its account under another request: nothing waits for this one, and it ends with its item
+    const spare = await endIfSpare(runtime, tx, actor, asked);
+    if (spare === 'LEFT') throw notApplicable('ANSWER_EXPECTED');
+    if (spare === 'NO') {
+      // the company would stay refused with nothing showing it
+      if (!(await mayEndUntaken(runtime, tx, item.id, asked))) throw notApplicable('INTENT_OPEN');
+      // the provider never made the account: the request ends with its item
+      const resolution = 'NOT_APPLIED';
+      await runtime.onboardingIntents.resolveOnboardingIntent(
+        tx,
+        asked,
+        resolution,
+        runtime.clock(),
+      );
+      await auditOnboarding(runtime, tx, {
+        actor,
+        action: 'payee.onboarding.close',
+        intent: onboarding,
+        resolution,
+      });
     }
-    // the provider never made the account: the request ends with its item
-    const resolution = 'NOT_APPLIED';
-    await runtime.onboardingIntents.resolveOnboardingIntent(
-      tx,
-      onboarding.operationId,
-      resolution,
-      runtime.clock(),
-    );
-    await auditOnboarding(runtime, tx, {
-      actor,
-      action: 'payee.onboarding.close',
-      intent: onboarding,
-      resolution,
-    });
   }
   const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
     id: item.id,

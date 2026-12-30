@@ -590,6 +590,12 @@ const BY_DETAIL: Readonly<
         'Only the person who stated this can take it back',
         `If you found something else at the provider, ask that person to take the statement back. If that person no longer works here, state what you found: your statement takes its place. ${NOTHING}`,
       ),
+      // this wording waits for approval
+      ANSWER_EXPECTED: entry(
+        'refetch',
+        'An answer to this older request may still arrive',
+        `Fixora holds the record or account already, and does not send this request again. Wait a few minutes, then try to close the item again. If it is refused for longer than an hour, tell the commerce lead. ${NOTHING}`,
+      ),
       NOT_RECOVERABLE: entry(
         'refetch',
         'This item cannot be settled by looking for a record',
@@ -603,7 +609,7 @@ const BY_DETAIL: Readonly<
       REQUEST_STUCK: entry(
         'refetch',
         'The payment behind this item is stuck',
-        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. If the item says that the card hold is not freed, it stays until the work was charged or the hold was freed. An item can also stay because the provider reported a charge that Fixora did not ask for, or the customer’s bank disputes one, although the payment has ended without it. In every other case tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. None of this closes an item about a customer record: look at that record first, and close the item yourself once the payment has moved. If the item says that the card hold is not freed, it stays until the work was charged or the hold was freed. An item can also stay because the provider reported a charge that Fixora did not ask for, or the customer’s bank disputes one, although the payment has ended without it. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       AMOUNT_DIFFERS: entry(
         'refetch',
@@ -633,7 +639,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or about all refunds of this payment, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment, or you stated how this item ended yourself. Ask a staff member who did none of these. When two of you settled such an item together, that is a third colleague; if there is none, tell the commerce lead. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or about all refunds of this payment, or you recorded the refund that failed since, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment, or you stated how this item ended yourself. Ask a staff member who did none of these. When two of you settled such an item together, that is a third colleague; if there is none, tell the commerce lead. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',
@@ -644,6 +650,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'Another request may have paid the same money',
         `This payout, or this refund, is recorded once, so it cannot be recorded while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
+      ),
+      RECORDED_REFUND_FAILED: entry(
+        'refetch',
+        'Another recorded refund failed: take that one back first',
+        `The provider shows a refund as failed that is recorded here as given back. This one may have been made in its place. If this page offers to take that record back, another staff member does that first. If not, ask the provider for all refunds of this payment again. Then record this one. ${NOTHING}`,
       ),
       REPORT_SINCE_READ: entry(
         'refetch',

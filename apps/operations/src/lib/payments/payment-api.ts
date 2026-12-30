@@ -184,13 +184,20 @@ export function checkCaptureAgain(
  * request again that the provider did not take (`SEND_AGAIN`). A question never sends anything.
  * `CONFIRM_NOT_TAKEN` ends a request that never arrived, by naming the read that a colleague asked for.
  * `RECORD_FOUND_REFUND` records a refund that Fixora never asked for, by naming the one that was found.
+ * `TAKE_BACK_FOUND_REFUND` takes that record back when a later look shows it as failed, by naming that look.
  */
 export function reconcilePayment(
   deps: PaymentDeps,
   paymentId: string,
   version: number,
   operationId: string,
-  action: 'READ' | 'CONFIRM' | 'SEND_AGAIN' | 'CONFIRM_NOT_TAKEN' | 'RECORD_FOUND_REFUND',
+  action:
+    | 'READ'
+    | 'CONFIRM'
+    | 'SEND_AGAIN'
+    | 'CONFIRM_NOT_TAKEN'
+    | 'RECORD_FOUND_REFUND'
+    | 'TAKE_BACK_FOUND_REFUND',
   reason: string,
   providerReadId?: string,
 ): Promise<PaymentResult<PaymentCommandResponse>> {

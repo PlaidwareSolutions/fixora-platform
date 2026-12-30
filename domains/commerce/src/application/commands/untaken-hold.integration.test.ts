@@ -42,6 +42,7 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   runtimeFor,
   seedJob,
@@ -302,6 +303,16 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
         expect((await authorize(job, fourth)).outcome).toBe('changed');
       },
     );
+
+    test('an open item about the customer record is not one of them', async () => {
+      const { job, paymentId: first } = await untaken();
+      const second = await tryAgain(job);
+      await close(first);
+      await close(second);
+      const spare = { paymentId: second, job };
+      await inTx((tx) => openCustomerItem(tx, spare, fake.providers.provider));
+      expect((await authorize(job, await newPayment(job))).outcome).toBe('changed');
+    });
 
     test('a refused request does not count, and neither does another booking', async () => {
       const { job } = await untaken();

@@ -118,6 +118,7 @@ describe('payment refusals (D-8)', () => {
       'RESOLVED',
       'OUTSIDE_NEEDS_TWO',
       'ONE_PERSON_CLOSES',
+      'ANSWER_EXPECTED',
       'INTENT_OPEN',
     ]);
   });
@@ -175,7 +176,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(21);
+    expect(applicable).toHaveLength(23);
   });
 
   const bodyOf = (code: string, details: Record<string, string>): string =>
@@ -317,6 +318,14 @@ describe('a refusal about a lost record (section 4c)', () => {
     const failure = api('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'INTENT_OPEN' });
     expect(bodyOf(paymentRefusalOf(failure))).toMatch(
       /lost customer record or a company’s account, look for that record.*did not take the request, send it again first/,
+    );
+  });
+
+  it('an answer that may still arrive: wait and close it later, and no way out is named that is not there', () => {
+    const failure = api('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'ANSWER_EXPECTED' });
+    expect(bodyOf(paymentRefusalOf(failure))).toMatch(/then try to close the item again/);
+    expect(bodyOf(paymentRefusalOf(failure))).not.toMatch(
+      /look for that record|send it again first/,
     );
   });
 

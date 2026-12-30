@@ -1,4 +1,4 @@
--- 0193_commerce-event-order.sql (FIX-COM-005; G-COM-005-39)
+-- 0195_commerce-event-order.sql (FIX-COM-005; G-COM-005-39)
 -- owner: commerce
 --
 -- The numbers of `platform.event_order_seq` (the file before this one, which says how they work) on what Commerce
@@ -38,6 +38,9 @@ ALTER TABLE commerce.not_taken_confirmations
 ALTER TABLE commerce.refund_take_backs ADD COLUMN confirmed_no bigint;
 ALTER TABLE commerce.refund_take_backs
   ALTER COLUMN confirmed_no SET DEFAULT nextval('platform.event_order_seq');
+ALTER TABLE commerce.found_refund_records ADD COLUMN recorded_no bigint;
+ALTER TABLE commerce.found_refund_records
+  ALTER COLUMN recorded_no SET DEFAULT nextval('platform.event_order_seq');
 ALTER TABLE commerce.provider_call_intents ADD COLUMN asked_no bigint;
 ALTER TABLE commerce.provider_call_intents
   ALTER COLUMN asked_no SET DEFAULT nextval('platform.event_order_seq');

@@ -11,7 +11,7 @@ import { assertTransaction, write } from './sql.js';
 
 /**
  * How an alert about money ends outside Fixora: what one person stated, and who confirmed it (FIX-COM-005
- * box 4; migration `0194`). Also what Fixora knows about the case at a moment, to see whether anything came since.
+ * box 4; migration `0196`). Also what Fixora knows about the case at a moment, to see whether anything came since.
  */
 
 const COLUMNS = `id, reconciliation_item_id, finding, evidence, status, stated_by_user_id, stated_at,
@@ -78,6 +78,12 @@ const EVIDENCE_OF_PAYMENT_SQL = `WITH requests AS (${REQUESTS})
      WHERE payment_id = $1
      ORDER BY operation_id, ${eventOrderSql('kept_no', 'created_at')} DESC, id) c
   UNION ALL
+  SELECT 'found-refund:' || l.refund_id || ':' || l.shown FROM (
+    SELECT DISTINCT ON (look.refund_id) look.refund_id, look.shown FROM commerce.found_refund_looks look
+      JOIN commerce.refund_checks k ON k.id = look.refund_check_id
+     WHERE look.payment_id = $1
+     ORDER BY look.refund_id, ${eventOrderSql('k.kept_no', 'k.created_at')} DESC, k.id) l
+  UNION ALL
   SELECT 'not-taken:' || c.operation_id || ':' || c.nothing_taken || ':' || c.hold_gone FROM (
     SELECT DISTINCT ON (operation_id) operation_id, nothing_taken, hold_gone
       FROM commerce.not_taken_reads WHERE payment_id = $1
@@ -109,7 +115,8 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
  * request of it counts, because the alert may be about a payout that went out twice. The same for a hold
  * or a charge: a report names only the hold, so everybody counts who asked for a hold or a charge of the payment,
  * decided what to charge of a kept hold, or confirmed what was charged. An alert about a refund that Fixora never
- * asked for names the request that was asked about, so whoever recorded such a refund counts for the payment too.
+ * asked for names the request that was asked about, so whoever recorded such a refund, or took its
+ * record back, counts for the payment too.
  */
 const ACTORS_SQL = `WITH release AS (
     SELECT o.operation_id, o.asked_by_user_id FROM commerce.payout_release_intents r
@@ -128,6 +135,9 @@ const ACTORS_SQL = `WITH release AS (
          WHERE k.id IN (SELECT kept_hold_decision_id FROM card)
   UNION SELECT r.confirmed_by_user_id FROM commerce.provider_call_intents i
           JOIN commerce.found_refund_records r ON r.payment_id = i.payment_id
+         WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
+  UNION SELECT t.confirmed_by_user_id FROM commerce.provider_call_intents i
+          JOIN commerce.found_refund_take_backs t ON t.payment_id = i.payment_id
          WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
   UNION SELECT proposed_by_user_id FROM commerce.refund_outside_records
          WHERE refund_id IN (SELECT refund_id FROM refund)

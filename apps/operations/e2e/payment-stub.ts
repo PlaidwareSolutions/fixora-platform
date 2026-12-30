@@ -566,7 +566,9 @@ export class PaymentStub {
       const extra = sent.filter((f) => !allowed.includes(f));
       const confirmsRead =
         name.endsWith('-reconcile') &&
-        ['CONFIRM', 'CONFIRM_NOT_TAKEN', 'RECORD_FOUND_REFUND'].includes(String(fields.action));
+        ['CONFIRM', 'CONFIRM_NOT_TAKEN', 'RECORD_FOUND_REFUND', 'TAKE_BACK_FOUND_REFUND'].includes(
+          String(fields.action),
+        );
       // what is stated, or the statement that is confirmed or taken back
       const ends =
         name !== 'settle-outside'
@@ -921,6 +923,7 @@ export class PaymentStub {
       const one = payment.found_refunds?.find((f) => f.id === fields.provider_read_id);
       if (one === undefined) return refused('READ_REPLACED');
       if (one.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+      if (payment.failed_found_refunds !== undefined) return refused('RECORDED_REFUND_FAILED');
       delete payment.found_refunds;
       payment.refunds = [
         ...payment.refunds,
@@ -934,6 +937,22 @@ export class PaymentStub {
         },
       ];
       payment.state = 'PARTIALLY_REFUNDED';
+      payment.version += 1;
+      return ok({ payment, result: 'APPLIED' });
+    }
+    if (fields.action === 'TAKE_BACK_FOUND_REFUND') {
+      const look = payment.failed_found_refunds?.find((f) => f.id === fields.provider_read_id);
+      if (look === undefined) return refused('READ_REPLACED');
+      if ([look.read_by_user_id, look.recorded_by_user_id].includes(ME_ID)) {
+        return refused('SECOND_PERSON_NEEDED');
+      }
+      delete payment.failed_found_refunds;
+      payment.refunds = payment.refunds.map((r) =>
+        r.id === look.refund_id
+          ? { ...r, status: 'REQUESTED', completed_at: null, failed_at: AT, taken_back: true }
+          : r,
+      );
+      payment.state = 'CAPTURED';
       payment.version += 1;
       return ok({ payment, result: 'APPLIED' });
     }

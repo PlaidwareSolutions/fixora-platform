@@ -192,6 +192,7 @@ export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): st
   // a declined one can be sent again itself, so another one beside it could give the money back twice
   const ended = (r: Refund): boolean =>
     r.covered === true ||
+    r.taken_back === true ||
     (r.not_paid !== undefined &&
       payment.intents.find((i) => i.refund_id === r.id)?.provider_answer.status !== 'DECLINED');
   const { refunds } = payment;
@@ -304,6 +305,12 @@ function cardRefundInWords(
         : ` (Fixora asked for ${amountText(refund.asked_amount)}, and the provider gave back this amount)`;
     return `refunded ${at(refund.completed_at)}${asked}`;
   }
+  if (refund.taken_back === true && refund.in_question === true) {
+    return 'recorded, then taken back because it failed, and the provider called it paid once more, or on its way, since. Do not refund the customer again. Ask the provider for all refunds of this payment; if it is still shown as paid, tell the commerce lead';
+  }
+  if (refund.taken_back === true && refund.failed_at !== undefined) {
+    return `not refunded: Fixora never asked for it, it failed at the provider, and its record was taken back ${at(refund.failed_at)}`;
+  }
   if (refund.failed_at !== undefined) {
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
   }
@@ -322,4 +329,31 @@ function cardRefundInWords(
       : `did not go through. ${outside ? 'A part was given back since' : 'Another refund gave back a part'}, and the customer still has to get ${amountText(refund.still_owed_amount)}: ask for a new refund of that amount`;
   }
   return 'asked for, not known to be refunded';
+}
+
+/**
+ * Fixora's fee of the charge, in the provider's own numbers (G-COM-005-41): a refund that failed later does not
+ * have to bring its share back, and nothing here works it out.
+ */
+export function feeAtProviderInWords(
+  payment: StaffPaymentResponse,
+  at: (iso: string) => string,
+): string | undefined {
+  const fee = payment.provider_platform_fee;
+  if (fee === undefined) return undefined;
+  const taken = `${amountText(fee.taken_amount)} taken`;
+  const words = isNoAmount(fee.returned_amount)
+    ? `${taken}, and nothing of it went back to the company`
+    : `${taken}. ${amountText(fee.returned_amount)} of it went back to the company with refunds, so Fixora keeps ${amountText(fee.kept_amount)}`;
+  const failed = payment.refunds.some((refund) => refund.not_paid !== undefined);
+  const stays =
+    failed && !isNoAmount(fee.returned_amount)
+      ? ' When a refund does not go through after all, the part of the fee it sent back can stay with the company.'
+      : '';
+  const paidSince = payment.refunds.some(
+    (refund) =>
+      refund.completed_at !== null && Date.parse(refund.completed_at) > Date.parse(fee.read_at),
+  );
+  const again = paidSince ? ' A refund was paid since; check again.' : '';
+  return `${words}. As the provider showed it ${at(fee.read_at)}.${again}${stays}`;
 }

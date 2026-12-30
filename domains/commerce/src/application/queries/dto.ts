@@ -21,11 +21,13 @@ import type {
   PaymentAuthorization,
   PaymentCapture,
   Payout,
+  PlatformFeeReading,
   ProviderCallIntent,
   ReconciliationItem,
   ReconciliationItemAbout,
   ReconciliationItemSubject,
   RecordedChargeJob,
+  FailedFoundLook,
   FoundRefund,
   Refund,
 } from '../../domain/aggregates/model.js';
@@ -98,6 +100,11 @@ export interface RefundDto {
   readonly covered?: true;
   /** Staff only, beside `covered` or `failed_at` (sent again): what gives it back was paid, not only asked for. */
   readonly given_back?: true;
+  /**
+   * Staff only, beside `failed_at`: Fixora never asked for it, and its record was taken back (G-COM-005-42). It is
+   * never sent again.
+   */
+  readonly taken_back?: true;
   /** Only beside `not_paid`, when others gave back a part of it since: what is left. */
   readonly still_owed_amount?: MoneyWire;
   /** G-COM-005-40: what two staff members recorded as given back for it another way than to the card. */
@@ -300,6 +307,8 @@ export interface ReconciliationItemDto {
   readonly refund_id: string | null;
   /** Whether it tells of a dispute that the provider reported, also when the rules refused that report. */
   readonly about_dispute: boolean;
+  /** About a request for a customer record, and the payer has one already: nothing waits for the request. */
+  readonly record_held: boolean;
   readonly id: string;
   readonly kind: string;
   readonly status: string;
@@ -402,6 +411,26 @@ export interface StaffPaymentDto extends PaymentDto {
     readonly read_at: string;
     readonly read_by_user_id: string;
   }[];
+  /**
+   * G-COM-005-42: refunds recorded that way that the newest look at the list shows as failed. Another person than
+   * whoever looked and whoever recorded one takes it back (`TAKE_BACK_FOUND_REFUND`, with its `id` as the read and
+   * this request). Left out when there is none.
+   */
+  readonly failed_found_refunds?: readonly {
+    readonly id: string;
+    readonly operation_id: string;
+    readonly refund_id: string;
+    readonly read_at: string;
+    readonly read_by_user_id: string;
+    readonly recorded_by_user_id: string;
+  }[];
+  /** Fixora's fee as the provider last showed it to staff (G-COM-005-41); left out while it never did. */
+  readonly provider_platform_fee?: {
+    readonly taken_amount: MoneyWire;
+    readonly returned_amount: MoneyWire;
+    readonly kept_amount: MoneyWire;
+    readonly read_at: string;
+  };
   readonly payouts: readonly PaymentPayoutDto[];
   /** True when the payment has more payouts than the answer lists. */
   readonly payouts_truncated: boolean;
@@ -484,10 +513,12 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** The provider events that reported a dispute of this payment, by id. */
   readonly disputeEvents: ReadonlySet<string>;
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
+  readonly platformFeeReading: PlatformFeeReading | null;
   /** `dispute_left_aside`. */
   readonly disputeLeftAside: Money | null;
   /** `found_refunds`. */
   readonly foundRefunds: readonly FoundRefund[];
+  readonly failedFoundRefunds: readonly FailedFoundLook[];
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
@@ -612,6 +643,9 @@ const isNothingPromised = ({ payment, recordedChargeJob, disputeReturn: byBank }
  * nothing is promised for one that is closed, or that another refund covers.
  */
 export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
+  // asked for by its id: nothing comes of it any more (G-COM-005-42)
+  if (refund.isTakenOut)
+    return Object.freeze({ ...toRefundDto(refund, {}), not_paid: 'CLOSED' as const });
   const notPaid = facts.refundsNotPaid.get(refund.id);
   const isClosed = facts.refundsCovered.has(refund.id) || isNothingPromised(facts);
   const shown = notPaid !== undefined && isClosed ? 'CLOSED' : notPaid;
@@ -640,7 +674,11 @@ export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
     ...outsideRecords(refund),
   };
   if (refund.status === 'FAILED')
-    return Object.freeze({ ...toRefundDto(refund, {}), ...givenBack });
+    return Object.freeze({
+      ...toRefundDto(refund, { inQuestion: facts.refundsInQuestion.has(refund.id) }),
+      ...givenBack,
+      ...(refund.isTakenOut === true ? { taken_back: true as const } : {}),
+    });
   return covered
     ? Object.freeze({
         ...toRefundDto(refund, { notPaid: 'CLOSED' }),
@@ -873,6 +911,14 @@ const toReleaseRequest = (
     provider_answer: answerTo(facts, release.operationId),
   });
 
+const toPlatformFeeReading = ({ taken, returned, readAt }: PlatformFeeReading) =>
+  Object.freeze({
+    taken_amount: toWire(taken),
+    returned_amount: toWire(returned),
+    kept_amount: toWire(subtract(taken, returned)),
+    read_at: iso(readAt),
+  });
+
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
   const release = standingRelease(facts);
   return Object.freeze({
@@ -917,6 +963,25 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
             ),
           ),
         }),
+    ...(facts.failedFoundRefunds.length === 0
+      ? {}
+      : {
+          failed_found_refunds: Object.freeze(
+            facts.failedFoundRefunds.map((look) =>
+              Object.freeze({
+                id: look.id,
+                operation_id: look.operationId,
+                refund_id: look.refundId,
+                read_at: iso(look.startedAt),
+                read_by_user_id: look.readByUserId,
+                recorded_by_user_id: look.recordedByUserId,
+              }),
+            ),
+          ),
+        }),
+    ...(facts.platformFeeReading === null
+      ? {}
+      : { provider_platform_fee: toPlatformFeeReading(facts.platformFeeReading) }),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(
@@ -964,6 +1029,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         Object.freeze({
           about: subjectOf(facts, item.id).about,
           refund_id: subjectOf(facts, item.id).refundId,
+          record_held: subjectOf(facts, item.id).recordHeld,
           about_dispute:
             item.providerEventId !== null && facts.disputeEvents.has(item.providerEventId),
           id: item.id,

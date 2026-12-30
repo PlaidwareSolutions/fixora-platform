@@ -67,7 +67,11 @@ describe('FIX-COM-001: the record repositories', () => {
     test('written once with its event, read back unchanged, append only', async () => {
       const event = await eventOf(`evt_${newId()}`);
       const fact = await inTx((tx) => events.recordProviderEventFact(tx, held(event.id)));
-      expect(fact).toEqual({ ...held(event.id), echoedOperationId: fact.echoedOperationId });
+      expect(fact).toEqual({
+        ...held(event.id),
+        echoedOperationId: fact.echoedOperationId,
+        storedOrder: expect.any(Number) as number,
+      });
       expect(await inTx((tx) => events.loadProviderEventFact(tx, event.id))).toEqual(fact);
       expect(
         await refusal(inTx((tx) => events.recordProviderEventFact(tx, held(event.id)))),

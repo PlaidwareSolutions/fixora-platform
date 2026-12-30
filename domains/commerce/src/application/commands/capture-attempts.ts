@@ -12,6 +12,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import type { CaptureStanding } from '../../domain/state-machines/payment-operations.js';
+import { listMoneyItems } from './customer-items.js';
 import {
   type SaidOfHolds,
   holdsOf,
@@ -222,7 +223,7 @@ export async function readCaptureStanding(
         ofOther.add(item.id);
     }
   }
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const items = await listMoneyItems(runtime, tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
   const raisesNoDoubt = (i: ReconciliationItem): boolean =>
     // it says that the hold stays and the work may be owed; whether the card was charged is asked below,

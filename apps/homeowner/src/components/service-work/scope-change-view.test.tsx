@@ -276,7 +276,16 @@ describe('an answer the server recorded, while the page still shows the change',
   it('when the newest state cannot be read, that is said, with a way to try again', () => {
     const html = page(true);
     expect(html).toContain('data-testid="service-work-stale"');
+    expect(html).toContain('This may be out of date.');
+    expect(html).not.toContain('is waiting for an answer');
     expect(html).not.toContain('data-testid="change-decision"');
+  });
+
+  it('keeps the region that announces, empty, so the new state is announced when it comes', () => {
+    for (const stale of [false, true])
+      expect(page(stale)).toContain(
+        '<div aria-live="polite" data-testid="service-work-region"></div>',
+      );
   });
 });
 

@@ -201,7 +201,12 @@ function runtimeOf(s: Stage) {
       log.push(`WRITE audit ${JSON.stringify(input)}`);
       return Promise.resolve();
     },
-    logger: { info: () => undefined },
+    logger: {
+      info: () => undefined,
+      warn: (message: string, fields: unknown) => {
+        log.push(`warn ${message} ${JSON.stringify(fields)}`);
+      },
+    },
     counter: { add: () => undefined },
     clock: () => T1,
     newId: () => OP,
@@ -290,6 +295,18 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     const times = (read: string) => log.filter((entry) => entry === read).length;
     expect([times('owner'), times('request')]).toEqual([1, 1]);
     expect([times('access'), times('companies'), times('colleague')]).toEqual([3, 3, 3]);
+  });
+
+  test('a request Fulfillment does not know refuses everybody: the log says so once, with the work order', async () => {
+    const { code, log } = await run(stage({ creator: null }), {
+      alsoDecidedBy: ['00000000-0000-4000-8000-00000000d001'],
+    });
+    expect(code).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    const warned = log.filter((entry) => entry.startsWith('warn '));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain(WORK_ORDER_ID);
+    // a person who is refused for a tie of their own is no such case
+    expect((await run(stage({ creator: STAFF }))).log.join()).not.toContain('warn ');
   });
 
   test('never a system actor, nor a malformed one: the caller error, before any read', async () => {

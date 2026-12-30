@@ -1084,7 +1084,7 @@
       "code": [
         {
           "file": "apps/operations/src/components/payments/refund-outside.tsx",
-          "text": "const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';"
+          "text": "export const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';"
         },
         {
           "file": "apps/homeowner/src/lib/payment/status.ts",
@@ -1451,6 +1451,28 @@
         {
           "file": "apps/api/src/config.ts",
           "text": "const TEST_DATA_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze(['development', 'staging']);"
+        }
+      ]
+    },
+    {
+      "id": "RG-38",
+      "class": "gate",
+      "title": "The question to a waiting customer has no approved words",
+      "who": "Owner",
+      "stage": "paid pilot",
+      "why": "G-ID-009-4. Staff can ask a customer in the app if Fixora should keep looking. The words are placeholders, so the server refuses the question where no placeholder is accepted, as in Production (QUESTION_WORDING_NOT_SET). Until the owner approves them, staff reach the customer another way. The page also says “Your request stays open”; read that sentence again when the rule for customers who cannot be reached is approved, because staff can then close while the question waits.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{again} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "Your request stays open. <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{said.text} <Placeholder status=\"not-for-release\" />"
         }
       ]
     },
