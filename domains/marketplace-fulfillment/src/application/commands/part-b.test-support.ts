@@ -143,16 +143,20 @@ export function createWorld(env: {
     companiesOf: new Map<string, string[]>(),
     homesOf: new Map<string, string[]>(),
     down: new Set<keyof JobPartiesPort>(),
+    /** Every fact that was asked for, in order. */
+    asked: [] as (keyof JobPartiesPort)[],
   };
   const companyOf = (technicianId: string): string => {
     const known = parties.companyOf.get(technicianId) ?? randomUUID();
     parties.companyOf.set(technicianId, known);
     return known;
   };
-  const partyFact = <T>(name: keyof JobPartiesPort, value: () => T): Promise<T> =>
-    parties.down.has(name)
+  const partyFact = <T>(name: keyof JobPartiesPort, value: () => T): Promise<T> => {
+    parties.asked.push(name);
+    return parties.down.has(name)
       ? Promise.reject(new Error(`${name} is down`))
       : Promise.resolve(value());
+  };
   const jobParties: JobPartiesPort = {
     technician: (id) =>
       partyFact('technician', () =>
