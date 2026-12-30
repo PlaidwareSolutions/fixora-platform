@@ -140,26 +140,22 @@ export const capturedAmount = (payment: Payment, captures: readonly PaymentCaptu
     captures.map((c) => c.amount),
   );
 
+/** What a refund gives back: the amount two people confirmed at the provider, else the one asked for. */
+export const refundedAmount = (refund: Pick<Refund, 'amount' | 'confirmedAmount'>): Money =>
+  refund.confirmedAmount ?? refund.amount;
+
 /** What the refunds take of the capture. A failed one took nothing and no longer counts (FIX-COM-005). */
 const refundTotal = (payment: Payment, refunds: readonly Refund[]): Money =>
-  sum(
-    payment.currency,
-    refunds.filter((r) => r.status !== 'FAILED').map((r) => r.amount),
-  );
+  sum(payment.currency, refunds.filter((r) => r.status !== 'FAILED').map(refundedAmount));
 
 /** Whether these refunds together take more than was captured (G-COM-002-23, asked again at the send). */
 export const refundsExceedCapture = (
   payment: Payment,
   captures: readonly PaymentCapture[],
-  refunds: readonly Pick<Refund, 'amount'>[],
+  refunds: readonly Pick<Refund, 'amount' | 'confirmedAmount'>[],
 ): boolean =>
-  compare(
-    sum(
-      payment.currency,
-      refunds.map((r) => r.amount),
-    ),
-    capturedAmount(payment, captures),
-  ) > 0;
+  compare(sum(payment.currency, refunds.map(refundedAmount)), capturedAmount(payment, captures)) >
+  0;
 
 // CreatePayment ---------------------------------------------------------------------------------
 
@@ -1044,6 +1040,27 @@ function captureConfirmed(
 
 // RefundPayment ---------------------------------------------------------------------------------
 
+/** Section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), so nothing completes such a refund. */
+export const isWholeRefundOfCaptured = (
+  payment: Payment,
+  input: {
+    readonly captures: readonly PaymentCapture[];
+    readonly refunds: readonly Refund[];
+    readonly amount: Money;
+  },
+): boolean =>
+  payment.state === 'CAPTURED' &&
+  equals(
+    add(
+      refundTotal(
+        payment,
+        input.refunds.filter((r) => r.status === 'COMPLETED'),
+      ),
+      input.amount,
+    ),
+    capturedAmount(payment, input.captures),
+  );
+
 export interface PrepareRefundInput {
   readonly actor: unknown;
   readonly captures: readonly PaymentCapture[];
@@ -1130,13 +1147,16 @@ export function replacedRefunds(refunds: readonly Refund[], refundId: string): r
 /**
  * `RetryDeclinedRefund` (OD-COM-003-03, test money only): a person, never the payer and never a job,
  * sends a refund again that the provider proved it declined. The declined refund fails and stops
- * counting, and one for the same amount replaces it, checked as every other refund request.
+ * counting, and one for the same amount replaces it, checked as every other refund request. Not once others
+ * gave back a part of it: then staff ask for a refund of the rest.
  */
 export function retryDeclinedRefund(
   payment: Payment,
   input: Omit<PrepareRefundInput, 'amount'> & {
     readonly refundId: string;
     readonly standing: RefundStanding;
+    /** What others did not give back since (`amountsStillOwed`); `null` when nobody can say that it is owed. */
+    readonly stillOwed: Money | null;
   },
 ): PaymentResult & { readonly refund: NewRefund; readonly failure: RefundFailure } {
   const operation = 'retryDeclinedRefund';
@@ -1151,6 +1171,11 @@ export function retryDeclinedRefund(
   if (declined.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
   // the reported payment first: it is the most important thing for a person to know
   if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
+  const { stillOwed } = input;
+  if (stillOwed !== null && isZero(stillOwed)) throw precondition('REFUND_COVERED');
+  if (stillOwed !== null && !equals(stillOwed, declined.amount)) {
+    throw precondition('REFUND_PARTLY_COVERED');
+  }
   if (!standing.declineProven) throw precondition('DECLINE_NOT_PROVEN');
   if (standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
   if (standing.conflictClosedByActor) throw precondition('SECOND_PERSON_NEEDED');
@@ -1215,10 +1240,46 @@ export function withdrawUnsentRefund(
 }
 
 /**
+ * G-COM-005-37 (test money): a refund that is recorded as paid failed at the provider afterwards, one person
+ * asked the provider and another one confirms it. The refund is asked for and not paid again, and the payment
+ * stands where the other refunds leave it. The caller proves it under the request's and the payment's lock.
+ */
+export function takeBackRefund(
+  payment: Payment,
+  input: {
+    readonly refunds: readonly Refund[];
+    readonly refundId: string;
+    readonly readByUserId: string;
+    readonly confirmedByUserId: string;
+  },
+): PaymentResult & { readonly completedAt: Date } {
+  const operation = 'takeBackRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertMove(payment, operation);
+  const refund = input.refunds.find((r) => r.id === input.refundId);
+  if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+  if (refund.status !== 'COMPLETED' || refund.completedAt === null) {
+    throw precondition('REFUND_NOT_REQUESTED');
+  }
+  if (input.readByUserId === input.confirmedByUserId) throw precondition('SECOND_PERSON_NEEDED');
+  const othersPaid = input.refunds.some((r) => r.id !== refund.id && r.status === 'COMPLETED');
+  const stays = payment.state === 'PARTIALLY_REFUNDED' && othersPaid;
+  return Object.freeze({
+    ...(stays ? keep(payment) : move(payment, operation)),
+    completedAt: refund.completedAt,
+  });
+}
+
+/**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
  * reach the captured amount, and otherwise does not move (the completion only). A `DISPUTED` payment whose
  * charge two people took into the record stays `DISPUTED` (G-COM-005-16).
+ *
+ * `confirmedByTwo` (G-COM-005-17): one person asked the provider and another one confirms what it shows, so the
+ * refund is recorded with that amount, also when it is not the one asked for. Never more than was charged.
  */
 export function completeRefund(
   payment: Payment,
@@ -1229,6 +1290,7 @@ export function completeRefund(
     readonly fact: unknown;
     readonly askedUnder: string;
     readonly confirmer?: unknown;
+    readonly confirmedByTwo?: boolean;
     readonly appliedAt: Date;
     /** Two people took the charge into the record, and it has no payout. */
     readonly recordedCharge?: boolean;
@@ -1249,14 +1311,27 @@ export function completeRefund(
     });
     const refund = input.refunds.find((r) => r.id === input.refundId);
     if (refund !== undefined) requireRecordedAsk(fact, refund.amount);
-    if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
+    if (
+      refund?.status === 'COMPLETED' &&
+      sameAsRecorded(
+        { providerReference: refund.providerReference, amount: refundedAmount(refund) },
+        fact,
+        reportedAmount(fact),
+      )
+    ) {
       return ALREADY_APPLIED;
     }
     const disputed = payment.state === 'DISPUTED' && input.recordedCharge === true;
     if (!disputed) assertMove(payment, operation);
     if (refund === undefined) throw precondition('REFUND_UNKNOWN');
     if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
-    const refunded = requireFactAmount(fact, refund.amount);
+    const byTwo = input.confirmedByTwo === true;
+    if (byTwo && input.confirmer === undefined) {
+      throw new TypeError(`${operation}: two people confirm, so the second one is named`);
+    }
+    const refunded = byTwo
+      ? requireAmount(reportedAmount(fact), payment.currency, operation, 'amount')
+      : requireFactAmount(fact, refund.amount);
     // D-26: both times are Fixora's clock, so an earlier application is the caller's bug
     if (appliedAt.getTime() < refund.requestedAt.getTime()) {
       throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
@@ -1277,7 +1352,11 @@ export function completeRefund(
       ),
       refunded,
     );
-    const full = equals(completedAfter, capturedAmount(payment, input.captures));
+    const captured = capturedAmount(payment, input.captures);
+    if (byTwo && compare(completedAfter, captured) > 0) {
+      throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+    }
+    const full = equals(completedAfter, captured);
     const completion: RefundCompletion = Object.freeze({
       refundId: refund.id,
       completedAt: appliedAt,

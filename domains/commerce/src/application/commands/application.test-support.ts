@@ -42,6 +42,7 @@ import { intentRepository } from '../../infrastructure/repositories/intent-repos
 import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import { unreadableEventRepository } from '../../infrastructure/repositories/unreadable-event-repository.js';
 import { payeeStatusRepository } from '../../infrastructure/repositories/payee-status-repository.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import {
@@ -479,6 +480,7 @@ export function runtimeFor(
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
     payeeStatuses: payeeStatusRepository,
+    unreadableEvents: unreadableEventRepository,
     keptHolds: keptHoldRepository,
     database,
     providers,

@@ -6,7 +6,6 @@ import { askInWords } from '../../lib/payments/ask-words';
 import { latestHold } from '../../lib/payments/charge-again';
 import {
   COMMAND_LABEL,
-  OWED_REFUND_ITEM,
   disputeCloseEffect,
   beforeClosing,
   itemText,
@@ -30,7 +29,7 @@ import {
 } from '../../lib/payments/payment-api';
 import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { readInWords } from '../../lib/payments/read-offer';
-import { alreadyListed, isOwedRefundItem } from '../../lib/payments/refund-offer';
+import { alreadyListed, refundItemText } from '../../lib/payments/refund-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
@@ -272,9 +271,7 @@ export function CloseItemForm({
   const lost = isLostCustomerRecord(item);
   const special = lost
     ? CUSTOMER_ITEM
-    : isOwedRefundItem(payment, item)
-      ? OWED_REFUND_ITEM
-      : newHoldItem(payment, item);
+    : (refundItemText(payment, item) ?? newHoldItem(payment, item));
   const text = special ?? itemText(payment, item);
   const before = special?.before ?? beforeClosing(item, false, text);
   return (

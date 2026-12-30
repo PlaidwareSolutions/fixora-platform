@@ -187,6 +187,10 @@ export interface RefundView {
   readonly completedAt: string | null;
   /** It did not go through, and no later refund covers it. `OWED`: Fixora still has to give it back. */
   readonly notPaid: 'OWED' | 'CLOSED' | null;
+  /** What the card provider said about it disagrees with Fixora's record: a person checks it (G-COM-005-37). */
+  readonly inQuestion: boolean;
+  /** Only while it is owed, once another refund gave back a part of it: what is left. */
+  readonly stillOwed: Money | null;
 }
 
 export interface PaymentView {
@@ -264,7 +268,10 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     const requestedAt = own(item, 'requested_at');
     const completedAt = own(item, 'completed_at');
     const notPaid = own(item, 'not_paid');
-    if (amount === undefined || !isInstant(requestedAt)) return bad;
+    // absent: nothing gave back a part of it, or an API older than this page
+    const rawStillOwed = own(item, 'still_owed_amount') ?? null;
+    const stillOwed = rawStillOwed === null ? null : readAmount(rawStillOwed, currency);
+    if (amount === undefined || stillOwed === undefined || !isInstant(requestedAt)) return bad;
     if (status !== 'REQUESTED' && status !== 'COMPLETED') return bad;
     if (completedAt !== null && !isInstant(completedAt)) return bad;
     refunds.push(
@@ -275,6 +282,8 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
         completedAt: completedAt,
         // absent: paid, on its way, or an API older than this page
         notPaid: notPaid === 'OWED' || notPaid === 'CLOSED' ? notPaid : null,
+        inQuestion: own(item, 'in_question') === true,
+        stillOwed,
       }),
     );
   }

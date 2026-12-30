@@ -39,6 +39,7 @@ import type {
   PayoutRepository,
   ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
+import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { capturedAmount, latestHold } from '../../domain/state-machines/payment-operations.js';
 import type {
@@ -103,6 +104,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   // nothing was charged and the hold stands as before
   'Payment:withdrawKeptHoldCharge': NO_EVENT,
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
+  // G-COM-005-37: section 9 names no event for it, and nothing in Fixora acts on REFUND_COMPLETED yet
+  'Payment:takeBackRefund': NO_EVENT,
   // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded
   'Payment:openDispute': Object.freeze({ by: BY_FACT, fact: 'DISPUTE_OPENED' as const }),
   // FIX-COM-002 Part 3 (P3-D9): the payout moves a person's command or the release's answer makes
@@ -336,7 +339,7 @@ async function eventOfFact(
         payment_id: payment.id,
         work_order_id: payment.workOrderId,
         refund_id: refund.id,
-        amount: toWire(refund.amount),
+        amount: toWire(refundedAmount(refund)),
         payment_state: refunded,
       };
       return envelope(REFUND_COMPLETED, paymentAggregate(payment), actor, refund.completedAt, {
@@ -360,7 +363,7 @@ async function refundedStateOf(
   const refunds = await readers.payments.listRefunds(tx, payment.id);
   const back = sum(
     payment.currency,
-    refunds.filter((r) => r.status === 'COMPLETED').map((r) => r.amount),
+    refunds.filter((r) => r.status === 'COMPLETED').map(refundedAmount),
   );
   const captured = capturedAmount(payment, await readers.payments.listCaptures(tx, payment.id));
   return compare(back, captured) >= 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
