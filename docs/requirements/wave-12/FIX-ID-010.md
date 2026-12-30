@@ -26,8 +26,8 @@ Every dependency is DONE. A decision named after `Part 2:` or `live:` gates only
 
 ## Primary Flow
 
-1. The consent type OD-W12-06 decides is added to the vocabulary, with versioned wording marked not for release until counsel approves it.
-2. A person grants or withdraws it from the app that uses it, and from their settings.
+1. The consent type OD-W12-06 decides is added to the vocabulary, with versioned wording marked not for release until counsel approves it. The draft is kept in the repository with its version and that mark, and no composition uses it.
+2. A person grants or withdraws it from the app that uses it, and from their settings. This row brings the operations; the screens and the settings entries come with FIX-TECH-024 and FIX-HO-024 (plan D-12).
 3. The speech route of FIX-PLAT-012 reads it before every send.
 
 ## Business Rules / Invariants
@@ -46,11 +46,11 @@ Server-side, by the caller's relation to the property, the work order or their o
 
 ## API Contracts, Events, Jobs, Data Changes
 
-Set by the plan. Contracts and generated clients are regenerated with the change; any new event or table is added by a dated amendment of the owning specification.
+Set by the plan (`docs/implementation/FIX-ID-010-plan.md`) and the amendment of 2026-12-29 to the Customer & Identity specification: one consent type, one read (`getVoiceInputConsent`), one facade question (`MayUseVoiceInput`), two refusals, both consent events at version 1 with the wider list, one migration of one row. No new event, table or permission.
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
-Set by the plan. Typing is the fallback of every flow in this wave, so no Operations case is expected.
+The withdrawal and the renewed grant follow the plan's D-5 and D-6. Typing is the fallback of every flow in this wave, so no Operations case is expected.
 
 ## Acceptance Criteria
 
