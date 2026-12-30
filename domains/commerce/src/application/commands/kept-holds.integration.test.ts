@@ -632,6 +632,9 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(after.capture?.amount).toMatchObject({ amount_minor: 4000 });
       expect(await fees(of.paymentId)).toEqual([{ basis: '4000', fee: '400' }]);
       expect(await itemsOf(of.paymentId)).toEqual([]);
+      // two people decided this charge of an ended job: the regular check asks nobody again (G-COM-002-27)
+      await check();
+      expect(await itemsOf(of.paymentId)).toEqual([]);
       expect(await statuses(of.paymentId)).toEqual(['CHARGE:DECIDED']);
       expect(events().filter((e) => e === 'payment_captured')).toHaveLength(1);
       expect(await audited(of.paymentId, 'payment.kept-hold.propose-charge')).toMatchObject([
@@ -2689,6 +2692,8 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       // nothing changed: nothing is corrected
       await check();
       expect(await corrections()).toEqual([]);
+      // two people recorded it, so nobody is asked about it as about an ordinary charge (G-COM-002-27)
+      expect(await itemsOf(of.paymentId)).not.toContain('CHARGED_JOB_ENDED');
       later(60_000);
       completed(of.job);
       await check();

@@ -92,6 +92,7 @@ import {
 } from './false-charge.js';
 import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
+import { isUndecidedCharge } from './ended-job-charge.js';
 import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
@@ -1822,6 +1823,8 @@ export async function resolveReconciliationItemCommand(
     }
     // G-COM-004-1: nobody decided yet what becomes of the hold, and this item is all that says so
     if (await isUndecidedHold(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
+    // G-COM-002-27: nobody decided yet who gets the charge of an ended job, and this item is all that says so
+    if (await isUndecidedCharge(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
     // G-COM-005-34: a dispute check holds this payout back, and this item is all that shows it
     if (await isSignOfHeldPayout(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
     let ended: PaymentResult | undefined;

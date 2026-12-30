@@ -1700,7 +1700,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       expect(await stateOf(paymentId)).toBe('AUTHORIZED');
     });
 
-    test('a cancelled job with no payment, a failed one or a charged one is left alone', async () => {
+    test('a cancelled job with no payment is left alone, and nothing is freed of a charged one: a person is told (G-COM-002-27)', async () => {
       const none = seedJob(world);
       cancelled(none);
       expect(await news(none)).toBe('skipped');
@@ -1712,7 +1712,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       expect(await news(job)).toBe('skipped');
       await check();
       expect(await stateOf(paymentId)).toBe('CAPTURED');
-      expect(await itemsOf(paymentId)).toEqual([]);
+      expect(await itemsOf(paymentId)).toEqual(['CHARGED_JOB_ENDED']);
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
     });
 

@@ -10,6 +10,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
+import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
 import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import {
   dealtWithRefusedDispute,
@@ -103,6 +104,8 @@ export async function readRefundStanding(
       (i) =>
         i.status === 'OPEN' &&
         i.kind !== 'PROVIDER_DECLINED' &&
+        // G-COM-002-27: it says nothing about this refund, and giving the money back is what ends it
+        i.kind !== CHARGED_JOB_ITEM &&
         !(i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id)),
     ),
     conflictClosedByActor:

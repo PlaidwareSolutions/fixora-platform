@@ -1211,3 +1211,17 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 
 - **Section 7: `AdjustAuthorization`.** A raise that the provider refused outright counts like a declined one: the next request is a new hold in place of the old one, not the same raise again. A raise that never arrived is still raised again.
 - **Section 8: `GetPaymentStatus`.** `hold_replacement.method_not_accepted` says which card was declined for the new total: `EARLIER_CARD`, `ENTERED_CARD` or `BOTH_CARDS`. The homeowner's page then offers another card or support, and the earlier card only when that one was not declined. A request that the provider refused for another reason says nothing about the card. No text of the provider is shown.
+
+# Amendment 2026-12-30: a charge for a job that ended before its work was completed (G-COM-002-27; sections 7, 9 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, permission, command or table is new.
+
+- **When.** The card was charged, Commerce has no completion of the work, and the job was taken back from the company or its work order or request was cancelled: while the provider had the charge, or at any time after it. Also when nobody can tell how the job ended.
+- **Section 16, the regular check of the card holds** also looks at these charges, every five minutes, and asks how the job ended. It opens one item of the new kind `CHARGED_JOB_ENDED` for each payment, beside any other open item. A job that was taken back only moments ago is left for the next run.
+- **Nothing moves by itself.** Nothing is refunded. The payout stays refused, because it needs the completion of the work (invariant 5).
+- **Staff end it with `RefundPayment`.** The whole charge takes two refunds, because one refund of all of it is refused (OD-COM-003-01). An open item of this kind does not stop a refund, nor sending a declined one again.
+- **Section 7: `ResolveReconciliationItem`** refuses the item (`REQUEST_STUCK`) until one of these is true: the homeowner certainly has the whole charge back, by refunds or from the bank after a dispute that staff have dealt with; or the completion of the work is on record. A completion that arrives late counts: the company did the work, and its payout goes the ordinary way. When a refund that closed the case turns out not to be paid, a new item is opened.
+- **A dispute** does not hide the case: the item is opened beside that of the dispute and waits for how it ends.
+- **Not this case,** because two people decided it already: a charge for the work of an unfinished job (amendment of 2026-12-28, point 1), and a charge that two people took into the record.
+- **Not decided, so it stays blocked with the open item:** what a company is paid when work was started and not completed (register G-COM-004-1, checklist Z-100). That is an owner's rule. The same goes for what is left after a dispute that gave nothing back, because no refund of such a payment is possible.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the kind.
