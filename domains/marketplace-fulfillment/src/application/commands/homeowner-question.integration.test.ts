@@ -471,6 +471,19 @@ describe('G-ID-009-4: the question to the homeowner in the app', { timeout: 120_
       if (name === 'close')
         expect([answered, moved].map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
     }
+    // staff ask while a colleague closes because the homeowner asked: only one of the two happens
+    const { requestId } = await waiting();
+    await contact(requestId, 'ASKED_TO_CLOSE');
+    const [asked, closed] = await Promise.allSettled([
+      ask(requestId),
+      close(requestId, 'HOMEOWNER_ASKED'),
+    ]);
+    expect([asked, closed].map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const { state } = await world.loadRequest(requestId);
+    expect(state).toBe(closed.status === 'fulfilled' ? 'CANCELLED' : 'MANUAL_DISPATCH');
+    expect(
+      (await attemptsOf(requestId)).some((one) => one.outcome_code === 'APP_QUESTION_ASKED'),
+    ).toBe(asked.status === 'fulfilled');
   });
 
   test('a close that did not see the answer is refused, and after a cancellation the answer is', async () => {

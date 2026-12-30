@@ -382,6 +382,9 @@ describe('the customer asked, or could not be reached (G-FUL-002-1, Q7a)', () =>
       expect(panel).toContain('It does not count as a try to reach them');
       expect(panel).not.toMatch(/<input|<textarea|<select/);
     }
+    const warned = 'you cannot close it until they answer or tell you again';
+    expect(panelOf(body(wanting('NOT_SAID')), 'ask-customer')).not.toContain(warned);
+    expect(panelOf(body(wanting('ASKED_TO_CLOSE')), 'ask-customer')).toContain(warned);
     const waits = panelOf(body(wanting('NOT_SAID', asked(null, true))), 'ask-customer');
     expect(enabledConfirms(waits)).toBe(0);
     expect(waits).toContain('data-testid="question-waits"');

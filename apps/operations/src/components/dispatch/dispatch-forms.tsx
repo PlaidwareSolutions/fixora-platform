@@ -444,6 +444,9 @@ function AskCustomerDecision({
         </p>
       ) : (
         <p className="help">
+          {wish === 'asked_to_close'
+            ? 'They asked to close. If you ask now, you cannot close it until they answer or tell you again. '
+            : ''}
           It does not count as a try to reach them. If they do not answer, nothing happens by
           itself.
         </p>
