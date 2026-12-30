@@ -1314,6 +1314,50 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
           await isOwedAgain(of, 3_000);
         });
 
+        test('three were declined, one of them asked for anew, and Fixora paid a part since: all that it covered is owed again, with items', async () => {
+          const first = await declined(4_000);
+          const { paymentId } = first;
+          const declinedToo = async (minor: number) => {
+            const one = await askRefund(paymentId, OTHER_STAFF, minor);
+            fake.scripts.refund.script(answer('DECLINED', one.reference, null));
+            await app.providerCalls.advance(one.ask);
+            later();
+            await look(one, 'DECLINED', { amount: usd(BigInt(minor)) });
+            return one;
+          };
+          const small = await declinedToo(1_000);
+          const anew = await declinedToo(4_000);
+          // everybody looks at the first one, so an alert stands there and nothing but the refunds themselves says
+          // what is owed for the other two
+          const see = async (hand: Shown) => {
+            later();
+            await look(first, 'DECLINED', { amount: usd(4_000n), others: [hand] });
+          };
+          // 50.00 are owed. By hand 30.00: all of the small one, and 20.00 of the one that was asked for anew
+          const hand = byHand(3_000);
+          await see(hand);
+          await recordFound(first);
+          await closeItems(paymentId, THIRD_STAFF, ALERT);
+          await see(hand);
+          expect(await refundOf(small)).toMatchObject({ not_paid: 'CLOSED', covered: true });
+          expect(await refundOf(anew)).toMatchObject({ still_owed_amount: wire(2_000) });
+          await pay(await askRefund(paymentId, OTHER_STAFF, 2_000), usd(2_000n));
+          await closeItems(paymentId, THIRD_STAFF);
+          expect(await openKinds(paymentId)).toEqual([]);
+
+          await see(failed(hand));
+          expect(await refundOf(anew)).toMatchObject({ not_paid: 'CLOSED' });
+          await takeBackFailed(first);
+          await see(failed(hand));
+          await closeItems(paymentId, THIRD_STAFF, ALERT);
+          expect(await openKinds(paymentId)).toEqual(['PROVIDER_DECLINED', 'PROVIDER_DECLINED']);
+          const whole = await refundOf(small);
+          expect(whole).toMatchObject({ not_paid: 'OWED' });
+          expect(whole).not.toHaveProperty('still_owed_amount');
+          await isOwedAgain(anew, 2_000);
+          expect(await refundOf(first)).not.toMatchObject({ not_paid: 'OWED' });
+        });
+
         test('closed before it was recorded: it stays closed', async () => {
           const of = await declined();
           await closeItems(of.paymentId, THIRD_STAFF);

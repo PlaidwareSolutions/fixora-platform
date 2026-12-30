@@ -200,6 +200,10 @@ interface Allocation {
   readonly leftAt: (line: Line, at: Date) => bigint;
   /** Whether what was closed then is given up, and what the same refund lost since is owed again (RO-21). */
   readonly isOwedAgainSince: (line: Line, closed: Date) => boolean;
+  /** Whether a person closed a part of it as not owed, and its item is still closed: `at` is the moment asked about. */
+  readonly isPartGivenUp: (line: Line, at?: Date) => boolean;
+  /** Those in `setAside` that had the place of an earlier one: that one is owed instead (RS-17). */
+  readonly gaveWay: ReadonlySet<Line>;
 }
 
 /** What is left to give back for each line, when those in `setAside` took no other one's place. */
@@ -210,6 +214,7 @@ function allocate(
   givenUp: readonly GivenUp[],
 ): Allocation {
   const left = new Map(lines.map((l) => [l, l.amount]));
+  const gaveWay = new Set<Line>();
   // everything below happens in the order of time; `moment` is when
   let moment = new Date(0);
   const history: { readonly line: Line; readonly at: Date; readonly left: bigint }[] = [];
@@ -303,7 +308,10 @@ function allocate(
   const giveWay = (of: Line, amount: bigint, at: Date): void => {
     let rest = amount;
     for (const by of lines.toReversed()) {
-      for (const cover of held.filter((one) => one.of === of && one.by === by)) {
+      // what stands for money that a person had closed as not owed is not what went out twice
+      for (const cover of held.filter(
+        (one) => one.of === of && one.by === by && !isForGivenUp(one),
+      )) {
         let freed = smaller(rest, cover.amount);
         if (freed === 0n) continue;
         rest -= freed;
@@ -316,7 +324,10 @@ function allocate(
             other.askedAt < by.askedAt &&
             other.owedSince <= at &&
             wasOwed(other, other.askedAt, at);
-          if (!isOwedAgain && !wasOwed(other, other.owedSince, by.askedAt)) continue;
+          // owed when it was recorded, and still now: not one that was sent again and paid in between
+          const isStillOwed =
+            wasOwed(other, other.owedSince, by.askedAt) && wasOwed(other, other.owedSince, at);
+          if (!isOwedAgain && !isStillOwed) continue;
           const goes = take(other, freed);
           if (goes === 0n) continue;
           freed -= goes;
@@ -354,16 +365,18 @@ function allocate(
       const isMoved = earlier.standing === 'MOVED';
       if (passesOn) {
         // that one was paid after all, so as much less is owed for the one that was to replace it. It replaced it
-        // only as a whole, with what is left of it beside the others that it replaced
+        // only as a whole, with what is left of it beside the others that it replaced: not what was covered then
         if (isMoved) {
-          if (later.standing === 'UNPAID' && earlier.amount <= gives) {
-            take(later, smaller(earlier.amount, earlier.gives));
-            gives -= earlier.amount;
+          const replaced = left.get(earlier) ?? 0n;
+          if (later.standing === 'UNPAID' && replaced <= gives) {
+            take(later, smaller(replaced, earlier.gives));
+            gives -= replaced;
           }
           continue;
         }
         // it takes the place of an earlier one only as a whole
         const isWhole = gives >= (left.get(earlier) ?? 0n);
+        if (setAside.has(later) && isWhole && (left.get(earlier) ?? 0n) > 0n) gaveWay.add(later);
         if (setAside.has(later) || !isWhole) continue;
         gives -= take(earlier, gives);
         continue;
@@ -396,7 +409,11 @@ function allocate(
     history.findLast((one) => one.line === line && one.at <= at)?.left ?? line.amount;
   const isOwedAgainSince = (line: Line, closed: Date): boolean =>
     [...owedAgainAt.keys()].some((g) => g.of === line && g.from.getTime() === closed.getTime());
-  return { left, byHand, leftAt, isOwedAgainSince };
+  const isPartGivenUp = (line: Line, at?: Date): boolean =>
+    [...owedAgainAt].some(
+      ([g, since]) => g.of === line && g.until === null && (at === undefined || since <= at),
+    );
+  return { left, byHand, leftAt, isOwedAgainSince, isPartGivenUp, gaveWay };
 }
 
 /** `allocate`, when those that are closed by `isClosed` without being given back until `at` stand in for nothing. */
@@ -412,7 +429,10 @@ function allocateWith(
     const allocation = allocate(lines, asking, setAside, givenUp);
     const leftOf = (l: Line): bigint =>
       at === undefined ? (allocation.left.get(l) ?? 0n) : allocation.leftAt(l, at);
-    const next = lines.findLast((l) => isClosed(l) && !setAside.has(l) && leftOf(l) > 0n);
+    // what a person gave up of it is not in `leftOf` any more once it lost what had covered the rest
+    const next = lines.findLast(
+      (l) => isClosed(l) && !setAside.has(l) && (leftOf(l) > 0n || allocation.isPartGivenUp(l, at)),
+    );
     if (next === undefined) return allocation;
     setAside.add(next);
   }
@@ -554,18 +574,38 @@ export function owedAgainWithout(
   after: RefundsNow,
 ): ReadonlySet<string> {
   const lost = coveredByHand(before, refundId);
-  const wasOwed = amountsStillOwed(before);
   const recorded = before.refunds.find((r) => r.id === refundId)?.requestedAt;
+  const { gaveWay } = allocateNow(before, {});
+  const instead = new Set([...gaveWay].map((l) => l.last.id));
+  const candidates = [...amountsStillOwed(before)].flatMap(([id, left]) => {
+    // closed as not owed, so the earlier one whose place it had is owed: opening it would take that place again
+    if (instead.has(id)) return [];
+    const since = lost.get(id);
+    if (since === undefined && !isZero(left)) return [];
+    const last = before.closedSpans.get(id)?.at(-1);
+    const covered = since ?? recorded;
+    const isClosedBefore = last?.until === null && covered !== undefined && last.from < covered;
+    return isClosedBefore || !after.notPaid.has(id) ? [] : [id];
+  });
+  // The items of these were closed because nothing was owed. Each counts as open from the moment on which the record
+  // was taken back: otherwise one with something left would read as closed by a person, and would stand in for nothing
+  const takenBack = after.refunds.find((r) => r.id === refundId)?.failedAt ?? null;
+  const left = amountsStillOwed({
+    refunds: after.refunds,
+    notPaid: new Map([...after.notPaid, ...candidates.map((id) => [id, 'OWED'] as const)]),
+    closedSpans: new Map(
+      [...after.closedSpans].map(([id, spans]) => [
+        id,
+        candidates.includes(id)
+          ? spans.map((span) => (span.until === null ? { ...span, until: takenBack } : span))
+          : spans,
+      ]),
+    ),
+  });
   return new Set(
-    [...amountsStillOwed(after)].flatMap(([id, left]) => {
-      const since = lost.get(id);
-      const then = wasOwed.get(id);
-      const wasCovered = since !== undefined || (then !== undefined && isZero(then));
-      if (isZero(left) || !wasCovered) return [];
-      const last = before.closedSpans.get(id)?.at(-1);
-      const covered = since ?? recorded;
-      const isClosedBefore = last?.until === null && covered !== undefined && last.from < covered;
-      return isClosedBefore ? [] : [id];
+    candidates.filter((id) => {
+      const owed = left.get(id);
+      return owed !== undefined && !isZero(owed);
     }),
   );
 }
