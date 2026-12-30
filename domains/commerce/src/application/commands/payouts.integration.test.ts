@@ -4625,18 +4625,353 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(calls()).toBe(before);
         });
 
-        test('sent three times and two payouts named: one attempt stays unexplained, so nobody can settle it, and it stays in sight', async () => {
-          const { s, operationId } = await notTaken();
-          fake.scripts.createPayout.script(unavailable());
-          await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)));
-          fake.scripts.createPayout.script(declined());
-          await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)));
-          await about(operationId, po(), 'failed');
-          await about(operationId, po(), 'failed', 1);
-          expect((await requestShown(s, operationId)).outcome_step).toBeNull();
-          expect(await why(settle(s, operationId, 'READ', STAFF))).toBe('RESOLVED');
-          expect(await why(tryClose(s))).toBe('PAYOUT_STUCK');
-          expect(await why(retry(s.payout.id, STAFF))).toBe('EARLIER_REQUEST_UNDECIDED');
+        describe('the account’s whole payout list: more sends than named payouts, or no payout named', () => {
+          interface Listed {
+            readonly reference: string;
+            readonly status: Found;
+            readonly names?: string | null;
+            readonly amount?: bigint;
+          }
+          /** One person asks; the provider lists these payouts of the company's account. */
+          const listAs = async (
+            s: Seeded,
+            operationId: string,
+            payouts: readonly Listed[] | null,
+            actor = STAFF,
+            longAgo = true,
+          ): Promise<string> => {
+            // the list settles nothing right after the last attempt
+            if (longAgo) await inTx((tx) => setTestPaymentCall(tx, operationId, 'LONG_AGO'));
+            const asked = await settle(s, operationId, 'READ', actor);
+            fake.scripts.getPayoutStatus.reset();
+            fake.scripts.listPayouts.reset();
+            fake.scripts.listPayouts.script(
+              succeed(
+                payouts === null
+                  ? { complete: false }
+                  : {
+                      complete: true,
+                      payouts: payouts.map(({ reference, status, names, amount }) => ({
+                        providerReference: reference,
+                        status,
+                        amount: usd(amount ?? 8_700n),
+                        occurredAt: PROVIDER_TIME,
+                        operationId: names === undefined ? operationId : names,
+                      })),
+                    },
+              ),
+            );
+            await app.payoutCalls.advance(followUpOf(asked), { resolverUserId: actor });
+            expect(fake.scripts.getPayoutStatus.callCount).toBe(0);
+            const read = (await requestShown(s, operationId)).provider_read;
+            if (read === null) throw new Error('nothing was read');
+            expect(read.read_by_user_id).toBe(actor);
+            return read.id;
+          };
+          const found = async (s: Seeded, operationId: string) => {
+            const shown = await requestShown(s, operationId);
+            return `${String(shown.provider_read?.found)} ${String(shown.outcome_step)}`;
+          };
+          /** Sent three times; the reports name two payouts, both failed. */
+          const threeSends = async () => {
+            const { s, operationId } = await notTaken();
+            fake.scripts.createPayout.script(unavailable());
+            await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)));
+            fake.scripts.createPayout.script(declined());
+            await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)));
+            const [x, y] = [po(), po()];
+            await about(operationId, x, 'failed');
+            await about(operationId, y, 'failed', 1);
+            return { s, operationId, x, y };
+          };
+          /** Sent twice, turned down, and no report ever came: stuck, and nobody named a payout. */
+          const nobodyNamed = () => turnedDown(declined());
+
+          test('sent three times, two named and failed: the list shows a third one that failed too; two people confirm, a third sends a new request', async () => {
+            const { s, operationId, x, y } = await threeSends();
+            expect(await why(retry(s.payout.id, STAFF))).toBe('EARLIER_REQUEST_UNDECIDED');
+            expect(await why(tryClose(s))).toBe('PAYOUT_STUCK');
+            expect((await requestShown(s, operationId)).outcome_step).toBe('ASK_PROVIDER');
+            const failed = [x, y, po()].map((reference) => ({
+              reference,
+              status: 'DECLINED' as const,
+            }));
+            const sent = calls();
+            const readId = await listAs(s, operationId, failed);
+            expect(await found(s, operationId)).toBe('FAILED CONFIRM_FOUND');
+            // the question names the company's own account and starts at the request
+            const [intent] = await inTx((tx) =>
+              payoutReleaseIntentRepository.listReleaseIntents(tx, s.payout.id),
+            );
+            const [query] = fake.sentInputs('listPayouts').slice(-1);
+            expect(query).toMatchObject({ notBefore: intent?.askedAt });
+            // found by one person: nothing may go out yet
+            expect(await why(retry(s.payout.id, randomUUID()))).toBeTypeOf('string');
+            expect(await why(settle(s, operationId, 'CONFIRM', STAFF, readId))).toBe(
+              'SECOND_PERSON_NEEDED',
+            );
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId);
+            expect(calls()).toBe(sent);
+            expect((await requestShown(s, operationId)).outcome).toBe('NOT_PAID');
+            expect(await why(retry(s.payout.id, OTHER_STAFF))).toBe('SECOND_PERSON_NEEDED');
+            const again = followUpOf(await retry(s.payout.id, randomUUID()));
+            expect(again.operationId).not.toBe(operationId);
+            fake.scripts.createPayout.script(taken());
+            expect((await app.payoutCalls.advance(again)).kind).toBe('APPLIED');
+            expect(calls()).toBe(sent + 1);
+          });
+
+          test('sent three times, two named and failed, and the list shows that the third one was paid: PAID, and nothing is sent again', async () => {
+            const { s, operationId, x, y } = await threeSends();
+            const z = po();
+            const readId = await listAs(s, operationId, [
+              { reference: x, status: 'DECLINED' },
+              { reference: y, status: 'DECLINED' },
+              { reference: z, status: 'SUCCEEDED' },
+            ]);
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId);
+            expect(await payoutNow(s.payout.id)).toMatchObject({
+              state: 'PAID',
+              providerPayoutReference: z,
+            });
+            // it stays settled, although the reports named only the two others
+            expect(await requestShown(s, operationId)).toMatchObject({
+              outcome: 'PAID',
+              outcome_step: null,
+            });
+            expect(await why(retry(s.payout.id, randomUUID()))).toBeTypeOf('string');
+          });
+
+          test('a report names a payout for this request, and its own data names another one: nobody can record it here', async () => {
+            const { s, operationId, x, y } = await threeSends();
+            const readId = await listAs(s, operationId, [
+              { reference: x, status: 'DECLINED' },
+              { reference: y, status: 'SUCCEEDED', names: randomUUID() },
+            ]);
+            expect(await found(s, operationId)).toBe('NOTHING ASK_PROVIDER');
+            expect(await why(settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId))).toBe(
+              'NOTHING_TO_CONFIRM',
+            );
+            expect((await payoutNow(s.payout.id)).state).not.toBe('PAID');
+          });
+
+          /** A "paid" report that joins nothing: only the payout's own data names the request (G-COM-002-20). */
+          const paidByOwnData = (s: Seeded, operationId: string, reference: string | null) =>
+            deliver({
+              subject: 'PAYOUT_PAID',
+              outcome: 'CONFIRMED',
+              providerReference: reference,
+              named: {
+                request: operationId,
+                account: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
+              },
+              amountMinor: 8_700n,
+              occurredAt: minute(1),
+            });
+
+          test('"paid" is reported and only the payout’s own data names the request: the list must show it, and two people record it', async () => {
+            const { s, operationId } = await nobodyNamed();
+            const x = po();
+            await paidByOwnData(s, operationId, x);
+            expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+            expect((await requestShown(s, operationId)).outcome_step).toBe('ASK_PROVIDER');
+            // a list without that payout settles nothing, although another one of the request failed
+            await listAs(s, operationId, [{ reference: po(), status: 'DECLINED' }]);
+            expect(await found(s, operationId)).toBe('NOTHING ASK_PROVIDER');
+            const readId = await listAs(s, operationId, [{ reference: x, status: 'SUCCEEDED' }]);
+            expect(await found(s, operationId)).toBe('PAID CONFIRM_FOUND');
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId);
+            expect(await payoutNow(s.payout.id)).toMatchObject({
+              state: 'PAID',
+              providerPayoutReference: x,
+            });
+            expect(await requestShown(s, operationId)).toMatchObject({
+              outcome: 'PAID',
+              outcome_step: null,
+            });
+          });
+
+          test('the same report without a payout: nothing can be asked', async () => {
+            const { s, operationId } = await nobodyNamed();
+            await paidByOwnData(s, operationId, null);
+            expect((await requestShown(s, operationId)).outcome_step).toBeNull();
+          });
+
+          test('confirmed failed, then "paid" is reported by the payout’s own data only: the list is asked again, and PAID can be recorded', async () => {
+            const { s, operationId } = await nobodyNamed();
+            const x = po();
+            const failed = await listAs(s, operationId, [{ reference: x, status: 'DECLINED' }]);
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, failed);
+            expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+            await paidByOwnData(s, operationId, x);
+            expect(await why(retry(s.payout.id, randomUUID()))).toBeTypeOf('string');
+            expect((await requestShown(s, operationId)).outcome_step).toBe('ASK_PROVIDER');
+            const readId = await listAs(s, operationId, [{ reference: x, status: 'SUCCEEDED' }]);
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId);
+            expect(await payoutNow(s.payout.id)).toMatchObject({
+              state: 'PAID',
+              providerPayoutReference: x,
+            });
+          });
+
+          test('too busy and nothing said: the list is not read while the same request can go out again', async () => {
+            const { s, operationId } = await notTaken();
+            expect((await requestShown(s, operationId)).outcome_step).toBeNull();
+            await expect(settle(s, operationId, 'READ', STAFF)).rejects.toBeDefined();
+            expect(followUpOf(await repeat(s.payout.id)).operationId).toBe(operationId);
+          });
+
+          test('nobody named a payout and the payout is stuck: found failed by the request’s id, it is FAILED and a third person sends it again', async () => {
+            const { s, operationId } = await nobodyNamed();
+            expect((await app.queries.getPayoutAsStaff(s.payout.id)).stuck_step).toBeNull();
+            expect((await requestShown(s, operationId)).outcome_step).toBe('ASK_PROVIDER');
+            const x = po();
+            const readId = await listAs(s, operationId, [
+              { reference: x, status: 'DECLINED' },
+              // another job of the same company, and one of another amount that names nothing
+              { reference: po(), status: 'SUCCEEDED', names: randomUUID() },
+              { reference: po(), status: 'SUCCEEDED', names: null, amount: 1n },
+            ]);
+            // the one that names nothing is told to whoever confirms; the other job's is not
+            expect((await requestShown(s, operationId)).provider_read).toMatchObject({
+              unnamed_payouts: 1,
+            });
+            expect(await why(settle(s, operationId, 'CONFIRM', STAFF, readId))).toBe(
+              'SECOND_PERSON_NEEDED',
+            );
+            world.recorded.length = 0;
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId);
+            expect(movesOf().map(([operation]) => operation)).toEqual(['failPayoutRelease']);
+            expect((await itemsOf(s.payout.id)).every((item) => item.status === 'RESOLVED')).toBe(
+              true,
+            );
+            const again = followUpOf(await retry(s.payout.id, randomUUID()));
+            // a "paid" report about that payout, after all: nothing goes out
+            const before = calls();
+            await about(operationId, x, 'paid', 5);
+            expect(await app.payoutCalls.advance(again)).toMatchObject({
+              reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+            });
+            expect(calls()).toBe(before);
+          });
+
+          test('nobody named a payout and the payout is stuck: found paid by the request’s id, it is released and PAID', async () => {
+            const { s, operationId } = await nobodyNamed();
+            const x = po();
+            const readId = await listAs(s, operationId, [{ reference: x, status: 'SUCCEEDED' }]);
+            expect(await found(s, operationId)).toBe('PAID CONFIRM_FOUND');
+            expect((await requestShown(s, operationId)).provider_read).not.toHaveProperty(
+              'unnamed_payouts',
+            );
+            expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId);
+            expect(await payoutNow(s.payout.id)).toMatchObject({
+              state: 'PAID',
+              providerPayoutReference: x,
+            });
+          });
+
+          test.each<readonly [string, readonly Omit<Listed, 'reference'>[] | null]>([
+            ['nothing of this request', []],
+            ['a list that is not whole', null],
+            [
+              'a paid payout of this amount that names no request',
+              [{ status: 'DECLINED' }, { status: 'SUCCEEDED', names: null }],
+            ],
+            ['one still under way', [{ status: 'PENDING' }]],
+            ['two that were paid', [{ status: 'SUCCEEDED' }, { status: 'SUCCEEDED' }]],
+            ['a payment of another amount', [{ status: 'SUCCEEDED', amount: 8_600n }]],
+          ])(
+            'the provider shows %s: that proves nothing, the payout stays blocked and in sight',
+            async (_name, payouts) => {
+              const { s, operationId } = await nobodyNamed();
+              const readId = await listAs(
+                s,
+                operationId,
+                payouts?.map((one) => ({ ...one, reference: po() })) ?? null,
+              );
+              expect(await found(s, operationId)).toBe('NOTHING ASK_PROVIDER');
+              expect(await why(settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId))).toBe(
+                'NOTHING_TO_CONFIRM',
+              );
+              expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+              expect((await itemsOf(s.payout.id)).some((item) => item.status === 'OPEN')).toBe(
+                true,
+              );
+              expect(await why(tryClose(s))).toBe('INTENT_OPEN');
+            },
+          );
+
+          test('a report since the read refuses the confirmation, also one that agrees; the list is read again', async () => {
+            const { s, operationId } = await nobodyNamed();
+            const x = po();
+            const failed = [{ reference: x, status: 'DECLINED' as const }];
+            const readId = await listAs(s, operationId, failed);
+            // the payout's own data names the request: such a report moves nothing (G-COM-002-20)
+            await deliver({
+              subject: 'PAYOUT_PAID',
+              outcome: 'DECLINED',
+              providerReference: x,
+              named: {
+                request: operationId,
+                account: `acct_${s.payeeOrganizationId.slice(0, 12)}`,
+              },
+              amountMinor: null,
+              occurredAt: minute(1),
+            });
+            expect(await why(settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId))).toBe(
+              'REPORT_SINCE_READ',
+            );
+            const again = await listAs(s, operationId, failed);
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, again);
+            expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          });
+
+          test('asked right after the last attempt: nothing can be confirmed yet, also when the list shows a failure; later it can', async () => {
+            const { s, operationId } = await nobodyNamed();
+            const failed = [{ reference: po(), status: 'DECLINED' as const }];
+            await listAs(s, operationId, failed, STAFF, false);
+            expect(await found(s, operationId)).toBe('NOTHING ASK_PROVIDER');
+            await listAs(s, operationId, failed);
+            expect(await found(s, operationId)).toBe('FAILED CONFIRM_FOUND');
+          });
+
+          test('sent once more since the read: the list did not show what that made, so nothing is confirmed', async () => {
+            const { s, operationId } = await nobodyNamed();
+            const failed = [{ reference: po(), status: 'DECLINED' as const }];
+            const readId = await listAs(s, operationId, failed);
+            // no command sends a request in this state again; the rule does not rely on that
+            await inTx((tx) => setTestPaymentCall(tx, operationId, 'SENT_ONCE_MORE'));
+            expect(await why(settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId))).toBe(
+              'REPORT_SINCE_READ',
+            );
+            const again = await listAs(s, operationId, failed);
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, again);
+            expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          });
+
+          test('too busy, and nobody named a payout: the same request is sent again while that is allowed; after that the list is asked', async () => {
+            const { s, operationId } = await notTaken();
+            expect((await app.queries.getPayoutAsStaff(s.payout.id)).way_out).toBe(
+              'SEND_SAME_AGAIN',
+            );
+            expect((await requestShown(s, operationId)).outcome_step).toBeNull();
+            await age(operationId, 23 * HOURS + 1);
+            expect((await app.queries.getPayoutAsStaff(s.payout.id)).way_out).toBeNull();
+            expect((await requestShown(s, operationId)).outcome_step).toBe('ASK_PROVIDER');
+            const readId = await listAs(s, operationId, [{ reference: po(), status: 'DECLINED' }]);
+            await settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId);
+            expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          });
+
+          test('refused at its only attempt: it moved nothing, so a new request can be started and nothing is read', async () => {
+            const { s, operationId } = await notTaken(
+              scriptedFailure(PROVIDER_REJECTED, 'createPayout'),
+            );
+            expect((await app.queries.getPayoutAsStaff(s.payout.id)).stuck_step).toBe('START_NEW');
+            expect((await requestShown(s, operationId)).outcome_step).toBeNull();
+            expect(await why(settle(s, operationId, 'READ', STAFF))).toBe('RESOLVED');
+          });
         });
 
         test('nothing shows a request that was sent again and is undecided: the sweep opens one item, once', async () => {
@@ -8588,7 +8923,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         } catch (error) {
           const why = reasonOf(error);
           if (stuck && (why === 'NOTHING_TO_CONFIRM' || why === 'REPORT_SINCE_READ')) {
-            expect(await stuckStep(payoutId)).toBe('ASK_PROVIDER');
+            // or two people are to ask for the whole list (G-COM-005-19)
+            const now = await app.queries.getPayoutAsStaff(payoutId);
+            const step = now.stuck_step ?? now.release_requests.at(-1)?.outcome_step;
+            expect(step).toBe('ASK_PROVIDER');
           }
           if (stuck && why === 'RESOLVED') {
             expect(['ASK_PROVIDER', 'CONFIRM_FOUND']).not.toContain(await stuckStep(payoutId));
@@ -9319,6 +9657,33 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect((await app.payoutCalls.advance(followUp)).kind).toBe('RECONCILIATION');
           return { s, operationId: followUp.operationId, reference };
         }
+        /** One person's read of the named payouts is not offered; two people settle it (G-COM-005-19). */
+        const onlyTheWholeList = async (payoutId: string, operationId: string) => {
+          const shown = await app.queries.getPayoutAsStaff(payoutId);
+          expect(shown.stuck_step).toBeNull();
+          expect(shown.release_requests.at(-1)).toMatchObject({
+            operation_id: operationId,
+            outcome_step: 'ASK_PROVIDER',
+          });
+          const [items, reads] = [await itemsOf(payoutId), fake.scripts.getPayoutStatus.callCount];
+          const asked = await inTx(async (tx) =>
+            app.commands.reconcilePayout(tx, {
+              actor: person(STAFF),
+              payoutId,
+              operationId,
+              action: 'READ',
+              reason: 'nobody can explain it',
+              expectedVersion: (await payoutNow(payoutId)).version,
+            }),
+          );
+          fake.scripts.listPayouts.reset();
+          fake.scripts.listPayouts.script(succeed({ complete: true, payouts: [] }));
+          await app.payoutCalls.advance(followUpOf(asked), { resolverUserId: STAFF });
+          expect(fake.scripts.getPayoutStatus.callCount).toBe(reads);
+          expect((await readShown(payoutId))?.found).toBe('NOTHING');
+          expect(await itemsOf(payoutId)).toEqual(items);
+          expect((await payoutNow(payoutId)).state).toBe('RELEASE_PENDING');
+        };
         type Answer = ReturnType<typeof shows> | ReturnType<typeof scriptedFailure>;
         const readAs = async (s: Seeded, operationId: string, ...answers: readonly Answer[]) => {
           const read = await reconcile(s.payout.id, operationId, 'READ');
@@ -9374,9 +9739,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await refusedBecause(s.payout.id, operationId, 'RESOLVED');
         });
 
+        // sent more often than payouts are named: two people and the whole list ("the account's whole payout list")
         test.each([
           ['two payouts: each attempt is explained, another person may retry', 2],
-          ['three times, two payouts: one attempt is unexplained, nobody may', 3],
         ] as const)(
           'G-COM-005-19: a person confirmed that every named payout failed, sent %s',
           async (_name, attempts) => {
@@ -9417,12 +9782,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             expect(await confirmedFailure(operationId)).toBe(true);
             // a third person: the one who repeated and the one who confirmed each closed an item
             const again = retry(s.payout.id, randomUUID());
-            if (attempts === 2) expect(followUpOf(await again).operationId).not.toBe(operationId);
-            else {
-              expect((await appRejection(again)).details).toEqual({
-                precondition: 'EARLIER_REQUEST_UNDECIDED',
-              });
-            }
+            expect(followUpOf(await again).operationId).not.toBe(operationId);
           },
         );
 
@@ -9493,21 +9853,29 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(fake.scripts.createPayout.callCount).toBe(1);
         });
 
-        test.each([
-          ['another payout', () => newReference()],
-          ['no payout', () => null],
+        test.each<readonly [string, () => string | null, 'ASK_PROVIDER' | null]>([
+          ['another payout: only the whole list is', () => newReference(), 'ASK_PROVIDER'],
+          ['no payout: nothing is', () => null, null],
         ])(
-          'G-COM-002-20 part 2: once a "paid" report names the request that way (%s), the stuck request is not read, and a finding made before is not confirmed',
-          async (_name, of) => {
+          'G-COM-002-20 part 2: once a "paid" report names the request that way, its named payouts are not read, and a finding made before is not confirmed (%s)',
+          async (_name, of, step) => {
             const { s, operationId, reference } = await reportedAnotherAmount();
             expect(await readAs(s, operationId, shows('DECLINED', reference))).toBe('FAILED');
             await onlyNames(s, operationId, of(), 'CONFIRMED');
             await expect(
               reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF),
-            ).rejects.toMatchObject({ details: { reason: 'RESOLVED' } });
-            await expect(reconcile(s.payout.id, operationId, 'READ')).rejects.toMatchObject({
-              details: { reason: 'RESOLVED' },
+            ).rejects.toMatchObject({
+              details: { reason: step === null ? 'RESOLVED' : 'REPORT_SINCE_READ' },
             });
+            // one person's read of the named payouts is over; two people may use the whole list (G-COM-005-19)
+            const shown = await app.queries.getPayoutAsStaff(s.payout.id);
+            expect(shown.stuck_step).toBeNull();
+            expect(shown.release_requests.at(-1)?.outcome_step).toBe(step);
+            if (step === null) {
+              await expect(reconcile(s.payout.id, operationId, 'READ')).rejects.toMatchObject({
+                details: { reason: 'RESOLVED' },
+              });
+            }
             expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
             expect((await itemsOf(s.payout.id)).some((item) => item.status === 'OPEN')).toBe(true);
           },
@@ -9651,12 +10019,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           },
         );
 
-        test('sent twice and one send never answered: nothing is read, the item stays', async () => {
+        test('sent twice and one send never answered: the named payout alone settles nothing, two people read the whole list', async () => {
           const { s, operationId } = await refusedButReported(newReference());
           await inTx((tx) => setTestPaymentCall(tx, operationId, 'SENT_TWICE'));
-          await expect(reconcile(s.payout.id, operationId, 'READ')).rejects.toMatchObject({
-            details: { reason: 'RESOLVED' },
-          });
+          await onlyTheWholeList(s.payout.id, operationId);
         });
 
         test('confirmed failed, then a late answer of the call names another payout: the retry is held; a read asks about every payout the answers name', async () => {
@@ -9954,7 +10320,6 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           for (const [id, operationId] of [
             [refused.s.payout.id, refused.operationId],
             [s.payout.id, withheld.operationId],
-            [settledByReport.s.payout.id, settledByReport.operationId],
           ] as const) {
             for (const action of ['READ', 'CONFIRM'] as const) {
               await expect(reconcile(id, operationId, action)).rejects.toMatchObject({
@@ -9963,6 +10328,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             }
           }
           expect(fake.scripts.getPayoutStatus.callCount).toBe(calls);
+          await onlyTheWholeList(settledByReport.s.payout.id, settledByReport.operationId);
         });
 
         test('an operation id that belongs to another request, or a report that names no payout: not read', async () => {
@@ -9993,7 +10359,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             return [await ask('po_two'), await ask(null)];
           });
           expect(basis).toEqual([
-            { references: ['po_named', 'po_two'], reports: 2, undeclined: 2 },
+            { references: ['po_named', 'po_two'], reports: 2, undeclined: 2, listedAttempts: null },
             undefined,
           ]);
 

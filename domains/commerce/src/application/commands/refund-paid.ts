@@ -11,7 +11,8 @@ import type { CommerceRuntime } from './runtime.js';
  * G-COM-005-20), and how many people that takes:
  *
  * - exactly the amount asked for, and nothing says otherwise: one person;
- * - another amount, or a report or answer that says something else: two. One staff member asked the provider,
+ * - another amount, or a report or answer that says something else, or a payment that is `DISPUTED` (G-COM-002-26;
+ *   not one of a recorded charge, where one person is enough): two. One staff member asked the provider,
  *   and another one confirms what it showed. The refund then counts with that amount;
  * - a refund of the provider that Fixora recorded for another refund of the payment: nobody. This one took
  *   nothing of its own, which is another confirmation (`not-taken.ts`).
@@ -38,7 +39,7 @@ export async function refundShownPaid(
   runtime: CommerceRuntime,
   tx: Transaction,
   input: {
-    readonly payment: Pick<Payment, 'provider'>;
+    readonly payment: Pick<Payment, 'id' | 'provider' | 'state'>;
     readonly intent: ProviderCallIntent;
     readonly refunds: readonly Refund[];
     readonly read: ClosedCallRead;
@@ -51,6 +52,8 @@ export async function refundShownPaid(
     return undefined;
   const needsTwo =
     read.otherRefund !== null ||
+    (payment.state === 'DISPUTED' &&
+      (await runtime.keptHolds.recordedChargeJob(tx, payment.id)) === null) ||
     (await reportDisagreesWithRead(runtime, tx, {
       provider: payment.provider,
       intent,

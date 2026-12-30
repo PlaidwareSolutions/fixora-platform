@@ -86,7 +86,8 @@ import {
  * `PAID` or `FAILED`, and one that a later request replaced. `READ` is kept with the person who asked;
  * `CONFIRM` needs another one (`SECOND_PERSON_NEEDED`), the newest read of any request of the payout, and
  * for "paid" that no other request of it can have paid (`OTHER_REQUEST_UNDECIDED`). The payout then says what the provider shows,
- * the request's items are closed, and nothing is sent.
+ * the request's items are closed, and nothing is sent. When nobody named a payout for the request, or fewer
+ * than it was sent, the account's whole payout list is read, also for a stuck payout: two people again.
  *
  * Never the payer of the payment and never a member of the company being paid. `expected_version`
  * is the payout's.
@@ -208,7 +209,8 @@ async function moveOf(
   if (!ofState || state === 'FAILED') return undefined;
   if (state === 'PAID') return failPaidPayout(payout, move);
   if (state === 'RELEASED') return failReleasedPayout(payout, move);
-  return intent.resolution === null ? failPendingPayout(payout, move) : undefined;
+  // still open, or stuck and read on the account's whole list
+  return failPendingPayout(payout, move);
 }
 
 /**

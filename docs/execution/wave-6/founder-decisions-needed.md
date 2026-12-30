@@ -1380,7 +1380,9 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 - "Send again" after a retry that was too busy is possible, unless a report is about that retry or names no request of the payout.
 - An open item stays until the outcome is recorded; nobody can close it away.
 
-**Still without a command:** a request sent more often than payouts are named for it; a request for which nobody named a payout; a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid. In each the payout stays blocked and in sight. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
+**Built 2026-12-29 for test money, a second pull request:** a request sent more often than payouts are named for it, and a request for which nobody named a payout. One person asks Stripe for the complete list of the company's payouts since the request, another one confirms what it shows (the next amendment of that day in `docs/04-domains/07-commerce.md`). When the list shows no payout of the request, nothing is settled and the payout stays blocked.
+
+**Still without a command:** a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid; a payout that a report names for this request and its own data for another; and a payout of the same amount that somebody made by hand in Stripe's dashboard, which blocks the request for good unless it failed. Each needs a rule of the owner. In each the payout stays blocked and in sight. The same holds while Stripe's list shows no payout of the request. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
 
 **What Fixora cannot see (a way to pay twice):**
 
@@ -1399,7 +1401,7 @@ Ana releases $400 and no answer ever comes back. Stripe then reports that payout
 
 **Remedy (owed before live keys):** the command named under G-COM-005-19, which reads every payout named for the request at Stripe and lets a second person confirm it. It must also settle a request that a later one replaced: the read of today works only on the last one. **Owner:** the lead. Not a question to the owner.
 
-**Built 2026-12-29 for test money** with G-COM-005-19 (see "Built 2026-12-29" there): the unanswered request is read at Stripe by one person and confirmed by another, also after a retry replaced it. If nobody ever named a payout for it, there is nothing to read, and it stays blocked. Still needed: the owner's confirmation and the sandbox proof (Z-66).
+**Built 2026-12-29 for test money** with G-COM-005-19 (see "Built 2026-12-29" there): the unanswered request is read at Stripe by one person and confirmed by another, also after a retry replaced it. If nobody ever named a payout for it, Stripe's complete list of the company's payouts is read instead (second pull request, G-COM-005-19); it stays blocked only when that list shows none. Still needed: the owner's confirmation and the sandbox proof (Z-66).
 
 ### G-COM-002-30 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
 
@@ -1419,12 +1421,14 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 
 **Still open:**
 - **Part (ii), the charge of the old total when no card holds the new one:** an owner's rule, the second case of OD-COM-001-01. Not built.
-- **A replaced hold that is said to be charged:** the new hold is then not charged, a person has an item, and no command ends that state yet.
+- **Both holds charged:** Fixora never asks for it. Should the provider show it, the first charge is recorded and the second stays with a person: how a second charge of one job is recorded and given back needs an owner's rule. Nothing is paid out or refunded by itself.
+- **A replaced hold that was charged, for less than the approved total:** the charge is recorded as a fact and the new hold is freed. Who bears the difference is OD-COM-001-01.
 - **A late report about a new hold that was declined:** it is kept with the request, and nobody is told of it by itself.
 - **Freeing the earlier hold is asked for once by itself.** After a refusal a person looks (RH-13); one more try by itself is not built. The items that such a case leaves say when nothing is left to do, and a person closes them (OD-W6-25 A).
-- **A new hold that the provider made for another amount than asked:** a person has an item, and no command ends that state yet.
 - **Not seen in the sandbox:** the same card after a hold that the provider ended by itself (seven days). When no card can be read, nothing is sent and a card is entered. The rest is proven on a connected test account.
 - **The new sentences** wait for approval like the other payment sentences.
+
+**Two states got a way out, 2026-12-29 (test money only):** a replaced hold that is said to be charged, and a new hold that the provider made for another amount than asked. One staff member asks the provider, another confirms (domain document 07, amendment "one of two card holds").
 
 ### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**
 

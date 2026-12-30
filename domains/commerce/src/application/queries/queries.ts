@@ -127,6 +127,9 @@ export async function getPaymentStatus(
                       reason: newHold.reason,
                       standing: newHold.standing,
                       both_holds_may_show: newHold.bothHoldsMayShow,
+                      ...(newHold.cardNotAccepted === null
+                        ? {}
+                        : { method_not_accepted: newHold.cardNotAccepted }),
                     }),
             }),
     });
