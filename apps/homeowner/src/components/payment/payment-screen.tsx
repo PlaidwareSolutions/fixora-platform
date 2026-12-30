@@ -75,7 +75,7 @@ type EntryPurpose = 'first_hold' | 'new_hold';
 function PaymentScreen({ requestId }: { readonly requestId: string }) {
   const { api, settings } = useServices();
   const status = useSessionStatus();
-  const { state, retry, reread } = useRevalidatingLoad(
+  const { state, retry, reread, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadServicePayment(api, requestId, correlationId, signal),
     `service-payment:${requestId}`,
   );
@@ -195,7 +195,9 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     opened();
   }, [shown, opened]);
 
+  // the time runs from the answer: a read that takes longer than the delay is not given up for the next one
   const delay =
+    !reading &&
     state.phase === 'success' &&
     !busy &&
     entering === undefined &&

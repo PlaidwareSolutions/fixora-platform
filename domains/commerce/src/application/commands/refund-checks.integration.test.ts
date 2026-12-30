@@ -1060,9 +1060,15 @@ describe('a second refund of a payment', () => {
       expect((await appRejection(closeItems(of.paymentId, OTHER_STAFF))).details).toMatchObject({
         reason: 'CONFIRMATION_WAITING',
       });
-      // the same report again opens nothing more
+      // the same report again opens nothing more, but whoever loaded the item before it looks again (G-COM-005-15)
+      const itemVersion = async () =>
+        (await paymentOf(of.paymentId)).reconciliation_items.find((i) => i.status === 'OPEN')
+          ?.version;
+      const before = await itemVersion();
+      if (before === undefined) throw new Error('no open item');
       await reportByHand(one, 'DECLINED');
       expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      expect(await itemVersion()).toBe(before + 1);
       // the provider's list shows it as failed too: nothing changes
       await check(of, 'declined', [{ ...one, status: 'DECLINED' }]);
       expect(await inQuestion(of.paymentId)).toEqual([refundId]);
