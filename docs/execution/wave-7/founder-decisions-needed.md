@@ -665,11 +665,11 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 
 ### OD-HO-014-04 Who signs off a job when the homeowner and the technician's company are connected (owner; area: homeowner sign-off; raised by the G-W5-09-1 build, 2026-12-30)
 
-- **Question.** The sign-off says that the household is content with the work. Who says that when the homeowner belongs to the company that did it?
+- **Question.** The sign-off says that the household is content with the work. Who says that in this case?
 - **Blocks.** Nothing in the build. The rule for what staff record for a homeowner is a different one and is built (G-W5-09-1, `docs/execution/wave-5/founder-decisions-needed.md`).
 - **Options.** (A) The homeowner, as for every job. (B) Somebody at Fixora who is independent of the job, at the homeowner's instruction (OD-W5-09). (C) Nobody signs off, and a person decides about the company's payout.
 - **Engineering recommendation.** B: the path exists, and no honest job is stuck.
-- **Placeholder until decided.** As built. The payout check knows no reason about a connection between people, so it gets none here; payouts stay under the release rule, which is not decided (OD-W6-07, FD-10).
+- **Placeholder until decided.** Unchanged until decided; payouts stay under the release rule, which is not decided (OD-W6-07, FD-10).
 
 ### OD-HO-ADDRESS-1 May the address of a home be changed while a visit there is open (founder; raised by the independent review of the homeowner app, 2026-12-27)
 

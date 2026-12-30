@@ -124,7 +124,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 ### G-W5-09-1 Who may record something for the homeowner (engineering; area: staff records on a completed job; built 2026-12-30)
 
 - **The rule.** Whoever records the homeowner's sign-off, the outcome or the closing of a job is independent of the job, by the one rule of the staff close and of the confirmed path (OD-SVC-003-04): not the technician, not the person who asked for the job or their household, and nobody of the technician's company, with or without a technician row. The recommended option, taken under the part-owner's standing instruction.
-- **No honest case is stuck.** The homeowner's own sign-off is unchanged and asks for no staff member (one question about it is the owner's: OD-HO-014-04). Any other staff member can record all three. A fact that cannot be read is `SERVICE_PORT_UNAVAILABLE`, with nothing written: the same person sends it again. What was recorded before keeps its effect.
+- **No honest case is stuck.** The homeowner's own sign-off is unchanged and asks for no staff member (one question about it is the owner's: OD-HO-014-04). Any other staff member can record all three; while the homeowner's own sign-off is closed in Production (OD-W7-13), a pilot needs at least one independent staff member with that permission (`work-order.homeowner-instruction`). A fact that cannot be read is `SERVICE_PORT_UNAVAILABLE`, with nothing written: the same person sends it again. What was recorded before keeps its effect.
 
 ### OD-W5-10 What the homeowner sees during and after the visit (founder (product mechanic); carried from FIX-HO-010 hand-off H-7)
 
