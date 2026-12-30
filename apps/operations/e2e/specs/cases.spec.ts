@@ -324,7 +324,8 @@ test('a person who is typing while the case is rebuilt goes on typing at the sam
     el.setSelectionRange(11, 11);
     Object.assign(window, { was: el });
   });
-  const before = await page.evaluate(() => window.scrollY);
+  const top = () => field.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
   await page.keyboard.type('comp', { delay: 20 });
   const typing = page.keyboard.type('any that owns the van', { delay: 60 });
   letGo();
@@ -337,7 +338,8 @@ test('a person who is typing while the case is rebuilt goes on typing at the sam
   );
   await expect(field).toHaveValue('Called the company that owns the van, no answer.');
   await expect(page.getByTestId('done')).toHaveRole('status');
-  expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(100);
+  // at the same height in the window, also where the page above it got longer
+  expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
 });
 
 test('a refused note keeps its draft; a resend after the fix is accepted once', async ({

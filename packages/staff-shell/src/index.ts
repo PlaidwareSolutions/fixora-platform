@@ -59,7 +59,9 @@ export { useAnnounced, useGiven } from './use-announced.js';
 export {
   focusIsOwed,
   nothingFocused,
+  personInField,
   takeFocus,
   useConfirmFocus,
+  useFieldInPlace,
   useFocusIsOwed,
 } from './use-confirm-focus.js';

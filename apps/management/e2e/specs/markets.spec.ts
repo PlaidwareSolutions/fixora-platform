@@ -354,6 +354,21 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await expect(region.getByTestId('region-status')).toHaveText('Closed');
     await expect(name).toBeFocused();
     await expect(name).toHaveValue('Next name');
+
+    // lower on the page the answer at the top does not pull the person away from their field
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await name.focus();
+    const top = () => name.evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    await expect(region.getByTestId('region-status')).toHaveText('Open');
+    await expect(page.getByTestId('outcome')).toContainText('Open');
+    await expect(name).toBeFocused();
+    // longer than a smooth scroll takes
+    await page.waitForTimeout(600);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+    await expect(page.getByTestId('outcome')).not.toBeInViewport();
     expect(gs.violations).toEqual([]);
   });
 

@@ -3,6 +3,7 @@
 import {
   type ReadSince,
   type ScreenReads,
+  personInField,
   useAnnounced,
   useReadSince,
   withEarlier,
@@ -38,8 +39,8 @@ function Good({ outcome }: { readonly outcome: Extract<Outcome<never>, { kind: '
 
 /**
  * The answer of the last command, or its refusal, at the top of its screen. The form it belongs to
- * may be far below, so the answer is brought into view when it arrives; the focus stays where the
- * panel puts it.
+ * may be far below, so the answer is brought into view when it arrives, unless the person is in a field
+ * by then; the focus stays where the panel puts it.
  */
 export function OutcomeNotice<R extends Refusal<string>>({
   outcome,
@@ -56,6 +57,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
   useEffect(() => {
     // after the panel has given the focus back to its button, which scrolls to it
     const frame = requestAnimationFrame(() => {
+      if (personInField()) return;
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       place.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
     });

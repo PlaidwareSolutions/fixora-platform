@@ -42,6 +42,14 @@ export const focusIsOwed = (): boolean => owing.size > 0;
 export const useFocusIsOwed = (): boolean =>
   useSyncExternalStore(watchOwing, focusIsOwed, () => false);
 
+const FIELDS = 'input, select, textarea';
+
+/**
+ * The person is in a field. A command gives the focus back to a button or a heading, so whoever is in
+ * a field when its answer comes has moved on: nothing may move the page under them.
+ */
+export const personInField = (): boolean => document.activeElement?.matches(FIELDS) === true;
+
 export const nothingFocused = (): boolean =>
   document.activeElement === null || document.activeElement === document.body;
 
@@ -94,7 +102,10 @@ function fieldToKeep(panel: string, element: Element): KeptField {
   };
 }
 
-/** Puts the person back in the field they were in, without moving the page. Whether it was there. */
+/**
+ * Puts the person back in the field they were in. Whether it was there. The page is not moved for it:
+ * `useFieldInPlace` keeps the field where it was in the window.
+ */
 function returnToField({ field, caret, scrolled }: KeptField): boolean {
   const element = document.getElementById(field);
   if (element === null) return false;
@@ -229,4 +240,90 @@ export function useConfirmFocus<T extends HTMLElement>(
     setOwing(owed, false);
   }, [confirming, waiting, still]);
   return { step, trigger };
+}
+
+/** Where the field a person is in was last seen: in the window, and on the page. */
+interface Place {
+  readonly top: number;
+  readonly scrollY: number;
+}
+const placeOf = (element: Element): Place => ({
+  top: element.getBoundingClientRect().top,
+  scrollY: window.scrollY,
+});
+
+/**
+ * Keeps the field a person is in at its height in the window while the page changes around it: an
+ * answer comes, a list above gets shorter, the panels of a record are built anew. Once for each app, in
+ * its frame. Browsers do this only in part (`overflow-anchor`: not for a part that is replaced, and
+ * Safari not at all), so theirs is off meanwhile. A scroll of the person is never taken back.
+ */
+export function useFieldInPlace(): void {
+  useLayoutEffect(() => {
+    const page = document.documentElement;
+    let field: Element | undefined;
+    /** Unknown for a moment after the focus came: the browser may still scroll to the field. */
+    let was: Place | undefined;
+    let frame = 0;
+    const measure = (): void => {
+      was = field?.isConnected === true ? placeOf(field) : undefined;
+    };
+    const forget = (): void => {
+      field = undefined;
+      was = undefined;
+      page.style.removeProperty('overflow-anchor');
+    };
+    const onFocus = (): void => {
+      const now = document.activeElement;
+      if (now?.matches(FIELDS) !== true) {
+        forget();
+        return;
+      }
+      // the same field of a panel that was built anew: it goes to where the old one was
+      const anew = field?.isConnected === false && field.id !== '' && field.id === now.id;
+      if (anew && was !== undefined) {
+        const { top } = was;
+        field = now;
+        window.scrollBy({ top: placeOf(now).top - top, behavior: 'instant' });
+        // what else this change brings is seen below
+        was = placeOf(now);
+        return;
+      }
+      field = now;
+      was = undefined;
+      page.style.setProperty('overflow-anchor', 'none');
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const onChange = (): void => {
+      if (field === undefined || was === undefined || !field.isConnected) return;
+      const now = placeOf(field);
+      const end = page.scrollHeight - window.innerHeight;
+      // the page got too short for where it was: the browser moved it, not the person
+      const cut = now.scrollY < was.scrollY && now.scrollY >= end - 1;
+      const scrolled = cut ? 0 : now.scrollY - was.scrollY;
+      const moved = now.top + scrolled - was.top;
+      if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: 'instant' });
+      measure();
+    };
+    const mutations = new MutationObserver(onChange);
+    mutations.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    });
+    const sizes = new ResizeObserver(onChange);
+    sizes.observe(document.body);
+    document.addEventListener('focusin', onFocus);
+    window.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      mutations.disconnect();
+      sizes.disconnect();
+      cancelAnimationFrame(frame);
+      document.removeEventListener('focusin', onFocus);
+      window.removeEventListener('scroll', measure);
+      forget();
+    };
+  }, []);
 }
