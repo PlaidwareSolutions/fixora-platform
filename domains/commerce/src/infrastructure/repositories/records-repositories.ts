@@ -283,6 +283,27 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return row?.id;
     },
 
+    async reportJoinedItem(tx: Transaction, itemId, providerEventId) {
+      const operation = 'reportJoinedItem';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(itemId), operation, 'itemId', 'a lowercase uuid');
+      assertThat(isUuid(providerEventId), operation, 'providerEventId', 'a lowercase uuid');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.reconciliation_items WHERE id = $1 AND status = 'OPEN' FOR UPDATE`,
+        [itemId],
+      );
+      if (rows.length === 0) return false;
+      await tx.query(
+        `UPDATE commerce.reconciliation_items i SET version = version + 1, updated_at = now()
+          WHERE i.id = $1 AND i.status = 'OPEN'
+            AND i.provider_event_id IS DISTINCT FROM $2::uuid
+            AND NOT EXISTS (SELECT 1 FROM commerce.provider_event_facts f
+                             WHERE f.provider_event_id = $2 AND f.reconciliation_item_id = i.id)`,
+        [itemId, providerEventId],
+      );
+      return true;
+    },
+
     async hasItemOfOperation(tx: Transaction, operationId, kind) {
       const operation = 'hasItemOfOperation';
       assertTransaction(tx, operation);
