@@ -1495,3 +1495,10 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - **Section 16.** `commerce.not_taken_reads.hold_gone` is also used for a first hold, with this meaning. New: `commerce.not_taken_read_holds`, the provider's references of the holds of the request that such a read showed. Append only, CONFIDENTIAL, kept like the read.
 - **A raise of a hold to another amount than asked** needs no command of its own: the earlier hold stays the recorded one, nothing is charged beside it, a person looks at the item and closes it, and the homeowner can ask for the raise again. A provider that holds more than the approved price may refuse to lower it; the raise then reads as not raised, and staff are told.
 - **Still without a command** (register G-COM-005-15): a hold in this homeowner's own list that names no request of Fixora. The payment waits, and the last item stays (`REQUEST_STUCK`).
+
+# Amendment 2026-12-30: a payment is shown as of one moment (section 8)
+
+- `GetPayment`, `GetRefund`, the staff view and, for a held payment, `GetPaymentStatus` read a payment with several statements. When the payment, one of its requests or, for staff, one of its items moved meanwhile, everything is read once more under the payment's lock. So a query never shows the state from before a provider's answer beside what the answer brought.
+- An unchanged payment is not locked. `GetPaymentStatus` asks Service Execution for the approved price before that lock, never under it.
+- Commands answer after they locked or saved the payment. Those that only ask the provider do neither, so their answer is read in the same way: `CheckCaptureAgain`, `CheckPaymentDisputes`, and `ReconcilePayment` with `READ` or `SEND_AGAIN`. What they decide does not change.
+- The homeowner's page reads the status and then the payment. Both carry the payment's version. When the two differ, the page reads both again at once, at most twice; if they still differ it shows the last answer and reads again after five seconds.

@@ -12,6 +12,7 @@ import {
   type PaymentOptions,
 } from './fixtures.test-support';
 import { loadServicePayment } from './load';
+import { refreshDelay } from './status';
 
 const C = '12121212-1212-4121-8121-121212121212';
 
@@ -106,8 +107,7 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
         listWorkOrdersForServiceRequest: list,
         getPaymentStatus: statusBody({ state: 'AUTHORIZED', raise }),
         getCurrentScope: scopeBody(),
-        // the payment moved between the two reads: its version is not the raise's
-        getPayment: { ...paymentBody({ state: 'AUTHORIZED', holds: [18550] }), version: 3 },
+        getPayment: paymentBody({ state: 'AUTHORIZED', holds: [18550] }),
       }).api;
     const one = await loadServicePayment(reads('NEEDED'), REQUEST, C);
     expect(
@@ -123,59 +123,101 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     }
   });
 
-  it('H-5: the payment moved after "waiting" was read: both are read once more, and never a third time', async () => {
-    const reads = (paymentVersion: number, second: unknown) => {
+  describe('H-5: the hold is made exactly between the status and the payment', () => {
+    /** One answer for each status read, and one for each payment read; the last one stands. */
+    const reads = (statuses: readonly unknown[], versions: readonly number[]) => {
       const { api, calls } = fake({
         getServiceRequest: request('ASSIGNED'),
         listWorkOrdersForServiceRequest: list,
         getCurrentScope: scopeBody(),
-        getPayment: {
-          ...paymentBody({ state: 'AUTHORIZED', holds: [18550] }),
-          version: paymentVersion,
-        },
       });
-      let asked = 0;
+      const asked = { getPaymentStatus: 0, getPayment: 0 };
+      const next = <T>(of: readonly T[], operation: keyof typeof asked): T | undefined => {
+        const one = of[Math.min(asked[operation], of.length - 1)];
+        asked[operation] += 1;
+        return one;
+      };
       const both = {
         call: (operation: string, input: { params?: unknown }) => {
-          if (operation !== 'getPaymentStatus') return api.call(operation as never, input as never);
-          asked += 1;
+          if (operation !== 'getPaymentStatus' && operation !== 'getPayment') {
+            return api.call(operation as never, input as never);
+          }
           calls.push({ operation, params: input.params });
-          if (asked > 1 && typeof second === 'number') {
-            const code = second === 403 ? 'AUTH_FORBIDDEN' : 'INTERNAL_ERROR';
-            const failure = { kind: 'api', status: second, code, correlationId: C };
+          if (operation === 'getPayment') {
+            const version = next(versions, operation);
+            const holds = version === 2 ? [12500] : [12500, 18550];
+            const data = { ...paymentBody({ state: 'AUTHORIZED', holds }), version };
+            return Promise.resolve({ ok: true, status: 200, data, correlationId: C });
+          }
+          const status = next(statuses, operation);
+          if (typeof status === 'number') {
+            const code = status === 403 ? 'AUTH_FORBIDDEN' : 'INTERNAL_ERROR';
+            const failure = { kind: 'api', status, code, correlationId: C };
             return Promise.resolve({ ok: false, failure });
           }
-          const raise = asked === 1 ? 'WAITING' : second;
-          const data = statusBody({ state: 'AUTHORIZED', raise });
-          return Promise.resolve({
-            ok: true,
-            status: 200,
-            data,
-            replayed: false,
-            correlationId: C,
-          });
+          return Promise.resolve({ ok: true, status: 200, data: status, correlationId: C });
         },
       } as unknown as Pick<ApiClient, 'call'>;
       return { api: both, calls };
     };
-    const raiseOf = async (api: Pick<ApiClient, 'call'>) => {
-      const answer = await loadServicePayment(api, REQUEST, C);
-      return answer !== 'pending' && answer.ok && answer.data.kind === 'payment'
-        ? (answer.data.raise?.standing ?? null)
-        : 'no payment';
+    const at = (version: number, raise: unknown) => {
+      const body = statusBody({ state: 'AUTHORIZED', raise }) as { payment: object };
+      return { ...body, payment: { ...body.payment, version } };
     };
-    const moved = reads(3, null);
-    expect(await raiseOf(moved.api)).toBeNull();
-    expect(moved.calls).toHaveLength(8);
-    const again = reads(3, 'WAITING');
-    expect(await raiseOf(again.api)).toBe('WAITING');
-    expect(again.calls).toHaveLength(8);
-    // the second read failed: the first good one is shown; a refusal stands
-    expect(await raiseOf(reads(3, 503).api)).toBe('WAITING');
-    expect(await raiseOf(reads(3, 403).api)).toBe('no payment');
-    const same = reads(2, null);
-    expect(await raiseOf(same.api)).toBe('WAITING');
-    expect(same.calls).toHaveLength(5);
+    const load = async (api: Pick<ApiClient, 'call'>) => {
+      const answer = await loadServicePayment(api, REQUEST, C);
+      if (answer === 'pending' || !answer.ok || answer.data.kind !== 'payment') {
+        throw new Error('no payment is shown');
+      }
+      return {
+        raise: answer.data.raise?.standing ?? null,
+        holds: answer.data.payment?.holds.length,
+        moving: answer.data.moving,
+        delay: refreshDelay(answer.data),
+      };
+    };
+
+    it.each(['WAITING', 'CHECKING', 'NEEDED', 'NOT_RAISED'])(
+      'the status still says %s: both are read again at once, and the offer is gone',
+      async (raise) => {
+        const { api, calls } = reads([at(2, raise), at(3, null)], [3]);
+        expect(await load(api)).toEqual({
+          raise: null,
+          holds: 2,
+          moving: undefined,
+          delay: 60_000,
+        });
+        expect(calls).toHaveLength(8);
+      },
+    );
+
+    it('nothing moved: nothing is read again', async () => {
+      const { api, calls } = reads([at(2, 'NOT_RAISED')], [2]);
+      expect(await load(api)).toMatchObject({ raise: 'NOT_RAISED', holds: 1, delay: 60_000 });
+      expect(calls).toHaveLength(5);
+    });
+
+    it('it moves every time: three times in all, and the page reads again in 5 s, not in a minute', async () => {
+      const { api, calls } = reads(
+        [at(2, 'NOT_RAISED'), at(3, 'NOT_RAISED'), at(4, 'NOT_RAISED')],
+        [3, 4, 5],
+      );
+      expect(await load(api)).toMatchObject({ moving: true, delay: 5_000 });
+      expect(calls).toHaveLength(11);
+    });
+
+    it('the second read failed: the first is shown and read again in 5 s; a refusal stands', async () => {
+      expect(await load(reads([at(2, 'NOT_RAISED'), 503], [3]).api)).toMatchObject({
+        raise: 'NOT_RAISED',
+        delay: 5_000,
+      });
+      const refused = await loadServicePayment(
+        reads([at(2, 'NOT_RAISED'), 403], [3]).api,
+        REQUEST,
+        C,
+      );
+      expect(refused !== 'pending' && !refused.ok).toBe(true);
+    });
   });
 
   it('AC-4: a 403 on the status (not the payer) ends the read as the refusal: no scope, no payment read', async () => {
