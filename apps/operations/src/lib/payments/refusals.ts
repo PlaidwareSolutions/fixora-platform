@@ -286,7 +286,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about a payout report that names none of ours, or about two answers about this payout that disagree, or you confirmed that the card was not charged, or that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about a payout report that names none of ours, or about two answers about this payout that disagree, or you confirmed that the card was not charged, or that a stuck earlier try of this payout failed, or what the provider shows of a refund of this payment, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       PAYEE_SET_UP_BY_YOU: entry(
         'keep',
@@ -312,6 +312,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'It is too late to send this payout again',
         'It can be sent again only within 23 hours of the first request. After that the provider may no longer recognise the first one, and the company could be paid twice. Tell the commerce lead. Nothing was sent.',
+      ),
+      JUDGED_AT_UNKNOWN_TIME: entry(
+        'refetch',
+        'Nobody can send this payout again here',
+        'Whoever sent it first also closed an item about it, and Fixora did not keep the time of that. So it cannot tell whether that person knew something new. Look this payout up in the provider’s own records. If it is there, have the provider send its report again: Fixora then follows it. If it is not there, tell the commerce lead. Nothing was sent.',
       ),
       PROVIDER_REPORTED: entry(
         'refetch',

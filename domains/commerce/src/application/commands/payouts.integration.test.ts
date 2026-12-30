@@ -2024,7 +2024,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       }
       const { code, details } = pressed.error as AppError;
       if (code === 'COMMERCE_PAYOUT_NOT_ELIGIBLE') expect(hint).toBe('SEND_SAME_AGAIN');
-      if (details?.precondition !== undefined && details.precondition !== 'SECOND_PERSON_NEEDED') {
+      // these two are about the person who presses, not about the payout
+      const ofPerson = ['SECOND_PERSON_NEEDED', 'PAYEE_SET_UP_BY_YOU'];
+      if (details?.precondition !== undefined && !ofPerson.includes(String(details.precondition))) {
         expect(hint).toBeNull();
       }
       throw pressed.error;
@@ -2056,6 +2058,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         const { code, details } = await appRejection(work);
         return details?.precondition ?? code;
       };
+      const THIRD_STAFF = randomUUID();
       const calls = () => fake.scripts.createPayout.callCount;
       const age = (operationId: string, seconds: number) =>
         inTx((tx) => ageTestPaymentCall(tx, operationId, seconds));
@@ -2308,6 +2311,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             resolvedAt: world.now,
           });
 
+        const closedByOlderVersion = (itemId: string, userId: string) =>
+          rows(
+            `UPDATE commerce.reconciliation_items SET status = 'RESOLVED', resolved_at = $2,
+                    resolved_by_user_id = $3 WHERE id = $1`,
+            [itemId, world.now, userId],
+          );
+
         test("the releaser's transaction began before the press and judges after it: nothing goes out", async () => {
           const { s } = await notTaken();
           const asked = await inTx(async (tx) => {
@@ -2323,21 +2333,108 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(calls()).toBe(1);
         });
 
-        test('an item that an older version closed says no moment: it counts as closed after the press', async () => {
+        test('an item of the releaser that an older version closed says no moment: nobody can send the payout again', async () => {
+          const { s } = await notTaken();
+          await closedByOlderVersion((await openItem(s)).id, OTHER_STAFF);
+          // it would stop every send, so nobody is offered one, and the page is told why
+          expect(await refusal(repeat(s.payout.id))).toBe('JUDGED_AT_UNKNOWN_TIME');
+          expect(await refusal(repeat(s.payout.id, OTHER_STAFF))).toBe('SECOND_PERSON_NEEDED');
+          expect(await app.queries.getPayoutAsStaff(s.payout.id)).toMatchObject({
+            way_out: null,
+            way_out_refused: 'JUDGED_AT_UNKNOWN_TIME',
+            stuck_step: null,
+          });
+          expect(calls()).toBe(1);
+        });
+
+        test('an item an older version closed after the press: nothing goes out, and nobody is offered another', async () => {
           const { s } = await notTaken();
           const item = await openItem(s);
-          await rows(
-            `UPDATE commerce.reconciliation_items SET status = 'RESOLVED', resolved_at = $2,
-                    resolved_by_user_id = $3 WHERE id = $1`,
-            [item.id, world.now, OTHER_STAFF],
-          );
+          await inTx((tx) => close(tx, item));
+          expect((await app.queries.getPayoutAsStaff(s.payout.id)).way_out_refused).toBeNull();
           const asked = await repeat(s.payout.id);
+          const late = await openItem(s);
+          await closedByOlderVersion(late.id, OTHER_STAFF);
           expect(await app.payoutCalls.advance(followUpOf(asked))).toMatchObject({
             kind: 'RECONCILIATION',
             resolved: true,
           });
           expect(calls()).toBe(1);
+          expect(await refusal(repeat(s.payout.id))).toBe('JUDGED_AT_UNKNOWN_TIME');
         });
+
+        test('an item an older version closed for somebody else stops only that person', async () => {
+          const { s } = await notTaken();
+          await closedByOlderVersion((await openItem(s)).id, THIRD_STAFF);
+          expect(await wayOut(s.payout.id)).toBe('SEND_SAME_AGAIN');
+          expect(await refusal(repeat(s.payout.id, THIRD_STAFF))).toBe('SECOND_PERSON_NEEDED');
+          const asked = await repeat(s.payout.id);
+          fake.scripts.createPayout.script(unavailable());
+          await app.payoutCalls.advance(followUpOf(asked));
+          expect(calls()).toBe(2);
+        });
+      });
+
+      describe('G-COM-005-23: a refund of the payment that two people settled', () => {
+        /** The record of the settlement alone: what it does to the refund and the payout is tested elsewhere. */
+        const SETTLED = {
+          'confirmed as paid': `INSERT INTO commerce.refund_confirmations (refund_id, payment_id,
+             provider_read_id, read_by_user_id, confirmed_by_user_id, currency, amount_minor)
+             VALUES (gen_random_uuid(), $1, gen_random_uuid(), $2, $3, 'USD', 500)`,
+          'taken back': `INSERT INTO commerce.refund_take_backs (provider_read_id, refund_id, payment_id,
+             operation_id, read_by_user_id, confirmed_by_user_id, completed_at, taken_back_at, read_at)
+             VALUES (gen_random_uuid(), gen_random_uuid(), $1, gen_random_uuid(), $2, $3, now(), now(), now())`,
+          'confirmed as not taken': `WITH asked AS (
+               INSERT INTO commerce.provider_call_intents (operation_id, payment_id, currency, command,
+                 provider_operation, amount_minor, refund_id, asked_by_user_id, asked_at, resolution, resolved_at)
+               VALUES (gen_random_uuid(), $1, 'USD', 'RefundPayment', 'refund', 500, gen_random_uuid(), $2,
+                 now(), 'APPLIED', now())
+               RETURNING operation_id)
+             INSERT INTO commerce.not_taken_confirmations
+               (operation_id, read_id, read_by_user_id, nothing_taken, confirmed_by_user_id)
+             SELECT operation_id, gen_random_uuid(), $2, true, $3 FROM asked`,
+        } as const;
+        const HOW = Object.keys(SETTLED) as (keyof typeof SETTLED)[];
+        const settled = (s: Seeded, how: keyof typeof SETTLED, readBy: string, by: string) =>
+          inTx(async (tx) => {
+            await tx.query('SET LOCAL session_replication_role = replica');
+            await tx.query(SETTLED[how], [s.payout.paymentId, readBy, by]);
+          });
+
+        test.each(HOW)(
+          '%s: whoever confirmed it does not send the payout again; whoever only asked the provider may',
+          async (how) => {
+            const { s } = await notTaken();
+            await settled(s, how, STAFF, THIRD_STAFF);
+            expect(await refusal(repeat(s.payout.id, THIRD_STAFF))).toBe('SECOND_PERSON_NEEDED');
+            const asked = await repeat(s.payout.id, STAFF);
+            fake.scripts.createPayout.script(unavailable());
+            await app.payoutCalls.advance(followUpOf(asked));
+            expect(calls()).toBe(2);
+          },
+        );
+
+        test.each(HOW)(
+          '%s by the releaser: before the press another person sends it, after the press nothing goes out',
+          async (how) => {
+            const { s } = await notTaken();
+            await settled(s, how, THIRD_STAFF, OTHER_STAFF);
+            expect(await wayOut(s.payout.id)).toBe('SEND_SAME_AGAIN');
+            const first = await repeat(s.payout.id);
+            await settled(s, how, THIRD_STAFF, OTHER_STAFF);
+            expect(await app.payoutCalls.advance(followUpOf(first))).toMatchObject({
+              kind: 'RECONCILIATION',
+              resolved: true,
+            });
+            expect(calls()).toBe(1);
+            // the releaser asking the provider is no judgement: it stops nothing
+            const second = await repeat(s.payout.id);
+            await settled(s, how, OTHER_STAFF, THIRD_STAFF);
+            fake.scripts.createPayout.script(unavailable());
+            await app.payoutCalls.advance(followUpOf(second));
+            expect(calls()).toBe(2);
+          },
+        );
       });
 
       test('the person who released is refused, by the server and by the database', async () => {

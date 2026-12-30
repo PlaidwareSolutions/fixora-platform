@@ -129,10 +129,13 @@ const DISPUTE_JOINED = `(e.payment_id IS NOT NULL OR ${CAPTURE_RECORDED}
  * checks, or was not committed yet: an item that held the payout was then still open to them, and they
  * refused. They read the release conditions first and the people after them, so a closing that made the
  * conditions hold is always among the acts they see.
+ *
+ * An id that no repeat has (`NEXT_REPEAT`) stands for a repeat that is not asked for yet: only an act without
+ * a moment counts as after it.
  */
 const SINCE_REPEAT = (instant: string, param: string): string =>
-  `(${param}::uuid IS NULL OR ${instant} >= (
-    SELECT p.created_at FROM commerce.payout_release_repeats p WHERE p.id = ${param}::uuid))`;
+  `(${param}::uuid IS NULL OR ${instant} >= COALESCE((
+    SELECT p.created_at FROM commerce.payout_release_repeats p WHERE p.id = ${param}::uuid), 'infinity'))`;
 /** The same for the closing of the item `i`. One closed by an older version has no moment: it counts as after. */
 const CLOSED_SINCE_REPEAT = (param: string): string =>
   SINCE_REPEAT("COALESCE(i.closed_at, 'infinity')", param);
@@ -486,6 +489,19 @@ export function createReconciliationRepository(): ReconciliationRepository {
                 AND EXISTS (
                   SELECT 1 FROM commerce.refunds held
                    WHERE held.payment_id = p.id AND held.requested_at <= i.resolved_at)
+           ) OR EXISTS (
+             SELECT 1 FROM (
+               SELECT c.confirmed_by_user_id, c.confirmed_at FROM commerce.refund_confirmations c
+                WHERE c.payment_id = $1
+               UNION ALL
+               SELECT t.confirmed_by_user_id, t.confirmed_at FROM commerce.refund_take_backs t
+                WHERE t.payment_id = $1
+               UNION ALL
+               SELECT n.confirmed_by_user_id, n.confirmed_at FROM commerce.not_taken_confirmations n
+                 JOIN commerce.provider_call_intents r ON r.operation_id = n.operation_id
+                WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL
+             ) judged
+              WHERE judged.confirmed_by_user_id = $2 AND ${SINCE_REPEAT('judged.confirmed_at', '$3')}
            ) AS found`,
         [paymentId, userId, sinceRepeatId ?? null],
       );

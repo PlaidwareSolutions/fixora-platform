@@ -214,8 +214,9 @@ function SendSameForm({
       <p>
         It needs a second person: the server refuses it from whoever asked for this payout first,
         asked for a check of its disputes, closed an item about its dispute or about two answers
-        that disagree, or confirmed that a stuck earlier try of this payout failed. It is possible
-        within 23 hours of the first request.
+        that disagree, confirmed what the provider shows of a refund of its payment, or confirmed
+        that a stuck earlier try of this payout failed. It is possible within 23 hours of the first
+        request.
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
@@ -583,6 +584,8 @@ export function PayoutBody({
   const handedOver = payout.state === 'RELEASE_PENDING' && request?.resolution === 'RECONCILIATION';
   // the server's hint; who may press is its answer: the page only says so beforehand (D-9)
   const sameAgain = payout.way_out === 'SEND_SAME_AGAIN' && request !== undefined;
+  // G-COM-005-23: an older API leaves the field out
+  const undatedJudgement = payout.way_out_refused === 'JUDGED_AT_UNKNOWN_TIME';
   const askedFirst = sameAgain && request.asked_by_user_id === userId;
   // a value this page does not know, or an older API that leaves the field out, offers nothing
   const startNew = payout.stuck_step === 'START_NEW' && request !== undefined;
@@ -640,7 +643,22 @@ export function PayoutBody({
         {stuck && !again && request !== undefined ? (
           <StuckNote payout={payout} request={request} />
         ) : null}
-        {handedOver && !sameAgain && !stuck && !again && undecided.length === 0 ? (
+        {handedOver && !sameAgain && undatedJudgement ? (
+          <p data-testid="cannot-send-again">
+            The provider was too busy or could not be reached, and nobody can send this payout again
+            here. Whoever sent it also closed an item about it, and Fixora did not keep the time of
+            that. Look this payout up in the provider’s own records. If it is there, have the
+            provider send its report again: Fixora then follows it. If it is not there, tell the
+            commerce lead. Do not pay the company in another way meanwhile, because the first
+            request may still pay.
+          </p>
+        ) : null}
+        {handedOver &&
+        !sameAgain &&
+        !undatedJudgement &&
+        !stuck &&
+        !again &&
+        undecided.length === 0 ? (
           <p data-testid="handed-over">
             The request to send this payout was held back or not applied, and it was handed to a
             person. Nothing on this page moves this payout. Tell the commerce lead.

@@ -807,6 +807,9 @@ export interface ReconciliationRepository {
    * payment: one about a refund whose answers disagree or that needs a person to confirm it, or an
    * `UNMATCHED_REFUND` item that was closed after a refund of this payment was asked for. That one
    * names no payment, and held every one with a refund that took nothing.
+   * Whoever confirmed what the provider shows of a refund of the payment counts as well: that it was paid,
+   * that it took nothing, or that one recorded as paid had failed (G-COM-005-23). Whoever only asked the
+   * provider does not: the read decides nothing until another person confirms it.
    */
   closedRefundItem(
     tx: Transaction,

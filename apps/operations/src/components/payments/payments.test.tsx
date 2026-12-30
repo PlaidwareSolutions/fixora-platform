@@ -385,6 +385,7 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     expect(markup.replace(/\s+/g, ' ')).toContain(
       'or confirmed that a stuck earlier try of this payout failed',
     );
+    expect(markup.replace(/\s+/g, ' ')).toContain('what the provider shows of a refund');
     expect(markup).toContain('It needs a second person');
     expect(markup.replace(/\s+/g, ' ')).toContain('asked for a check of its disputes');
     expect(markup).not.toContain('data-testid="handed-over"');
@@ -407,6 +408,19 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
     });
     expect(actions(reader)).toEqual([]);
     expect(reader).toContain('data-testid="not-your-action"');
+  });
+
+  it('its releaser closed an item at an unknown time: no button, and what to do instead (G-COM-005-23)', () => {
+    const blocked = payoutPage(
+      stuck(SOMEBODY, { way_out: null, way_out_refused: 'JUDGED_AT_UNKNOWN_TIME' }),
+    );
+    expect(actions(blocked)).toEqual([]);
+    expect(blocked).toContain('data-testid="cannot-send-again"');
+    expect(blocked).not.toContain('data-testid="handed-over"');
+    expect(blocked.replace(/\s+/g, ' ')).toContain('have the provider send its report again');
+    const older = stuck(SOMEBODY, { way_out: null });
+    Reflect.deleteProperty(older, 'way_out_refused');
+    expect(payoutPage(older)).toContain('data-testid="handed-over"');
   });
 
   it('an unmatched dispute is warned about on the page', () => {

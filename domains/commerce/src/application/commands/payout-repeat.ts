@@ -49,6 +49,12 @@ import {
  */
 
 /**
+ * A repeat that nobody asked for yet, in the place of a repeat's id (G-COM-005-23). After it comes only what
+ * says no moment: an item that a version before `closed_at` closed. No repeat has this id.
+ */
+const NEXT_REPEAT = '00000000-0000-0000-0000-000000000000';
+
+/**
  * Why the request may not be sent again, from Fixora's own payment records only, or `null`. Asked by
  * the command and once more inside the claim, the last moment before the send; it runs plain reads.
  * `asked` is who asks for the repeat: the person at the button; or nobody yet, when the staff view asks
@@ -86,36 +92,43 @@ export async function repeatRefusal(
   // Whoever asks for the repeat decides that the money goes out, so they must have judged nothing about
   // the payout, ever. Whoever released may have judged something since (G-COM-005-23): the repeat is then
   // another person's decision, made after it. What the releaser does after the repeat was asked for is
-  // news to that person, so it stops the send, and somebody has to ask again
+  // news to that person, so it stops the send, and somebody has to ask again. An item of theirs that says no
+  // moment would stop every repeat just before the send, so none is offered or taken
   const people: readonly {
     readonly userId: string | undefined;
     readonly sinceRepeatId?: string;
+    readonly judged: Precondition;
   }[] = [
-    { userId: asked.askedByUserId },
-    ...(asked.id === undefined ? [] : [{ userId: release.askedByUserId, sinceRepeatId: asked.id }]),
+    { userId: asked.askedByUserId, judged: 'SECOND_PERSON_NEEDED' },
+    {
+      userId: release.askedByUserId,
+      sinceRepeatId: asked.id ?? NEXT_REPEAT,
+      judged: asked.id === undefined ? 'JUDGED_AT_UNKNOWN_TIME' : 'SECOND_PERSON_NEEDED',
+    },
   ];
   // G-COM-005-4, G-COM-005-28 and OD-COM-002-04. `earlierRequestsRefuse` asks about a conflict only when
   // there is an earlier request
-  for (const { userId, sinceRepeatId } of people) {
+  for (const { userId, sinceRepeatId, judged } of people) {
     if (
       userId !== undefined &&
       ((await closedItemHoldingPayout(runtime, tx, payout.paymentId, userId, sinceRepeatId)) ||
         (await reconciliation.closedPayoutConflict(tx, payout.id, userId, sinceRepeatId)))
     ) {
-      return 'SECOND_PERSON_NEEDED';
+      return judged;
     }
   }
   // G-COM-002-19, G-COM-005-9 (C, D): the rules of a retry and of a start again, for the requests
   // before this one; also when nobody asks yet
-  for (const person of people) {
+  for (const { userId, sinceRepeatId, judged } of people) {
     const inTheWay = await earlierRequestsRefuse(runtime, tx, {
       payoutId: payout.id,
       except: operationId,
       // only a request that was sent is ever repeated
       resent: true,
-      ...person,
+      userId,
+      ...(sinceRepeatId === undefined ? {} : { sinceRepeatId }),
     });
-    if (inTheWay !== undefined) return inTheWay;
+    if (inTheWay !== undefined) return inTheWay === 'SECOND_PERSON_NEEDED' ? judged : inTheWay;
   }
   return (await isPaymentCallInRepeatWindow(tx, operationId)) ? null : 'REPEAT_WINDOW_OVER';
 }
