@@ -7,33 +7,34 @@
 -- which only code of the version after both files numbers; without a number it is the older one, so the answer
 -- counts. Expand only: nullable columns, no row is changed. Only SQL valid on PostgreSQL 16 and 18.
 
--- every table of this file is locked first, in the order in which the version that still runs takes them: a report
--- locks its request, then opens an item, then writes its fact. So neither waits for the other in a circle
-LOCK TABLE
-  commerce.provider_call_intents,
-  commerce.reconciliation_items,
-  commerce.provider_event_facts,
-  commerce.not_taken_reads,
-  commerce.not_taken_confirmations,
-  commerce.dispute_checks,
-  commerce.payout_outcome_reviews,
-  commerce.false_charge_reviews,
-  commerce.refund_checks,
-  commerce.refund_take_backs,
-  commerce.found_refund_records
-  IN ACCESS EXCLUSIVE MODE;
+-- each table is locked by its first statement here, so the order is the one in which the version that still runs takes
+-- them: a report locks its request, then opens an item, then writes its fact. Then neither waits for the other in a
+-- circle. Every column is added before it gets its default, so that no existing row is numbered
+
+-- when a request was asked for, and its last change; the second number follows `updated_at`
+ALTER TABLE commerce.provider_call_intents ADD COLUMN asked_no bigint;
+ALTER TABLE commerce.provider_call_intents ADD COLUMN changed_no bigint;
+-- `closed_no` is empty while the item is open
+ALTER TABLE commerce.reconciliation_items ADD COLUMN opened_no bigint;
+ALTER TABLE commerce.reconciliation_items ADD COLUMN closed_no bigint;
+ALTER TABLE commerce.provider_event_facts ADD COLUMN stored_no bigint;
 
 -- the start of a check is written by the code, which takes the number before it asks the provider
 ALTER TABLE commerce.not_taken_reads ADD COLUMN started_no bigint;
 ALTER TABLE commerce.dispute_checks ADD COLUMN started_no bigint;
-ALTER TABLE commerce.refund_checks ADD COLUMN started_no bigint;
 ALTER TABLE commerce.payout_outcome_reviews ADD COLUMN started_no bigint;
+ALTER TABLE commerce.refund_checks ADD COLUMN started_no bigint;
 -- the start of the read that two people confirmed
 ALTER TABLE commerce.false_charge_reviews ADD COLUMN read_no bigint;
 ALTER TABLE commerce.refund_take_backs ADD COLUMN read_no bigint;
 
--- everything else is numbered when it is written; first the column, so that no existing row is numbered
-ALTER TABLE commerce.provider_event_facts ADD COLUMN stored_no bigint;
+-- everything else is numbered when it is written
+ALTER TABLE commerce.provider_call_intents
+  ALTER COLUMN asked_no SET DEFAULT nextval('platform.event_order_seq');
+ALTER TABLE commerce.provider_call_intents
+  ALTER COLUMN changed_no SET DEFAULT nextval('platform.event_order_seq');
+ALTER TABLE commerce.reconciliation_items
+  ALTER COLUMN opened_no SET DEFAULT nextval('platform.event_order_seq');
 ALTER TABLE commerce.provider_event_facts
   ALTER COLUMN stored_no SET DEFAULT nextval('platform.event_order_seq');
 ALTER TABLE commerce.not_taken_reads ADD COLUMN kept_no bigint;
@@ -57,18 +58,6 @@ ALTER TABLE commerce.refund_take_backs
 ALTER TABLE commerce.found_refund_records ADD COLUMN recorded_no bigint;
 ALTER TABLE commerce.found_refund_records
   ALTER COLUMN recorded_no SET DEFAULT nextval('platform.event_order_seq');
-ALTER TABLE commerce.provider_call_intents ADD COLUMN asked_no bigint;
-ALTER TABLE commerce.provider_call_intents
-  ALTER COLUMN asked_no SET DEFAULT nextval('platform.event_order_seq');
-ALTER TABLE commerce.reconciliation_items ADD COLUMN opened_no bigint;
-ALTER TABLE commerce.reconciliation_items
-  ALTER COLUMN opened_no SET DEFAULT nextval('platform.event_order_seq');
--- the last change of a request; the number follows `updated_at`
-ALTER TABLE commerce.provider_call_intents ADD COLUMN changed_no bigint;
-ALTER TABLE commerce.provider_call_intents
-  ALTER COLUMN changed_no SET DEFAULT nextval('platform.event_order_seq');
--- empty while the item is open
-ALTER TABLE commerce.reconciliation_items ADD COLUMN closed_no bigint;
 
 -- an UPDATE takes no default. A trigger numbers it whichever version writes, so nothing that the version before this
 -- file closes during a deploy stays without a number
