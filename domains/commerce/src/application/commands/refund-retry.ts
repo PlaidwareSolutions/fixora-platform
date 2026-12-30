@@ -3,7 +3,10 @@ import { AppError } from '@fixora/platform-errors';
 
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
-import { retryDeclinedRefund } from '../../domain/state-machines/payment-operations.js';
+import {
+  outsideTotal,
+  retryDeclinedRefund,
+} from '../../domain/state-machines/payment-operations.js';
 import { REFUND_POLICY_NAME } from '../../policies/refund.js';
 import { closeItem } from './advance.js';
 import {
@@ -116,6 +119,7 @@ export async function retryDeclinedRefundCommand(
       stillOwed: amountsStillOwed({ refunds, notPaid }).get(refundId) ?? null,
       requestedAt: runtime.clock(),
       ...(await returnedOf(runtime, tx, payment)),
+      outside: outsideTotal(payment.currency, refunds),
     });
     // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
     // The guard comes before the item is closed below: a closed item counts as a person's check, so a

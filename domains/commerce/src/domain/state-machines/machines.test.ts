@@ -59,6 +59,7 @@ import {
   retryDeclinedCapture,
   resolveDispute,
   retryDeclinedRefund,
+  giveBackOutside,
   withdrawUnsentRefund,
 } from './payment-operations.js';
 import {
@@ -545,6 +546,8 @@ const PLANNED_CHILD_STATES = {
   // FIX-COM-005 box 4: after an earlier charge that took nothing
   requestKeptHoldCharge: ['CAPTURE_PENDING'],
   retryDeclinedRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
+  // G-COM-005-40
+  giveBackOutside: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   withdrawUnsentRefund: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED'],
 } as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
 
@@ -646,6 +649,16 @@ describe('operations that move no state run only in their states', () => {
         },
         stillOwed: null,
         requestedAt: NOW,
+      }),
+    giveBackOutside: (p) =>
+      giveBackOutside(p, {
+        actor: STAFF,
+        captures: [capture()],
+        counted: [],
+        refund: refund(usd(1_000n)),
+        amount: usd(1_000n),
+        stillOwed: usd(1_000n),
+        outside: usd(0n),
       }),
     withdrawUnsentRefund: (p) =>
       withdrawUnsentRefund(p, {

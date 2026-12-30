@@ -867,6 +867,18 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'A refund recorded as paid that failed at the payment provider afterwards: the two staff members who took the record back, by which read, and when. Ids and instants only (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-refund-outside-record',
+    'commerce.refund_outside_records',
+    'CONFIDENTIAL',
+    'Money of a refund that the payment provider did not pay out and that staff gave back another way: the day, the amount, the reference, who wrote it down, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-outside-confirmation',
+    'commerce.refund_outside_confirmations',
+    'CONFIDENTIAL',
+    'Which record of money given back another way a second staff member confirmed, who both are, and when. Ids and instants only (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

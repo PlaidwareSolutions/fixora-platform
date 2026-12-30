@@ -556,6 +556,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-refund-outside-record',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.refund_outside_records',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-refund-outside-confirmation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.refund_outside_confirmations',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-aggregate-operation',
         'active', // FIX-COM-004 Part 4
         '@fixora/domain-commerce',

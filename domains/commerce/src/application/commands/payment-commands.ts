@@ -20,6 +20,7 @@ import {
 import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import {
   latestHold,
+  outsideTotal,
   retryDeclinedCapture,
   preparePayment,
   prepareRefund,
@@ -690,6 +691,7 @@ export async function refundPaymentCommand(
       amount,
       requestedAt: now,
       ...(await returnedOf(runtime, tx, payment)),
+      outside: outsideTotal(payment.currency, refunds),
     });
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);

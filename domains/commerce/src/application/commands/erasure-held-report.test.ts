@@ -81,6 +81,8 @@ const COMMERCE_TABLES = [
   ['commerce.unreadable_provider_events', 'commerce-unreadable-provider-event'],
   ['commerce.refund_confirmations', 'commerce-refund-confirmation'],
   ['commerce.refund_take_backs', 'commerce-refund-take-back'],
+  ['commerce.refund_outside_records', 'commerce-refund-outside-record'],
+  ['commerce.refund_outside_confirmations', 'commerce-refund-outside-confirmation'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

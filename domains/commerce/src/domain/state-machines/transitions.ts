@@ -254,6 +254,7 @@ export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   retryDeclinedCapture: Object.freeze(['CAPTURE_PENDING'] as const),
   requestKeptHoldCharge: Object.freeze(['CAPTURE_PENDING'] as const),
   retryDeclinedRefund: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
+  giveBackOutside: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
   withdrawUnsentRefund: Object.freeze([
     'CAPTURED',
     'PARTIALLY_REFUNDED',

@@ -1989,6 +1989,223 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds/{refundId}/outside-records:
+    post:
+      operationId: proposeRefundOutside
+      summary: 'Write down that money of a refund was given back another way (staff)'
+      description: 'ProposeRefundOutside (G-COM-005-40, test money only): the provider did not pay a refund out, and staff gave the money back another way. One staff member writes down the day, the amount and the reference. Fixora sends no money and asks no provider, and the record counts for nothing until another staff member confirms it (confirmRefundOutside). A newer record of the same refund takes the place of one that nobody confirmed. Refused (COMMERCE_PRECONDITION_NOT_MET) when nothing is owed for the refund any more, or a staff member closed it as not owed (REFUND_NOT_OWED); when the amount is more than what is left (MORE_THAN_OWED); when the refund was never sent to the provider (REFUND_NEVER_SENT: it is sent instead); while a dispute of the payment waits (DISPUTE_REPORTED); while an earlier refund is undecided or was not checked at the provider (EARLIER_REQUEST_UNDECIDED, EARLIER_REFUND_NOT_CHECKED); and for whoever may not ask for a refund of this payment (SECOND_PERSON_NEEDED). Never more than was charged. Never the payer, and never a member of the payee company. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The id of the refund that the provider did not pay out.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and records nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposeRefundOutsideRequest'
+      responses:
+        '200':
+          description: 'The record is kept and waits for another staff member.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REFUND_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds/{refundId}/outside-records/{recordId}/confirm:
+    post:
+      operationId: confirmRefundOutside
+      summary: 'Confirm that money of a refund was given back another way (staff)'
+      description: 'ConfirmRefundOutside (G-COM-005-40, test money only): another staff member than the one who wrote it down (SECOND_PERSON_NEEDED) confirms exactly this record. From then on so much less is owed for the refund and so much less can still be refunded, its open item is closed once nothing is left, and the payer reads the amount and the day. Fixora sends no money. Refused when the record was confirmed or replaced (OUTSIDE_RECORD_REPLACED). Everything is checked again: refused when nothing is owed for the refund any more, or a staff member closed it as not owed (REFUND_NOT_OWED); when the amount is more than what is left (MORE_THAN_OWED); when the refund was never sent to the provider (REFUND_NEVER_SENT: it is sent instead); while a dispute of the payment waits (DISPUTE_REPORTED); while an earlier refund is undecided or was not checked at the provider (EARLIER_REQUEST_UNDECIDED, EARLIER_REFUND_NOT_CHECKED); and for whoever may not ask for a refund of this payment (SECOND_PERSON_NEEDED). Never more than was charged. Never the payer, and never a member of the payee company. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The id of the refund that the provider did not pay out.'
+          schema:
+            type: string
+            format: uuid
+        - name: recordId
+          in: path
+          required: true
+          description: 'The id of the record, from outside_records of the refund.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and records nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmRefundOutsideRequest'
+      responses:
+        '200':
+          description: 'The record counts; the refund and the payment as they read now.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REFUND_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/payouts/{payoutId}:
     get:
       operationId: getPayoutAsStaff
@@ -43575,6 +43792,33 @@ components:
       properties:
         expected_version: { type: integer, minimum: 1 }
         reason: { type: string, minLength: 1, maxLength: 500 }
+    ProposeRefundOutsideRequest:
+      description: 'Money of a refund that was given back another way than by the card provider (G-COM-005-40): the version read, the amount, the day the customer got it, what staff find that payment by, and a reason recorded in the audit. The way itself is not asked for: which one is allowed is an open rule of the owner.'
+      type: object
+      required: [expected_version, amount, given_back_on, reference, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        given_back_on:
+          description: 'Never in the future, and never before the refund was asked for.'
+          type: string
+          format: date
+        reference:
+          description: 'For staff only. A payment card number is refused.'
+          type: string
+          minLength: 1
+          maxLength: 100
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ConfirmRefundOutsideRequest:
+      description: 'The second person of a record of money given back another way (G-COM-005-40): the version read and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
     FreeKeptHoldRequest:
       description: 'A kept hold freed without a charge (FIX-COM-005): the version read and a reason recorded in the audit.'
       type: object
@@ -44001,6 +44245,48 @@ components:
         still_owed_amount:
           description: 'Present only beside not_paid, when others gave back a part of this refund since: what is left to give back. It is not sent again (REFUND_PARTLY_COVERED): a new refund of this amount gives it back. The payer sees it only while it is OWED.'
           $ref: '#/components/schemas/PositiveMoney'
+        given_back_outside:
+          description: 'G-COM-005-40: present only when the card provider did not pay this refund out and Fixora gave money of it back another way, which two staff members recorded: each amount and its day. Fixora then owes that much less. An older server leaves it out.'
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [amount, given_back_on]
+            additionalProperties: false
+            properties:
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              given_back_on: { type: string, format: date }
+        outside_records:
+          description: 'Staff only: every record of money of this refund given back another way, oldest first. WAITING until another staff member confirms it, REPLACED when a newer one was written before anybody did.'
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required:
+              [
+                id,
+                standing,
+                amount,
+                given_back_on,
+                reference,
+                proposed_by_user_id,
+                proposed_at,
+                confirmed_by_user_id,
+                confirmed_at,
+              ]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              standing: { type: string, enum: [WAITING, CONFIRMED, REPLACED] }
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              given_back_on: { type: string, format: date }
+              reference: { type: string }
+              proposed_by_user_id: { type: string, format: uuid }
+              proposed_at: { type: string, format: date-time }
+              confirmed_by_user_id: { type: [string, 'null'], format: uuid }
+              confirmed_at: { type: [string, 'null'], format: date-time }
     PaymentResponse:
       description: "A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field."
       type: object

@@ -3212,6 +3212,21 @@ export type WithdrawUnsentRefundRequest = {
   readonly reason: string;
 };
 
+/** Money of a refund that was given back another way than by the card provider (G-COM-005-40): the version read, the amount, the day the customer got it, what staff find that payment by, and a reason recorded in the audit. The way itself is not asked for: which one is allowed is an open rule of the owner. */
+export type ProposeRefundOutsideRequest = {
+  readonly expected_version: number;
+  readonly amount: PositiveMoney;
+  readonly given_back_on: string;
+  readonly reference: string;
+  readonly reason: string;
+};
+
+/** The second person of a record of money given back another way (G-COM-005-40): the version read and a reason recorded in the audit. */
+export type ConfirmRefundOutsideRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** A kept hold freed without a charge (FIX-COM-005): the version read and a reason recorded in the audit. */
 export type FreeKeptHoldRequest = {
   readonly expected_version: number;
@@ -3451,6 +3466,21 @@ export type RefundResponse = {
   readonly covered?: boolean;
   readonly given_back?: boolean;
   readonly still_owed_amount?: PositiveMoney;
+  readonly given_back_outside?: ReadonlyArray<{
+    readonly amount: PositiveMoney;
+    readonly given_back_on: string;
+  }>;
+  readonly outside_records?: ReadonlyArray<{
+    readonly id: string;
+    readonly standing: "WAITING" | "CONFIRMED" | "REPLACED";
+    readonly amount: PositiveMoney;
+    readonly given_back_on: string;
+    readonly reference: string;
+    readonly proposed_by_user_id: string;
+    readonly proposed_at: string;
+    readonly confirmed_by_user_id: string | null;
+    readonly confirmed_at: string | null;
+  }>;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -6574,6 +6604,18 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: RefundPaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly proposeRefundOutside: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly query: undefined;
+    readonly body: ProposeRefundOutsideRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly confirmRefundOutside: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; readonly recordId: string; };
+    readonly query: undefined;
+    readonly body: ConfirmRefundOutsideRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly retryDeclinedRefund: {

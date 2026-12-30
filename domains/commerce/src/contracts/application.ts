@@ -62,6 +62,12 @@ import {
   withdrawUnsentRefundCommand,
 } from '../application/commands/refund-withdraw.js';
 import {
+  type ConfirmRefundOutsideInput,
+  type ProposeRefundOutsideInput,
+  confirmRefundOutsideCommand,
+  proposeRefundOutsideCommand,
+} from '../application/commands/refund-outside.js';
+import {
   type PaymentEntryDto,
   type PaymentEntryRuntime,
   type PaymentEntryView,
@@ -604,6 +610,10 @@ export interface CommerceApplication {
     readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
     /** G-COM-005-13: a staff member withdraws a refund that was never sent. */
     readonly withdrawUnsentRefund: Command<WithdrawUnsentRefundInput>;
+    /** G-COM-005-40: a staff member writes down that money of a refund was given back another way. */
+    readonly proposeRefundOutside: Command<ProposeRefundOutsideInput>;
+    /** Another staff member confirms that record; only then it counts. */
+    readonly confirmRefundOutside: Command<ConfirmRefundOutsideInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
     readonly resolveReconciliationItem: (
@@ -981,6 +991,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       withdrawKeptHoldCharge: (tx, input) => withdrawKeptHoldChargeCommand(runtime, tx, input),
       retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
       withdrawUnsentRefund: (tx, input) => withdrawUnsentRefundCommand(runtime, tx, input),
+      proposeRefundOutside: (tx, input) => proposeRefundOutsideCommand(runtime, tx, input),
+      confirmRefundOutside: (tx, input) => confirmRefundOutsideCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),

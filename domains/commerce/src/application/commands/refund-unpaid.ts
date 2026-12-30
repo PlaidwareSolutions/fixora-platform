@@ -52,6 +52,8 @@ export async function refundsThatMayTakeMoney(
     const intent = intents.find((i) => i.refundId === refund.id);
     const unpaid =
       refund.status !== 'COMPLETED' &&
+      // given back another way: it took money all the same (G-COM-005-40)
+      !(refund.outside ?? []).some((o) => o.confirmedAt !== null) &&
       intent !== undefined &&
       (await provablyUnpaid(runtime, tx, payment.provider, intent));
     if (!unpaid) counted.push(refund);

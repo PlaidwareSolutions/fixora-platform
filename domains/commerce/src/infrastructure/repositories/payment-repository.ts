@@ -15,6 +15,7 @@ import type {
   PlatformFee,
   ProcessingFee,
   Refund,
+  RefundOutsideRecord,
 } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_DISPUTE_NOT_FOUND,
@@ -82,7 +83,14 @@ const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_m
     WHERE c.refund_id = refunds.id AND refunds.status = 'COMPLETED'
     ORDER BY c.confirmed_at DESC, c.provider_read_id LIMIT 1) AS confirmed_minor,
   (SELECT max(t.taken_back_at) FROM commerce.refund_take_backs t
-    WHERE t.refund_id = refunds.id) AS taken_back_at`;
+    WHERE t.refund_id = refunds.id) AS taken_back_at,
+  (SELECT json_agg(json_build_object('id', o.id, 'amount', o.amount_minor::text,
+      'currency', o.currency, 'on', to_char(o.given_back_on, 'YYYY-MM-DD'), 'reference', o.reference,
+      'by', o.proposed_by_user_id, 'at', o.proposed_at, 'confirmed_by', c.confirmed_by_user_id,
+      'confirmed_at', c.confirmed_at) ORDER BY o.proposed_at, o.id)
+     FROM commerce.refund_outside_records o
+     LEFT JOIN commerce.refund_outside_confirmations c ON c.record_id = o.id
+    WHERE o.refund_id = refunds.id) AS outside`;
 const PROCESSING_FEE_COLUMNS = `id, payment_id, currency, payment_capture_id,
   amount_minor::text AS amount_minor, provider_reference, recorded_at, created_at`;
 const DISPUTE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, provider,
@@ -166,6 +174,19 @@ interface ProcessingFeeRow extends QueryRow {
   readonly created_at: Date;
 }
 
+/** One record of money given back outside the provider, as `REFUND_COLUMNS` builds it. */
+interface OutsideRow {
+  readonly id: string;
+  readonly amount: string;
+  readonly currency: string;
+  readonly on: string;
+  readonly reference: string;
+  readonly by: string;
+  readonly at: string;
+  readonly confirmed_by: string | null;
+  readonly confirmed_at: string | null;
+}
+
 interface RefundRow extends QueryRow {
   readonly id: string;
   readonly payment_id: string;
@@ -179,6 +200,7 @@ interface RefundRow extends QueryRow {
   readonly replaces_refund_id: string | null;
   readonly confirmed_minor: string | null;
   readonly taken_back_at: Date | null;
+  readonly outside: readonly OutsideRow[] | null;
   readonly created_at: Date;
   readonly updated_at: Date;
 }
@@ -277,6 +299,18 @@ const toProcessingFee = (row: ProcessingFeeRow): ProcessingFee =>
     createdAt: row.created_at,
   });
 
+const toOutside = (row: OutsideRow): RefundOutsideRecord =>
+  Object.freeze({
+    id: row.id,
+    amount: amountOf(row.amount, row.currency),
+    givenBackOn: row.on,
+    reference: row.reference,
+    proposedByUserId: row.by,
+    proposedAt: new Date(row.at),
+    confirmedByUserId: row.confirmed_by,
+    confirmedAt: row.confirmed_at === null ? null : new Date(row.confirmed_at),
+  });
+
 const toRefund = (row: RefundRow): Refund =>
   Object.freeze({
     id: row.id,
@@ -289,6 +323,7 @@ const toRefund = (row: RefundRow): Refund =>
     requestedAt: row.requested_at,
     completedAt: row.completed_at,
     ...(row.taken_back_at === null ? {} : { takenBackAt: row.taken_back_at }),
+    ...(row.outside === null ? {} : { outside: Object.freeze(row.outside.map(toOutside)) }),
     failedAt: row.failed_at,
     replacesRefundId: row.replaces_refund_id,
     createdAt: row.created_at,
@@ -934,6 +969,68 @@ export function createPaymentRepository(): PaymentRepository {
       ).rows[0];
       if (row === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
       return Object.freeze({ refund: toRefund(row), rootVersion });
+    },
+
+    async recordRefundOutside(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'recordRefundOutside';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      for (const field of ['id', 'refundId', 'proposedByUserId'] as const) {
+        assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+      }
+      assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+      assertThat(isDate(input.proposedAt), operation, 'proposedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.refund_outside_records
+           (id, refund_id, payment_id, amount_minor, currency, given_back_on, reference,
+            proposed_by_user_id, proposed_at)
+         VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, $9) RETURNING id`,
+        [
+          input.id,
+          input.refundId,
+          paymentId,
+          ...amountParams(input.amount),
+          input.givenBackOn,
+          input.reference,
+          input.proposedByUserId,
+          input.proposedAt,
+        ],
+      );
+      return rootVersion;
+    },
+
+    async confirmRefundOutside(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'confirmRefundOutside';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      for (const field of [
+        'recordId',
+        'refundId',
+        'proposedByUserId',
+        'confirmedByUserId',
+      ] as const) {
+        assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+      }
+      assertThat(isDate(input.confirmedAt), operation, 'confirmedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.refund_outside_confirmations
+           (record_id, refund_id, proposed_by_user_id, confirmed_by_user_id, confirmed_at)
+         VALUES ($1, $2, $3, $4, $5) RETURNING record_id`,
+        [
+          input.recordId,
+          input.refundId,
+          input.proposedByUserId,
+          input.confirmedByUserId,
+          input.confirmedAt,
+        ],
+      );
+      return rootVersion;
     },
 
     async failRefund(tx: Transaction, paymentId, expectedVersion, input) {

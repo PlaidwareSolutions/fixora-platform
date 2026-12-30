@@ -202,6 +202,12 @@ export const PRECONDITIONS = Object.freeze([
   'REFUND_COVERED',
   // FIX-COM-005 RS-18: they give back a part of it, so staff ask for a refund of the rest
   'REFUND_PARTLY_COVERED',
+  // G-COM-005-40, money given back outside the provider: nothing is owed for this refund; it is less than that
+  // amount; the provider was never asked to pay it; and the record was confirmed, or a newer one took its place
+  'REFUND_NOT_OWED',
+  'MORE_THAN_OWED',
+  'REFUND_NEVER_SENT',
+  'OUTSIDE_RECORD_REPLACED',
   'DECLINE_NOT_PROVEN',
   // G-COM-005-13: withdrawing a refund that was, or may still be, sent to the provider
   'REFUND_SENT',

@@ -1,10 +1,11 @@
-import { equals } from '@fixora/money';
+import { equals, isZero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { latestClosedCallRead, readPaymentCall } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import {
   type RefundStanding,
+  outsideTotal,
   refundsExceedCapture,
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
@@ -201,6 +202,9 @@ export async function refundsFitTheCharge(
   const { returned } = await returnedOf(runtime, tx, payment);
   const counted: Pick<Refund, 'amount' | 'confirmedAmount'>[] =
     returned === undefined ? [] : [{ amount: returned, confirmedAmount: null }];
+  // nor does what people gave back outside the provider (G-COM-005-40), whatever became of its refund
+  const outside = outsideTotal(payment.currency, refunds);
+  if (!isZero(outside)) counted.push({ amount: outside, confirmedAmount: null });
   for (const refund of refunds) {
     if (tookNothing.has(refund.id) || givenBack.has(refund.id)) continue;
     if (refund.status === 'FAILED') {

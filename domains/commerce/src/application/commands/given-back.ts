@@ -3,7 +3,11 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type { DisputeReport, Payment } from '../../domain/aggregates/model.js';
 import { isSaidTaken, returnedByDisputes } from '../../domain/state-machines/dispute-result.js';
-import { capturedAmount, refundedAmount } from '../../domain/state-machines/payment-operations.js';
+import {
+  capturedAmount,
+  outsideTotal,
+  refundedAmount,
+} from '../../domain/state-machines/payment-operations.js';
 import { refundsSaidFailed } from './refund-failed.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -41,7 +45,7 @@ export async function disputeReturnOf(
 
 /**
  * What the homeowner has back for certain: only a refund that the provider confirmed and did not report as failed
- * since (G-COM-005-37), and never a guess. At most
+ * since (G-COM-005-37) and what two people recorded as given back another way (G-COM-005-40), never a guess. At most
  * what was charged, whatever the bank gave back.
  */
 export async function certainlyBack(
@@ -55,6 +59,7 @@ export async function certainlyBack(
   const back = sum(payment.currency, [
     ...(returned === null ? [] : [returned]),
     ...refunds.filter((r) => r.status === 'COMPLETED' && !failed.has(r.id)).map(refundedAmount),
+    outsideTotal(payment.currency, refunds),
   ]);
   const captured = capturedAmount(payment, await runtime.payments.listCaptures(tx, payment.id));
   return compare(back, captured) > 0 ? captured : back;
