@@ -44784,16 +44784,6 @@ components:
           $ref: '#/components/schemas/ReconciliationItemFinding'
         statement_id: { type: string, format: uuid }
         reason: { type: string, minLength: 1, maxLength: 500 }
-    ReconciliationItemStatement:
-      description: 'What one person stated about an item, waiting for another person to confirm it.'
-      type: object
-      required: [id, finding, stated_at]
-      additionalProperties: false
-      properties:
-        id: { type: string, format: uuid }
-        finding:
-          $ref: '#/components/schemas/ReconciliationItemFinding'
-        stated_at: { type: string, format: date-time }
     SettleReconciliationItemOutsideResponse:
       description: 'The item after the step. statement is the one that waits now; null when none does.'
       type: object
@@ -44811,9 +44801,15 @@ components:
             resolved_at: { type: [string, 'null'], format: date-time }
             version: { type: integer, minimum: 1 }
             statement:
-              oneOf:
-                - $ref: '#/components/schemas/ReconciliationItemStatement'
-                - type: 'null'
+              description: 'What one person stated about the item, waiting for another person to confirm it.'
+              type: [object, 'null']
+              required: [id, finding, stated_at]
+              additionalProperties: false
+              properties:
+                id: { type: string, format: uuid }
+                finding:
+                  $ref: '#/components/schemas/ReconciliationItemFinding'
+                stated_at: { type: string, format: date-time }
     OutsideSettlement:
       description: 'Present on an open item that one person cannot close: two people end it with settleReconciliationItemOutside. statement is what one person stated, null when nobody did; stands is false when something changed since or that person is no longer staff, and then another statement takes its place.'
       type: object

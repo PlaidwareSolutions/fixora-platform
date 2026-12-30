@@ -63555,29 +63555,6 @@
           }
         }
       },
-      "ReconciliationItemStatement": {
-        "description": "What one person stated about an item, waiting for another person to confirm it.",
-        "type": "object",
-        "required": [
-          "id",
-          "finding",
-          "stated_at"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "finding": {
-            "$ref": "#/components/schemas/ReconciliationItemFinding"
-          },
-          "stated_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
       "SettleReconciliationItemOutsideResponse": {
         "description": "The item after the step. statement is the one that waits now; null when none does.",
         "type": "object",
@@ -63625,14 +63602,30 @@
                 "minimum": 1
               },
               "statement": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReconciliationItemStatement"
+                "description": "What one person stated about the item, waiting for another person to confirm it.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "id",
+                  "finding",
+                  "stated_at"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
                   },
-                  {
-                    "type": "null"
+                  "finding": {
+                    "$ref": "#/components/schemas/ReconciliationItemFinding"
+                  },
+                  "stated_at": {
+                    "type": "string",
+                    "format": "date-time"
                   }
-                ]
+                }
               }
             }
           }

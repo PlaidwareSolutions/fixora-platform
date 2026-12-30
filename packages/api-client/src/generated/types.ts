@@ -3483,13 +3483,6 @@ export type SettleReconciliationItemOutsideRequest = {
   readonly reason: string;
 };
 
-/** What one person stated about an item, waiting for another person to confirm it. */
-export type ReconciliationItemStatement = {
-  readonly id: string;
-  readonly finding: ReconciliationItemFinding;
-  readonly stated_at: string;
-};
-
 /** The item after the step. statement is the one that waits now; null when none does. */
 export type SettleReconciliationItemOutsideResponse = {
   readonly reconciliation_item: {
@@ -3498,7 +3491,11 @@ export type SettleReconciliationItemOutsideResponse = {
     readonly status: "OPEN" | "RESOLVED";
     readonly resolved_at: string | null;
     readonly version: number;
-    readonly statement: ReconciliationItemStatement | null;
+    readonly statement: {
+      readonly id: string;
+      readonly finding: ReconciliationItemFinding;
+      readonly stated_at: string;
+    } | null;
   };
 };
 
