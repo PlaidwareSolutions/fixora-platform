@@ -40,7 +40,7 @@ describe('ShellView', () => {
     // one of the two is shown, by the width of the window (browser: shell.spec.ts)
     expect(markup.match(/data-testid="r1-notice"/g)).toHaveLength(2);
     expect(markup).toContain('<summary>Test version: not for real data</summary>');
-    expect(markup).toContain('Not released: do not use this with real data.');
+    expect(markup).toContain('do not use this with real data. Enter made-up people');
   });
 
   it('offline: the notice shows and every screen is told actions are off', () => {
