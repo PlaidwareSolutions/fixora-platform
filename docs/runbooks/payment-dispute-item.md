@@ -210,7 +210,15 @@ If the page says no, it says why in words. The codes below are the server's:
 - **`CHARGE_REPORTED`:** the provider reported that this hold was charged, or that the customer's bank disputes it, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
 - **`REPORT_DISAGREES`:** the provider reported the hold after you asked. Ask again and confirm the new read.
 - **`SECOND_PERSON_NEEDED`:** you closed an alert about conflicting answers on this request. Somebody else confirms.
-- **`RESOLVED`:** this way does not cover the payment, for example because the provider made two holds. Tell the commerce lead.
+- **`RESOLVED`:** this way does not cover the payment. Tell the commerce lead.
+
+**More than one hold, or a hold told of without its name.** One hold that is gone says nothing about another, so the page asks about every hold of the request, and two people decide:
+
+1. Look at the homeowner's holds at the provider. Cancel those of this job there, or wait until they lapse. Do not cancel a hold of another job.
+2. 23 hours after the request, press **Check with the provider**. It sends nothing to the homeowner's card.
+3. When the page shows that every hold of the request is gone, **another** person confirms it with a reason. The payment ends, and the homeowner can enter a card again.
+
+The page offers no confirmation while a hold still stands, was charged or is disputed, or while the homeowner's list holds one that names no request of Fixora. For that last one there is no way out yet: tell the commerce lead (G-COM-005-15).
 
 **The payment has ended, and an item "outcome not known" is open?** A colleague had asked the provider at about the same time, and that later answer did not show the hold gone. Until the item is closed, the homeowner cannot enter a card. Look at the hold at the provider. If it is gone, close the item. If it is still there, cancel it there first.
 

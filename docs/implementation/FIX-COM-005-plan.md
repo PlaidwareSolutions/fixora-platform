@@ -1367,8 +1367,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 **Without a command, by case.** Each keeps its last item (`REQUEST_STUCK`), and no new card is taken:
 
-- two different holds are named;
-- a conflict that names no hold, also beside a named one;
+- (two different holds, and a conflict that names no hold: built later the same day, the next part;)
 - the number was used for a request of another kind;
 - the named hold is a valid one of another homeowner. It must not be cancelled, so it never reads as gone. What is owed here needs the engineering lead;
 - the other request's hold was charged (HD-5): who gets the money back is a rule for the owner;
@@ -1379,3 +1378,27 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 These stay blocking before live keys (register G-COM-005-29).
 
 Tests: HD = `hold-in-doubt.integration.test.ts`; the page in `read-offer.test.ts`, `not-taken.test.ts` and `kept-hold.test.tsx`.
+
+# Box 4: every hold of a request is gone (G-COM-005-15; 2026-12-29)
+
+Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction; looked at again before live keys.** The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. No migration, state, event, permission or route is new; the staff view has one new field.
+
+**The cases.** Two different holds were named for one request. Or one was told of without its name. Or beside the one known hold another one was reported that names nothing that Fixora knows.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| EH-1 | The homeowner's whole list of holds since the request is read, not one hold | One hold that is gone says nothing about another |
+| EH-2 | The list must show at least one hold of the request, and every hold that was named | Something told of a hold. A list without it is of another customer, or not whole |
+| EH-3 | An entry that names no request of Fixora stops it, also when it is gone | Nobody can say what it was for. The safe option; its way out stays open |
+| EH-4 | Only "cancelled, and nothing received" is gone. Every other status, also an unknown one, still stands | The homeowner must not have two holds, or pay twice |
+| EH-5 | The rules NT-4 to NT-7 apply: 23 hours, a newer read replaces an older one, two people, the payment's lock | The request may still arrive until then |
+| EH-6 | What was told of before the read does not refuse it; what came since does | The doubt is what the question answers. Newer news is not in the list |
+| EH-7 | A request whose number had carried another one is never served | That one may have been for another homeowner, whose list this is not |
+| EH-8 | One person's end of a wrong hold is refused while a stray hold is reported; two people then decide on the list | The payment could end beside a hold that still stands |
+| EH-9 | The existing tables and command (`CONFIRM_NOT_TAKEN`, `hold_gone`) are used | The two people and the append-only record are held by the database there already |
+
+**Without a command:** a hold in this homeowner's own list that names no request of Fixora (EH-3). The last item stays, and no new card is taken. It blocks live keys (register G-COM-005-15), as does the sandbox proof of the list.
+
+**A raise to another amount than asked** has a way on already: the earlier hold stays the recorded one, a person closes the item after a look, and the raise can be asked for again.
+
+Tests: `every-hold.integration.test.ts`; `not-taken.test.ts` (Commerce and Operations); `hold-raise.integration.test.ts` "raised to %s"; the list in the adapter's own tests and the port suite; the page in `never-arrived.spec.ts`.
