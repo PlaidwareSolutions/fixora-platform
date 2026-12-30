@@ -410,8 +410,9 @@ describe('identifiers only (AC-03)', () => {
 
 describe('the schema bounds equal the domain rules (D3, D4; AC-04)', () => {
   const consentSchema = schemaOf('CONSENT_GRANTED');
-  test('consent_type is exactly the five FIX-ID-001 keys; a retired spelling is refused', () => {
+  test('consent_type is exactly the keys of the domain, in both events; a retired spelling is refused', () => {
     expect(consentSchema.properties.consent_type?.enum).toEqual([...CONSENT_TYPES]);
+    expect(schemaOf('CONSENT_WITHDRAWN').properties.consent_type?.enum).toEqual([...CONSENT_TYPES]);
     const [example] = readJson('customer-identity/consent_granted.v1.examples.json') as Record<
       string,
       unknown

@@ -61,6 +61,7 @@ The requirement's preconditions are not all met: FIX-SEC-005 (a dependency) is I
 
 ## 5. Open decisions and gaps
 
+- The person's screen-reader and keyboard pass has its sheet: `docs/runbooks/staff-screen-reader-check.md` (seven parts of 20 to 30 minutes). What was fixed before it: section 11 of `docs/implementation/FIX-OPSW-015-plan.md`.
 - Page titles, fixed 2026-12-29: every page has a title of its own (`docs/implementation/FIX-OPSW-015-plan.md`, section 10).
 - Carried: OD-W8-26 A (Chromium only, G-MGMT-001-3), rule R-1, FIX-SEC-005 Part 3 (OD-W8-13).
 

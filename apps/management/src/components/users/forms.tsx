@@ -117,6 +117,7 @@ function ReasonCommand<T>({
   id,
   reportAs,
   title,
+  level = 3,
   operation,
   statement,
   ready = true,
@@ -130,6 +131,8 @@ function ReasonCommand<T>({
   readonly id: string;
   readonly reportAs: string;
   readonly title: string;
+  /** The heading level of its title: under a section of the account's page. */
+  readonly level?: 3 | 4;
   readonly operation: ManagementOperation;
   readonly statement: (reason: string) => ReactNode;
   /** The command's other fields are complete. */
@@ -149,7 +152,7 @@ function ReasonCommand<T>({
       operation={operation}
       reason={reason}
       title={title}
-      level={4}
+      level={level}
       statement={statement(reason)}
       valid={ready && reasonProblem(reason) === undefined}
       send={() => send(reason)}
@@ -491,6 +494,7 @@ export function DecisionForm({
       id={id}
       reportAs={`${decision}_role_change`}
       title={decision === 'approve' ? 'Approve this change' : 'Decline this change'}
+      level={4}
       operation={decision === 'approve' ? 'approveRoleChange' : 'declineRoleChange'}
       reasonLabel={`Reason to ${decision} this change`}
       statement={(reason) =>

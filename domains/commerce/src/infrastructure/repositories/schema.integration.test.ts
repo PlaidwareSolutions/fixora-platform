@@ -485,7 +485,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_facts.disputed_reference',
         // G-COM-002-20 (0160): what the payout's own data names
         'provider_event_facts.named_request',
-        // G-COM-002-20 part 3 (0187): the company whose provider account sent a payout report
+        // G-COM-002-20 part 3 (0188): the company whose provider account sent a payout report
         'provider_event_facts.payee_provider_reference_id',
         'payout_release_intents.asked_by_user_id',
         // G-COM-005-9 (migration 0153)
@@ -673,7 +673,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'version',
         'created_at',
         'updated_at',
-        // G-COM-005-23 (migration 0187): the moment a person closed it
+        // G-COM-005-23 (migration 0188): the moment a person closed it
         'closed_at',
       ],
       provider_events: [
@@ -792,7 +792,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'disputed_reference',
         // G-COM-002-20 (migration 0160): the request a payout report's own data names
         'named_request',
-        // G-COM-002-20 part 3 (migration 0187): the company whose account sent a payout report
+        // G-COM-002-20 part 3 (migration 0188): the company whose account sent a payout report
         'payee_provider_reference_id',
         'needs_confirmation',
         'disposition',
