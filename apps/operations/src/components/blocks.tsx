@@ -9,9 +9,11 @@ import {
 } from '@fixora/staff-shell';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
-import { readableCode, whenText } from '../lib/words';
+import { readableCode } from '../lib/words';
 import { useShell } from '../lib/shell-context';
 import { nothingFocused } from '../lib/use-confirm-focus';
+
+export { When } from '@fixora/staff-shell';
 
 /** The blocks the Operations screens are composed of. Presentation only: no block reads or decides. */
 
@@ -126,11 +128,6 @@ export function Empty({
       {more}
     </div>
   );
-}
-
-/** A time as a person writes it; the machine's own value stays on the element. */
-export function When({ iso }: { readonly iso: string }) {
-  return <time dateTime={iso}>{whenText(iso)}</time>;
 }
 
 /** A closed value of the server in plain words, with the code beside it for search and support. */

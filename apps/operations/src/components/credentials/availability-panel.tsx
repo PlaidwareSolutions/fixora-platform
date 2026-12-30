@@ -1,5 +1,6 @@
 'use client';
 
+import { When, instantOfLocal, localTimeProblem, ownZone, whenText } from '@fixora/staff-shell';
 import { type FocusEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -19,7 +20,6 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { useNow } from '../../lib/use-now';
 import { CheckedField } from '../checked-field';
-import { whenText } from '../../lib/words';
 import { ReasonSelect } from '../reason-select';
 import { CredentialNotice } from './credential-notice';
 import { Decision, type DecisionContext, ONBOARDING_REPORTS } from './decision-forms';
@@ -29,10 +29,18 @@ import { Loading } from '../blocks';
  * When a technician can work (FIX-OPSW-007 AC-1; the last staff leg of the runbook). The technician
  * sets it in the technician app (OD-W4-11 A); staff read it here, and change it only when the
  * technician cannot. The change replaces the complete list at the version it was read at. Every time
- * is UTC, as in the technician app: no answer names a time zone.
+ * is in the zone of the staff member's own computer, shown and typed, with the zone beside it.
  */
 const span = (window: Window): string =>
   `${whenText(window.starts_at)} to ${whenText(window.ends_at)}`;
+
+function Span({ window }: { readonly window: Window }) {
+  return (
+    <>
+      <When iso={window.starts_at} /> to <When iso={window.ends_at} />
+    </>
+  );
+}
 
 const PAST_WARNING = {
   over: 'This time is already over.',
@@ -145,7 +153,7 @@ function ChangeAvailability({
                     keep(window, event.target.checked);
                   }}
                 />{' '}
-                {span(window)}
+                <Span window={window} />
                 {noteOf(window)}
               </label>
             </li>
@@ -157,20 +165,25 @@ function ChangeAvailability({
         <CheckedField
           id={START_FIELD}
           type="datetime-local"
-          label="New time: start (UTC)"
+          label="New time: start (your time)"
           value={start}
-          invalid={false}
-          error=""
+          invalid={start !== '' && instantOfLocal(start) === undefined}
+          error={localTimeProblem(start, 'Enter a full date and time.')}
           onChange={typeInto(setStart)}
         />
         <CheckedField
           id="availability-end"
           type="datetime-local"
-          label="New time: end (UTC)"
+          label="New time: end (your time)"
           value={end}
           invalid={start !== '' && end !== '' && typed === undefined}
-          error="The end must be after the start."
-          hint="Add the time to the list, or empty both fields, before you confirm."
+          error={localTimeProblem(
+            end,
+            instantOfLocal(start) === undefined
+              ? 'The start is not a time that can be used.'
+              : 'The end must be after the start.',
+          )}
+          hint={`These are times of your computer (${ownZone()}). The technician may be in another time zone, and the technician app shows and takes these times in UTC. Add the time to the list, or empty both fields, before you confirm.`}
           onChange={typeInto(setEnd)}
         />
       </div>
@@ -198,7 +211,7 @@ function ChangeAvailability({
         value={reasonCode}
         options={TECHNICIAN_AVAILABILITY_REASONS}
         onChange={setReasonCode}
-        hint="Choose why you change the times and the technician does not. The reason is kept with the change, under your name."
+        hint="Choose why you change the times and the technician does not. The reason is kept with the change, with your account."
       />
     </Decision>
   );
@@ -238,7 +251,9 @@ function Availability({
       ) : (
         <ul className="plain-rows" aria-label="Times set now" data-testid="availability-now">
           {windows.map((window) => (
-            <li key={`${window.starts_at}/${window.ends_at}`}>{span(window)}</li>
+            <li key={`${window.starts_at}/${window.ends_at}`}>
+              <Span window={window} />
+            </li>
           ))}
         </ul>
       )}

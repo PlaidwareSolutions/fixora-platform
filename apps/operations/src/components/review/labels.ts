@@ -1,4 +1,5 @@
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
+import { whenText } from '@fixora/staff-shell';
 
 type Held = Pick<HumanReviewQueueEntry, 'hold_reasons' | 'safety_answer_attention'>;
 
@@ -35,13 +36,8 @@ export function holdLabels(item: Held): string {
 /** A short reference for display: the first block of the identifier. Not a secret; ids are in the address. */
 export const shortRef = (id: string): string => id.slice(0, 8);
 
-/** UTC, minute resolution, so a table reads the same in every browser. */
-export function when(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? 'Unknown'
-    : `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-}
+/** A time inside a sentence, as every staff screen writes it. */
+export const when = (iso: string): string => whenText(iso);
 
 export function startedBy(
   reviewer: string | null,

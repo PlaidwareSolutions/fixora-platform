@@ -8,7 +8,7 @@ import { type KeptDenial, navigationFor } from '../lib/access';
 import { NAV_ICON, currentEntry } from '../lib/nav-icons';
 import { ShellContext } from '../lib/shell-context';
 import { MainMenu } from './main-menu';
-import { SignOutButton, useFieldInPlace } from '@fixora/staff-shell';
+import { AboutThisApp, SignOutButton, useFieldInPlace } from '@fixora/staff-shell';
 
 /**
  * The shell for a granted person (FIX-OPSW-001 D13): skip link, header with the navigation the
@@ -69,6 +69,7 @@ export function ShellFrame({
         <ShellContext.Provider value={{ permissions, userId, degraded, retryAccess: onRetry }}>
           {children}
         </ShellContext.Provider>
+        <AboutThisApp />
       </main>
     </div>
   );

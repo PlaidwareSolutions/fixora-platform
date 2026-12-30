@@ -1,5 +1,6 @@
 'use client';
 
+import { instantOfLocal, localTimeProblem, whenText } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -10,8 +11,8 @@ import type { ClaimRefusal } from '../../lib/claims/refusals';
 import { useClaimDeps } from '../../lib/claims/use-claim-data';
 import { CODE_PATTERN } from '../../lib/complaints/complaint-api';
 import { useIncidentList } from '../../lib/complaints/use-complaint-data';
-import { INCIDENT_LIST_SCOPE, occurredAtOf, openIncident } from '../../lib/incidents/incident-api';
-import { readableCode } from '../../lib/words';
+import { INCIDENT_LIST_SCOPE, openIncident } from '../../lib/incidents/incident-api';
+import { INCIDENT_REASONS, incidentReason } from '../../lib/risk-lists';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { ClaimCommand } from '../claims/claim-forms';
@@ -21,6 +22,7 @@ import { WorkOrderField, workOrderOf } from '../complaints/work-order-field';
 import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
+import { ReasonSelect } from '../reason-select';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -47,7 +49,7 @@ function OpenIncidentForm({
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
   const wo = workOrder.trim().toLowerCase();
   const code = reason.trim();
-  const at = occurredAtOf(occurred);
+  const at = instantOfLocal(occurred);
   if (deps === undefined) return null;
   return (
     <section
@@ -79,7 +81,7 @@ function OpenIncidentForm({
         readBack
         reportAs="open_incident"
         title="Open an incident on a work order"
-        statement="This records that a safety or loss event happened during service on the work order, with the reason code you typed, which must be on the approved list of incident reasons in force, and the time it occurred (your browser's time zone). No text is taken. A case opens in the Safety queue. No block, suspension, payout hold or consequence follows, and no message is sent to anyone, so tell the person who must act."
+        statement={`This records that a safety or loss event happened during service on the work order, with the reason you chose. ${at === undefined ? '' : `It occurred ${whenText(at)}. `}Fixora refuses a reason that is not on the list in force. No text is taken. A case opens in the Safety queue. No block, suspension, payout hold or consequence follows, and no message is sent to anyone, so tell the person who must act.`}
         valid={isUuid(wo) && CODE_PATTERN.test(code) && at !== undefined}
         send={() =>
           at === undefined
@@ -107,31 +109,27 @@ function OpenIncidentForm({
           error={NOT_AN_IDENTIFIER}
           onChange={setWorkOrder}
         />
-        <div className="field">
-          <label htmlFor="incident-reason">Reason code (from the approved list)</label>
-          <input
-            id="incident-reason"
-            value={reason}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={reason !== '' && !CODE_PATTERN.test(code)}
-            aria-describedby="incident-reason-hint"
-            onChange={(event) => {
-              setReason(event.target.value);
-            }}
-          />
-          <p id="incident-reason-hint" className="hint">
-            Capital letters, digits and underscores, as on the approved list. The list cannot be
-            shown here yet.
-          </p>
-        </div>
+        <ReasonSelect
+          id="incident-reason"
+          label="What happened"
+          none="Choose what happened"
+          value={reason}
+          options={INCIDENT_REASONS}
+          onChange={setReason}
+          hint={
+            <>
+              Choose what fits best. The final list is not approved yet.{' '}
+              <small>(Placeholder)</small>
+            </>
+          }
+        />
         <CheckedField
           id="incident-occurred"
-          label="When it occurred"
+          label="When it occurred (your time)"
           type="datetime-local"
           value={occurred}
           invalid={occurred !== '' && at === undefined}
-          error="Enter a full date and time."
+          error={localTimeProblem(occurred, 'Enter a full date and time.')}
           onChange={setOccurred}
         />
       </ClaimCommand>
@@ -213,7 +211,7 @@ export function IncidentList() {
                       Incident {shortRef(i.incident_id)}
                     </Link>
                   </RowHead>
-                  <Cell label="Reason">{readableCode(i.reason_code)}</Cell>
+                  <Cell label="Reason">{incidentReason(i.reason_code)}</Cell>
                   <Cell label="Occurred">
                     <When iso={i.occurred_at} />
                   </Cell>

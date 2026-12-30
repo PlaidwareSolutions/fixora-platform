@@ -31,16 +31,6 @@ export const readIncident = (
 /** The draft scope of the incident list (the work order looked at and the open form). */
 export const INCIDENT_LIST_SCOPE = 'incidents-list';
 
-/**
- * The instant a `datetime-local` field names, in the browser's zone, as an RFC 3339 instant with an
- * offset (`Z`); `undefined` for an empty or unreadable value. The server refuses a future instant.
- */
-export function occurredAtOf(local: string): string | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(local)) return undefined;
-  const at = new Date(local);
-  return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
-}
-
 export const openIncidentBody = (
   workOrderId: string,
   reasonCode: string,
