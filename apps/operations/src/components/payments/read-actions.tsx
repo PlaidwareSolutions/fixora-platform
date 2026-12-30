@@ -60,7 +60,7 @@ function ChargeActions({ context, payment, offer: { request, check, confirm } }:
           reportAs="confirm_charge_made"
           title={`Confirm that the card was charged: ${shown}`}
           found={`Asked ${when(confirm.read_at)}, the provider showed the card as charged, with exactly ${shown}.`}
-          effect={`Confirming records the charge of ${shown} as made, under your name, and closes the open items about it. The payout to the company can follow from it. If the charge was sent more than once with different Fixora fees, the one that the provider shows is recorded. If it shows none that fits, the server refuses it.`}
+          effect={`Confirming records the charge of ${shown} as made, under your name, and closes the open items about it. The payout to the company can follow from it. If the charge was sent more than once with different Fixora fees, the one that the provider shows is recorded. If it shows none that fits, the server refuses it: ask the provider again, and another staff member confirms the charge then.`}
           // it is recorded with its amount, so an unreadable one is not confirmed here
           valid={readAmount(request.amount) !== undefined}
         />
@@ -253,8 +253,8 @@ export function reportedWords(
     if (command === 'CapturePayment') {
       return {
         title: `Confirm that the card was charged: ${charged}`,
-        found: `showed that ${charged} was charged. That does not fit what Fixora had asked for, or what the provider had said before.`,
-        effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again. The server refuses it when a newer report says something else.`,
+        found: `showed that ${charged} was charged. That does not fit what Fixora had asked for, or what the provider had said before, or it does not show a Fixora fee that fits a request.`,
+        effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again. When nobody can tell which Fixora fee was taken, the charge is recorded without one: no payout to the company follows from it, and its pay for this job waits for a decision of the commerce lead. The server refuses it when a newer report says something else.`,
         applied: 'The charge is recorded.',
       };
     }

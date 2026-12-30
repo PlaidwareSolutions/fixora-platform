@@ -15,10 +15,12 @@ export async function endOpenDecision(
   runtime: CommerceRuntime,
   tx: Transaction,
   paymentId: string,
+  /** The decision that was carried out: it stands. */
+  carriedOut: string | null = null,
 ): Promise<void> {
   const decisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const open = decisions.find((d) => d.status === 'PROPOSED' || d.status === 'DECIDED');
-  if (open === undefined) return;
+  if (open === undefined || open.id === carriedOut) return;
   const end = open.status === 'PROPOSED' ? 'OVERTAKEN' : 'NOT_CHARGED';
   await runtime.keptHolds.endDecision(tx, open.id, end, runtime.clock());
 }
