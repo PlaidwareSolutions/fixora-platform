@@ -659,7 +659,12 @@ describe('a hold, a charge or a release that the provider answered with "pending
           await settle(first);
           await settle(second);
           await reported({ ...other, hold: hold() });
-          expect((await openItems(of.id)).length).toBeGreaterThan(0);
+          // a first hold gets its item at once. Of a new one the hold comes up again on the staff page (RH-16)
+          if (operation === 'authorize') {
+            expect(await openItems(of.id)).toContain('PROVIDER_ANSWER_CONFLICT');
+          } else {
+            expect((await staffView())?.holds_to_settle).toBeGreaterThan(0);
+          }
           await appRejection(
             operation === 'authorize'
               ? newPayment(of.job).then((id) => askHold(of.job, id))
