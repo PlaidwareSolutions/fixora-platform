@@ -3805,6 +3805,12 @@ export type StaffPaymentResponse = {
     readonly checked_at: string;
   } | null;
   readonly refund_list_operation_id?: string;
+  readonly provider_platform_fee?: {
+    readonly taken_amount: Money;
+    readonly returned_amount: Money;
+    readonly kept_amount: Money;
+    readonly read_at: string;
+  };
   readonly payouts: ReadonlyArray<{
     readonly id: string;
     readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";

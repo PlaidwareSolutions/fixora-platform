@@ -1,4 +1,4 @@
-import { type Money, isMoney } from '@fixora/money';
+import { type Money, compare, isMoney } from '@fixora/money';
 import { PROVIDER_INVALID_RESPONSE, providerFailure } from '@fixora/platform-adapters';
 import type { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
@@ -18,6 +18,7 @@ import {
   type PaymentDisputeStanding,
   type PaymentEntry,
   type PaymentFactSubject,
+  type PlatformFeeStanding,
   type RefundListAnswer,
   type RefundListItem,
   type ReleaseAuthorizationAnswer,
@@ -288,6 +289,17 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
   return Object.freeze({ complete: true, disputes: Object.freeze(disputes) });
 }
 
+/** The fee beside a list of refunds: never more returned than taken, in one currency. */
+function feeStanding(value: unknown): PlatformFeeStanding | null {
+  if (value === undefined || value === null) return null;
+  const { taken, returned } = record(value);
+  if (!isMoney(taken) || !isMoney(returned) || taken.currency !== returned.currency) {
+    return invalid();
+  }
+  if (returned.amountMinor < 0n || compare(returned, taken) > 0) return invalid();
+  return Object.freeze({ taken, returned });
+}
+
 /** A refund list; one that names a refund twice, or one without an amount, is unusable. */
 export function readRefundListAnswer(value: unknown): RefundListAnswer {
   const answer = record(value);
@@ -305,7 +317,12 @@ export function readRefundListAnswer(value: unknown): RefundListAnswer {
     });
   });
   if (new Set(refunds.map((r) => r.providerReference)).size !== refunds.length) return invalid();
-  return Object.freeze({ complete: true, refunds: Object.freeze(refunds) });
+  const platformFee = feeStanding(answer.platformFee);
+  return Object.freeze({
+    complete: true,
+    refunds: Object.freeze(refunds),
+    ...(platformFee === null ? {} : { platformFee }),
+  });
 }
 
 /** The `PROVIDER_INVALID_RESPONSE` failure for an unusable answer, with static labels only. */

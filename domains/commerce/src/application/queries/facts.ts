@@ -288,6 +288,8 @@ export async function readStaffPaymentFacts(
   return Object.freeze({
     ...facts,
     refundListToAsk,
+    platformFeeReading:
+      (await runtime.providerEvents.latestPlatformFee(tx, facts.payment.id)) ?? null,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,

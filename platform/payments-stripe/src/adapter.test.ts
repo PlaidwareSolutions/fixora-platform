@@ -2263,6 +2263,68 @@ describe('G-COM-005-13: every refund of one charge, whoever asked for it', () =>
     expect(await failureCode(read([page(false, data)]).answer)).toBe('PROVIDER_INVALID_RESPONSE');
   });
 
+  describe('G-COM-005-41: the platform fee of the charge beside its refunds', () => {
+    const CHARGE = 'ch_Fx0000000001';
+    const charged = (n: number, status?: string) => ({ ...refund(n, status), charge: CHARGE });
+    const fee = (change: Record<string, unknown> = {}) => ({
+      id: 'fee_Fx0000000001',
+      object: 'application_fee',
+      amount: 2100,
+      amount_refunded: 300,
+      charge: CHARGE,
+      currency: 'usd',
+      ...change,
+    });
+    const STANDING = { taken: money(2100n, 'USD'), returned: money(300n, 'USD') };
+
+    test('read once on the platform account; a refund that failed does not change what Stripe says', async () => {
+      const p = read([page(false, charged(1, 'failed')), page(false, fee())]);
+      expect(await p.answer).toEqual({
+        complete: true,
+        refunds: [item(1, 'DECLINED')],
+        platformFee: STANDING,
+      });
+      expect(p.sent).toHaveLength(2);
+      expect(p.sent[1]).toMatchObject({
+        method: 'GET',
+        path: '/v1/application_fees',
+        account: null,
+        idempotencyKey: null,
+        query: { charge: CHARGE, limit: '2' },
+        form: {},
+      });
+    });
+
+    test('a fee that names the whole charge object is read too', async () => {
+      const p = read([page(false, charged(1)), page(false, fee({ charge: { id: CHARGE } }))]);
+      expect(await p.answer).toMatchObject({ platformFee: STANDING });
+    });
+
+    test.each<readonly [string, Reply]>([
+      ['a failure of Stripe', error('server_error')],
+      ['no fee on the charge', page(false)],
+      ['two fees', page(false, fee(), fee({ id: 'fee_Fx0000000002' }))],
+      ['more fees than one page', page(true, fee())],
+      ['the fee of another charge', page(false, fee({ charge: 'ch_Fx0000000002' }))],
+      ['more returned than taken', page(false, fee({ amount_refunded: 2101 }))],
+      ['no amount returned', page(false, fee({ amount_refunded: null }))],
+      ['no list', ok({ object: 'list', has_more: false, data: null })],
+    ])('%s: the list of refunds counts all the same, without a fee', async (_name, reply) => {
+      const p = read([page(false, charged(1)), reply]);
+      expect(await p.answer).toEqual({ complete: true, refunds: [item(1)] });
+      expect(p.sent).toHaveLength(2);
+    });
+
+    test('refunds that name two charges, or none: no fee is asked for', async () => {
+      const two = read([page(false, charged(1), { ...charged(2), charge: 'ch_Fx0000000002' })]);
+      expect(await two.answer).toEqual({ complete: true, refunds: [item(1), item(2)] });
+      expect(two.sent).toHaveLength(1);
+      const none = read([page(false, charged(1), refund(2))]);
+      expect(await none.answer).toEqual({ complete: true, refunds: [item(1), item(2)] });
+      expect(none.sent).toHaveLength(1);
+    });
+  });
+
   test('a reference that is no charge is refused before anything is sent', async () => {
     const p = read([], { captureReference: `${ACCOUNT}/re_Fx0000000001` });
     expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');

@@ -1517,7 +1517,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'a known result',
       );
       assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
-      await insertOne(
+      const check = await insertOne<{ readonly id: string } & QueryRow>(
         tx,
         operation,
         `INSERT INTO commerce.refund_checks
@@ -1534,6 +1534,46 @@ export function createProviderEventRepository(): ProviderEventRepository {
           input.startedAt,
         ],
       );
+      if (input.platformFee === null) return;
+      const { taken, returned } = input.platformFee;
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.refund_fee_readings
+           (refund_check_id, currency, taken_minor, returned_minor)
+         VALUES ($1, $2, $3, $4) RETURNING refund_check_id`,
+        [check.id, taken.currency, taken.amountMinor, returned.amountMinor],
+      );
+    },
+
+    async latestPlatformFee(tx: Transaction, paymentId) {
+      const operation = 'latestPlatformFee';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        {
+          readonly taken: string;
+          readonly returned: string;
+          readonly currency: string;
+          readonly started_at: Date;
+        } & QueryRow
+      >(
+        `SELECT f.taken_minor::text AS taken, f.returned_minor::text AS returned, f.currency,
+                c.started_at
+           FROM commerce.refund_fee_readings f
+           JOIN commerce.refund_checks c ON c.id = f.refund_check_id
+          WHERE c.payment_id = $1
+          ORDER BY c.started_at DESC, c.id DESC LIMIT 1`,
+        [paymentId],
+      );
+      const [row] = rows;
+      return row === undefined
+        ? undefined
+        : Object.freeze({
+            taken: amountOf(row.taken, row.currency),
+            returned: amountOf(row.returned, row.currency),
+            readAt: row.started_at,
+          });
     },
 
     async loadRefundCheckOfRead(tx: Transaction, providerReadId) {

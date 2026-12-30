@@ -39,6 +39,7 @@ import {
 import { newHoldItem } from '../../lib/payments/new-hold';
 import { readOffer } from '../../lib/payments/read-offer';
 import {
+  feeAtProviderInWords,
   isRefundJudgedBy,
   isWithBank,
   outsideOffer,
@@ -114,6 +115,7 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
 }
 
 function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
+  const feeAtProvider = feeAtProviderInWords(payment, when);
   return (
     <section className="card" aria-labelledby="payment-title" data-section="payment">
       <h2 id="payment-title">The payment</h2>
@@ -188,6 +190,12 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             </ul>
           )}
         </dd>
+        {feeAtProvider === undefined ? null : (
+          <>
+            <dt>Fixora’s fee at the provider</dt>
+            <dd data-testid="provider-fee">{feeAtProvider}</dd>
+          </>
+        )}
         <dt>Disputes</dt>
         <dd data-testid="disputes">
           {payment.disputes.length === 0 ? (

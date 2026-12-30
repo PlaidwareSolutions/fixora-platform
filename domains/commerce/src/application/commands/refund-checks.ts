@@ -121,6 +121,7 @@ export async function keepRefundCheck(
         shown === 'AS_RECORDED',
       refundsShown: shown,
       startedAt: input.startedAt,
+      platformFee: input.listed.complete ? (input.listed.platformFee ?? null) : null,
     });
   }
   return shown;

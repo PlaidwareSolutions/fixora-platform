@@ -61,6 +61,7 @@ export type {
   ProviderReference,
   RecordOperation,
   RefundInput,
+  PlatformFeeStanding,
   RefundListAnswer,
   RefundListItem,
   StatusAnswer,

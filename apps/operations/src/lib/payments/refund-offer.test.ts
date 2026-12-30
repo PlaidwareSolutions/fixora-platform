@@ -6,6 +6,7 @@ import type { PaymentIntent } from './offer';
 import {
   type Refund,
   alreadyListed,
+  feeAtProviderInWords,
   isDayGivenBack,
   outsideOffer,
   refundInWords,
@@ -314,4 +315,31 @@ describe('money given back another way (G-COM-005-40)', () => {
       `refunded then${said}`,
     );
   });
+});
+
+it("says Fixora's fee in the provider's numbers (G-COM-005-41)", () => {
+  const fee = (returned: number, kept: number) => ({
+    provider_platform_fee: {
+      taken_amount: usd(3000),
+      returned_amount: usd(returned),
+      kept_amount: usd(kept),
+      read_at: AT,
+    },
+  });
+  const at = () => 'today';
+  expect(feeAtProviderInWords(payment(), at)).toBeUndefined();
+  expect(feeAtProviderInWords(payment(fee(0, 3000)), at)).toBe(
+    '$30.00 taken, and nothing of it went back to the company. As the provider showed it today.',
+  );
+  const back =
+    '$30.00 taken. $5.00 of it went back to the company with refunds, so Fixora keeps $25.00. As the provider showed it today.';
+  expect(feeAtProviderInWords(payment(fee(500, 2500)), at)).toBe(back);
+  expect(
+    feeAtProviderInWords(
+      payment({ ...fee(500, 2500), refunds: [refund({ not_paid: 'OWED' })] }),
+      at,
+    ),
+  ).toBe(
+    `${back} When a refund does not go through after all, the part of the fee it sent back can stay with the company.`,
+  );
 });

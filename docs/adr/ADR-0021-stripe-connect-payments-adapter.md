@@ -178,6 +178,8 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 
 **Note, 2026-12-29 (G-COM-005-13 point 5, test money): `listRefunds`.** One read is added for a person's use only: every refund of one charge, from Stripe's refund list on the connected account, read under the same rules as `listDisputes`. It is compared with Fixora's own records. A refund that failed or was cancelled is `DECLINED`; every status that is not certainly over counts as money that may move.
 
+**Note, 2026-12-30 (G-COM-005-41, test money): the fee beside that list.** When the list was read to its end and names one charge, `listRefunds` also reads Fixora's own application fee of that charge (`application_fees`, by the charge, on the platform's account): `amount` and `amount_refunded`. A failure, no fee, more than one, or numbers that do not fit leave the fee out; the list of refunds counts all the same. Nothing is written, sent or worked out.
+
 ### SC-8 Failure mapping to the port's outcome kinds
 
 | What Stripe answers | Port result | Why |
@@ -206,7 +208,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 
 - **The configuration section is `payments`.** Its fields:
   - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
-  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`);
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`; since 2026-12-30 the platform's application fees, for the fee beside that list, and without that permission only the fee is missing);
   - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
   - the publishable key for FIX-HO-013's entry, which is not a secret.
 

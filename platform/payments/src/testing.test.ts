@@ -241,6 +241,33 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
         code: 'PROVIDER_INVALID_RESPONSE',
       });
     }
+    // G-COM-005-41: the fee beside them is read whole or not at all, and its absence says nothing
+    const fee = { taken: money(2100n, 'USD'), returned: money(300n, 'USD') };
+    fake.scripts.listRefunds.script(
+      succeed({ complete: true, refunds: [paid], platformFee: { ...fee, extra: 'dropped' } }),
+      succeed({ complete: true, refunds: [paid], platformFee: null }),
+    );
+    expect(await readChargeRefunds(fake.providers, query, CONTEXT)).toEqual({
+      complete: true,
+      refunds: [paid],
+      platformFee: fee,
+    });
+    expect(await readChargeRefunds(fake.providers, query, CONTEXT)).toEqual({
+      complete: true,
+      refunds: [paid],
+    });
+    for (const platformFee of [
+      {},
+      { taken: fee.taken },
+      { ...fee, returned: money(2101n, 'USD') },
+      { ...fee, returned: money(-1n, 'USD') },
+      { ...fee, returned: 300 },
+    ]) {
+      fake.scripts.listRefunds.script(succeed({ complete: true, refunds: [paid], platformFee }));
+      await expect(readChargeRefunds(fake.providers, query, CONTEXT)).rejects.toMatchObject({
+        code: 'PROVIDER_INVALID_RESPONSE',
+      });
+    }
     fake.scripts.listRefunds.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listRefunds'));
     await expect(readChargeRefunds(fake.providers, query, CONTEXT)).rejects.toMatchObject({
       code: 'PROVIDER_UNAVAILABLE',

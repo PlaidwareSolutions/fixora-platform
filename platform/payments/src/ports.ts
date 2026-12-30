@@ -342,12 +342,27 @@ export interface RefundListItem {
 }
 
 /**
+ * The platform fee of one charge as the provider keeps it now (G-COM-005-41): what was taken, and what went back
+ * to the payee with refunds. A refund that fails later does not have to bring its share back, so the provider says
+ * it and Fixora never works it out.
+ */
+export interface PlatformFeeStanding {
+  readonly taken: Money;
+  readonly returned: Money;
+}
+
+/**
  * Every refund of one charge (G-COM-005-13), also one that names no request of Fixora. `complete` as in
  * `DisputeListAnswer`: otherwise the list proves nothing.
  */
 export type RefundListAnswer =
   | { readonly complete: false }
-  | { readonly complete: true; readonly refunds: readonly RefundListItem[] };
+  | {
+      readonly complete: true;
+      readonly refunds: readonly RefundListItem[];
+      /** Absent or `null`: the provider did not say it with this list. That says nothing about the refunds. */
+      readonly platformFee?: PlatformFeeStanding | null;
+    };
 
 /**
  * A read for a person's use (ADR-0019, amendment 2026-12-24, part B; ADR-0021 SC-7): the objects of a

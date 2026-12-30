@@ -45128,6 +45128,19 @@ components:
           description: "FIX-COM-005: the request to ask about (reconcilePayment, READ) to have the provider's list of refunds read again. Present from when that list did not agree with Fixora's records until two different staff members have seen it agree since. No further refund goes out before another staff member than the one who asks for it has seen it agree. Its refund is recorded as paid: only the list is read, nothing is sent and nothing moves."
           type: string
           format: uuid
+        provider_platform_fee:
+          description: "G-COM-005-41: Fixora's fee of the charge as the payment provider last showed it when staff asked about a refund of this payment: what was taken, what went back to the company with refunds, and what Fixora still keeps. A refund that fails later does not have to bring its share back, so these are the provider's own numbers and never worked out here. Present once the provider showed it; an older server leaves it out."
+          type: object
+          required: [taken_amount, returned_amount, kept_amount, read_at]
+          additionalProperties: false
+          properties:
+            taken_amount:
+              $ref: '#/components/schemas/Money'
+            returned_amount:
+              $ref: '#/components/schemas/Money'
+            kept_amount:
+              $ref: '#/components/schemas/Money'
+            read_at: { type: string, format: date-time }
         payouts:
           description: 'FIX-OPSW-008: the payouts of this payment, oldest first, at most 50; getPayoutAsStaff has the rest of each.'
           type: array

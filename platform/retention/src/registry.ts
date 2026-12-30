@@ -879,6 +879,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'Which record of money given back another way a second staff member confirmed, who both are, and when. Ids and instants only (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-refund-fee-reading',
+    'commerce.refund_fee_readings',
+    'CONFIDENTIAL',
+    "What the payment provider showed of Fixora's fee beside its list of refunds: taken and returned. Ids, amounts and instants only (no row deleted).",
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
