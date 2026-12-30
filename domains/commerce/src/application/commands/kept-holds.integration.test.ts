@@ -40,6 +40,7 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   seedJob,
   seedProfile,
@@ -1096,6 +1097,20 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(fake.scripts.capture.callCount).toBe(1);
       expect(await fees(of.paymentId)).toEqual([{ basis: '1000', fee: '100' }]);
       expect(await itemsOf(of.paymentId)).toEqual([]);
+    });
+
+    test('decided again after a declined charge: an item about the customer record stays open', async () => {
+      const of = await kept();
+      await propose(of, 1_000n);
+      fake.scripts.capture.script(answer('DECLINED', of.hold, null));
+      await app.providerCalls.advance(followUpOf(await confirm(of)));
+      await inTx((tx) => openCustomerItem(tx, of, fake.providers.provider));
+      await propose(of, 900n);
+      expect(await itemsOf(of.paymentId)).toContain('PROVIDER_DECLINED');
+      await confirm(of);
+      const left = await itemsOf(of.paymentId);
+      expect(left).toContain('CONFIRMATION_REQUIRED');
+      expect(left).not.toContain('PROVIDER_DECLINED');
     });
 
     test('G-COM-002-16: a decided charge that never arrived: two people end it, and it is asked for once more', async () => {
@@ -3672,6 +3687,16 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(await appRejection(closeLast(of))).toMatchObject({
         details: { reason: 'REQUEST_STUCK' },
       });
+    });
+
+    test('two people settle the doubt about the hold: an item about the customer record stays open', async () => {
+      const of = await held();
+      completed(of.job);
+      await chargeReported(of);
+      await inTx((tx) => openCustomerItem(tx, of, fake.providers.provider));
+      await byTwo(of, 'HELD');
+      expect(await inDoubt(of)).toBe(false);
+      expect(await itemsOf(of.paymentId)).toEqual(['CONFIRMATION_REQUIRED']);
     });
 
     test('the same after the time the provider keeps a hold: closing that item ends the payment, and a card can be entered again', async () => {

@@ -7,6 +7,7 @@ import {
   PAYMENT_STATES_CHARGED,
   type PaymentState,
 } from '../../domain/value-objects/vocabulary.js';
+import { listMoneyItems } from './customer-items.js';
 import { RELEASE_HOLD_ACTOR } from './actors.js';
 import { type ReconciliationKind, advancePaymentIntent } from './advance.js';
 import { chargeJobOf } from './false-charge.js';
@@ -87,7 +88,7 @@ async function tellOnce(
 ): Promise<boolean> {
   const payment = await runtime.payments.lockPayment(tx, paymentId);
   if (payment === undefined || !states.includes(payment.state)) return false;
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+  const items = await listMoneyItems(runtime, tx, paymentId);
   if (!owed && items.some((item) => item.status === 'OPEN')) return false;
   if (kind === NOT_RELEASED && items.some((item) => item.kind === kind)) return false;
   const item = await runtime.reconciliation.createReconciliationItem(tx, {

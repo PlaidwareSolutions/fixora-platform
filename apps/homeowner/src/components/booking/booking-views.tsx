@@ -458,7 +458,7 @@ const STAGES: Readonly<Record<Exclude<VisitStage, 'planned'>, { title: string; t
   begun: { title: "Your technician's visit", text: 'How it stands now is shown below.' },
   cancelled: {
     title: 'No visit is planned now',
-    text: 'Your appointment was cancelled. Your request is still open, and your technician can set a new time.',
+    text: 'Your appointment was cancelled. Your request is still open. If a new time is set, you will see it here.',
   },
   done: {
     title: "Your technician's visit is over",

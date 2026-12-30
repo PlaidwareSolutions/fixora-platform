@@ -9,14 +9,17 @@ import type { PrivacyExportStorage } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
 
 import { isUuid } from '../../domain/value-objects/checks.js';
+import { questionsOf } from '../../domain/value-objects/homeowner-contact.js';
 import { appointmentRepository } from '../../infrastructure/repositories/appointment-repository.js';
+import { dispatchAttemptRepository } from '../../infrastructure/repositories/dispatch-attempt-repository.js';
 import { listOwnRequests } from '../../infrastructure/repositories/privacy-export-read.js';
 
 /**
  * The Marketplace Fulfillment consumer of `PRIVACY_EXPORT_REQUESTED` (FIX-PROD-005 plan section 17;
  * FIX-ID-006 Part C): the requests this person made, as a private object
  * `exports/privacy/<export-id>/marketplace-fulfillment.json`. A request's state and appointments are in
- * it only while the person can still open that home in the app. Never a technician, an offer, a
+ * it only while the person can still open that home in the app. So is a question from Fixora that they did
+ * not answer; their own answer is theirs and always in it (G-ID-009-4), without who asked. Never a technician, an offer, a
  * decision, another person's request or their own times offered at booking.
  * The file is written with no transaction open (G-PROD-004-1), as the other sections are.
  */
@@ -43,11 +46,20 @@ async function buildSection(deps: PrivacyExportSectionDeps, tx: Transaction, use
   const homes = await deps.openHomes(tx, userId);
   const requests = [];
   for (const request of await listOwnRequests(tx, userId)) {
+    const questions = questionsOf(await dispatchAttemptRepository.listAttempts(tx, request.id))
+      .filter((question) => question.answeredAt !== null || homes.has(request.propertyId))
+      .map((question) => ({
+        question: 'KEEP_LOOKING_FOR_A_TECHNICIAN',
+        asked_at: question.askedAt.toISOString(),
+        answer: question.answeredAt === null ? null : 'KEEP_LOOKING',
+        answered_at: question.answeredAt?.toISOString() ?? null,
+      }));
     const made = {
       service_request_id: request.id,
       trade_code: request.tradeCode,
       postal_code: request.postalCode,
       requested_at: request.requestedAt.toISOString(),
+      ...(questions.length === 0 ? {} : { questions_from_fixora: questions }),
     };
     if (!homes.has(request.propertyId)) {
       requests.push(made);

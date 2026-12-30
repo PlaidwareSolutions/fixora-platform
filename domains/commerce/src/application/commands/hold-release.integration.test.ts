@@ -40,6 +40,7 @@ import {
   failingDatabase,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   racedDatabase,
   runtimeFor,
@@ -1877,6 +1878,17 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       fake.scripts.releaseAuthorization.script(freed(job.price));
       await check();
       expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('a work order that keeps failing to be read: an open item about the customer record does not stand in for the alert', async () => {
+      const { job, paymentId } = await held();
+      await inTx((tx) => openCustomerItem(tx, { paymentId, job }, fake.providers.provider));
+      cancelled(job);
+      world.failScope = true;
+      for (const n of [0, 30, 60, 90, 120, 150]) await check({ now: minutes(n) });
+      const told = await itemsOf(paymentId);
+      expect(told.filter((kind) => kind === 'SWEEP_ADVANCE_FAILED')).toHaveLength(1);
+      expect(told).toHaveLength(2);
     });
 
     test('a work order that cannot be read is taken up later; when it keeps failing a person is told once', async () => {

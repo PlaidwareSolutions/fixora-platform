@@ -56,6 +56,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
+import { listMoneyItems } from './customer-items.js';
 import {
   isListWithoutDoubt,
   isStrayHoldReported,
@@ -2659,7 +2660,7 @@ async function keepFalseChargeRead(
   const own = holds.length > 1 ? holdOfRequest(holds, intent) : undefined;
   const items =
     payment === undefined || own === undefined
-      ? await runtime.reconciliation.listReconciliationItemsForPayment(tx, intent.paymentId)
+      ? await listMoneyItems(runtime, tx, intent.paymentId)
       : await openItemsAboutHold(runtime, tx, payment, own);
   const open = items.find(
     (item) =>

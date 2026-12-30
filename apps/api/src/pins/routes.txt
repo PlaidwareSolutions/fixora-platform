@@ -15,6 +15,7 @@ addOpsCaseNote
 addPropertySystem
 adjustAuthorization
 adjustAuthorizationV2
+answerHomeownerQuestion
 approveAiRollout
 approveBusinessSettingChange
 approveFeatureFlagRollout
@@ -23,6 +24,7 @@ approveRoleChange
 approveScopeChange
 approveTechnician
 archiveProperty
+askHomeowner
 assignOpsCase
 assignRole
 assignTechnician

@@ -292,6 +292,7 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
       ['escalateManualDispatch', 'post', `${base}/service-requests/{requestId}/escalate:`],
       ['assignTechnician', 'post', `${base}/service-requests/{requestId}/assign:`],
       ['takeOverServiceRequest', 'post', `${base}/service-requests/{requestId}/take-over:`],
+      ['askHomeowner', 'post', `${base}/service-requests/{requestId}/homeowner-question:`],
       [
         'recordHomeownerContact',
         'post',
@@ -326,6 +327,7 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     expect(permissionOf('assignTechnician')).toBe('dispatch.assign');
     expect(permissionOf('listTechniciansForRequest')).toBe('dispatch.assign');
     expect(permissionOf('takeOverServiceRequest')).toBe('dispatch.assign');
+    expect(permissionOf('askHomeowner')).toBe('dispatch.assign');
     expect(permissionOf('recordHomeownerContact')).toBe('dispatch.assign');
     expect(permissionOf('closeServiceRequestBeforeWork')).toBe('dispatch.assign');
     expect(permissionOf('listWorkOrdersForServiceRequestAsStaff')).toBe('work-order.staff-read');
