@@ -3769,6 +3769,7 @@ export type StaffPaymentResponse = {
       readonly amount_minor: number;
       readonly currency: string;
     } | null;
+    readonly holds_to_settle?: number;
   } | null;
   readonly kept_hold_decisions: readonly KeptHoldDecision[];
   readonly hold_release_request: {

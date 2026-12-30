@@ -1452,6 +1452,15 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         await one.ended;
       }
     }
+    /** Why each refund of the payment was closed instead of sent, as the audit keeps it. */
+    const whyNotSent = async (paymentId: string) =>
+      (
+        await readAuditEvents(db(), {
+          actorId: COMMERCE_SYSTEM_ACTORS['commerce.provider-answer'],
+        })
+      )
+        .filter((row) => row.resource_id === paymentId && row.action === 'payment.refund.not-sent')
+        .map((row) => (row.after_summary as { reason_code: string }).reason_code);
     const waitsForCheck = async (paymentId: string) => {
       for (const userId of [STAFF, CLOSER, CHECKER]) {
         expect((await appRejection(askRefund(paymentId, 500n, userId))).details).toEqual({
@@ -1832,6 +1841,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           } else await checkList(paymentId, won, STAFF);
           expect(await app.providerCalls.advance(asked)).toMatchObject(NOT_SENT);
           expect(fake.scripts.refund.callCount).toBe(1);
+          // the refund could leave: the record says that the person was the reason
+          expect(await whyNotSent(paymentId)).toEqual(['SAME_PERSON']);
           expect((await appRejection(askRefund(paymentId, 600n))).details).toEqual({
             precondition: 'SECOND_PERSON_NEEDED',
           });
@@ -1850,6 +1861,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           amount: job.price,
         });
         expect(await app.providerCalls.advance(asked)).toMatchObject(NOT_SENT);
+        expect(await whyNotSent(paymentId)).toEqual(['DISPUTE']);
         await closeDisputes(paymentId);
         await waitsForCheck(paymentId);
         expect(fake.scripts.refund.callCount).toBe(1);
@@ -2221,6 +2233,16 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             precondition: 'DISPUTE_REPORTED',
           });
           expect(await checkList(paymentId, [])).toBe('MISSING_DISPUTE');
+          // the refund could leave now, but whoever asked for it closed that item: it is not sent by itself, and
+          // the request stays open for another person
+          const providerWasAsked = fake.scripts.refund.callCount;
+          expect(await app.providerCalls.advance(asked)).toMatchObject({
+            kind: 'RECONCILIATION',
+            resolved: false,
+          });
+          expect(fake.scripts.refund.callCount).toBe(providerWasAsked);
+          expect(isOpen(await requestOf(asked.operationId))).toBe(true);
+          expect(await whyNotSent(paymentId)).toEqual([]);
           const byTheCloser = askAgain(paymentId, asked.operationId, 'SEND_AGAIN', STAFF);
           expect((await appRejection(byTheCloser)).details).toEqual({
             precondition: 'SECOND_PERSON_NEEDED',
