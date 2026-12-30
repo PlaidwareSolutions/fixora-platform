@@ -1,5 +1,6 @@
+import { setTimeout as pause } from 'node:timers/promises';
+
 import type { Transaction } from '@fixora/platform-database';
-import { vi } from 'vitest';
 
 type InTx = <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
 
@@ -30,18 +31,20 @@ export async function whileWaiting<T>(
   const late = input.late();
   late.catch(() => undefined);
   try {
-    await vi.waitUntil(
-      async () => {
-        const { rows } = await inTx((tx) =>
-          tx.query(
-            `SELECT 1 AS one FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock' AND (${input.waitsIn})`,
-          ),
-        );
-        return rows.length > 0;
-      },
-      { timeout: 20_000, interval: 20 },
-    );
+    const isWaiting = async (): Promise<boolean> => {
+      const { rows } = await inTx((tx) =>
+        tx.query(
+          `SELECT 1 AS one FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND (${input.waitsIn})`,
+        ),
+      );
+      return rows.length > 0;
+    };
+    const until = Date.now() + 20_000;
+    while (!(await isWaiting())) {
+      if (Date.now() > until) throw new Error('the late request never waited for the lock');
+      await pause(20);
+    }
   } finally {
     waits.resolve(undefined);
   }

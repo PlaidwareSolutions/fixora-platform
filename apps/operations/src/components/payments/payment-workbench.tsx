@@ -17,7 +17,7 @@ import {
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
-import { customerRecordItem } from '../../lib/payments/lost-records';
+import { customerRecordItem, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
