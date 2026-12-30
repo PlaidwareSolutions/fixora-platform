@@ -376,7 +376,7 @@ const READ_ID = 'a0000000-0000-4000-8000-000000009901';
 /** A payout with one request whose reports contradict each other, seen by the signed-in person. */
 async function undecided(
   page: Page,
-  state: 'PAID' | 'FAILED' | 'RELEASED',
+  state: 'PAID' | 'FAILED' | 'RELEASED' | 'RELEASE_PENDING',
   readBy: string | null,
   change: (ps: PaymentStub) => void = () => undefined,
   found: 'PAID' | 'FAILED' = 'FAILED',
@@ -413,6 +413,7 @@ test('contradicting reports about a paid payout: one person asks, and the server
   expectConsoleErrors(REFUSED_STATUS);
   const ps = await undecided(page, 'PAID', null, (s) => {
     s.readFinds = 'FAILED';
+    s.unnamedPayouts = 1;
   });
   await expect(page.getByTestId(UNDECIDED)).toContainText('contradict each other');
   await expect(page.getByTestId('no-action')).toHaveCount(0);
@@ -420,6 +421,7 @@ test('contradicting reports about a paid payout: one person asks, and the server
   await axe(page);
   await press(page, ASK);
   await expect(panel(page, CONFIRM)).toContainText('this payout as FAILED');
+  await expect(page.getByTestId('unnamed-payouts')).toContainText('1 payout that names no request');
   await expect(panel(page, CONFIRM)).toContainText('Whoever asked the provider cannot confirm it');
   await axe(page);
   await press(page, CONFIRM);
@@ -429,6 +431,33 @@ test('contradicting reports about a paid payout: one person asks, and the server
   await expect(payoutState(page)).toHaveText('Paid');
   await axe(page);
   expect(posts(ps)).toHaveLength(2);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a payout request that nobody can explain: two people, and nothing says that reports contradict', async ({
+  page,
+}) => {
+  const ps = await undecided(page, 'RELEASE_PENDING', null, (s) => {
+    const [request] = s.payout(1).release_requests;
+    if (request === undefined) throw new Error('no request');
+    s.payout(1).release_requests = [
+      {
+        ...request,
+        resolution: 'RECONCILIATION',
+        provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+      },
+    ];
+    s.readFinds = 'NOTHING';
+  });
+  const note = page.getByTestId(UNDECIDED);
+  await expect(note).toContainText('did not answer it clearly');
+  await expect(note).not.toContainText('contradict');
+  await axe(page);
+  await press(page, ASK);
+  await expect(note).toContainText('the provider’s records did not settle it');
+  await expect(note).toContainText('tell the commerce lead');
+  await expect(panel(page, CONFIRM)).toHaveCount(0);
+  expect(ps.payout(1).state).toBe('RELEASE_PENDING');
   expect(ps.violations).toEqual([]);
 });
 

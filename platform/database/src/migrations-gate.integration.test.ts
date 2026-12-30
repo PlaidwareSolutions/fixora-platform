@@ -629,7 +629,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // G-COM-005-37 (migration 0184): a refund's record that two people took back makes 43
         // OD-COM-002-06 (migration 0185): who set up a company's account makes 44
         // G-COM-005-15 (migration 0187): the holds that a read of every hold showed make 45
-        // FIX-COM-005 box 4 (migration 0189): a refund that Fixora never asked for, its record and later looks make 48
+        // FIX-COM-005 box 4 (migration 0190): a refund that Fixora never asked for, its record and later looks make 48
       ).toEqual([{ tables: '48', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {

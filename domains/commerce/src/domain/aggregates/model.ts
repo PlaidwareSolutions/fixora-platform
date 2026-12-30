@@ -272,7 +272,7 @@ export interface RefundTakeBack {
   readonly readAt: Date;
 }
 
-/** One paid refund in the provider's list that no request of Fixora is known for (migration `0189`). */
+/** One paid refund in the provider's list that no request of Fixora is known for (migration `0190`). */
 export interface FoundRefund {
   readonly id: string;
   /** The request that was asked about when the list was read. */
