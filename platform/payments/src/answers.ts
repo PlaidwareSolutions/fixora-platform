@@ -42,6 +42,7 @@ import {
 export const PROVIDER_REFERENCE_PATTERN = /^[\x21-\x7e]{1,255}$/;
 const CLIENT_TOKEN_PATTERN = /^[\x21-\x7e]{1,2048}$/;
 const MAX_URL_LENGTH = 2048;
+const OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MONEY_STATUSES: readonly MoneyCallStatus[] = Object.freeze([
   'SUCCEEDED',
   'DECLINED',
@@ -230,6 +231,11 @@ export function readStatusAnswer(
       found: false,
       ...(answer.holdStands === true ? { holdStands: true as const } : {}),
       ...(answer.holdStands === true && heldAmount !== null ? { heldAmount } : {}),
+      ...(answer.holdStands === true &&
+      typeof answer.raisedBy === 'string' &&
+      OPERATION_ID.test(answer.raisedBy)
+        ? { raisedBy: answer.raisedBy }
+        : {}),
       ...(answer.nothingTaken === true ? { nothingTaken: true as const } : {}),
     });
   }

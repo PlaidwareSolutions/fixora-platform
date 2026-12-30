@@ -20,6 +20,8 @@ describe('what asking about an open request does', () => {
     ['RefundPayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
     ['AuthorizePayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
     ['CapturePayment', 'PENDING', false, 'the provider is not asked again'],
+    ['RefundPayment', 'PENDING', false, 'If they show the refund as paid or as failed'],
+    ['AdjustAuthorization', 'PENDING', false, 'If the hold keeps the higher amount'],
     ['CapturePayment', 'CONFIRMED', false, 'already has the provider’s answer'],
     ['RefundPayment', 'DECLINED', false, 'already has the provider’s answer'],
   ] as const)('%s that reads %s: may move money = %s', (command, status, moves, words) => {

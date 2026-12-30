@@ -3205,17 +3205,18 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     test('only a recorded refund, charge or hold is read, outside any transaction, and the reads are append only', async () => {
       const fake = createScriptedPaymentProvider();
       expect(await ask(fake, randomUUID())).toEqual({ kind: 'NOT_RECORDED' });
-      const raise: PaymentCallRequest = {
-        operation: 'adjustAuthorization',
+      // the company's money has its own read
+      const payout: PaymentCallRequest = {
+        operation: 'createPayout',
         input: {
           operationId: randomUUID(),
-          authorizationReference: 'pi_1',
+          payeeReference: 'acct_1',
           amount: USD(ASKED),
         },
       };
-      fake.scripts.adjustAuthorization.script(declinedAnswer(null));
-      await run(fake, raise);
-      expect(await ask(fake, raise.input.operationId)).toEqual({ kind: 'NOT_RECORDED' });
+      fake.scripts.createPayout.script(declinedAnswer(null));
+      await run(fake, payout);
+      expect(await ask(fake, payout.input.operationId)).toEqual({ kind: 'NOT_RECORDED' });
       expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
       const operationId = await declinedRefund(fake, 're_mine');
       await expect(db().transaction(() => ask(fake, operationId))).rejects.toThrow(/transaction/);

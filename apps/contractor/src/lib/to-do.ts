@@ -126,7 +126,7 @@ export function toDosOf(facts: ToDoFacts): readonly ToDo[] {
       ROUTES.technicianInvite,
       'team',
       'Invite your first technician',
-      'You have none yet. You can prepare the invitation now; technicians cannot sign in yet.',
+      'You have none yet. Create a link and send it to them.',
     );
   }
   const some = (statuses: ReadonlySet<string>): boolean =>

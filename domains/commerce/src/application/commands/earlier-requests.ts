@@ -133,6 +133,17 @@ export async function requestInTheWay(
     if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;
     const declines = await runtime.providerEvents.reportedDeclineReferences(tx, operationId);
     if (call.ownAnswer === 'SUCCEEDED' && declines.length === 0) return undefined;
+    // G-COM-002-16, G-COM-002-33: the call answered "pending", and a person confirmed what Fixora's latest read
+    // shows: that it was done. The confirmation gives request and item one time, as below. Of a hold "succeeded"
+    // says that it was charged, so that is no proof here
+    if (
+      open.length === 0 &&
+      declines.length === 0 &&
+      !makesHold(request) &&
+      (await latestClosedCallRead(tx, operationId))?.finding === 'SUCCEEDED'
+    ) {
+      return undefined;
+    }
   }
   const tookNothing = call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED';
   if (tookNothing && call.attempts === 1) return undefined;

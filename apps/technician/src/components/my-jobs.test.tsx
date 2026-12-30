@@ -26,7 +26,7 @@ describe('a job (FIX-TECH-020 D-4)', () => {
     const out = card(job());
     expect(out).toContain('PLUMBING');
     expect(out).toContain('77406');
-    expect(out).toContain('data-testid="job-zone">Central Time (America/Winnipeg)</span>');
+    expect(out).toContain('data-testid="job-zone">Central Time (America/Indiana/Knox)</span>');
     expect(out).toContain('Sat, Jan 5, 8:00 AM CST');
     expect(out).toContain('dateTime="2030-01-05T14:00:00Z"');
     expect(out.replace(/href="[^"]*"/g, '')).not.toContain('99999999');

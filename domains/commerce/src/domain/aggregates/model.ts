@@ -344,6 +344,8 @@ export interface RecordedFoundRefund {
 export interface PaidOnceMore {
   readonly refundId: string;
   readonly providerReference: string;
+  /** The request that was asked about when the refund was found: its alert is under that one. */
+  readonly operationId: string;
 }
 
 /** The newest look at the provider's list shows a refund recorded that way as failed (migration `0193`). */
@@ -1368,6 +1370,7 @@ export interface ProviderEventRepository {
         | 'REFUND'
         | 'CAPTURE'
         | 'AUTHORIZATION'
+        | 'AUTHORIZATION_ADJUSTMENT'
         | 'AUTHORIZATION_REPLACEMENT'
         | 'AUTHORIZATION_RELEASE';
       readonly operationIds: readonly string[];
