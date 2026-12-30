@@ -560,7 +560,7 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 
 **Beyond the suite** the run makes five checks, listed apart: an unknown company and a wrong key are unclear; Stripe refuses to give back a fee a charge does not have; a charge without a fee is refunded; a charge taken with a fee of zero is refunded.
 
-**Added 2026-12-30 (G-COM-005-46), not yet run at Stripe:** a hold looked for by the number of its request. It must stand, then be shown as gone once it is cancelled, and be unclear beside a second hold under the same number.
+**Added 2026-12-30 (G-COM-005-46), not yet run at Stripe:** a hold looked for by the number of its request. It must stand, then be shown as gone once it is cancelled, never be charged after that, and be unclear beside a second hold under the same number.
 
 **Proven here:** the run itself, against a stand-in written from Stripe's documentation (`src/test-support/test-mode-run.test.ts`). That is no evidence about Stripe. Broken by hand, each caught by a named test: a live key accepted; the payout schedule not put back; a gap told as a pass; an altered answer told as Stripe's; an error message printed; the values of a failed comparison printed; a changed payout told as Stripe's; a spoiled request told as Stripe's; a failed check beyond the suite ignored. In the adapter: the fee always asked back; never asked back; an unclear read before the refund told as a refund that may have happened; a missing fee field read as no fee; a fee of zero sent.
 

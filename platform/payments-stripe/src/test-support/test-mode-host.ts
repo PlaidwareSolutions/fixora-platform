@@ -889,8 +889,8 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     },
     {
       method: 'getPaymentStatus',
-      name: 'a hold looked for by the number of its request: gone once it is cancelled, unclear beside a second one',
-      expected: 'STANDS_THEN_GONE_THEN_PROVIDER_INVALID_RESPONSE',
+      name: 'a hold looked for by the number of its request: gone once it is cancelled and never charged after that, unclear beside a second one',
+      expected: 'STANDS_THEN_GONE_THEN_CHARGE_REFUSED_THEN_PROVIDER_INVALID_RESPONSE',
       run: async () => {
         // a customer without other holds, as somebody whose first hold got no answer
         const owner = (await stripe.customers.create({ metadata: {} }, on)).id;
@@ -928,9 +928,19 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         const standing = await look();
         await stripe.paymentIntents.cancel(first.slice(first.indexOf('/') + 1), {}, on);
         const gone = await look();
+        // what the rule rests on: a cancelled hold can never be charged any more
+        const charged = await stripe.paymentIntents
+          .capture(first.slice(first.indexOf('/') + 1), {}, on)
+          .then(
+            () => 'CHARGED',
+            (error: unknown) =>
+              isObj(error) && error.code === 'payment_intent_unexpected_state'
+                ? 'CHARGE_REFUSED'
+                : 'UNCLEAR',
+          );
         await make(`fixora-port-suite.${randomUUID()}`);
         const beside = await said(async () => ({ status: await look() }));
-        return `${standing}_THEN_${gone === `GONE ${first}` ? 'GONE' : 'ANOTHER'}_THEN_${beside}`;
+        return `${standing}_THEN_${gone === `GONE ${first}` ? 'GONE' : 'NOT_GONE'}_THEN_${charged}_THEN_${beside}`;
       },
     },
   ];

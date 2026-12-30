@@ -204,12 +204,15 @@ export function stripeStandIn(
           return intent;
         }
         const intent = known(id);
+        if (
+          (action === 'cancel' || action === 'capture') &&
+          intent.status !== 'requires_capture'
+        ) {
+          throw refuse(400, 'payment_intent_unexpected_state', 'invalid_request_error', {
+            payment_intent: intent,
+          });
+        }
         if (action === 'cancel') {
-          if (intent.status !== 'requires_capture') {
-            throw refuse(400, 'payment_intent_unexpected_state', 'invalid_request_error', {
-              payment_intent: intent,
-            });
-          }
           Object.assign(intent, { status: 'canceled', amount_capturable: 0, canceled_at: created });
         }
         if (action === 'capture') {
