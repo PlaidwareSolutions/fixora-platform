@@ -25,7 +25,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication, PaymentEntryDto } from '../../contracts/application.js';
+import type { PaymentEntryDto } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -39,6 +39,7 @@ import {
   person,
   seedJob,
   seedPayeeReference,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**

@@ -17,7 +17,6 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import {
@@ -35,6 +34,7 @@ import {
   seedProfile,
   usd,
   seedPayeeReference,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**

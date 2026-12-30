@@ -1361,3 +1361,11 @@ It replaces "the payee is active exactly when it is recorded" (amendment 2026-12
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the new kind `PAYEE_NOT_READY`: one open item per company. It names no payment and no payout; the staff list names the company. Staff close it with a reason; a member of the company may not.
 - **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
 - **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.
+
+# Amendment 2026-12-29: a hold names what the payer saw (G-COM-005-33; sections 7, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- `AuthorizePayment` and `AdjustAuthorization` carry the approved scope version that the payer read with its price (`scope_version_id`). When another one stands, the answer is `VERSION_CONFLICT` and nothing is asked. The payment's own version does not tell, because approving extra work does not change the payment.
+- **The API.** `authorizePaymentV2` and `adjustAuthorizationV2` require it. The first versions are retired in place and hold nothing.
+- The amount is still read by the server and never sent. `CreatePayment` holds nothing and names no scope.

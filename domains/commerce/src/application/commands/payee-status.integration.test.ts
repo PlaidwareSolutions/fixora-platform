@@ -18,7 +18,6 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -39,6 +38,7 @@ import {
   seedPayeeReference,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { PAYEE_QUESTION_WAIT_MS, PAYEE_READING_MAX_AGE_MS } from './payee-status.js';
 

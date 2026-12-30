@@ -3167,16 +3167,24 @@ export type PaymentVersionRequest = {
   readonly expected_version: number;
 };
 
+/** The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, the approved scope version the payer read with it, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount. */
+export type AdjustAuthorizationRequest = {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
+  readonly payment_method_reference?: string;
+};
+
 /** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
 export type AuthorizePaymentRequest = {
   readonly expected_version: number;
   readonly payment_method_reference: string;
 };
 
-/** The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount. */
-export type AdjustAuthorizationRequest = {
+/** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
+export type AuthorizePaymentV2Request = {
   readonly expected_version: number;
-  readonly payment_method_reference?: string;
+  readonly scope_version_id: string;
+  readonly payment_method_reference: string;
 };
 
 /** A staff capture (G-COM-005-1): the version read and a reason recorded in the audit. No amount: the charge is the held price, read by the server. */
@@ -7232,6 +7240,12 @@ export interface OperationTypes {
   readonly adjustAuthorization: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
+    readonly body: PaymentVersionRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly adjustAuthorizationV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
     readonly body: AdjustAuthorizationRequest;
     readonly data: PaymentCommandResponse;
   };
@@ -7239,6 +7253,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: AuthorizePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly authorizePaymentV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: AuthorizePaymentV2Request;
     readonly data: PaymentCommandResponse;
   };
   readonly preparePaymentEntry: {

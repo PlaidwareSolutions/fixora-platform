@@ -5,7 +5,7 @@ import type { ServicePayment } from './load';
 
 /**
  * The payer's three commands (FIX-HO-013 D-5, D-8, D-9, D-10, H-5) and the card-entry request of Part
- * 2 (P2-2): the ONE module that sends `createPayment`, `authorizePayment`, `adjustAuthorization` and
+ * 2 (P2-2): the ONE module that sends `createPayment`, `authorizePaymentV2`, `adjustAuthorizationV2` and
  * `preparePaymentEntry`. Each goes through the command book (one `Idempotency-Key`
  * per step and payload, reused after a failure and for a second tap, so a double submission
  * authorizes once), never while the device is offline, and is settled from the server's answer
@@ -19,13 +19,19 @@ export interface Target {
   readonly version: number;
 }
 
+/**
+ * The approved scope version on the page when the person pressed (G-COM-005-33). Approving extra work in
+ * another tab changes the price and not the payment, so the server compares this one as well.
+ */
+export type SeenScope = string;
+
 /** One create per work order and per failed payment it follows (a new payment after a decline). */
 export const createStep = (workOrderId: string): string => `payment-create:${workOrderId}`;
 export const createPayload = (after: string | null): string => `after:${after ?? 'none'}`;
 /** One authorization per payment, version and entered method. */
 export const authorizeStep = (target: Target): string => `payment-authorize:${target.paymentId}`;
-export const authorizePayload = (target: Target, reference: string): string =>
-  `${String(target.version)}:${reference}`;
+export const authorizePayload = (target: Target, seen: SeenScope, reference: string): string =>
+  `${String(target.version)}:${seen}:${reference}`;
 
 export function sendCreate(
   api: Pick<ApiClient, 'call'>,
@@ -40,23 +46,33 @@ export function sendCreate(
   });
 }
 
-/** The body of `AuthorizePaymentRequest`: the version read and the provider's opaque reference. */
+/** The body of `AuthorizePaymentV2Request`: what was read, and the provider's opaque reference. */
 export function authorizeBody(
   target: Target,
+  seen: SeenScope,
   reference: string,
-): { readonly expected_version: number; readonly payment_method_reference: string } {
-  return Object.freeze({ expected_version: target.version, payment_method_reference: reference });
+): {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
+  readonly payment_method_reference: string;
+} {
+  return Object.freeze({
+    expected_version: target.version,
+    scope_version_id: seen,
+    payment_method_reference: reference,
+  });
 }
 
 export function sendAuthorize(
   api: Pick<ApiClient, 'call'>,
   target: Target,
+  seen: SeenScope,
   reference: string,
   intent: Intent,
 ): Promise<ApiResult<unknown>> {
-  return api.call('authorizePayment', {
+  return api.call('authorizePaymentV2', {
     params: { paymentId: target.paymentId },
-    body: authorizeBody(target, reference),
+    body: authorizeBody(target, seen, reference),
     idempotencyKey: intent.idempotencyKey,
     correlationId: intent.correlationId,
   });
@@ -133,7 +149,10 @@ export interface CommandDeps {
   readonly api: Pick<ApiClient, 'call'>;
   /** Whether the device believes it is online (`navigator.onLine`). */
   readonly online: () => boolean;
-  /** The command book's runner (one intent per step and payload, kept across failed attempts). */
+  /**
+   * The command book's runner (one intent per step and payload, kept across failed attempts). After a version
+   * conflict it answers only once the page was read again.
+   */
   readonly run: (
     step: string,
     payload: string,
@@ -158,50 +177,57 @@ export async function attemptCreate(
 export async function attemptAuthorize(
   deps: CommandDeps,
   target: Target,
+  seen: SeenScope,
   reference: string,
 ): Promise<CommandResult> {
   if (!deps.online()) return { kind: 'offline' };
   const outcome = await deps.run(
     authorizeStep(target),
-    authorizePayload(target, reference),
-    (intent) => sendAuthorize(deps.api, target, reference, intent),
+    authorizePayload(target, seen, reference),
+    (intent) => sendAuthorize(deps.api, target, seen, reference, intent),
   );
   return settleCommand(outcome);
 }
 
-/** One raise per payment and version (H-5). */
+/** One raise per payment, version and approved scope (H-5). */
 export const raiseStep = (target: Target): string => `payment-raise:${target.paymentId}`;
 /**
  * The key of a raise is derived, not random: a repeated click and a click after a reload are the same
- * request until Fixora records one, which moves the payment's version. A key is a uuid here: the
- * payment's id with the version added to its last 12 digits. Fixora scopes keys to the signed-in
- * person and the operation, so another person's key with the same text is another key.
+ * request until Fixora records one, which moves the payment's version, or another price is approved. A key is
+ * a uuid here: the payment's id with the version and the end of the scope version's id added to its last 12
+ * digits. Fixora scopes keys to the signed-in person and the operation, so another person's key with the same
+ * text is another key.
  */
-export function raiseKey({ paymentId, version }: Target): string {
-  const tail = (Number.parseInt(paymentId.slice(-12), 16) + version) % 2 ** 48;
+export function raiseKey({ paymentId, version }: Target, seen: SeenScope): string {
+  const tail =
+    (Number.parseInt(paymentId.slice(-12), 16) + Number.parseInt(seen.slice(-12), 16) + version) %
+    2 ** 48;
   return `${paymentId.slice(0, -12)}${tail.toString(16).padStart(12, '0')}`.toLowerCase();
 }
 
-/** The command book's payload of a raise: another card is another request (G-HO-013-H5-1). */
-export const raisePayload = (target: Target, reference?: string): string =>
-  reference === undefined ? String(target.version) : authorizePayload(target, reference);
+/** The command book's payload of a raise: another scope or another card is another request (G-HO-013-H5-1). */
+export const raisePayload = (target: Target, seen: SeenScope, reference?: string): string =>
+  reference === undefined
+    ? `${String(target.version)}:${seen}`
+    : authorizePayload(target, seen, reference);
 
 export function sendRaise(
   api: Pick<ApiClient, 'call'>,
   target: Target,
+  seen: SeenScope,
   intent: Intent,
   /** The provider's opaque reference of another card, entered on its own page; absent: the same card. */
   reference?: string,
 ): Promise<ApiResult<unknown>> {
-  return api.call('adjustAuthorization', {
+  return api.call('adjustAuthorizationV2', {
     params: { paymentId: target.paymentId },
     // no amount is sent: Fixora holds the price the person approved
     body:
       reference === undefined
-        ? { expected_version: target.version }
-        : authorizeBody(target, reference),
+        ? { expected_version: target.version, scope_version_id: seen }
+        : authorizeBody(target, seen, reference),
     // with another card the reference is part of the request, so it has the key of its own intent
-    idempotencyKey: reference === undefined ? raiseKey(target) : intent.idempotencyKey,
+    idempotencyKey: reference === undefined ? raiseKey(target, seen) : intent.idempotencyKey,
     correlationId: intent.correlationId,
   });
 }
@@ -215,17 +241,24 @@ const RAISE_CHANGED: ReadonlySet<string> = new Set([
 
 /** Asks for a hold of the approved price: a raise or a new hold. Nothing is sent while offline. */
 export async function attemptRaise(
-  deps: CommandDeps,
+  deps: CommandDeps & { readonly reread: () => Promise<void> },
   target: Target,
+  seen: SeenScope,
   reference?: string,
 ): Promise<CommandResult> {
   if (!deps.online()) return { kind: 'offline' };
-  const outcome = await deps.run(raiseStep(target), raisePayload(target, reference), (intent) =>
-    sendRaise(deps.api, target, intent, reference),
+  const outcome = await deps.run(
+    raiseStep(target),
+    raisePayload(target, seen, reference),
+    (intent) => sendRaise(deps.api, target, seen, intent, reference),
   );
   if (!outcome.ok && outcome.failure.kind === 'api') {
     const { code, correlationId } = outcome.failure;
-    if (RAISE_CHANGED.has(code)) return { kind: 'conflict' };
+    if (RAISE_CHANGED.has(code)) {
+      // as after a version conflict: a new try is offered only together with the new read
+      if (outcome.state !== 'conflict') await deps.reread();
+      return { kind: 'conflict' };
+    }
     // the same request is still running, from another tab or before a reload
     if (code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
       return { kind: 'unsettled', state: outcome.state, reference: correlationId };
@@ -321,7 +354,8 @@ export function stillUnsettled(data: ServicePayment, unsettled: Unsettled): bool
 export const COMMAND_WORDS = Object.freeze({
   sent: 'Fixora recorded your authorization and asked the card provider. Nothing is confirmed until the card provider answers; this page shows its answer once Fixora has it.',
   conflict:
-    'Nothing was sent. The payment changed in the meantime, so this page now shows what Fixora holds. Check it, then try again.',
+    'Nothing was sent. The payment or its price changed in the meantime. Check what this page shows now, then try again.',
+  rereading: 'The payment or its price changed in the meantime. Reading it again.',
   refused: 'You do not have access to pay for this work. Nothing was sent.',
   notAvailable:
     'Payment cannot be taken in this app now. Nothing was charged. Fixora support can help.',
