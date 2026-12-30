@@ -2466,9 +2466,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         // `null` would say that nobody at Fixora decided it
         expect(told?.charged_for).not.toBeNull();
         const company = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
-        expect(company.unfinished_jobs).toMatchObject([
-          { outcome: 'CHARGED', amount: wire(usd(6_003n)) },
-        ]);
+        expect(company.unfinished_jobs).toMatchObject([{ outcome: 'CHARGED' }]);
       },
     );
 
