@@ -206,9 +206,11 @@ export async function earlierPayoutInTheWay(
     readonly payoutId: string;
     readonly userId: string | undefined;
     readonly except?: string;
+    /** Only what `userId` did since this repeat was asked for refuses them (G-COM-005-23). */
+    readonly sinceRepeatId?: string;
   },
 ): Promise<Precondition | undefined> {
-  const { payoutId, userId } = input;
+  const { payoutId, userId, sinceRepeatId } = input;
   const { confirmed, undecided, unexplained } = await judgeEarlierRequests(runtime, tx, input);
   if (undecided.length > 0 || unexplained) return 'EARLIER_REQUEST_UNDECIDED';
   const unplaced = await unplacedReports(runtime, tx, input);
@@ -220,14 +222,16 @@ export async function earlierPayoutInTheWay(
   }
   // G-COM-005-9: whoever confirmed that a request failed does not also send the payout again
   for (const operationId of confirmed) {
-    if (await runtime.reconciliation.closedItemOfOperation(tx, operationId, userId)) {
+    if (
+      await runtime.reconciliation.closedItemOfOperation(tx, operationId, userId, sinceRepeatId)
+    ) {
       return 'SECOND_PERSON_NEEDED';
     }
   }
   // OD-COM-002-04: whoever closed a conflict about this payout does not also send it again
   if (
     (await hasOtherRequests(runtime, tx, input)) &&
-    (await runtime.reconciliation.closedPayoutConflict(tx, payoutId, userId))
+    (await runtime.reconciliation.closedPayoutConflict(tx, payoutId, userId, sinceRepeatId))
   ) {
     return 'SECOND_PERSON_NEEDED';
   }
@@ -248,7 +252,7 @@ const REPORT_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
 async function unplacedReports(
   runtime: Pick<PayoutRuntime, 'releaseIntents' | 'providerEvents'>,
   tx: Transaction,
-  input: { readonly payoutId: string; readonly except?: string },
+  input: { readonly payoutId: string; readonly except?: string; readonly sinceRepeatId?: string },
 ): Promise<readonly UnplacedPayoutReport[]> {
   // oldest first; one that was never sent cannot have paid
   let first: PayoutReleaseIntent | undefined;
@@ -264,6 +268,7 @@ async function unplacedReports(
     provider,
     payeeProviderReferenceId,
     since: new Date(askedAt.getTime() - REPORT_CLOCK_TOLERANCE_MS),
+    ...(input.sinceRepeatId === undefined ? {} : { sinceRepeatId: input.sinceRepeatId }),
   });
   const unplaced: UnplacedPayoutReport[] = [];
   for (const report of reports) {

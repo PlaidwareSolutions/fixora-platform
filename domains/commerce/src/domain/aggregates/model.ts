@@ -730,21 +730,41 @@ export interface ReconciliationRepository {
    * dispute of this one (G-COM-004-9).
    * Whoever asked the provider for the payment's disputes counts as well (G-COM-005-5).
    */
-  closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  closedDisputeItem(
+    tx: Transaction,
+    paymentId: string,
+    userId: string,
+    sinceRepeatId?: string,
+  ): Promise<boolean>;
   /**
    * G-COM-005-28: whether this person closed an item that held the payout because of a refund of the
    * payment: one about a refund whose answers disagree or that needs a person to confirm it, or an
    * `UNMATCHED_REFUND` item that was closed after a refund of this payment was asked for. That one
    * names no payment, and held every one with a refund that took nothing.
    */
-  closedRefundItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  closedRefundItem(
+    tx: Transaction,
+    paymentId: string,
+    userId: string,
+    sinceRepeatId?: string,
+  ): Promise<boolean>;
   /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
-  closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
+  closedItemOfOperation(
+    tx: Transaction,
+    operationId: string,
+    userId: string,
+    sinceRepeatId?: string,
+  ): Promise<boolean>;
   /**
    * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
    * that names the payout, or names or is linked by any of its release requests.
    */
-  closedPayoutConflict(tx: Transaction, payoutId: string, userId: string): Promise<boolean>;
+  closedPayoutConflict(
+    tx: Transaction,
+    payoutId: string,
+    userId: string,
+    sinceRepeatId?: string,
+  ): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -940,7 +960,7 @@ export interface UnplacedPayoutReport {
   readonly providerReference: string | null;
   /** No person has closed its item yet, or it has none yet. */
   readonly waits: boolean;
-  /** Who closed its item. */
+  /** Who closed its item; with `sinceRepeatId`, only who did so since that repeat was asked for. */
   readonly closedByUserIds: readonly string[];
 }
 
@@ -1099,6 +1119,7 @@ export interface ProviderEventRepository {
       readonly provider: string;
       readonly payeeProviderReferenceId: string;
       readonly since: Date;
+      readonly sinceRepeatId?: string;
     },
   ): Promise<readonly UnplacedPayoutReport[]>;
   /** G-COM-005-15: the request for a hold whose own report names this hold, the earliest. */

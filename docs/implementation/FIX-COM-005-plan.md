@@ -423,7 +423,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A payout after a refund the provider could not be reached for, that is unclear, or that was sent more than once | G-COM-005-28, G-COM-002-29 | The payout stays refused (`REFUND_RECORDED`), and its reasons say so |
 | A payout after a refund that was really paid: what the contractor's share then is | OD-W6-06, the owner | The payout stays refused (`REFUND_RECORDED`) |
 | A dispute the check finds at the provider and no report ever told of (#826) | G-COM-005-5 | The payout stays refused, and the finding is on the payment |
-| A payout the provider was too busy for, whose releaser also judged the dispute (#826) | G-COM-005-23 | Yes (`PAYOUT_STUCK`) |
+| A payout the provider was too busy for, whose releaser also judged the dispute (#826) | G-COM-005-23 | **Built 2026-12-29:** a third person who judged nothing sends the same request again within 23 hours. After that it stays blocked (`PAYOUT_STUCK`) |
 | Finished work that was closed as taken back at the same moment | G-COM-002-27, the opposite order | Yes, and **built 2026-12-28**, last part of this file (W-10): `RetryDeclinedCapture` charges it once the work reads completed |
 | A payout of another amount, two paid payouts of one request, a payout nobody can find, or a request key that is lost | G-COM-005-9 | Yes (`INTENT_OPEN` or `PAYOUT_STUCK`): P "G-COM-005-9: a stuck payout never disappears" |
 

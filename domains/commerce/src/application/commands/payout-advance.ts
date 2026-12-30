@@ -502,9 +502,10 @@ async function payeeOfRequest(runtime: PayoutRuntime, operationId: string): Prom
 }
 
 /** The request about to be sent, as the check of the earlier ones reads it. */
+/** Who the send is made for: whoever repeated the release last (`repeatRefusal` has the releaser too). */
 const askedFor = (intent: PayoutReleaseIntent) => ({
   payoutId: intent.payoutId,
-  userId: intent.askedByUserId,
+  userId: intent.repeat?.askedByUserId ?? intent.askedByUserId,
   except: intent.operationId,
 });
 
@@ -563,14 +564,15 @@ async function withholdIfNotEligible(
       // 2. G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the
       // release, and the same for an item about a refund (G-COM-005-28); asked again later, the same person is still refused, so an open claim or risk
       // question does not keep the request waiting
-      if (await closedItemHoldingPayout(runtime, tx, payout.paymentId, intent.askedByUserId)) {
+      const { repeat } = intent;
+      // of a repeat, the next rule judges both people (G-COM-005-23)
+      if (
+        repeat === null &&
+        (await closedItemHoldingPayout(runtime, tx, payout.paymentId, intent.askedByUserId))
+      ) {
         return 'NOT_ELIGIBLE';
       }
-      const { repeat } = intent;
-      if (
-        repeat !== null &&
-        (await repeatRefusal(runtime, tx, intent, payout, repeat.askedByUserId)) !== null
-      ) {
+      if (repeat !== null && (await repeatRefusal(runtime, tx, intent, payout, repeat)) !== null) {
         return 'NOT_ELIGIBLE';
       }
       // 3. Part 14 (P14-D3): an earlier attempt's answer may have contradicted its failure since the
@@ -736,7 +738,7 @@ async function advanceInContext(
           if (
             payout === undefined ||
             !(await isRepeatsOwnAttempt(tx, intent.repeat, operationId)) ||
-            (await repeatRefusal(runtime, tx, intent, payout, intent.repeat.askedByUserId)) !== null
+            (await repeatRefusal(runtime, tx, intent, payout, intent.repeat)) !== null
           ) {
             throw new SendWithheld();
           }

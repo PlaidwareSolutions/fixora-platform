@@ -1973,11 +1973,69 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         ).toEqual([{ n: 0 }]);
       });
 
-      test('a person who releases and closed a dispute item: nobody can send it again, so the view offers nothing', async () => {
+      test('G-COM-005-23: the releaser closed a dispute item: the view offers it, the releaser stays refused, a third person sends it once', async () => {
+        const { s, operationId } = await notTaken();
+        await closedDisputeItemBy(s, OTHER_STAFF);
+        expect(await wayOut(s.payout.id)).toBe('SEND_SAME_AGAIN');
+        expect(await refusal(repeat(s.payout.id, OTHER_STAFF))).toBe('SECOND_PERSON_NEEDED');
+        const asked = await repeat(s.payout.id);
+        expect(followUpOf(asked).operationId).toBe(operationId);
+        fake.scripts.createPayout.script(unavailable());
+        await app.payoutCalls.advance(followUpOf(asked));
+        await app.payoutCalls.advance(followUpOf(asked));
+        expect(calls()).toBe(2);
+        expect(await intents(s.payout.id)).toHaveLength(1);
+      });
+
+      test('G-COM-005-23: the releaser judges again after the press: nothing goes out until somebody presses again', async () => {
         const { s } = await notTaken();
         await closedDisputeItemBy(s, OTHER_STAFF);
-        expect(await wayOut(s.payout.id)).toBeNull();
-        expect(await refusal(repeat(s.payout.id))).toBe('SECOND_PERSON_NEEDED');
+        const first = await repeat(s.payout.id);
+        await closedDisputeItemBy(s, OTHER_STAFF);
+        expect(await app.payoutCalls.advance(followUpOf(first))).toMatchObject({
+          kind: 'RECONCILIATION',
+          resolved: true,
+        });
+        expect(calls()).toBe(1);
+        const second = await repeat(s.payout.id);
+        fake.scripts.createPayout.script(unavailable());
+        await app.payoutCalls.advance(followUpOf(second));
+        expect(calls()).toBe(2);
+      });
+
+      describe('G-COM-005-23: two open transactions', () => {
+        // the other order, on a real dispute: `dispute-facts.integration.test.ts`
+        const openItem = (s: Seeded) =>
+          inTx((tx) =>
+            reconciliationRepository.createReconciliationItem(tx, {
+              kind: 'DISPUTE_CLOSED',
+              paymentId: s.payout.paymentId,
+              difference: usd(0n),
+              detectedAt: world.now,
+            }),
+          );
+        const close = (tx: Transaction, item: { id: string; version: number }) =>
+          reconciliationRepository.resolveReconciliationItem(tx, {
+            id: item.id,
+            version: item.version,
+            resolvedByUserId: OTHER_STAFF,
+            resolvedAt: world.now,
+          });
+
+        test("the releaser's transaction began before the press and judges after it: nothing goes out", async () => {
+          const { s } = await notTaken();
+          const asked = await inTx(async (tx) => {
+            await tx.query('SELECT now()');
+            const pressed = await repeat(s.payout.id);
+            await close(tx, await openItem(s));
+            return pressed;
+          });
+          expect(await app.payoutCalls.advance(followUpOf(asked))).toMatchObject({
+            kind: 'RECONCILIATION',
+            resolved: true,
+          });
+          expect(calls()).toBe(1);
+        });
       });
 
       test('the person who released is refused, by the server and by the database', async () => {
@@ -2010,12 +2068,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(calls()).toBe(1);
       });
 
-      test('a person who closed an item about a dispute of the payment is refused, whoever of the two it was', async () => {
-        for (const closer of [STAFF, OTHER_STAFF]) {
-          const { s } = await notTaken();
-          await closedDisputeItemBy(s, closer);
-          expect(await refusal(repeat(s.payout.id))).toBe('SECOND_PERSON_NEEDED');
-        }
+      test('a person who closed an item about a dispute of the payment cannot repeat; a third person can', async () => {
+        const { s } = await notTaken();
+        await closedDisputeItemBy(s, STAFF);
+        expect(await refusal(repeat(s.payout.id))).toBe('SECOND_PERSON_NEEDED');
+        expect((await repeat(s.payout.id, randomUUID())).data.request?.status).toBe('WAITING');
       });
 
       describe.each([
@@ -2024,17 +2081,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       ])(
         'OD-COM-002-04: a conflict about the payout was closed by the person %s',
         (_who, closer) => {
-          test('at the button: refused, and another person may still ask when it was not the releaser', async () => {
+          test('at the button: that person is refused, and somebody who judged nothing may ask', async () => {
             const { s } = await notTaken();
             await closedConflictBy(s, closer);
-            // nobody can send it again once the releaser closed it, so the page offers nothing
-            expect(await wayOut(s.payout.id)).toBe(
-              closer === OTHER_STAFF ? null : 'SEND_SAME_AGAIN',
-            );
-            expect(await refusal(repeat(s.payout.id))).toBe('SECOND_PERSON_NEEDED');
-            const third = repeat(s.payout.id, randomUUID());
-            if (closer === OTHER_STAFF) expect(await refusal(third)).toBe('SECOND_PERSON_NEEDED');
-            else expect((await third).data.request?.status).toBe('WAITING');
+            expect(await wayOut(s.payout.id)).toBe('SEND_SAME_AGAIN');
+            expect(await refusal(repeat(s.payout.id, closer))).toBe('SECOND_PERSON_NEEDED');
+            expect((await repeat(s.payout.id, randomUUID())).data.request?.status).toBe('WAITING');
             expect(calls()).toBe(1);
           });
 
@@ -5887,6 +5939,42 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             details: { precondition: 'SECOND_PERSON_NEEDED' },
           });
           expect((await retry(s.payout.id, THIRD_STAFF)).outcome).toBe('changed');
+        });
+
+        test('G-COM-005-23: the person who retried closes such an item: a third person sends the busy request again, unless the first closes another one meanwhile', async () => {
+          const { s, unknown } = await onceFailed();
+          const again = followUpOf(await retry(s.payout.id));
+          fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+          await app.payoutCalls.advance(again);
+          const reportedAndClosed = async (reference: string) => {
+            await fromAccount(accountOf(s), { providerReference: reference });
+            await sweepReports();
+            await closeReport(reference, OTHER_STAFF);
+          };
+          const repeat = async (actor: string) => {
+            const { version } = await payoutNow(s.payout.id);
+            return inTx((tx) =>
+              app.commands.repeatPayoutRelease(tx, {
+                actor: person(actor),
+                payoutId: s.payout.id,
+                expectedVersion: version,
+                reason: 'the provider was busy',
+              }),
+            );
+          };
+          await reportedAndClosed(unknown);
+          await expect(repeat(OTHER_STAFF)).rejects.toMatchObject({
+            details: { precondition: 'SECOND_PERSON_NEEDED' },
+          });
+          const first = followUpOf(await repeat(THIRD_STAFF));
+          await reportedAndClosed(`${unknown}_other`);
+          expect(await app.payoutCalls.advance(first)).toMatchObject({ kind: 'RECONCILIATION' });
+          expect(fake.scripts.createPayout.callCount).toBe(1);
+          const second = followUpOf(await repeat(THIRD_STAFF));
+          expect(second.operationId).toBe(again.operationId);
+          fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+          expect((await app.payoutCalls.advance(second)).kind).toBe('APPLIED');
+          expect(fake.scripts.createPayout.callCount).toBe(2);
         });
 
         test('a later report about the same payout, after its item was closed, holds again until it is looked at too', async () => {

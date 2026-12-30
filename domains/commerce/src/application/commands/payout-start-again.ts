@@ -79,6 +79,7 @@ export async function earlierRequestsRefuse(
     readonly payoutId: string;
     readonly userId: string | undefined;
     readonly except?: string;
+    readonly sinceRepeatId?: string;
   },
 ): Promise<Precondition | undefined> {
   const requests = (await runtime.releaseIntents.listReleaseIntents(tx, input.payoutId)).filter(
