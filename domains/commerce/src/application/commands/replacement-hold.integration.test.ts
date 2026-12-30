@@ -2163,6 +2163,18 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
       });
 
+      test('one is disputed and a look shows it gone: the other one is asked about next and can be settled, and the item stays', async () => {
+        await disputed(TWIN, OTHER_TOTAL);
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        // the disputed one is all that is left: it is asked about again, and is still never confirmed as gone
+        expect((await staffView()).reported_charge).toMatchObject({ holds_to_settle: 1 });
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
       test('one is still on the card: nothing can be confirmed, and the other one is asked about next', async () => {
         expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
         await appRejection(confirm(request));

@@ -9,7 +9,14 @@ import {
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { isReplacedHoldRelease } from './capture-attempts.js';
 import { isHoldEverSaidCharged, saidOfHolds } from './ended-payments.js';
-import { type PaymentHold, holdSubjectOf, holdsOf, isHoldSaidCharged, makesHold } from './holds.js';
+import {
+  type PaymentHold,
+  holdSubjectOf,
+  holdsOf,
+  isHoldSaidCharged,
+  makesHold,
+  referencesOf,
+} from './holds.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -91,8 +98,8 @@ export async function isAnyReportedSince(
  * Of the holds of such a request, those that nobody settled yet, the next one to ask about first. A hold is settled
  * when its charge is recorded, or when the newest read that names it showed it gone, two people confirmed that, and
  * nothing was reported about any of the holds since, nor anything said that this one was charged. A dispute always
- * says it. After a look that showed the hold neither gone nor charged, the one after it comes next, so that a hold
- * that stays on the card does not keep the others from being asked about.
+ * says it. After a look that settles nothing the one after it comes next, so that such a hold does not keep the others
+ * from being asked about: it showed the hold neither gone nor charged, or gone although its charge was disputed.
  */
 export async function unsettledHoldsOf(
   runtime: Records,
@@ -115,6 +122,8 @@ export async function unsettledHoldsOf(
   const next: PaymentHold[] = [];
   /** A second charge beside a recorded one: no command records it, so it never stands before another hold. */
   const last: PaymentHold[] = [];
+  /** The holds with a disputed charge: nobody confirms that one of them is gone. */
+  const disputed = new Set<string | null>();
   for (const hold of several) {
     if (recorded.includes(hold.reference)) continue;
     const newest = reads.find((read) => read.reference === hold.reference);
@@ -125,14 +134,18 @@ export async function unsettledHoldsOf(
       !isSaid &&
       !(await isAnyReportedSince(runtime, tx, payment, intent, several, newest.readAt, recorded));
     if (settled) continue;
+    const dispute = { provider: payment.provider, references: referencesOf([hold]) };
+    if (newest?.gone === true && (await runtime.providerEvents.isDisputedCharge(tx, dispute))) {
+      disputed.add(hold.reference);
+    }
     if (newest?.charged === true && recorded.length > 0) last.push(hold);
     else if (isSaid) first.push(hold);
     else next.push(hold);
   }
   const order = [...first, ...next];
   let looks = 0;
-  for (const { reference, readAt } of reads) {
-    if (reference !== null) continue;
+  for (const { reference, gone, readAt } of reads) {
+    if (reference !== null && !(gone && disputed.has(reference))) continue;
     // a report since then says anew which one comes first
     if (await isAnyReportedSince(runtime, tx, payment, intent, several, readAt, recorded)) break;
     looks += 1;
