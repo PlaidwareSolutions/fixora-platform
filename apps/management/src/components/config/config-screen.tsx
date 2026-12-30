@@ -89,6 +89,7 @@ function Coming({
         examplesAccepted={setting.placeholders_permitted}
       />
     );
+  const mayDecline = allowed('decline');
   return (
     <section className="card record" aria-labelledby="contact-coming" data-testid="contact-coming">
       <div className="record-head">
@@ -109,10 +110,12 @@ function Coming({
       ) : next !== undefined && step === undefined ? (
         <p className="notice">The next step waits for an administrator who may do it.</p>
       ) : null}
-      <Changes label="Steps for the new contact">
-        {step === undefined ? null : form(step)}
-        {allowed('decline') ? form('decline') : null}
-      </Changes>
+      {context === undefined || (step === undefined && !mayDecline) ? null : (
+        <Changes label="Steps for the new contact">
+          {step === undefined ? null : form(step)}
+          {mayDecline ? form('decline') : null}
+        </Changes>
+      )}
     </section>
   );
 }
@@ -131,10 +134,10 @@ function ContactSetting({
   const [change] = setting.open_changes;
   const version = current?.version ?? 0;
   const mayWrite = holds(shell.permissions, BUSINESS_SETTING_DRAFT_PERMISSION);
-  // only examples can be entered here, so where none is accepted there is nothing to set
+  // only examples can be entered here: where none is accepted, no new contact is offered, and the one
+  // before this one only when it is no example
   const examples = setting.placeholders_permitted;
-  const earlier =
-    previous === null || (previous.value.placeholder && !examples) ? undefined : previous.value;
+  const earlier = previous !== null && (examples || !previous.value.placeholder) ? previous : null;
   return (
     <>
       <section className="card record" aria-labelledby="contact-now" data-testid="contact-now">
@@ -151,23 +154,21 @@ function ContactSetting({
         )}
         {change === undefined && mayWrite && !examples ? (
           <p className="notice" data-testid="contact-examples-only">
-            {current === null
-              ? 'A contact cannot be set here yet'
-              : 'A new contact cannot be entered here yet'}
-            : this page can only enter examples, and the live service does not accept them.
+            A new contact cannot be entered here yet: this page can only enter examples, and the
+            live service does not accept them.
           </p>
         ) : null}
         {change !== undefined ||
         context === undefined ||
         !mayWrite ||
-        (!examples && earlier === undefined) ? null : (
+        (!examples && earlier === null) ? null : (
           <Changes label="Changes to the contact">
             {/* a version in use gives a new form: a typed one is kept in the draft store */}
             {examples ? (
               <SetContactForm key={version} context={context} one={one} version={version} />
             ) : null}
-            {earlier === undefined ? null : (
-              <GoBackForm context={context} one={one} version={version} previous={earlier} />
+            {earlier === null ? null : (
+              <GoBackForm context={context} one={one} version={version} previous={earlier.value} />
             )}
           </Changes>
         )}
