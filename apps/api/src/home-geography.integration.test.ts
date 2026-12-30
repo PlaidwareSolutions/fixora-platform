@@ -1,4 +1,5 @@
 import { assertSingleDomainWrites } from '@fixora/platform-database/testing';
+import { withoutRandomIds } from '@fixora/test-utils/leak-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -255,7 +256,7 @@ describe('FIX-HOME-006 geography through the API', () => {
         coverage_size: 2,
       },
     });
-    expect(withoutActor(audit)).not.toContain(COVERED);
+    expect(withoutRandomIds(withoutActor(audit))).not.toContain(COVERED);
   });
 
   test('AC-03, AC-09: opening the region makes its ZIPs serviceable; opening twice is refused; closing reverses it', async () => {
@@ -623,7 +624,7 @@ describe('FIX-HOME-006 geography through the API', () => {
         },
       },
     ]);
-    expect(withoutActor(await marketRecords(early))).not.toContain(PRE);
+    expect(withoutRandomIds(withoutActor(await marketRecords(early)))).not.toContain(PRE);
     // a non-US address, no address, a ZIP outside the list and an archived home: no market, no row
     for (const untouched of [abroad, bare, outside, archived]) {
       expect((await geographyOf(untouched)).market_id, untouched).toBeNull();
