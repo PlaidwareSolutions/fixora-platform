@@ -27,6 +27,8 @@ import type {
   PaymentFactSubject,
   PaymentGateway,
   PaymentStatusQuery,
+  PayoutListAnswer,
+  PayoutListItem,
   RefundInput,
   RefundListAnswer,
   RefundListItem,
@@ -44,6 +46,7 @@ import {
   composite,
   idempotencyKey,
   isAccountId,
+  namedRequestOf,
   parseComposite,
   parseObjectId,
 } from './references.js';
@@ -237,20 +240,23 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  */
 export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
 
-/** How many pages of 100 disputes or refunds of one charge are read before the list counts as unread. */
-const MAX_CHARGE_LIST_PAGES = 10;
+/** How many pages of 100 items are read before a list that must be whole counts as unread. */
+const MAX_LIST_PAGES = 10;
 
-/** One page of Stripe's list of what belongs to one charge. */
-interface ChargeListQuery {
+/** One page of such a list. */
+interface ListQuery {
   readonly limit: number;
-  readonly payment_intent?: string;
-  readonly charge?: string;
   readonly starting_after?: string;
 }
 interface ListPage {
   readonly data: unknown;
   readonly has_more: unknown;
 }
+/** What narrows a list to one charge. */
+const ofCharge = (
+  charge: CompositeReference,
+): { readonly payment_intent: string } | { readonly charge: string } =>
+  charge.kind === 'pi' ? { payment_intent: charge.objectId } : { charge: charge.objectId };
 /** An amount is held as a `bigint`, which JSON has no form for. */
 const listText = (items: unknown): string | undefined =>
   JSON.stringify(items, (_key, value: unknown) =>
@@ -1042,9 +1048,12 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (charge === null) throw failure('PROVIDER_REJECTED', operation);
       const disputes = await wholeListOf(
         operation,
-        charge,
         context,
-        (query, stripeAccount) => stripe.disputes.list(query, { stripeAccount }),
+        (query) =>
+          stripe.disputes.list(
+            { ...query, ...ofCharge(charge) },
+            { stripeAccount: charge.account },
+          ),
         (dispute): DisputeListItem => ({
           providerReference: referenceOf(charge.account, dispute, DISPUTE, operation),
           standing: disputeStanding(dispute.status),
@@ -1069,9 +1078,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (charge === null) throw failure('PROVIDER_REJECTED', operation);
       const refunds = await wholeListOf(
         operation,
-        charge,
         context,
-        (query, stripeAccount) => stripe.refunds.list(query, { stripeAccount }),
+        (query) =>
+          stripe.refunds.list({ ...query, ...ofCharge(charge) }, { stripeAccount: charge.account }),
         (refund): RefundListItem => ({
           providerReference: referenceOf(charge.account, refund, REFUND, operation),
           status: refundStatus(refund, operation),
@@ -1105,31 +1114,21 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
   });
 
   /**
-   * Every item of one list about a charge, in Stripe's order, each once; `null` when that cannot be said:
-   * too many pages, a list that changed between two readings, or one item on two pages.
+   * Every item of one list, in Stripe's order, each once; `null` when that cannot be said: too many
+   * pages, a list that changed between two readings, or one item on two pages.
    */
   async function wholeListOf<T extends { readonly providerReference: string }>(
     operation: string,
-    charge: CompositeReference,
     context: ProviderCallContext,
-    list: (query: ChargeListQuery, stripeAccount: string) => Promise<ListPage>,
+    list: (query: ListQuery) => Promise<ListPage>,
     itemOf: (item: Obj) => T,
   ): Promise<readonly T[] | null> {
     const readPages = async (): Promise<{ readonly pages: number; items: readonly T[] } | null> => {
       const items: T[] = [];
       let after: string | undefined;
-      for (let pages = 1; pages <= MAX_CHARGE_LIST_PAGES; pages += 1) {
+      for (let pages = 1; pages <= MAX_LIST_PAGES; pages += 1) {
         const page = await send(operation, context, () =>
-          list(
-            {
-              limit: 100,
-              ...(charge.kind === 'pi'
-                ? { payment_intent: charge.objectId }
-                : { charge: charge.objectId }),
-              ...(after === undefined ? {} : { starting_after: after }),
-            },
-            charge.account,
-          ),
+          list({ limit: 100, ...(after === undefined ? {} : { starting_after: after }) }),
         );
         const data: unknown = page.data;
         if (!Array.isArray(data) || typeof page.has_more !== 'boolean') {
@@ -1476,6 +1475,44 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
       }
       return payoutRead(only, account);
+    },
+
+    /**
+     * SC-7, addition of 2026-12-29 (G-COM-005-19). Read to its end as `listDisputes` is. A payout below
+     * zero is Stripe's own collection from the company: listed without an amount, as is one in another
+     * currency, because neither is a payment Fixora asked for.
+     */
+    async listPayouts(
+      input: { readonly payeeReference: string; readonly notBefore: Date },
+      context: ProviderCallContext,
+    ): Promise<PayoutListAnswer> {
+      const operation = 'listPayouts';
+      if (!payoutsEnabled) throw failure('PROVIDER_REJECTED', operation);
+      const account = input.payeeReference;
+      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
+      const created = createdSince(input.notBefore, operation);
+      const payouts = await wholeListOf(
+        operation,
+        context,
+        (query) => stripe.payouts.list({ ...query, created }, { stripeAccount: account }),
+        (payout): PayoutListItem => {
+          const named = namedRequestOf(payout);
+          if (!Number.isSafeInteger(payout.amount) || typeof payout.currency !== 'string') {
+            throw failure('PROVIDER_INVALID_RESPONSE', operation);
+          }
+          const amount = fromStripeAmount(payout.amount, payout.currency);
+          return {
+            providerReference: referenceOf(account, payout, PAYOUT, operation),
+            status: payoutStatus(payout, operation),
+            amount: amount !== null && amount.amountMinor > 0n ? amount : null,
+            occurredAt: createdAt(payout, operation),
+            operationId: named !== null && UUID.test(named) ? named : null,
+          };
+        },
+      );
+      return payouts === null
+        ? Object.freeze({ complete: false })
+        : Object.freeze({ complete: true, payouts });
     },
 
     async findPayees(

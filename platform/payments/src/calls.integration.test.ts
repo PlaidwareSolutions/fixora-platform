@@ -61,6 +61,7 @@ import {
   latestPayoutFailureRead,
   latestSilentPayoutRead,
   readSilentPayout,
+  readPayoutByList,
   readStuckPayout,
 } from './silent-payouts.js';
 import { observeProviderFact, rejoinPaymentFact } from './reads.js';
@@ -1977,6 +1978,125 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       ).rejects.toMatchObject({ code: 'DATABASE_CONSTRAINT_VIOLATION' });
     });
 
+    test('the whole payout list of the account (G-COM-005-19): what it proves about one request, and what it does not', async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+      const operationId = randomUUID();
+      await run(fake, {
+        operation: 'createPayout',
+        input: { operationId, payeeReference: 'acct_1', amount: USD(ASKED) },
+      });
+      const before = await row(operationId);
+      type Status = 'SUCCEEDED' | 'PENDING' | 'DECLINED';
+      const one = (
+        providerReference: string,
+        status: Status,
+        named: string | null = operationId,
+        amount: bigint | null = ASKED,
+      ) => ({
+        providerReference,
+        status,
+        operationId: named,
+        amount: amount === null ? null : USD(amount),
+        occurredAt: PROVIDER_TIME,
+      });
+      const account = { payeeReference: 'acct_1', notBefore: PROVIDER_TIME };
+      const kept: string[] = [];
+      const list = async (
+        payouts: readonly ReturnType<typeof one>[] | null,
+        references: readonly string[] = [],
+      ) => {
+        fake.scripts.listPayouts.script(
+          succeed(payouts === null ? { complete: false } : { complete: true, payouts }),
+        );
+        const read = await readPayoutByList(
+          db(),
+          fake.providers,
+          operationId,
+          { references, reports: 2, undeclined: 1, listedAttempts: 3 },
+          account,
+          CONTEXT,
+          (_tx, { finding, paidReference }) => {
+            kept.push(`${finding} ${String(paidReference)}`);
+            return Promise.resolve();
+          },
+        );
+        return read.kind === 'READ' ? `${read.finding} ${String(read.shownNotFailed)}` : read.kind;
+      };
+      const strange = (status: Status, amount = ASKED) => one('po_x', status, null, amount);
+
+      // found by the request's id, although nobody named it
+      expect(await list([one('po_b', 'SUCCEEDED'), one('po_a', 'DECLINED')])).toBe('PAID true');
+      expect(kept).toEqual(['PAID po_b']);
+      expect(await latest(operationId)).toMatchObject({
+        finding: 'PAID',
+        basis: { references: ['po_a', 'po_b'], reports: 2, undeclined: 1, listedAttempts: 3 },
+        fact: { providerReference: 'po_b', outcome: 'CONFIRMED', needsConfirmation: true },
+      });
+      expect(await list([one('po_a', 'DECLINED'), one('po_b', 'DECLINED')])).toBe('FAILED false');
+      // named for the request by a report, while the payout's own data says nothing or something else
+      expect(await list([one('po_a', 'SUCCEEDED', null)], ['po_a'])).toBe('PAID true');
+      expect(await list([one('po_a', 'DECLINED', randomUUID())], ['po_a'])).toBe('FAILED false');
+
+      // no proof: a list half read, no payout of the request, a named one missing, one still under way,
+      // two that were paid, and a payment of another amount
+      expect(await list(null, ['po_a'])).toBe('NOTHING false');
+      expect(await list([])).toBe('NOTHING false');
+      expect(await latest(operationId)).toMatchObject({
+        finding: 'NOTHING',
+        fact: null,
+        basis: { references: [], listedAttempts: 3 },
+      });
+      expect(await list([one('po_b', 'DECLINED')], ['po_a'])).toBe('NOTHING false');
+      expect(await list([one('po_a', 'DECLINED'), one('po_b', 'PENDING')])).toBe('NOTHING true');
+      expect(await list([one('po_a', 'SUCCEEDED'), one('po_b', 'SUCCEEDED')])).toBe('NOTHING true');
+      expect(await list([one('po_a', 'SUCCEEDED', operationId, 1n)])).toBe('NOTHING true');
+      expect(await list([one('po_a', 'SUCCEEDED', operationId, null)])).toBe('NOTHING true');
+
+      // a payout of the same amount that names no request may be this one, unless it failed
+      const failed = one('po_a', 'DECLINED');
+      expect(await list([failed, strange('SUCCEEDED')])).toBe('NOTHING false');
+      expect(await list([failed, strange('PENDING')])).toBe('NOTHING false');
+      expect(await list([one('po_a', 'SUCCEEDED'), strange('SUCCEEDED')])).toBe('NOTHING true');
+      expect(await list([failed, strange('DECLINED')])).toBe('FAILED false');
+      expect(await list([failed, strange('SUCCEEDED', ASKED + 1n)])).toBe('FAILED false');
+      // one of another Fixora request is not
+      expect(await list([failed, one('po_y', 'SUCCEEDED', randomUUID())])).toBe('FAILED false');
+
+      fake.scripts.listPayouts.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listPayouts'));
+      const ask = (id = operationId, listedAttempts = 1) =>
+        readPayoutByList(
+          db(),
+          fake.providers,
+          id,
+          { references: [], reports: 0, undeclined: 0, listedAttempts },
+          account,
+          CONTEXT,
+        );
+      expect(await ask()).toMatchObject({
+        finding: 'NOTHING',
+        failureCode: 'PROVIDER_UNAVAILABLE',
+      });
+      expect(await row(operationId)).toEqual(before);
+      expect(await ask(randomUUID())).toEqual({ kind: 'NOT_ACCEPTED' });
+      await expect(ask(operationId, 0)).rejects.toThrow(TypeError);
+      await expect(db().transaction(() => ask())).rejects.toThrow(/transaction/);
+      // the table refuses an empty list from a read of named payouts, and one that found something
+      const insert = (finding: string, attempts: number | null) =>
+        db().transaction((tx) =>
+          tx.query(
+            `INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at,
+               started_at, asked_references, reports_seen, undeclined_reports_seen, shown_not_failed, attempts_listed)
+             VALUES ($1, $2, CASE WHEN $2 = 'NOTHING' THEN NULL ELSE now() END, now(), '{}', 0, 0, false, $3)`,
+            [operationId, finding, attempts],
+          ),
+        );
+      const refused = { code: 'DATABASE_CONSTRAINT_VIOLATION' };
+      await expect(insert('NOTHING', null)).rejects.toMatchObject(refused);
+      await expect(insert('FAILED', 2)).rejects.toMatchObject(refused);
+      await insert('NOTHING', 2);
+    });
+
     test('the table refuses a payout reference that is not one word of 1 to 255 plain characters without an at sign (G-COM-005-9)', async () => {
       const { operationId } = await pendingPayout(createScriptedPaymentProvider());
       const insert = (references: readonly string[], shown: string | null) =>
@@ -2046,7 +2166,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         expect(await failure(operationId)).toBeUndefined();
         fake.scripts.getPayoutStatus.script(shows('DECLINED', 'po_a', ASKED));
         await read();
-        const basis = { references: ['po_a'], reports: 2, undeclined: 1 };
+        const basis = { references: ['po_a'], reports: 2, undeclined: 1, listedAttempts: null };
         expect(await failure(operationId)).toEqual({
           id: expect.any(String) as string,
           basis,

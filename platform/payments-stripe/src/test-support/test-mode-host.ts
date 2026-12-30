@@ -14,7 +14,7 @@ import { isProviderFailure } from '@fixora/platform-adapters';
 import type { MutatingOperation } from '@fixora/platform-payments';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from '../adapter.js';
-import { composite, idempotencyKey, isAccountId } from '../references.js';
+import { OPERATION_METADATA_KEY, composite, idempotencyKey, isAccountId } from '../references.js';
 import { type StripeFetch, createStripeClient } from '../transport.js';
 
 /**
@@ -165,6 +165,7 @@ const LOST_ANSWER_ONLY: ReadonlySet<PortMethod> = new Set([
   'createOnboardingAddress',
   'getPayeeStatus',
   'getPayoutStatus',
+  'listPayouts',
   'findPayees',
 ]);
 
@@ -182,6 +183,7 @@ const SPOILED_REFUSAL: ReadonlySet<PortMethod> = new Set([
   'getPayeeStatus',
   'createPayout',
   'getPayoutStatus',
+  'listPayouts',
   'findPayees',
 ]);
 const UNKNOWN_FIELD = 'fixora_port_suite_unknown';
@@ -594,6 +596,26 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           return { payout: at(payout) };
         }
         return { payout: at(await payOut(PAID_OUT)) };
+      case 'listPayouts': {
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return base;
+        await fund(2 * PAID_OUT);
+        const named = await stripe.payouts.create(
+          {
+            amount: PAID_OUT,
+            currency: 'usd',
+            metadata: { [OPERATION_METADATA_KEY]: operationId },
+          },
+          on,
+        );
+        if (outcome === 'SEVERAL') await payOut(PAID_OUT);
+        await until(
+          async () =>
+            (await stripe.payouts.retrieve(named.id, {}, on)).status === 'paid' ? true : undefined,
+          300,
+          'Stripe has not marked the test payout paid yet: run again later',
+        );
+        return { ...base, payout: at(named.id) };
+      }
       case 'findPayees': {
         if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return {};
         const found = await make('onboardPayee', operationId);

@@ -8,6 +8,7 @@ import {
   type PortSuiteHost,
   type PortUnderTest,
   PORT_SUITE_AMOUNTS,
+  PORT_SUITE_OPERATION_ID,
   PORT_SUITE_OTHER_AMOUNT,
   createScriptedPaymentProvider,
   paymentPortSuite,
@@ -51,6 +52,17 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
           providerReference: reference,
           status: n === 0 ? 'SUCCEEDED' : 'PENDING',
           amount: PORT_SUITE_AMOUNTS.refund,
+        })),
+      };
+    case 'listPayouts':
+      return {
+        complete: true,
+        payouts: listed(references.payout).map(({ reference }, n) => ({
+          providerReference: reference,
+          status: n === 0 ? 'SUCCEEDED' : 'PENDING',
+          amount: PORT_SUITE_AMOUNTS.createPayout,
+          occurredAt,
+          operationId: n === 0 ? PORT_SUITE_OPERATION_ID : null,
         })),
       };
     case 'findCustomerReferences':
@@ -152,6 +164,11 @@ describe('the suite finds what it is for', () => {
   const gatewayWith = (extra: object) => (ports: PortUnderTest) => ({
     ...ports,
     gateway: { ...ports.gateway, ...extra },
+  });
+
+  const payoutsWith = (extra: object) => (ports: PortUnderTest) => ({
+    ...ports,
+    payouts: { ...ports.payouts, ...extra },
   });
 
   test('nothing changed: nothing fails', async () => {
@@ -298,6 +315,20 @@ describe('the suite finds what it is for', () => {
     expect(
       await failing(answers(paid, { ...paid, providerReference: 're_2', status: 'DECLINED' })),
     ).toContain('listRefunds: SEVERAL');
+  });
+
+  test('a list of payouts that leaves a pending one out, or does not say whose request a payout names', async () => {
+    const paid = {
+      providerReference: references.payout,
+      status: 'SUCCEEDED',
+      amount: PORT_SUITE_AMOUNTS.createPayout,
+      occurredAt,
+      operationId: PORT_SUITE_OPERATION_ID,
+    };
+    const answers = (...payouts: unknown[]) =>
+      payoutsWith({ listPayouts: () => Promise.resolve({ complete: true, payouts }) });
+    expect(await failing(answers(paid))).toContain('listPayouts: SEVERAL');
+    expect(await failing(answers({ ...paid, operationId: null }))).toContain('listPayouts: FOUND');
   });
 
   test('refunds in another order pass; the statuses of two refunds exchanged do not', async () => {

@@ -178,6 +178,8 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 
 **Note, 2026-12-29 (G-COM-005-13 point 5, test money): `listRefunds`.** One read is added for a person's use only: every refund of one charge, from Stripe's refund list on the connected account, read under the same rules as `listDisputes`. It is compared with Fixora's own records. A refund that failed or was cancelled is `DECLINED`; every status that is not certainly over counts as money that may move.
 
+**Note, 2026-12-29 (G-COM-005-19, test money): `listPayouts`.** One read is added for a person's use only: every payout of one connected account that Stripe created since the request (five minutes earlier, for clocks that differ), read under the same rules as `listDisputes`. The answer carries each payout's reference, status, amount, time and Fixora's operation id from the payout's metadata, and nothing else. A payout in another currency or with a negative amount (Stripe takes money back from the bank) is listed without an amount, so it can never count as the asked one. **To check in the sandbox:** that the list shows a payout made by the API with its metadata, also a failed one, and how soon after the request.
+
 ### SC-8 Failure mapping to the port's outcome kinds
 
 | What Stripe answers | Port result | Why |
@@ -206,7 +208,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 
 - **The configuration section is `payments`.** Its fields:
   - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
-  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`);
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`, and the list of payouts, for `listPayouts`);
   - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
   - the publishable key for FIX-HO-013's entry, which is not a secret.
 

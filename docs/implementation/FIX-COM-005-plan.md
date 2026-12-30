@@ -1358,4 +1358,14 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 **Why the guard of migration 0144 changed.** It lets only a retry clear the payout's recorded reference, so a payout keeps the reference of its last request. When an earlier request is the one that paid, the correction would have recorded the failed request's reference as the paid one, or been refused. The new guard therefore lets `FAILED -> PAID` take another reference, and at the same time demands two people's confirmed check for every such move. The Commerce tables hold that the check names a request of this payout and the reference found paid. **What the database does not hold:** that this payout used the reference in an earlier request. The code holds that: a read asks only about the payouts named for its request and keeps only one of those as paid (test "a read never keeps a payout that was not named for the request"). The guard relies on the confirmed check. The provider call records are platform tables, and no Commerce trigger reads those.
 
-**Read as written, this does not tick box 4.** Still without a command: a request sent more often than payouts are named for it, a payout nobody named, a released one that holds the reference of another one, one of another amount, and two that were paid. Each stays blocked with an open item. The first two may be settled by a complete list of the account's payouts at the provider; that is the next step. The last two need a rule of the owner for the difference.
+**The account's whole payout list (second pull request, 2026-12-29).** The rows below cover a request that was sent more often than several payouts are named for it, and one for which nobody named a payout.
+
+| # | Rule | Held by | Proven in `payouts.integration`, "the account's whole payout list" (P), and `calls.integration` (C) |
+| --- | --- | --- | --- |
+| PL-1 | Only a complete list counts; a named payout that is missing from it settles nothing | The read | C "a read of the whole list ..."; P "the provider shows %s: that proves nothing" |
+| PL-2 | A payout belongs to the request when it is named for it or carries its operation id. One of the same amount that did not fail and carries no id settles nothing | The read | the same |
+| PL-3 | Two people, also for a stuck payout | The command, and the table's own checks | P |
+| PL-4 | A list without a payout of the request is no proof that nothing was paid | The read | the same |
+| PL-5 | The finding falls when the request is sent again or something is reported | The kept number of attempts and of reports | P |
+
+**Read as written, this does not tick box 4.** Still without a command: a released payout that holds the reference of another one, one of another amount, two that were paid, and a request that the provider's list does not show. Each stays blocked with an open item. The first three need a rule of the owner.

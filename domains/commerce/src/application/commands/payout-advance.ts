@@ -5,14 +5,17 @@ import { AppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
   type CallOutcome,
+  type KeptPayoutRead,
   type PaymentCallRequest,
   type PaymentCallResult,
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
+  type SilentPayoutReadOutcome,
   callPaymentProvider,
   markAnswerCompared,
   readPaymentCall,
   readPaymentCallStanding,
+  readPayoutByList,
   readSilentPayout,
   readStuckPayout,
   readUncomparedAnswer,
@@ -63,6 +66,7 @@ import {
   isStuck,
   openItemOfRelease,
   payoutFailureInDoubt,
+  readsWholeList,
   resolveApplied,
 } from './payout-stuck.js';
 import { closedItemHoldingPayout, refundsThatMayTakeMoney } from './refund-unpaid.js';
@@ -826,25 +830,44 @@ async function askAboutSilentPayout(
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
-  const read =
-    about.basis === undefined
-      ? await readSilentPayout(database, providers, operationId, context)
-      : await readStuckPayout(database, providers, operationId, about.basis, context, (tx, kept) =>
-          about.way === 'OUTCOME' && reader !== undefined
-            ? runtime.payoutReviews.recordRead(tx, {
-                providerReadId: kept.id,
-                payoutId: found.payout.id,
-                operationId,
-                finding: kept.finding,
-                paidReference: kept.paidReference,
-                readAt: kept.readAt,
-                readByUserId: reader,
-              })
-            : Promise.resolve(),
-        );
+  const keepWith = (tx: Transaction, kept: KeptPayoutRead): Promise<void> =>
+    about.way === 'OUTCOME' && reader !== undefined
+      ? runtime.payoutReviews.recordRead(tx, {
+          providerReadId: kept.id,
+          payoutId: found.payout.id,
+          operationId,
+          finding: kept.finding,
+          paidReference: kept.paidReference,
+          readAt: kept.readAt,
+          readByUserId: reader,
+        })
+      : Promise.resolve();
+  const { basis } = about;
+  let read: SilentPayoutReadOutcome;
+  if (basis === undefined) {
+    read = await readSilentPayout(database, providers, operationId, context);
+  } else if (readsWholeList(basis)) {
+    const { intent } = found;
+    const payee = await database.transaction((tx) =>
+      runtime.payeeReferences.loadPayeeReferenceById(tx, intent.payeeProviderReferenceId),
+    );
+    if (payee === undefined) throw new Error('payout advance: the intent names no account');
+    const account = { payeeReference: payee.providerPayeeReference, notBefore: intent.askedAt };
+    read = await readPayoutByList(
+      database,
+      providers,
+      operationId,
+      basis,
+      account,
+      context,
+      keepWith,
+    );
+  } else {
+    read = await readStuckPayout(database, providers, operationId, basis, context, keepWith);
+  }
   if (read.kind === 'NOT_ACCEPTED') return undefined;
   if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
-  if (about.basis !== undefined && read.shownNotFailed) {
+  if (basis !== undefined && read.shownNotFailed) {
     const itemId = await tellOfLateRead(runtime, operationId, actor);
     if (itemId !== undefined) {
       return Object.freeze({

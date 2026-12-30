@@ -1302,7 +1302,20 @@ FAILED -> PAID
 - **Section 8.** Each release request also carries `outcome_step` (`ASK_PROVIDER`, `CONFIRM_FOUND` or null), `outcome` (`PAID`, `NOT_PAID`, or null while it is not certain), and `provider_read` carries `read_by_user_id` when another person must confirm.
 - **Section 9.** No new event: `PAYOUT_FAILED` and `PAYOUT_PAID` announce the two moves, so the last event says what is true.
 - **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm` with the reason, the read and its result. `commerce.payout_outcome_reviews` keeps who read, who confirmed and the reference found paid; a read is confirmed once and no row is deleted.
-- **Still without a command** (register G-COM-005-19): a request sent more often than payouts are named for it, a payout that no reference names, a `RELEASED` or `PAID` payout that holds the reference of another provider payout than the one found paid (`PROVIDER_REFERENCE_MISMATCH`; the item stays open), one paid with another amount, and two that were paid.
+- **Still without a command** (register G-COM-005-19): a request sent more often than payouts are named for it, a payout that no reference names (both have one since the next amendment), a `RELEASED` or `PAID` payout that holds the reference of another provider payout than the one found paid (`PROVIDER_REFERENCE_MISMATCH`; the item stays open), one paid with another amount, and two that were paid.
+
+# Amendment 2026-12-29: a payout request that no named payout explains (G-COM-005-19, G-COM-005-9; section 7)
+
+Recorded as "recommended option taken under the part-owner's standing instruction, 2026-12-29". **In force for test money only; the owner confirms it before live keys.** It extends the amendment above to two cases: a request that was sent more often than several payouts are named for it, and a request for which nobody named a payout. No state, event, permission, route or Commerce table changes.
+
+- **Section 7: `ReconcilePayout`, `READ`,** then asks the provider for every payout of the company's account since the request, instead of the named ones. It serves a stuck payout (`RELEASE_PENDING`) too. Two people settle it, by all the rules above.
+- **Which payouts belong to the request:** those named for it, and those that carry its operation id in their own data.
+- **Found paid:** exactly one of them is paid, with exactly the asked amount and currency, and every other one failed.
+- **Found failed:** there is at least one, and every one failed. That finding then answers for every attempt of the request, so the rules of a retry accept it.
+- **Nothing is settled** when the list is not complete, a payout named for the request is missing from it, none belongs to the request, one is still on its way, two were paid, or the amount differs. Also not when the list holds a payout of the same amount that did not fail and carries no operation id: it may be the one. The payout stays blocked, with its item open.
+- **An empty list proves nothing.** Nobody can confirm from it that the request never arrived.
+- **Not offered** for a request that provably moved no money (`StartPayoutAgain` serves it), nor for one that the provider was too busy for and about which nothing was said, while `RepeatPayoutRelease` can still send it.
+- **`CONFIRM` is refused** once the request was sent again or anything was reported since the read (`REPORT_SINCE_READ`).
 
 # Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)
 

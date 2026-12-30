@@ -389,8 +389,9 @@ function StuckNote({
 }
 
 /**
- * A request whose reports contradict each other: what is known, and the step that the server offers. The
- * person who asked does not see the confirmation: the server would refuse it from them.
+ * A request whose reports contradict each other, or that nobody can explain (G-COM-005-19): what is known,
+ * and the step that the server offers. The person who asked does not see the confirmation: the server
+ * would refuse it from them.
  */
 function Undecided({
   context,
@@ -409,10 +410,14 @@ function Undecided({
   const found = request.outcome_step === 'CONFIRM_FOUND' && read !== null;
   const askedByMe = found && read.read_by_user_id === userId;
   const versioned = `${request.operation_id}:${String(payout.version)}`;
+  // never recorded as sent: no report settled it, so none contradicts another one
+  const unclear = payout.state === 'RELEASE_PENDING' && request === latestRelease(payout);
   return (
     <div data-testid="outcome-undecided" data-request={request.operation_id}>
       <p>
-        The provider’s reports about the request of {when(request.asked_at)} contradict each other.
+        {unclear
+          ? `Nobody can say yet what became of the request of ${when(request.asked_at)}. The provider did not answer it clearly, and what Fixora holds does not settle it.`
+          : `The provider’s reports about the request of ${when(request.asked_at)} contradict each other.`}{' '}
         It is not certain whether the company got this money. Two people settle it: one asks the
         provider, and another one confirms what it shows.{' '}
         {read === null || found
