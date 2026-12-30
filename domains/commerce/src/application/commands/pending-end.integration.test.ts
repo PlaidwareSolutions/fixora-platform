@@ -81,7 +81,8 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
       values: { feeRateBps: TEST_FEE_BPS },
     });
     world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
-    fake = createScriptedPaymentProvider();
+    // a provider of its own per test: the regular check frees the holds of every payment of its provider
+    fake = createScriptedPaymentProvider({ provider: `test-${randomUUID().slice(0, 8)}` });
     app = composeFor(db(), world, fake.providers);
   });
 
@@ -164,7 +165,7 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
     }
     fake.scripts[operation].script(
       answer === 'LOST'
-        ? scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, operation)
+        ? scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, operation, fake.providers.provider)
         : answer === 'DECLINED'
           ? succeed({
               status: 'DECLINED' as const,
@@ -303,6 +304,19 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
       expect(await openItems(of.id)).toEqual([]);
     });
 
+    test('it was paid, and no report ever comes: the rest can be given back', async () => {
+      const of = await pending('refund');
+      await lookRefund(of, 'SUCCEEDED');
+      await confirm(of);
+      const next = await askFor('refundPayment', of, OTHER_STAFF);
+      fake.scripts.refund.script(answered('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, PART));
+      expect(await app.providerCalls.advance(next)).toMatchObject({ kind: 'APPLIED' });
+      expect((await paymentOf(of.id)).refunds).toMatchObject([
+        { status: 'COMPLETED' },
+        { status: 'COMPLETED' },
+      ]);
+    });
+
     test('it failed: a person confirms that, then two people see that nothing was paid, and it is asked for again', async () => {
       const of = await pending('refund');
       expect(await lookRefund(of, 'DECLINED')).toMatchObject({
@@ -341,7 +355,11 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
     test.each([
       ['still pending', (of: Asked) => refundIs(of, 'PENDING')],
       ['not found', () => succeed({ found: false as const })],
-      ['unreadable', () => scriptedFailure(PROVIDER_INVALID_RESPONSE, 'getPaymentStatus')],
+      [
+        'unreadable',
+        () =>
+          scriptedFailure(PROVIDER_INVALID_RESPONSE, 'getPaymentStatus', fake.providers.provider),
+      ],
     ])('%s: it goes on waiting, and nothing can be confirmed', async (_, shows) => {
       const of = await pending('refund');
       fake.scripts.listRefunds.script(listOf(of, 'PENDING'));
@@ -454,6 +472,42 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
         expect(await app.providerCalls.advance(await askFor('capturePayment', of))).toMatchObject({
           kind: 'APPLIED',
         });
+      },
+    );
+
+    test.each(['the work is done', 'the job is cancelled'] as const)(
+      'confirmed, no report ever comes, and %s: nothing is in the way',
+      async (what) => {
+        const of = await pending('adjustAuthorization');
+        await look(of, [held(RAISED, of.ask.operationId)]);
+        await confirm(of);
+        if (what === 'the work is done') {
+          fake.scripts.capture.script(answered('SUCCEEDED', of.hold, RAISED));
+          const ask = await askFor('capturePayment', of);
+          expect(await app.providerCalls.advance(ask)).toMatchObject({ kind: 'APPLIED' });
+          return;
+        }
+        const scope = world.scopes.get(of.job.workOrderId);
+        if (scope === undefined) throw new Error('no job');
+        world.scopes.set(of.job.workOrderId, {
+          ...scope,
+          workOrderState: 'CANCELLED',
+          workStart: 'NOT_STARTED',
+        });
+        fake.scripts.releaseAuthorization.script(
+          succeed({
+            status: 'SUCCEEDED' as const,
+            providerReference: of.hold,
+            amount: RAISED,
+            occurredAt: AT,
+            holdAlreadyEnded: false,
+          } as never),
+        );
+        await app.jobs.releaseHolds({ now: world.now });
+        expect(fake.sentInputs('releaseAuthorization')).toMatchObject([
+          { authorizationReference: of.hold },
+        ]);
+        expect(await paymentOf(of.id)).toMatchObject({ hold_release: 'RELEASED' });
       },
     );
 
@@ -643,7 +697,11 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
       if (operation === 'releaseAuthorization') {
         const scope = world.scopes.get(job.workOrderId);
         if (scope === undefined) throw new Error('no job');
-        world.scopes.set(job.workOrderId, { ...scope, workOrderState: 'CANCELLED' });
+        world.scopes.set(job.workOrderId, {
+          ...scope,
+          workOrderState: 'CANCELLED',
+          workStart: 'NOT_STARTED',
+        });
         const asked = await inTx((tx) =>
           askForRelease(runtimeFor(db(), world, fake.providers), tx, id, {
             type: 'system',

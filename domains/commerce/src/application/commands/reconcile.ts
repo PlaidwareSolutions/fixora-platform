@@ -107,6 +107,7 @@ import {
 import { isRefundUndecided } from './refund-found.js';
 import {
   foundRefundsSaidFailed,
+  lastAlertsOfFoundRefunds,
   isRecordedRefundSaidFailed,
   showsRecordedFailed,
 } from './refund-failed.js';
@@ -1886,21 +1887,6 @@ export interface ResolveReconciliationItemData {
   };
 }
 
-/** The open alerts of the payment's requests that the provider's answers disagree. */
-async function openConflicts(
-  runtime: CommerceRuntime,
-  tx: Transaction,
-  intents: readonly ProviderCallIntent[],
-): Promise<readonly string[]> {
-  const open: string[] = [];
-  for (const { operationId } of intents) {
-    for (const item of await runtime.reconciliation.listItemsOfOperation(tx, operationId)) {
-      if (item.status === 'OPEN' && item.kind === 'PROVIDER_ANSWER_CONFLICT') open.push(item.id);
-    }
-  }
-  return open;
-}
-
 async function isRecordSaidFailed(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -1994,12 +1980,14 @@ export async function resolveReconciliationItemCommand(
         }
       }
     }
-    // FR-10: a recorded refund without a request is said to have failed, and this is the last alert about it
+    // FR-10: a recorded refund without a request is said to have failed, and this is the last alert about it. One
+    // about another refund, or about a hold, says nothing of this one
     if (request !== undefined && (await foundRefundsSaidFailed(runtime, tx, payment)).length > 0) {
       // two people who close the last two at the same moment
       await runtime.payments.lockPayment(tx, paymentId);
-      const open = await openConflicts(runtime, tx, intents);
-      if (open.length === 1 && open[0] === itemId) throw notApplicable('CONFIRMATION_WAITING');
+      if ((await lastAlertsOfFoundRefunds(runtime, tx, payment)).has(itemId)) {
+        throw notApplicable('CONFIRMATION_WAITING');
+      }
     }
     const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
     if (item?.paymentId !== paymentId) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);

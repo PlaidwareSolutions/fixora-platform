@@ -116,7 +116,7 @@ import {
   replacedRefundsStillFailed,
   triedRefundWaits,
 } from './refund-attempts.js';
-import { showsRecordedFailed } from './refund-failed.js';
+import { foundRefundsSaidFailed, showsRecordedFailed } from './refund-failed.js';
 import { refundNewsSinceAsked } from './refund-news.js';
 import {
   type CommerceRuntime,
@@ -527,6 +527,32 @@ export async function closeItem(
     resolvedByUserId: userId,
     resolvedAt: runtime.clock(),
   });
+  if (item.kind === 'PROVIDER_ANSWER_CONFLICT' && item.paymentId !== null) {
+    await keepFoundRefundsShown(runtime, tx, item.paymentId, { type: 'user', id: userId });
+  }
+}
+
+/**
+ * FR-10: a refund that was recorded without a request, and that is said to have failed, always has an open alert under
+ * the request that was asked about when it was found. What settles another doubt of the payment, a hold that was
+ * said to be charged for one, closes the alerts about that; it says nothing about this refund, and nothing else
+ * would show it. The caller holds the payment's lock.
+ */
+async function keepFoundRefundsShown(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  actor: CommerceEventActor,
+): Promise<void> {
+  const payment = await runtime.payments.loadPayment(tx, paymentId);
+  if (payment === undefined) return;
+  for (const { operationId } of await foundRefundsSaidFailed(runtime, tx, payment)) {
+    const intent = await runtime.intents.loadIntent(tx, operationId);
+    // an open one is found, and no second one is opened
+    if (intent !== undefined) {
+      await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', { actor });
+    }
+  }
 }
 
 /** A decided charge was made: the case is decided, so the person who confirmed it closes its item. */
@@ -2333,10 +2359,13 @@ async function onRefundChecked(
   const shown = await keepRefundCheck(runtime, tx, intent, actor, read, check);
   if (shown !== 'DIFFERENT') return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
+  const itemId = await openUnlinkedItem(runtime, tx, intent, kind, { actor });
+  // the list may show one as failed that was found while another request was asked about
+  await keepFoundRefundsShown(runtime, tx, intent.paymentId, actor);
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
     reconciliationKind: kind,
-    reconciliationItemId: await openUnlinkedItem(runtime, tx, intent, kind, { actor }),
+    reconciliationItemId: itemId,
     resolved: true,
   });
 }

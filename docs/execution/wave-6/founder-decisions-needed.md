@@ -1663,7 +1663,7 @@ Area: first holds, new holds in place of another, charges and releases of a hold
 
 ### G-COM-005-45 More was given back than Fixora can record (lead item; raised by the review of #1246, 2026-12-30). **Before live keys.**
 
-Area: refunds that somebody made at the provider, beside money given back another way. **Now:** a refund that would take everything given back above the charge is not recorded. Its item stays open, the customer's total reads too low, and further refunds and the company's payout stay held. When the provider reports a refund that Fixora did ask for as paid, money given back another way is not counted in the limit. **Remedy:** record what the provider really paid, and open an item for the part above the charge, in both cases. Owner of the preparation: the lead.
+Area: refunds that somebody made at the provider, beside money given back another way. **Now:** a refund that would take everything given back above the charge is not recorded. The found refund stays shown to staff, the customer's total reads too low, and further refunds and the company's payout stay held. When the provider reports a refund that Fixora did ask for as paid, money given back another way is not counted in the limit. **Remedy:** record what the provider really paid, and open an item for the part above the charge, in both cases. Owner of the preparation: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

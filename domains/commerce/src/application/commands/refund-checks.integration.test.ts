@@ -48,6 +48,7 @@ import {
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { closeItem } from './advance.js';
 import { certainlyBack, isGivenBack } from './given-back.js';
 
 /**
@@ -1217,7 +1218,7 @@ describe('a second refund of a payment', () => {
       expect(await inQuestion(of.paymentId)).toHaveLength(1);
     });
 
-    test('the last two alerts are closed at the same moment: one of them stays', async () => {
+    test('two of them fail: each has an alert of its own, and neither is closed for the other', async () => {
       const { of, one } = await settledByHand();
       const other = byHand(usd(1_000n));
       const later = await askRefund(of.paymentId, OTHER_STAFF, 1_000);
@@ -1264,7 +1265,58 @@ describe('a second refund of a payment', () => {
         return { closing };
       });
       const ended = await both.closing;
-      expect(ended.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(ended.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+      expect(await openKinds(of.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT',
+        'PROVIDER_ANSWER_CONFLICT',
+      ]);
+    });
+
+    test('a command that settles another doubt closes its alert with it: a new one is opened at once', async () => {
+      const { of, one, refundId } = await settledByHand();
+      await reportByHand(one, 'DECLINED');
+      const alerts = async () =>
+        (await paymentOf(of.paymentId)).reconciliation_items
+          .filter((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.status === 'OPEN')
+          .map((i) => i.id);
+      const [alert, ...others] = await alerts();
+      if (alert === undefined) throw new Error('no alert');
+      expect(others).toEqual([]);
+      const runtime = runtimeFor(db(), world, fake.providers);
+      await inTx(async (tx) => {
+        await runtime.payments.lockPayment(tx, of.paymentId);
+        await closeItem(runtime, tx, alert, OTHER_STAFF);
+      });
+      const after = await alerts();
+      expect(after).toHaveLength(1);
+      expect(after).not.toContain(alert);
+      expect(await inQuestion(of.paymentId)).toEqual([refundId]);
+      // answered, it is closed like any other, and nothing new is opened
+      await check(of, 'declined', [one]);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect(await alerts()).toEqual([]);
+    });
+
+    test('the look at another request shows it as failed: it gets an alert under its own', async () => {
+      const { of, one, refundId } = await settledByHand();
+      const later = await askRefund(of.paymentId, OTHER_STAFF, 1_000);
+      fake.scripts.refund.script(answer('DECLINED', later.reference, null));
+      await app.providerCalls.advance(later.ask);
+      await check(later, 'declined', [{ ...one, status: 'DECLINED' }]);
+      expect(await inQuestion(of.paymentId)).toEqual([refundId]);
+      // whatever staff close, one that tells of this refund stays
+      for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
+        if (item.status !== 'OPEN') continue;
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: of.paymentId,
+            reconciliationItemId: item.id,
+            reason: 'looked at it',
+            expectedVersion: item.version,
+          }),
+        ).catch(() => undefined);
+      }
       expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
     });
 

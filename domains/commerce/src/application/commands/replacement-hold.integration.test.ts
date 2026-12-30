@@ -1344,6 +1344,95 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await openItems()).toEqual([]);
       });
 
+      test.each(['the refund fails first', 'the word about the hold comes first'] as const)(
+        'a refund that Fixora never asked for was recorded, and both are in doubt, %s: its alert stays through every end of the other',
+        async (order) => {
+          fake.scripts.releaseAuthorization.script(freed());
+          await sweep();
+          expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+          const byHand = `re_${randomUUID().slice(0, 12)}`;
+          const amount = usd(2_000n);
+          const reportRefund = (outcome: 'CONFIRMED' | 'DECLINED') =>
+            report({
+              subject: 'REFUND',
+              outcome,
+              providerReference: byHand,
+              amount,
+              operationId: null,
+            });
+          await reportRefund('CONFIRMED');
+          const asked = (await staffView()).refund_list_operation_id;
+          if (asked === undefined) throw new Error('the list cannot be asked for');
+          const listOnce = async (actor: string, status: 'SUCCEEDED' | 'DECLINED') => {
+            fake.scripts.listRefunds.script(
+              succeed({
+                complete: true,
+                refunds: [{ providerReference: byHand, status, amount }],
+              } as never),
+            );
+            await app.providerCalls.advance(followUpOf(await reconcile(asked, 'READ', actor)), {
+              resolverUserId: actor,
+            });
+          };
+          await listOnce(STAFF, 'SUCCEEDED');
+          const [found] = (await staffView()).found_refunds ?? [];
+          const { version } = await staffView();
+          await inTx((tx) =>
+            app.commands.reconcilePayment(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: id,
+              operationId: asked,
+              action: 'RECORD_FOUND_REFUND',
+              reason: 'made by hand at the provider',
+              expectedVersion: version,
+              providerReadId: found?.id,
+            }),
+          );
+          await listOnce(OTHER_STAFF, 'SUCCEEDED');
+          await close();
+          expect(await openItems()).toEqual([]);
+
+          const CONFLICT = 'PROVIDER_ANSWER_CONFLICT:OPEN';
+          if (order === 'the refund fails first') {
+            await reportRefund('DECLINED');
+            await saidCharged(OLD);
+          } else {
+            await saidCharged(OLD);
+            await reportRefund('DECLINED');
+          }
+          expect(await openItems()).toEqual([CONFLICT, CONFLICT]);
+          const closeEach = async () => {
+            const reasons: unknown[] = [];
+            for (const item of (await staffView()).reconciliation_items) {
+              if (item.status !== 'OPEN') continue;
+              const act = inTx((tx) =>
+                app.commands.resolveReconciliationItem(tx, {
+                  actor: person(OTHER_STAFF),
+                  paymentId: id,
+                  reconciliationItemId: item.id,
+                  reason: 'looked at it',
+                  expectedVersion: item.version,
+                }),
+              );
+              reasons.push((await refusal(act))?.reason);
+            }
+            return reasons.sort();
+          };
+          // neither alert speaks for the other, so nobody closes either while its question is open
+          expect(await closeEach()).toEqual(['CONFIRMATION_WAITING', 'REQUEST_STUCK']);
+          const old = await oldRequest();
+          await look(old, gone(OLD));
+          await confirm(old);
+          expect(await staffView()).toMatchObject({ reported_charge: null });
+          expect(await openItems()).toEqual([CONFLICT]);
+          expect(await closeEach()).toEqual(['CONFIRMATION_WAITING']);
+          // once the list shows it as paid again, nothing is left to say
+          await listOnce(STAFF, 'SUCCEEDED');
+          await close();
+          expect(await openItems()).toEqual([]);
+        },
+      );
+
       test('the declined charge of the new hold was made after all, with a fee that no try asked for: an item of its own says so, two people record it, and the earlier hold keeps its item', async () => {
         fake.scripts.releaseAuthorization.script(freed());
         await sweep();
