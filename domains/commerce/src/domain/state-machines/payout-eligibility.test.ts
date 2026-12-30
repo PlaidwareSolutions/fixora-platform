@@ -287,6 +287,7 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
     recorded: true,
     confirmed: true,
     itemOpen: false,
+    amount: null,
     receivedAt: at(minutes),
     ...overrides,
   });
@@ -401,6 +402,7 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
         startedAt: at(100),
         knownReports: seen.length,
         returned: null,
+        most: null,
       }) as const;
     const check = checkOf(DOUBT);
     const heldCheck = checkOf(HELD);

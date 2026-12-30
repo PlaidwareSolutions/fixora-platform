@@ -884,7 +884,7 @@ export function ResolveItemForm({
       operation={'resolveAttentionItem'}
       reason={code}
       title={`Resolve this ${plainName(kind)} item`}
-      level={4}
+      level={3}
       statement={
         <>
           <p>

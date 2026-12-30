@@ -368,6 +368,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
       timeout: 30_000,
     });
     await expect(page.getByTestId('payment-earlier-hold')).toHaveText('$125.50');
+    // the hold and the offer to hold are of one moment, also when the hold is made while the page reads
     await expect(raise).toHaveCount(0);
     await checkAccessibility();
     const now = await paymentOf(job);

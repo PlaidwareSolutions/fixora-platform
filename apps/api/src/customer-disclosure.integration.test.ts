@@ -21,6 +21,9 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 const LINE = '4821 Wandering Heron Lane, Unit 17B, Sugarbrook, TX 77479';
 const PARTS = [ADDRESS.line1, ADDRESS.line2, ADDRESS.city, ADDRESS.postal_code];
 
+/** A random id can hold the five digits of the postal code by chance, so whole ids are left out of the search. */
+const UUIDS = /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi;
+
 const INSERTS_ROW = /INSERT INTO platform\.audit_events/i;
 
 type Fault = 'none' | 'address' | 'work';
@@ -234,7 +237,7 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
     );
   };
   const noAddress = (got: CallResult) => {
-    const text = JSON.stringify(got.body);
+    const text = JSON.stringify(got.body).replace(UUIDS, '<id>');
     for (const part of PARTS) expect(text).not.toContain(part);
     expect(got.data).not.toHaveProperty('customer_disclosure');
   };

@@ -20,7 +20,14 @@ import {
   technician,
   technicianId,
 } from '../credential-stub';
-import { type MeAnswer, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  type MeAnswer,
+  expectConsoleErrors,
+  holdReads,
+  signInWithEmailCode,
+  stub,
+  test,
+} from '../fixtures';
 import { CONTRACTOR_APP_ORIGIN } from '../playwright.config';
 
 /**
@@ -581,7 +588,7 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
     'Added: 30 Dec 2026, 15:00 UTC to 30 Dec 2026, 23:00 UTC. Taken away: 28 Dec 2026, 15:00 UTC',
   );
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Reason: Technician asked for it (TECHNICIAN_REQUEST). The change is recorded with your account, the times before and after, and the reason.',
+    'Reason: Technician asked for it. The change is recorded with your account, the times before and after, and the reason.',
   );
   await expectAccessible(page, 'the times to confirm');
   expect(cs.requestsTo(/^POST /)).toHaveLength(0);
@@ -610,6 +617,74 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   ]);
   expect(cs.violations).toEqual([]);
 });
+
+for (const [id, path, title] of [
+  ['skills', '/skills', 'Change the technician’s skills'],
+  ['availability', '/availability', 'Change when the technician can work'],
+] as const) {
+  for (const read of ['answers', 'fails'] as const) {
+    test(`${id}: after a change the person stays at the form, which reads its own list again later (that read ${read})`, async ({
+      page,
+    }) => {
+      if (read === 'fails') expectConsoleErrors(REFUSED);
+      const cs = new CredentialStub();
+      cs.trades = [stubTrade()];
+      cs.technicians = [technician(1, { status: 'ACTIVE' })];
+      cs.availability.set(technicianId(1), [stubWindow(28), stubWindow(29)]);
+      await page.setViewportSize({ width: 1280, height: 500 });
+      await enter(page, cs, workbench(1));
+      const form = panel(page, id);
+      if (id === 'skills') {
+        await page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE').check();
+        await page.getByLabel('Reason code for the skills').fill('FIXTURE_REASON');
+      } else {
+        await form.getByRole('checkbox', { name: /28 Dec 2026, 15:00/ }).uncheck();
+        await pickReason(page);
+      }
+      await form.getByRole('button', { name: 'Review and confirm' }).click();
+      const send = form.getByRole('button', { name: /^Confirm: / });
+      await send.scrollIntoViewIfNeeded();
+      const before = await page.evaluate(() => window.scrollY);
+      expect(before).toBeGreaterThan(200);
+
+      const letGo = await holdReads(page, path);
+      const version = page.waitForResponse(
+        (r) => r.request().method() === 'GET' && r.url().endsWith(technicianId(1)),
+      );
+      await send.press('Enter');
+      await version;
+      const message = page.getByTestId('done');
+      await expect(message).toBeVisible();
+      // the technician is read, the list of the form is not: the message waits, and says nothing yet
+      await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+      await page.waitForTimeout(300);
+      await expect(message.locator('span')).toHaveAttribute('aria-hidden', 'true');
+      if (read === 'fails')
+        cs.failNext = {
+          match: new RegExp(`${path}$`),
+          answer: {
+            status: 503,
+            body: {
+              error: {
+                code: 'DATABASE_UNAVAILABLE',
+                message: 'x',
+                retryable: true,
+                details: {},
+              },
+            },
+          },
+          times: 5,
+        };
+      letGo();
+
+      await expect(form.getByRole('heading', { name: title })).toBeFocused();
+      await expect(message).toHaveRole('status');
+      await expect(message.locator('span:not([aria-hidden])')).toHaveCount(1);
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 100);
+      expect(cs.violations).toEqual([]);
+    });
+  }
+}
 
 /** Reached with the keyboard: the focused button is pressed with Enter, as a person without a mouse does. */
 const press = async (button: Locator): Promise<void> => {

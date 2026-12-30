@@ -187,6 +187,12 @@ describe('FIX-GROW-004: the contact consumers', () => {
       SKIPPED,
     );
 
+    // FIX-ID-010: a withdrawn voice input consent is not Growth's
+    expect(
+      await deliver(handle.db(), consentConsumer(), consentEvent(person, 'voice_input')),
+    ).toEqual(SKIPPED);
+    expect(await state(id)).toBe('CANDIDATE');
+
     // a send already requested is Engagement's to recheck (invariant 2): no arrow, no write
     w.scripted.frequency = PERMIT;
     await evaluate(id);

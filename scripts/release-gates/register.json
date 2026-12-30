@@ -285,7 +285,7 @@
       "code": [
         {
           "file": "apps/management/src/components/common/not-for-real-data.tsx",
-          "text": "not done yet (rule R-1). Placeholder text, not for release."
+          "text": "homes and jobs only. (Placeholder)"
         },
         {
           "file": "apps/management/src/components/management-home.tsx",
@@ -293,11 +293,7 @@
         },
         {
           "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "review routes and the staff session transport is not decided (rule R-1). Placeholder text,"
-        },
-        {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "not for release."
+          "text": "homes and jobs only. (Placeholder)"
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
@@ -674,19 +670,6 @@
         {
           "file": "apps/homeowner/src/lib/settings.ts",
           "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused in production');"
-        },
-        {
-          "file": "apps/technician/src/lib/settings.ts",
-          "text": "if (labelPhoto && !development) {"
-        },
-        {
-          "file": "apps/technician/src/lib/settings.ts",
-          "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused outside PUBLIC_APP_ENV=development');"
-        },
-        {
-          "file": "apps/technician/src/lib/public-config.ts",
-          "text": "'Whether the parts screen offers to read a label from a photo. On only where the API reads labels for technicians, which is development; refused everywhere else. Off: the numbers are typed.',",
-          "support": true
         },
         {
           "file": "apps/homeowner/src/lib/public-config.ts",
@@ -1763,7 +1746,7 @@
       "id": "PR-11",
       "class": "protection",
       "title": "A sample minimum job price sets no minimum in Production",
-      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active it sets no minimum, hides no approved one of a wider area, and staff are told. With no active version no minimum applies (OUT-01).",
+      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active it sets no minimum, hides no approved one of a wider area, and staff are told. With no active version no minimum applies (OUT-01). Every price entered on the price page of the management app is saved and shown as an example (OD-W9-19), and that page says that the live service does not accept one.",
       "code": [
         {
           "file": "apps/api/src/composition/service-execution.ts",
@@ -1796,6 +1779,14 @@
         {
           "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
           "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or settles two minimums of which neither is the more specific (one narrower by area, one by trade); or the area of the job is not known while a minimum is in force somewhere, or its trade is not known while a minimum for a single trade is in force. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',"
+        },
+        {
+          "file": "apps/management/src/lib/pricing/price-list.ts",
+          "text": "export const PLACEHOLDER_MARK = '(Placeholder)';"
+        },
+        {
+          "file": "apps/management/src/lib/pricing/price-refusals.ts",
+          "text": "body: `${NOTHING} This price is marked (Placeholder), so it can be used for testing only. Next: open \"Throw this price away\" here, and try it in the test service. A real price has to be approved by the owners first.`,"
         }
       ]
     },
@@ -1844,6 +1835,38 @@
         {
           "file": "apps/management/src/lib/config/refusals.ts",
           "text": "body: 'Nothing was changed. This contact is marked (Placeholder), so it can be used for testing only. Next: throw it away here, and try it in the test service. A real contact has to be approved by the owners first.',"
+        }
+      ]
+    },
+    {
+      "id": "PR-14",
+      "class": "protection",
+      "title": "The draft wording of the voice input consent can open nothing",
+      "why": "FIX-ID-010 D-4; OD-W12-06. The consent to voice input cannot be granted while no application names a current wording, and none does, in any environment. The draft is refused by name, so it cannot be opened by mistake. Counsel's wording opens it in a later reviewed change.",
+      "code": [
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "import { WORDING_NOT_FOR_RELEASE } from '../../domain/value-objects/voice-input-wording.draft.js';"
+        },
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "if (!isVersionIdentifier(value) || value.includes(WORDING_NOT_FOR_RELEASE)) {"
+        },
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "'voiceInputWordingVersion must be a version identifier of at most 64 characters, not marked not-for-release, when given',"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "export const WORDING_NOT_FOR_RELEASE = 'not-for-release';"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "version: `voice-input-${WORDING_NOT_FOR_RELEASE}-1`,"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "text: 'When you press the microphone and speak, your recording is sent to Fixora and turned into text for the field you are filling in. Fixora does not keep the recording. You can read and change the text before you save it. You can always type instead, and you can turn this off at any time. (Placeholder)',"
         }
       ]
     },
@@ -2116,6 +2139,14 @@
         {
           "file": "domains/marketplace-fulfillment/src/application/queries/queries.ts",
           "text": "const NO_ACTIONS: ReadonlySet<VisitAction> = new Set<VisitAction>();"
+        },
+        {
+          "file": "apps/management/src/components/policies/policy-screen.tsx",
+          "text": "const NO_VERSIONS: readonly VersionSummary[] = Object.freeze([]);"
+        },
+        {
+          "file": "apps/management/src/components/pricing/pricing-screen.tsx",
+          "text": "const NO_VERSIONS: readonly PricedVersion[] = Object.freeze([]);"
         }
       ]
     },

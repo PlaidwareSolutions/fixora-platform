@@ -135,6 +135,13 @@ details.support > summary {
   cursor: pointer;
 }
 
+/* one block per record: a line keeps them apart */
+details.support > dl + dl {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
 /* fields: name, control, and what it is for */
 .field {
   min-width: 0;
@@ -651,7 +658,8 @@ main .bench-facts dd ul {
 }
 .pick select {
   width: auto;
-  min-width: 14rem;
+  /* never wider than the page, also with enlarged text */
+  min-width: min(14rem, 100%);
 }
 .search-card {
   max-width: 44rem;

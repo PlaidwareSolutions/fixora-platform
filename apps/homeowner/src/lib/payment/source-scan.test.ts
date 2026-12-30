@@ -258,7 +258,9 @@ describe('FIX-HO-013 source scans', () => {
       'disabled={busy || working}\n        onClick={() => {\n          shown',
     );
     const screen = named('components/payment/payment-screen.tsx');
-    expect(screen).toContain("setStepUp({ target, reference, reason: 'offline' });");
+    expect(screen).toContain(
+      "setStepUp({ target, reference, seen: seenFirst, reason: 'offline' });",
+    );
   });
 
   it('D-12: the page writes no kept read for offline viewing', () => {
