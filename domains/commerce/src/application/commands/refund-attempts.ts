@@ -108,8 +108,9 @@ export async function readRefundStanding(
 /**
  * The refunds that do not count against what can still be refunded: those that took nothing
  * (`refundsThatTookNothing`), and each declined one of which paid refunds gave back all, or a part and `asking`,
- * the one that is asked for now, gives the rest (RS-16). One of which nothing was given back counts: it is sent
- * again instead. The second needs the proof that sending it again needs: declined at its only try,
+ * the one that is asked for now, gives the rest (RS-16), or whose items a person closed as not owed
+ * (G-COM-002-29). Any other one of which nothing was given back counts: it is sent
+ * again instead. A declined one needs the proof that sending it again needs: declined at its only try,
  * nothing said that it was paid, and `userId` closed no item in which two answers about it disagreed. Its record
  * does not change: a refund that was sent is never withdrawn. The payment's lock or version guards what is read.
  */
@@ -130,10 +131,11 @@ export async function refundsNotCounted(
   const givenBack = new Set<string>();
   for (const refund of refunds) {
     const left = afterPaid.get(refund.id);
-    if (tookNothing.has(refund.id) || left === undefined || equals(left, refund.amount)) continue;
-    if (!isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking })) {
-      continue;
-    }
+    if (tookNothing.has(refund.id) || left === undefined) continue;
+    const isCovered =
+      !equals(left, refund.amount) &&
+      isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking });
+    if (!isCovered && notPaid.get(refund.id) !== 'CLOSED') continue;
     const standing = await readRefundStanding(runtime, tx, {
       paymentId,
       refunds,
