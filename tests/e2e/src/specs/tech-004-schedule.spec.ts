@@ -67,7 +67,7 @@ const DELIBERATE: readonly string[] = [
 ];
 
 // the zone of the technician's device, which is said where the server states none
-test.use({ timezoneId: 'America/Winnipeg' });
+test.use({ timezoneId: 'America/Indiana/Knox' });
 
 test.afterEach(() => {
   expect(takeContractViolations()).toEqual([]);
@@ -521,7 +521,9 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await page.goto(`/schedule/${APPT}`);
     await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 8:00 AM MST');
     await page.getByTestId('reschedule').click();
-    await expect(page.getByTestId('reschedule-zone')).toHaveText('Central Time (America/Winnipeg)');
+    await expect(page.getByTestId('reschedule-zone')).toHaveText(
+      'Central Time (America/Indiana/Knox)',
+    );
     await expect(page.getByTestId('reschedule-area')).toHaveCount(0);
     await page.getByLabel('New start').fill('2030-02-01T10:00');
     await page.getByLabel('New end').fill('2030-02-01T12:00');
@@ -550,10 +552,10 @@ test.describe('reschedule and cancel: only when the response allows, with the in
         cdp.send('Emulation.setTimezoneOverride', { timezoneId });
       const zone = page.getByTestId('reschedule-zone');
       const moved = page.getByTestId('reschedule-zone-moved');
-      await travel('America/Winnipeg');
+      await travel('America/Indiana/Knox');
       await page.goto(`/schedule/${APPT}`);
       await page.getByTestId('reschedule').click();
-      await expect(zone).toHaveText('Central Time (America/Winnipeg)');
+      await expect(zone).toHaveText('Central Time (America/Indiana/Knox)');
       await expect(moved).toHaveText('');
       await page.getByLabel('New start').fill('2030-02-01T10:00');
       await page.getByLabel('New end').fill('2030-02-01T12:00');
@@ -961,7 +963,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
       availabilitySet: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
     });
     await page.goto('/availability');
-    await expect(page.getByTestId('device-zone')).toHaveText('Central Time (America/Winnipeg)');
+    await expect(page.getByTestId('device-zone')).toHaveText('Central Time (America/Indiana/Knox)');
     await expect(page.getByTestId('held-window')).toContainText('Sun, Nov 3, 1:30 AM CST');
     const start1 = page.getByLabel('Window 1 starts');
     await expect(start1).toHaveValue('2030-11-03T01:30');
@@ -1010,7 +1012,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
       const cdp = await page.context().newCDPSession(page);
       const travel = (timezoneId: string) =>
         cdp.send('Emulation.setTimezoneOverride', { timezoneId });
-      await travel('America/Winnipeg');
+      await travel('America/Indiana/Knox');
       await page.goto('/availability');
       await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T09:00');
       await page.getByLabel('Window 1 ends').fill('2030-01-05T14:30');
