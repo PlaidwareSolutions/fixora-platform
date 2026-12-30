@@ -44,6 +44,7 @@ import {
   person,
   seedJob,
   seedProfile,
+  settleOpenCaptures,
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
@@ -644,6 +645,8 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     });
 
     test('FIX-COM-005 box 4: a refund of that charge was paid before the company was: its pay waits for a rule, and staff have one item', async () => {
+      // the payout job below reads only this charge
+      await inTx(settleOpenCaptures);
       const of = await kept();
       await propose(of, 4_000n);
       const asked = followUpOf(await confirm(of));
