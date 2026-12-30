@@ -50,7 +50,9 @@ async function run(
 /** `unproven-cases.json`: that it is what the run calls out of reach is `unproven-cases.test.ts`. */
 const NEVER = UNPROVEN_PAYMENT_CASES.map((one) => one.case);
 
-describe('the port suite in test mode', () => {
+// several of these run every case: a moment alone, close to vitest's 5 s on a busy CI machine. Below the
+// Stripe client's own 15 s, so a case that hangs still fails here
+describe('the port suite in test mode', { timeout: 14_000 }, () => {
   test('runs every case of the suite, and says which ones no run can reach', async () => {
     const { code, record } = await run();
     expect(record.results.filter(({ outcome }) => outcome.startsWith('failed'))).toEqual([]);

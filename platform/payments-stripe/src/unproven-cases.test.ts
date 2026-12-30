@@ -36,8 +36,9 @@ describe('the payment cases never reached in test mode', () => {
     );
     const { notReached } = JSON.parse(out.join('')) as { notReached: { case: string }[] };
     expect([...listed].sort()).toEqual(notReached.map((one) => one.case).sort());
-    // the whole suite runs here: a moment by itself, but more than vitest's 5 s on a busy CI machine
-  }, 60_000);
+    // the whole suite runs here: a moment by itself, but more than vitest's 5 s on a busy CI machine.
+    // Below the Stripe client's own 15 s, so a case that hangs still fails here
+  }, 14_000);
 
   test('the package compiles and holds no case on the day the list is emptied', () => {
     // the type TypeScript gives the file then: `{ "cases": [] }` has entries of no type at all
