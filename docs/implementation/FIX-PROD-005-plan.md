@@ -307,9 +307,9 @@ Tests only. P2-2 searches the lines of the commands, consumers and jobs; these a
 
 ## 20. Ids of staff members (2026-12-30, G-PROD-005-3)
 
-The check for the person's copy asked about a table only when a column pointed to a listed table by a foreign key or by the usual name (`user_id`). It did not see `created_by_user_id` and the like. **Now every column that ends in `_user_id` counts as an account**, so a new one fails the drill until its table has a line.
+The check for the person's copy asked about a table only when a column pointed to a listed table by a foreign key or by the usual name (`user_id`). It did not see `created_by_user_id` and the like. **Now every column that ends in `_user_id` counts as an account**, so a table that is not listed yet fails the drill when it gets such a column, until it has a line. A new column in a table that already has a line is not reported.
 
-It named twelve tables without a line. All twelve hold ids of staff members, never of a customer. They are listed as not decided yet; what the copy holds does not change.
+It named twelve tables without a line. The ids of accounts in them are of staff members, never of a customer. They are listed as not decided yet; what the copy holds does not change.
 
 | Table | What it holds about staff |
 |---|---|
@@ -317,10 +317,18 @@ It named twelve tables without a line. All twelve hold ids of staff members, nev
 | `ecosystem.partner_entitlements` | Who gave a partner access, and who took it away |
 | `growth.campaigns` | Who wrote, checked and approved a campaign |
 | `growth.campaign_versions`, `growth.segments`, `growth.audience_definitions` | Who wrote it |
-| `platform.event_redeliveries` | Who asked for an event to be sent again |
+| `platform.event_redeliveries` | Who asked for an event to be sent again. The event it names can be about a customer |
 | `growth.campaign_runs`, `growth.campaign_triggers`, `growth.eligibility_rules`, `growth.suppression_rules` | Nothing themselves: they belong to a campaign or a version, which names who wrote it |
 | `ecosystem.webhook_deliveries` | Nothing itself: it was sent for a partner access, which names who gave it |
 
 **Not decided here:** whether a staff member's own copy holds any of it, how long it is kept, and what happens to it when a staff member's account is closed. That is for the owner and counsel.
 
-**Still not seen:** an account id under a name without `_user_id`, such as `approved_by` or `actor_id`. The drill's other check does ask about those names, in the register.
+**Still not seen by this check:** an account id under a name without `_user_id`. Six tables that are not in the list of the copy have one. The register of the drill, whose own check does ask about those names, says that they are of staff members:
+
+| Table | Columns |
+|---|---|
+| `diagnosis.ai_rollouts`, `platform.feature_flag_rollouts` | `proposed_by`, `decided_by` |
+| `ecosystem.attention_items` | `resolved_by`. Its `subject_id` is a delivery, an integration or an external identifier, not an account |
+| `home.service_region_coverage_versions` | `recorded_by_id` |
+| `platform.business_setting_changes` | `drafted_by`, `validated_by`, `approved_by`, `closed_by` |
+| `risk.policy_versions` | `created_by_actor_id`, `approved_by_actor_id` |

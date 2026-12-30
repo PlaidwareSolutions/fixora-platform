@@ -184,7 +184,9 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'operations.timeline_entries': out(OPEN),
 
   'platform.audit_events': out(OPEN),
-  'platform.event_redeliveries': staff('who asked for an event to be sent again'),
+  'platform.event_redeliveries': out(
+    `${OPEN}; which staff member asked for an event to be sent again, and that event, which can be about a customer`,
+  ),
   'platform.idempotency_records': out(TECHNICAL),
   'platform.job_failures': out(TECHNICAL),
   'platform.outbox_events': out(TECHNICAL),
