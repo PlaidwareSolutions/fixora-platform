@@ -336,7 +336,9 @@ describe('createDatabaseTestAdmin', () => {
     );
     await expect(database.awaitMigrations({ waitMs: 0 })).resolves.toBeUndefined();
     expect(sink.records.map((r) => r.message)).toContain('database migrations current');
-  });
+    // it reads and applies every migration there is, more with each release: a moment alone, close to
+    // vitest's 5 s on a busy CI machine
+  }, 20_000);
 });
 
 describe('recordTransactionWrites and assertSingleDomainWrites (ADR-0011 T1, FIX-ID-002 D15)', () => {
