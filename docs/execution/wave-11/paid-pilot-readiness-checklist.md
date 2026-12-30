@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 310 lines below, **26 are met, 268 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 311 lines below, **26 are met, 269 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -353,7 +353,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-6 met, 87 blocking, 6 not checked.
+6 met, 88 blocking, 6 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -456,6 +456,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-100 | G-COM-004-1: staff can charge a part of a card hold for a job that ended after work was started | Owner and counsel; then engineering | blocking | "Blocks live keys". Built for test money 2026-12-28: two people, a reason, a record of the job, never more than the hold or the approved price, once. Still needed: the approved words for the homeowner and the legal side; a message to the homeowner; how the company is paid for it (the payout stays refused); an open support line for objections; and the sandbox run of a charge below the hold, which must free the rest |
 | Z-101 | G-COM-005-33: a card hold could be made for a price that the payment page did not show | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-29: a hold, and raising it, names the approved scope that the homeowner saw, and is refused when another one stands. Still needed: the approved wording |
 | Z-102 | G-COM-005-34: disputes of a payment that was partly refunded | Engineering | blocking | "Blocks live keys". Built 2026-12-29; done when its pull request merges |
+| Z-103 | OD-W12-06: counsel's wording of the consent for voice input | Counsel; owner | blocking | Blocks voice input for everybody; a way without voice stays. The rule is decided (2026-12-28) and built closed (FIX-ID-010). Counsel is also asked about bystanders' voices and the biometric question. PR-14 |
 
 ## 14. Refusals that stay
 
