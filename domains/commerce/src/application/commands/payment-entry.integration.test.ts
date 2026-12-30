@@ -30,6 +30,8 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { customerReferenceIntentRepository } from '../../infrastructure/repositories/customer-reference-repository.js';
+import { customerPaymentProfileRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   type Job,
   type World,
@@ -41,6 +43,7 @@ import {
   seedPayeeReference,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { whileWaiting } from './waiting-request.test-support.js';
 
 /**
  * G-COM-002-1 (`docs/implementation/G-COM-002-1-plan.md`, section 3) on a real PostgreSQL with the
@@ -265,6 +268,63 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     }
     expect(fake.scripts.createCustomerReference.callCount).toBe(1);
     expect(await profiles(job)).toHaveLength(1);
+    expect(await asks(job)).toHaveLength(1);
+  });
+
+  test('a first request that waited while another one created the customer uses that one: never a second customer', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    const { provider } = fake.providers;
+    const { payerUserId, payeeOrganizationId } = job;
+    fake.scripts.createCustomerReference.script(customer('acct_payee/cus_late'));
+    fake.scripts.createPaymentEntry.script(fields(1));
+    let payeeProviderReferenceId = '';
+    const { late } = await whileWaiting(inTx, {
+      lock: async (tx) => {
+        await customerReferenceIntentRepository.lockAsks(
+          tx,
+          payerUserId,
+          provider,
+          payeeOrganizationId,
+        );
+        const payee = await tx.query<{ readonly id: string }>(
+          'SELECT id FROM commerce.payee_provider_references WHERE payee_organization_id = $1',
+          [payeeOrganizationId],
+        );
+        payeeProviderReferenceId = String(payee.rows[0]?.id);
+        // a request that does not wait at its start waits here, with its reads done, when it records its ask
+        await tx.query(
+          'LOCK TABLE commerce.customer_reference_intents IN SHARE ROW EXCLUSIVE MODE',
+        );
+      },
+      waitsIn: "query LIKE '%advisory%' OR query LIKE '%customer_reference_intents%'",
+      late: () => prepare(job, paymentId),
+      write: async (tx) => {
+        const operationId = randomUUID();
+        await customerReferenceIntentRepository.recordIntent(tx, {
+          operationId,
+          payerUserId,
+          provider,
+          payeeOrganizationId,
+          payeeProviderReferenceId,
+          paymentId,
+          askedAt: AT,
+        });
+        await customerPaymentProfileRepository.recordProfileReference(tx, {
+          payerUserId,
+          provider,
+          payeeOrganizationId,
+          providerCustomerReference: 'acct_payee/cus_first',
+        });
+        await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', AT);
+      },
+    });
+    await late;
+    expect(fake.scripts.createCustomerReference.callCount).toBe(0);
+    expect(fake.scripts.createPaymentEntry.callCount).toBe(1);
+    expect((await profiles(job)).map((row) => row.provider_customer_reference)).toEqual([
+      'acct_payee/cus_first',
+    ]);
     expect(await asks(job)).toHaveLength(1);
   });
 

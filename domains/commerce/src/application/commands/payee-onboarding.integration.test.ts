@@ -31,7 +31,10 @@ import {
   seedReleaseOf,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { payeeOnboardingIntentRepository } from '../../infrastructure/repositories/payee-onboarding-repository.js';
+import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { type World, composeFor, newWorld, person } from './application.test-support.js';
+import { whileWaiting } from './waiting-request.test-support.js';
 
 /**
  * FIX-COM-002 Part 11 (plan P11-D1 to P11-D8; G-COM-002-7; owner decision 2026-12-02) on a real
@@ -273,6 +276,61 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     expect(await references(id)).toHaveLength(1);
     expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
   });
+
+  test.each([
+    ['is still being answered', false],
+    ['has its account', true],
+  ] as const)(
+    'a first request that waited while another one asked, and that one %s: never a second account',
+    async (_name, answered) => {
+      const id = company();
+      const { provider } = fake.providers;
+      const operationId = randomUUID();
+      const [first, second] = [`acct_first_${id.slice(0, 12)}`, `acct_late_${id.slice(0, 12)}`];
+      fake.scripts.onboardPayee.script(account(second));
+      // every request holds the lock of the company while it asks; the late one waits for the other's
+      const { late } = await whileWaiting(inTx, {
+        lock: (tx) =>
+          payeeReferenceRepository.lockPayeePeople(tx, { payeeOrganizationId: id, provider }),
+        waitsIn: "query LIKE '%lock_payee_people%'",
+        late: (): Promise<unknown> => (answered ? appRejection(start(id)) : start(id)),
+        write: async (tx) => {
+          await payeeOnboardingIntentRepository.recordOnboardingIntent(tx, {
+            operationId,
+            payeeOrganizationId: id,
+            provider,
+            askedByUserId: randomUUID(),
+            askedAt: world.now,
+          });
+          if (!answered) return;
+          await payeeReferenceRepository.recordPayeeReference(tx, {
+            payeeOrganizationId: id,
+            provider,
+            providerPayeeReference: first,
+            recordedAt: world.now,
+          });
+          await payeeOnboardingIntentRepository.resolveOnboardingIntent(
+            tx,
+            operationId,
+            'RECORDED',
+            world.now,
+          );
+        },
+      });
+      if (answered) {
+        expect(await late).toMatchObject({ code: 'COMMERCE_PAYEE_ALREADY_ONBOARDED' });
+        expect(fake.scripts.onboardPayee.callCount).toBe(0);
+      } else {
+        await late;
+        // it goes on with the ask that is open, under the same id, so the provider knows it as one request
+        expect(fake.sentOperationIds('onboardPayee')).toEqual([operationId]);
+      }
+      expect((await references(id)).map((row) => row.provider_payee_reference)).toEqual([
+        answered ? first : second,
+      ]);
+      expect((await asks(id)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+    },
+  );
 
   test('provider unavailable: refused retryably, the ask stays open, and the next request sends the same operation id', async () => {
     const id = company();

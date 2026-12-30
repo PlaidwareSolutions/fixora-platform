@@ -206,6 +206,10 @@ async function openAsk(
   payeeOrganizationId: string,
   reason: string,
 ): Promise<PayeeOnboardingIntent> {
+  // One request for this company at a time, before anything is read. One that waited later, with its reads done,
+  // could go on after another request had created the account and resolved its ask: the unique key of open asks
+  // does not stop that, and a second account would be created at the provider.
+  await runtime.payeeReferences.lockPayeePeople(tx, { payeeOrganizationId, provider });
   // The open ask is read BEFORE the recorded reference (as `PreparePaymentEntry`): each statement
   // reads its own snapshot, and a concurrent request records the reference and resolves the ask in
   // one commit. Read the other way round, a request could miss both and create a second account.
@@ -378,7 +382,7 @@ export async function startPayeeOnboardingCommand(
     try {
       intent = await ask();
     } catch (error) {
-      // two first requests raced to record the open ask; the loser takes the winner's ask
+      // another request recorded the open ask without the lock (an older version): this one takes that ask
       if (!isAppError(error) || error.code !== COMMERCE_WRITE_CONFLICT.code) throw error;
       intent = await ask();
     }

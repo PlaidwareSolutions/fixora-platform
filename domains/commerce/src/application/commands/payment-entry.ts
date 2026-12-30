@@ -170,6 +170,14 @@ async function recordedOrAsked(
   actor: UserActor,
   payment: Payment,
 ): Promise<Asked> {
+  // One request for this payer and company at a time, before anything is read: the unique key of open asks does
+  // not stop one whose reads are older than another request's whole ask, call and record.
+  await runtime.customerReferences.lockAsks(
+    tx,
+    payment.payerUserId,
+    payment.provider,
+    payment.payeeOrganizationId,
+  );
   // The open ask is read BEFORE the recorded reference. Each statement reads its own snapshot, and
   // a concurrent request records the reference and resolves the ask in one commit: read the other
   // way round, a request could miss the reference (not yet committed) and then miss the ask (just
@@ -321,7 +329,7 @@ async function customerReferenceOf(
   try {
     asked = await database.transaction((tx) => recordedOrAsked(runtime, tx, actor, payment));
   } catch (error) {
-    // two first requests raced to record the open ask; the loser takes the winner's ask
+    // another request recorded the open ask without the lock (an older version): this one takes that ask
     if (!isAppError(error) || error.code !== COMMERCE_WRITE_CONFLICT.code) throw error;
     asked = await database.transaction((tx) => recordedOrAsked(runtime, tx, actor, payment));
   }
