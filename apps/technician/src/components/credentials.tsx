@@ -17,7 +17,7 @@ import {
 } from '../lib/credentials';
 import { ROUTES } from '../lib/routes';
 import { whenUtc } from '../lib/time';
-import { useLoad } from '../lib/use-load';
+import { useLoad, useReturn } from '../lib/use-load';
 import { StateView } from './state-view';
 
 /**
@@ -168,14 +168,19 @@ export function CredentialStatusPanel({
 }: {
   readonly technicianId: string;
   readonly contractorName: string | undefined;
-  /** `/credentials` shows the list of credentials; Today shows the alerts and the answer. */
+  /**
+   * `/credentials` shows the list of credentials under the company's name; Today shows the alerts and
+   * the answer inside the company's card, which names it already.
+   */
   readonly full: boolean;
 }) {
   const { api } = useServices();
-  const { result, retry } = useLoad(
+  // a read that fails on the way back shows its error: no "Yes" is ever drawn from an earlier answer
+  const { result, retry, refresh } = useLoad(
     (correlationId) => loadCredentialStatus(api, technicianId, correlationId),
     `credential-status-${technicianId}`,
   );
+  useReturn(refresh);
   const id = `credentials-${technicianId}`;
   // the live region speaks only after "Check with Fixora again", never on the first read
   const [asked, setAsked] = useState(false);
@@ -184,7 +189,7 @@ export function CredentialStatusPanel({
     retry();
   };
   const title = contractorName ?? 'Your company';
-  const refresh = (
+  const checkAgain = (
     <button type="button" onClick={again} data-testid="credential-refresh">
       Check with Fixora again
     </button>
@@ -223,7 +228,7 @@ export function CredentialStatusPanel({
             <Link href={ROUTES.credentials}>See your credentials</Link>
           </p>
         )}
-        {refresh}
+        {checkAgain}
       </>
     );
   }
@@ -236,7 +241,7 @@ export function CredentialStatusPanel({
       data-technician-id={technicianId}
       data-phase={result.phase}
     >
-      <h2 id={id}>Credentials and eligibility: {title}</h2>
+      {full ? <h2 id={id}>Credentials and eligibility: {title}</h2> : <h3 id={id}>New work</h3>}
       <div
         aria-live="polite"
         aria-atomic="true"
@@ -250,14 +255,8 @@ export function CredentialStatusPanel({
   );
 }
 
-/** The credential panels of every technician profile of the person, Today's summary or the full view. */
-export function CredentialPanels({
-  context,
-  full,
-}: {
-  readonly context: TechnicianContext;
-  readonly full: boolean;
-}) {
+/** The credential panels of every technician profile of the person, in the full view. */
+export function CredentialPanels({ context }: { readonly context: TechnicianContext }) {
   if (context.kind === 'none') return null;
   return (
     <>
@@ -266,7 +265,7 @@ export function CredentialPanels({
           key={profile.technician.id}
           technicianId={profile.technician.id}
           contractorName={profile.contractorName}
-          full={full}
+          full
         />
       ))}
     </>
@@ -296,5 +295,5 @@ export function CredentialsScreen() {
       </section>
     );
   }
-  return <CredentialPanels context={result.data} full />;
+  return <CredentialPanels context={result.data} />;
 }

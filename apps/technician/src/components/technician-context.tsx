@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import {
@@ -9,9 +9,9 @@ import {
   loadTechnicianContext,
 } from '../lib/context';
 import { type ProfileAction, awaitsSubmit } from '../lib/profile-onboarding';
-import { ONBOARDING_PATH, copyFor, pathIndex } from '../lib/status-copy';
-import { useLoad } from '../lib/use-load';
-import { CredentialPanels } from './credentials';
+import { ONBOARDING_PATH, copyFor, pathIndex, stepName } from '../lib/status-copy';
+import { useLoad, useReturn } from '../lib/use-load';
+import { CredentialStatusPanel } from './credentials';
 import { ProfileOnboarding } from './profile-onboarding';
 import { StateView } from './state-view';
 
@@ -20,8 +20,17 @@ export function shortReference(id: string): string {
   return id.slice(0, 8);
 }
 
-/** One technician profile as the server reports it (FIX-TECH-001 D5, D6). Pure and static. */
-export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }) {
+/**
+ * One technician profile as the server reports it (FIX-TECH-001 D5, D6): the one card of a company,
+ * with what the person does next. `work` is the answer to "can you take new work?" (FIX-TECH-014).
+ */
+export function ProfileCard({
+  profile,
+  work,
+}: {
+  readonly profile: TechnicianProfile;
+  readonly work?: ReactNode;
+}) {
   const { technician, contractorName } = profile;
   const copy = copyFor(technician.status);
   const index = pathIndex(technician.status);
@@ -34,36 +43,52 @@ export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }
       <dl>
         <dt>Status</dt>
         <dd>
-          <span className="badge" data-tone={copy.tone} data-testid="technician-status">
+          <span
+            className="badge"
+            data-tone={copy.tone}
+            data-status={technician.status}
+            data-testid="technician-status"
+          >
             {copy.heading}
-          </span>{' '}
-          <code data-testid="technician-status-code">{technician.status}</code>
+          </span>
         </dd>
         <dt>What this means</dt>
         <dd data-testid="technician-status-meaning">{copy.meaning}</dd>
+        {copy.next === undefined ? null : (
+          <>
+            <dt>What you do next</dt>
+            <dd data-testid="technician-status-next">{copy.next}</dd>
+          </>
+        )}
+      </dl>
+      {work}
+      {index >= 0 ? (
+        <div>
+          <h3 id={`steps-${technician.id}`}>Your steps with Fixora</h3>
+          <ol className="steps" aria-labelledby={`steps-${technician.id}`}>
+            {ONBOARDING_PATH.map((step, position) => (
+              <li
+                key={step}
+                aria-current={position === index ? 'step' : undefined}
+                data-done={position < index ? 'true' : 'false'}
+              >
+                {stepName(step)}
+                {position < index ? ' (done)' : position === index ? ' (now)' : ''}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+      <dl>
         <dt>Service profile</dt>
         <dd data-testid="service-profile">
           {technician.service_profile_approved ? 'Approved' : 'Not approved yet'}
         </dd>
-        <dt>Reference</dt>
+        <dt>Reference for support</dt>
         <dd>
           <code data-testid="technician-reference">{shortReference(technician.id)}</code>
         </dd>
       </dl>
-      {index >= 0 ? (
-        <ol className="steps" aria-label="Onboarding progress">
-          {ONBOARDING_PATH.map((step, position) => (
-            <li
-              key={step}
-              aria-current={position === index ? 'step' : undefined}
-              data-done={position < index ? 'true' : 'false'}
-            >
-              {copyFor(step).heading}
-              {position < index ? ' (done)' : position === index ? ' (current)' : ''}
-            </li>
-          ))}
-        </ol>
-      ) : null}
     </article>
   );
 }
@@ -135,21 +160,33 @@ const NO_PROFILE = (
   </section>
 );
 
+/** The card of a record the person's own read returned: credential state before travel included. */
 const cardOf =
   (contractorName: string | undefined) => (technician: TechnicianProfile['technician']) => (
-    <ProfileCard profile={{ technician, contractorName }} />
+    <ProfileCard
+      profile={{ technician, contractorName }}
+      work={
+        <CredentialStatusPanel
+          technicianId={technician.id}
+          contractorName={contractorName}
+          full={false}
+        />
+      }
+    />
   );
 
 export function ContextView({
   context,
   onRefused = () => undefined,
   onSend,
+  onBusy,
   onOwnerChanged,
 }: {
   readonly context: TechnicianContext;
   /** A start or submit the server refused as a conflict: the screen reads the state again once. */
   readonly onRefused?: (refusal: Refusal) => void;
   readonly onSend?: () => void;
+  readonly onBusy?: (busy: boolean) => void;
   /** Review MINOR-1: the server names another person at a send: the context is read again. */
   readonly onOwnerChanged?: () => void;
 }) {
@@ -160,6 +197,7 @@ export function ContextView({
       onRefused({ action, contractorId });
     },
     ...(onSend === undefined ? {} : { onSend }),
+    ...(onBusy === undefined ? {} : { onBusy }),
     ...(onOwnerChanged === undefined ? {} : { onOwnerChanged }),
   });
   const claimable = (context.claimable ?? []).map((entry) => (
@@ -177,14 +215,17 @@ export function ContextView({
       {context.profiles.map((profile) =>
         awaitsSubmit(profile.technician) ? (
           <ProfileOnboarding
-            key={profile.technician.id}
+            // a newer version is a newer record: the flow starts again from it
+            key={`${profile.technician.id}:${String(profile.technician.version)}`}
             initial={{ kind: 'started', technician: profile.technician }}
             contractorName={profile.contractorName}
             {...flowProps(profile.technician.contractor_id)}
             cardFor={cardOf(profile.contractorName)}
           />
         ) : (
-          <ProfileCard key={profile.technician.id} profile={profile} />
+          <Fragment key={profile.technician.id}>
+            {cardOf(profile.contractorName)(profile.technician)}
+          </Fragment>
         ),
       )}
       {claimable}
@@ -198,10 +239,23 @@ export function ContextView({
  */
 export function TechnicianContextScreen() {
   const { api, reporter } = useServices();
-  const { result, retry } = useLoad(
+  // a step sent while the page is read again wins over what that read says
+  const steps = useRef({ begun: 0, busy: false });
+  const { result, retry, refresh, behind } = useLoad(
     (correlationId) => loadTechnicianContext(api, correlationId, { claimable: true }),
     'technician-context',
+    {
+      keepOnNoAnswer: true,
+      guard: () => {
+        const { begun } = steps.current;
+        return () => !steps.current.busy && steps.current.begun === begun;
+      },
+    },
   );
+  useReturn(refresh);
+  const onBusy = useCallback((busy: boolean) => {
+    steps.current = { begun: steps.current.begun + (busy ? 1 : 0), busy };
+  }, []);
   const [refused, setRefused] = useState<Refusal | undefined>(undefined);
   const noticeRef = useRef<HTMLElement>(null);
   const onRefused = useCallback(
@@ -244,12 +298,16 @@ export function TechnicianContextScreen() {
           <p>{notice.text}</p>
         </section>
       )}
-      {/* FIX-TECH-014: credential and eligibility state before travel, from the server */}
-      <CredentialPanels context={result.data} full={false} />
+      {behind ? (
+        <p className="notice" role="status" data-testid="profile-behind">
+          We could not check for news just now. This is what Fixora said last.
+        </p>
+      ) : null}
       <ContextView
         context={result.data}
         onRefused={onRefused}
         onSend={onSend}
+        onBusy={onBusy}
         onOwnerChanged={retry}
       />
     </>
