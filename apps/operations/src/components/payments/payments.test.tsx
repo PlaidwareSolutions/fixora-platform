@@ -519,6 +519,27 @@ describe('a stuck payout that can be started again or read (section 4d)', () => 
     }
   });
 
+  it('a list that settled nothing says why, and whether asking again helps (G-COM-005-19)', () => {
+    const { provider_read } = readAt('NOTHING');
+    const shown = (more: { too_early_until?: string; unnamed_payouts?: number }) =>
+      text(
+        payoutPage(
+          stuck(null, {
+            provider_read: { ...provider_read, ...more },
+            outcome_step: 'ASK_PROVIDER',
+          }),
+        ),
+      );
+    const early = shown({ too_early_until: '2026-12-22T10:04:00.000Z', unnamed_payouts: 1 });
+    expect(early).toContain('too soon after the last try to send this payout');
+    expect(early).toContain('You can ask again from');
+    expect(early).not.toContain('names no request');
+    expect(shown({ unnamed_payouts: 1 })).toContain('also has 1 payout that names no request');
+    expect(shown({ unnamed_payouts: 1 })).toContain('asking again does not help');
+    expect(shown({ unnamed_payouts: 2 })).toContain('also has 2 payouts that name no request');
+    expect(shown({})).toContain('did not settle it. You can ask again later.');
+  });
+
   it('payouts that name no request are told before the confirmation (G-COM-005-19)', () => {
     const shown = (count: number) => {
       const { provider_read } = readAt('FAILED');
