@@ -12,7 +12,11 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
-import { activatePolicyVersion, createPayoutOf } from './test-support/commerce-payouts.js';
+import {
+  activatePolicyVersion,
+  createPayoutOf,
+  scopeSeenFor,
+} from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
   type IdentityApi,
@@ -307,23 +311,26 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
   });
 
   test('authorizePayment: an amount from the client is refused; a stale sign-in is refused; the payer is held for the approved price, once per key', async () => {
-    const path = `/payments/${paymentId}/authorize`;
+    const path = `/payments/${paymentId}/authorize/v2`;
     const before = await call('getPayment', 'GET', `/payments/${paymentId}`, owner.principal);
     const version = (before.data as { version: number }).version;
-    const withAmount = await call('authorizePayment', 'POST', path, owner.principal, {
+    const scope_version_id = await scopeSeenFor(a(), paymentId);
+    const withAmount = await call('authorizePaymentV2', 'POST', path, owner.principal, {
       expected_version: version,
+      scope_version_id,
       payment_method_reference: 'pm_test_1',
       amount: usd(1),
     });
     expect(withAmount.status).toBe(400);
     expect(withAmount.code).toBe('COMMERCE_REQUEST_INVALID');
     const stale = await call(
-      'authorizePayment',
+      'authorizePaymentV2',
       'POST',
       path,
       sessionAs(owner.principal, 'stale'),
       {
         expected_version: version,
+        scope_version_id,
         payment_method_reference: 'pm_test_1',
       },
     );
@@ -339,15 +346,29 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       }),
     );
     const key = randomUUID();
-    const body = { expected_version: version, payment_method_reference: 'pm_test_1' };
-    const asked = await call('authorizePayment', 'POST', path, owner.principal, body, key);
+    const body = {
+      expected_version: version,
+      scope_version_id,
+      payment_method_reference: 'pm_test_1',
+    };
+    // what was seen is never left out, and another scope than the approved one holds nothing (G-COM-005-33)
+    const unseen = { expected_version: version, payment_method_reference: 'pm_test_1' };
+    const notSaid = await call('authorizePaymentV2', 'POST', path, owner.principal, unseen);
+    expect([notSaid.status, notSaid.code]).toEqual([400, 'COMMERCE_REQUEST_INVALID']);
+    const other = await call('authorizePaymentV2', 'POST', path, owner.principal, {
+      ...body,
+      scope_version_id: randomUUID(),
+    });
+    expect([other.status, other.code]).toEqual([409, 'VERSION_CONFLICT']);
+    expect(fake.scripts.authorize.callCount).toBe(0);
+    const asked = await call('authorizePaymentV2', 'POST', path, owner.principal, body, key);
     expect(asked.status, JSON.stringify(asked.body)).toBe(202);
     expect(payment(asked).state).toBe('AUTHORIZATION_PENDING');
     const authorized = await settled(paymentId, 'AUTHORIZED');
     expect(fake.scripts.authorize.callCount).toBe(1);
     expect(fake.sentInputs('authorize')[0]).toMatchObject({ amount: money(12_550n, 'USD') });
     // the same key replays the stored answer and calls nothing
-    const replay = await call('authorizePayment', 'POST', path, owner.principal, body, key);
+    const replay = await call('authorizePaymentV2', 'POST', path, owner.principal, body, key);
     expect(replay.status).toBe(202);
     expect(replay.headers.get('idempotency-replayed')).toBe('true');
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -382,13 +403,11 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       expect(
         answer(
           await call(
-            'adjustAuthorization',
+            'adjustAuthorizationV2',
             'POST',
-            `/payments/${paymentId}/adjust-authorization`,
+            `/payments/${paymentId}/adjust-authorization/v2`,
             who,
-            {
-              expected_version: 1,
-            },
+            { expected_version: 1, scope_version_id: randomUUID() },
           ),
         ),
       ).toEqual(deny);
@@ -535,12 +554,16 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       }
     });
     const key = randomUUID();
-    const body = { expected_version: second.version, payment_method_reference: 'pm_test_2' };
+    const body = {
+      expected_version: second.version,
+      scope_version_id: await scopeSeenFor(a(), second.id),
+      payment_method_reference: 'pm_test_2',
+    };
     try {
       const first = await call(
-        'authorizePayment',
+        'authorizePaymentV2',
         'POST',
-        `/payments/${second.id}/authorize`,
+        `/payments/${second.id}/authorize/v2`,
         owner.principal,
         body,
         key,
@@ -563,9 +586,9 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       a().faults.onStatement(undefined);
     }
     const replay = await call(
-      'authorizePayment',
+      'authorizePaymentV2',
       'POST',
-      `/payments/${second.id}/authorize`,
+      `/payments/${second.id}/authorize/v2`,
       owner.principal,
       body,
       key,
@@ -576,9 +599,9 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     expect(fake.scripts.authorize.callCount).toBe(before + 1);
     // a further replay after the completed advance calls nothing
     await call(
-      'authorizePayment',
+      'authorizePaymentV2',
       'POST',
-      `/payments/${second.id}/authorize`,
+      `/payments/${second.id}/authorize/v2`,
       owner.principal,
       body,
       key,
@@ -647,8 +670,9 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
   async function hold(id: string, reference: string) {
     fake.scripts.authorize.script(succeed(confirmed(reference)));
     const { version } = await staffPayment(id);
-    return call('authorizePayment', 'POST', `/payments/${id}/authorize`, owner.principal, {
+    return call('authorizePaymentV2', 'POST', `/payments/${id}/authorize/v2`, owner.principal, {
       expected_version: version,
+      scope_version_id: await scopeSeenFor(a(), id),
       payment_method_reference: 'pm_test_1',
     });
   }
@@ -879,10 +903,17 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     );
     expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
     const raise = async (card = {}) =>
-      call('adjustAuthorization', 'POST', `/payments/${id}/adjust-authorization`, owner.principal, {
-        expected_version: (await staffPayment(id)).version,
-        ...card,
-      });
+      call(
+        'adjustAuthorizationV2',
+        'POST',
+        `/payments/${id}/adjust-authorization/v2`,
+        owner.principal,
+        {
+          expected_version: (await staffPayment(id)).version,
+          scope_version_id: await scopeSeenFor(a(), id),
+          ...card,
+        },
+      );
     // proposed and not approved: the real read says so, and the hold is not raised
     const early = await raise();
     expect(early.status).toBe(409);

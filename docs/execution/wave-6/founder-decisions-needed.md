@@ -1566,6 +1566,14 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stri
 
 **Built 2026-12-28 (test money).** The strict rule holds only when the last kept answer is a "no". After a last "pending" or "succeeded" the request is judged as any other: every attempt answered, and every payout that was made failed. The same for a request sent once, when staff start the payout again.
 
+### G-COM-005-33 A card hold could be made for a price that the page did not show (lead item; found by reading and proven by a test, 2026-12-29). **Built 2026-12-29 for test money.**
+
+Example: Ben has the payment page open with $125. In another tab he approves extra work, and the new total is $150. On the first page he presses the button. The request named the payment and its version. Approving extra work does not change the payment, so Fixora held $150 although that page still said $125.
+
+**Now:** asking for a hold, and asking to raise it, names the approved scope that the page showed. When another one stands, nothing is held: the page reads again, the buttons wait until the new price is shown, and the person decides again. No amount is sent, as before. Setting up a payment holds nothing and needs no such check. Recommended option taken under the part-owner's standing instruction; looked at again before live keys.
+
+Owner: the lead.
+
 ### G-COM-005-34 Disputes of a payment that was partly refunded (lead item; raised by the review of the G-COM-005-16 change, 2026-12-29). **Blocks live keys.**
 
 Area: ordinary payments, a dispute and a refund of the same charge. Test money only today, and no payment provider is composed. **Remedy:** a change of its own, next after the G-COM-005-16 change. The detail goes to the team privately. Owner: the lead. **Built 2026-12-29 (plan O-16, O-17; closed when its pull request merges):** the same rule as for a charge that two people recorded. The proof with the provider's sandbox stays open. **Left open by it, before live keys:** (a) how the item of a payout that a check holds back ends when the bank gave a part back and the rest was refunded (with G-COM-005-6); (b) a way for the commerce lead to end the wait when the provider's list never settles a dispute that Fixora knows: the screens send staff to the lead, and there is no command yet; (c) what a report alone, without a check, means for the payout (with G-COM-005-4).

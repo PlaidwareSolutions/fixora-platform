@@ -21,7 +21,6 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
 import {
   appRejection,
@@ -41,6 +40,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -97,14 +97,16 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   };
   const amounts = async () => (await staffView()).authorizations.map((a) => a.amount.amount_minor);
 
-  /** The payer asks for the hold, at the version the page shows. */
-  const ask = async (card?: string, by = app) => {
+  const scopeNow = () => world.scopes.get(job.workOrderId)?.current?.scopeVersionId;
+  /** The payer asks for the hold, at the version and the scope the page shows. */
+  const ask = async (card?: string, by = app, scopeVersionId: unknown = scopeNow()) => {
     const { version } = await status();
     return inTx((tx) =>
       by.commands.adjustAuthorization(tx, {
         actor: person(job.payerUserId),
         paymentId: id,
         expectedVersion: version,
+        scopeVersionId,
         ...(card === undefined ? {} : { paymentMethodReference: card }),
       }),
     );
@@ -783,6 +785,24 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         },
       );
 
+      test.each(CARDS)(
+        '%s: the provider cannot be asked: refused, nothing is saved or held, a person is told once',
+        async (_card, card) => {
+          const before = await staffView();
+          fake.scripts.getPayeeStatus.script(
+            scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'getPayeeStatus'),
+          );
+          await question();
+          expect(asked()).toBe(1);
+          for (let press = 0; press < 2; press += 1) {
+            expect((await appRejection(ask(card))).code).toBe('COMMERCE_PAYEE_NOT_READY');
+          }
+          expect(await told()).toEqual([{ kind: 'PAYEE_NOT_READY', status: 'OPEN' }]);
+          expect(await staffView()).toEqual(before);
+          expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+        },
+      );
+
       test('no recent answer: a fresh question lets an active company through; the command alone does not', async () => {
         expect((await appRejection(ask())).code).toBe('COMMERCE_PAYEE_NOT_READY');
         says('ACTIVE');
@@ -814,6 +834,56 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         kind: 'APPLIED',
       });
       expect([asked(), await told()]).toEqual([0, []]);
+    });
+  });
+
+  describe('G-COM-005-33: the approved scope changed after the page was read', () => {
+    /** The page still shows `seen`: refused as out of date, nothing asked; for what is shown now it is asked. */
+    const outOfDate = async (seen: unknown, card?: string) => {
+      const before = await staffView();
+      expect((await appRejection(ask(card, app, seen))).code).toBe('VERSION_CONFLICT');
+      expect(await staffView()).toEqual(before);
+      expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+      expect((await askAndSend(made(NEW, usd(25_000n)), card)).outcome).toMatchObject({
+        kind: 'APPLIED',
+      });
+    };
+
+    test.each([
+      ['the same card', undefined, false],
+      ['another card', 'pm_other', false],
+      ['another card where the account can raise a hold', 'pm_other', true],
+    ])('%s', async (_what, card, raisesHolds) => {
+      if (raisesHolds) {
+        compose(true);
+        job = seedJob(world);
+        await held();
+      }
+      approveChange(world, job, NEW_TOTAL);
+      const seen = scopeNow();
+      approveChange(world, job, usd(25_000n));
+      await outOfDate(seen, card);
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(0);
+    });
+
+    test('a hold that ran out: agreed to at the old total, never made at the new one', async () => {
+      world.now = new Date(Date.now() + HOLD_VALIDITY_MS + 60_000);
+      const seen = scopeNow();
+      approveChange(world, job, usd(25_000n));
+      await outOfDate(seen);
+    });
+
+    test('after a raise that was declined', async () => {
+      compose(true);
+      job = seedJob(world);
+      await held();
+      approveChange(world, job, NEW_TOTAL);
+      const seen = scopeNow();
+      approveChange(world, job, usd(25_000n));
+      fake.scripts.adjustAuthorization.script(answered('DECLINED', OLD, null));
+      await app.providerCalls.advance(followUpOf(await ask()));
+      await outOfDate(seen);
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
     });
   });
 

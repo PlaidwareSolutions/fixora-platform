@@ -3739,8 +3739,134 @@
     "/api/v1/payments/{paymentId}/adjust-authorization": {
       "post": {
         "operationId": "adjustAuthorization",
+        "summary": "Raise the hold to the approved price",
+        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize. RETIRED IN PLACE by G-COM-005-33: this body cannot name the scope version that the payer saw, so it is always refused (COMMERCE_REQUEST_INVALID, scope_version_id, when nothing else refuses it first) and holds nothing; the successor is adjustAuthorizationV2.",
+        "deprecated": true,
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/payments/{paymentId}/adjust-authorization/v2": {
+      "post": {
+        "operationId": "adjustAuthorizationV2",
         "summary": "Hold the approved price again: raise the hold, or make a new one",
-        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. Where the hold cannot be raised, was declined to be raised or ran out, and always with payment_method_reference (another card), a new hold is asked for in its place, and the earlier one is freed by itself once the new one stands (ADR-0023 RH-11, RH-12): the bank may show both for a short time, and only the new one is ever charged. A new hold of the same total, once the earlier one ran out, needs a company whose account the provider calls active (COMMERCE_PAYEE_NOT_READY); a higher total never waits for that (G-COM-002-7). The status read says before the request which of the two it will be (hold_replacement). The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize.",
+        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. Where the hold cannot be raised, was declined to be raised or ran out, and always with payment_method_reference (another card), a new hold is asked for in its place, and the earlier one is freed by itself once the new one stands (ADR-0023 RH-11, RH-12): the bank may show both for a short time, and only the new one is ever charged. A new hold of the same total, once the earlier one ran out, needs a company whose account the provider calls active (COMMERCE_PAYEE_NOT_READY); a higher total never waits for that (G-COM-002-7). The status read says before the request which of the two it will be (hold_replacement). The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize. The body names the approved scope version the payer read with its price; when another one stands, the answer is VERSION_CONFLICT and nothing is asked (G-COM-005-33).",
         "security": [
           {
             "bearerAuth": []
@@ -3978,7 +4104,8 @@
       "post": {
         "operationId": "authorizePayment",
         "summary": "Authorize my payment",
-        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize.",
+        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize. RETIRED IN PLACE by G-COM-005-33: this body cannot name the scope version that the payer saw, so it is always refused (COMMERCE_REQUEST_INVALID, scope_version_id, when nothing else refuses it first) and holds nothing; the successor is authorizePaymentV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -4011,6 +4138,132 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AuthorizePaymentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYMENT_METHOD_NOT_READY",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/payments/{paymentId}/authorize/v2": {
+      "post": {
+        "operationId": "authorizePaymentV2",
+        "summary": "Authorize my payment",
+        "description": "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize. The body names the approved scope version the payer read with its price; when another one stands, the answer is VERSION_CONFLICT and nothing is asked (G-COM-005-33).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizePaymentV2Request"
               }
             }
           }
@@ -60917,6 +61170,30 @@
           }
         }
       },
+      "AdjustAuthorizationRequest": {
+        "description": "The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, the approved scope version the payer read with it, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "scope_version_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "scope_version_id": {
+            "description": "As in AuthorizePaymentV2Request.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_method_reference": {
+            "type": "string",
+            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
+          }
+        }
+      },
       "AuthorizePaymentRequest": {
         "description": "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount.",
         "type": "object",
@@ -60936,17 +61213,24 @@
           }
         }
       },
-      "AdjustAuthorizationRequest": {
-        "description": "The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount.",
+      "AuthorizePaymentV2Request": {
+        "description": "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount.",
         "type": "object",
         "required": [
-          "expected_version"
+          "expected_version",
+          "scope_version_id",
+          "payment_method_reference"
         ],
         "additionalProperties": false,
         "properties": {
           "expected_version": {
             "type": "integer",
             "minimum": 1
+          },
+          "scope_version_id": {
+            "description": "The approved scope version the payer read, with its price (`current.id` of the scope read). When another one stands now, the answer is VERSION_CONFLICT and nothing is held: read the scope again.",
+            "type": "string",
+            "format": "uuid"
           },
           "payment_method_reference": {
             "type": "string",

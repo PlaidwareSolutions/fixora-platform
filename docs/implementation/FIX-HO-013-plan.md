@@ -272,8 +272,8 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 | --- | --- | --- | --- |
 | H5-1 | **Who says whether a raise is possible** | The server: `payment.hold_raise` on `getPaymentStatus`, one of `NEEDED`, `WAITING`, `NOT_RAISED`, `CHECKING`, or null (nothing to offer) | The page comparing the price with the hold (a client rule about money) |
 | H5-2 | **One set of rules** | `prepareHoldRaise` (`commands/hold-raise.ts`) holds every rule of `AdjustAuthorization`. The command throws its refusal; the read turns the same refusal into a word. It reads the price through `approvedPriceOf`, so a rule added there (G-COM-002-22) counts in both | A second list of conditions in the read |
-| H5-3 | **What is sent** | The payment version of the status read, and nothing else. No amount leaves the browser | An amount to confirm |
-| H5-4 | **One request** | The `Idempotency-Key` is derived from the payment's id and version, so two taps, a retry and a reload are the same request. Fixora recording a request moves the version, so "Try again" is a new one. The server scopes keys to the signed-in person and the operation (`platform/idempotency`), so nothing about the person is added | A key kept in browser storage |
+| H5-3 | **What is sent** | The payment version of the status read, and nothing else (since 2026-12-29 also the approved scope on the page, section 12). No amount leaves the browser | An amount to confirm |
+| H5-4 | **One request** | The `Idempotency-Key` is derived from the payment's id and version (since 2026-12-29 also from the scope, section 12), so two taps, a retry and a reload are the same request. Fixora recording a request moves the version, so "Try again" is a new one. The server scopes keys to the signed-in person and the operation (`platform/idempotency`), so nothing about the person is added | A key kept in browser storage |
 | H5-5 | **"Nothing was charged"** | Said in `NOT_RAISED`, where the payment is still `AUTHORIZED`. `CHECKING` says "This request never charges your card": the adapter's raise is Stripe's incremental authorization, which changes the held amount and cannot capture | The sentence without a server fact behind it |
 | H5-6 | **Timed reads** | No new timer. D-11 of this plan already reads this page every 5 s while a provider request waits and every 60 s while the payment can move (Client Experience Standard section 20 names polling as the step before a stream, and no payment stream exists). OD-W8-20 A ("no polling interval") is the staff screens' decision. After a lost answer the page reads at once, then every 60 s. Corrected 2026-12-26: "a provider request waits" is also what `hold_raise` `WAITING` says. The status and the payment are two reads, and the provider may answer between them; the page then showed "no final answer yet" for up to 60 s. It now reads again after 5 s | A 5 s timer after a lost raise (not in D-11) |
 | H5-7 | **Where nothing is offered** | No button where no card entry exists (production). Nothing at all for an equal or lower price (OD-COM-003-02), a price that cannot be read as approved, a cancelled job, or no provider | A button the server would refuse |
@@ -322,3 +322,15 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 ### 12.3 Open
 
 What the register names under G-HO-013-H5-1 as still open.
+
+## 13. The price on the page is the price that is held (G-COM-005-33, 2026-12-29)
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| S-1 | The hold and the raise name the approved scope version on the page. It stands for the words and the price together | Sending the amount as a check: two scopes with the same total but other work would pass |
+| S-2 | New versions of both requests need it: `authorizePaymentV2` and `adjustAuthorizationV2`. The first versions are retired in place and hold nothing (contract README; precedent G-COM-005-1) | Adding a required field to the published requests: that breaks the contract (`OAS_BREAKING`). Making it optional: a page that forgets it would be back to the old gap |
+| S-3 | A refusal as out of date is said only once the page was read again. Until then the buttons are off and one line says why (the shared pattern of the homeowner's other forms) | Buttons that carry the old version: a second refusal |
+| S-4 | The derived key of a raise counts the scope as well | The old key: another price would have been answered as the same request |
+| S-5 | "Nothing was sent. The payment or its price changed in the meantime. Check what this page shows now, then try again." It is true also when the new read failed. Draft wording | "this page now shows what Fixora holds" |
+
+Tests: `hold-raise.integration` (the gap itself: it failed before the change, for the hold and for the raise), `commerce-routes.integration`, `commands.test`, and in the browser `ho-013-payment-states.spec`.

@@ -27,7 +27,6 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
   type Job,
@@ -43,6 +42,7 @@ import {
   seedProfile,
   usd,
   seenUnpaid,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { RECONCILE_PAYMENTS_SETTINGS } from './sweep.js';
 

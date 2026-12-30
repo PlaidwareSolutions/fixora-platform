@@ -533,7 +533,7 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 | TM-5 | The record holds Stripe's words for a kind, a status and an error code, nothing else | Printing answers |
 | TM-6 | The fixtures are compared with Stripe's answers by field and kind. A difference is corrected in the fixture by hand, with made-up ids (P2-3 item 1) | Storing real answers, also cleaned ones, in a public repository |
 
-**What the run can show.** The suite has 131 cases: one for its own table, and 130 for the 18 methods. Eight of them, for `replaceAuthorization` (G-HO-013-H5-1), were added after the two runs recorded below, so **the run has to be repeated**.
+**What the run can show.** The suite has 131 cases: one for its own table, and 130 for the 18 methods. Eight of them, for `replaceAuthorization` (G-HO-013-H5-1), were added after the second run recorded below; the third run has them.
 
 | Made by | Cases | Which |
 | --- | ---: | --- |
@@ -589,5 +589,21 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 - **Fixtures.** Every object seen agreed with its fixture in all fields but one. In a captured payment `latest_charge.balance_transaction` was sometimes an id: the read before a refund does not ask for that object. That read now has a fixture of its own. Two error shapes seen for the first time (`parameter_unknown`, `url_invalid`) have one as well. These corrections, in fixtures and test support only, came after the run and were not run against Stripe; the adapter is the one that ran, and how a case is run did not change. Since then the record also names its commit, and the check that Stripe refuses to give back a fee accepts only Stripe's 400 without a code, which is what this run recorded.
 - **Never seen from Stripe:** the fixtures `payment_intent_requires_action` and `payment_intent_incremented`.
 - **What the run does not show.** That Stripe raises a hold or refuses a charge after the hold (not reached), or that Stripe itself gives any `ALTERED` outcome. **The box stays open.** The independent review approved the change and ruled that item 4 as worded is not met without the six cases. Closing it needs those cases, or a dated owner decision that amends the criterion.
+
+**Third run (2026-12-29, head `cb6cd777f`; the whole suite with the eight cases of `replaceAuthorization`): no case failed.** It ends as `INCOMPLETE` again, for the same six cases.
+
+| Result | Cases | What it shows |
+| --- | ---: | --- |
+| Passed, `STRIPE` | 56 | Stripe's own answer. New: a hold in place of an earlier one, that new hold declined (402 `card_declined`), and a key that another request used |
+| Passed, `SPOILED` | 10 | As in the second run, and the refused new hold |
+| Passed, `LINE` | 27 | As in the second run, and the new hold with no connection |
+| Passed, `ALTERED` | 31 | A real Stripe answer changed on our side. **Stripe did not send these outcomes.** New: a new hold that waits, one of another amount, and an unreadable answer. `getPayoutStatus: PENDING` and `DECLINED` are here again |
+| Passed, the suite's own table | 1 | Nothing about Stripe |
+| Failed | 0 | |
+| Not reached | 6 | The same six cases, for the same reasons |
+
+- **Beyond the suite, all five as expected**, as in the second run.
+- **Fixtures.** Every object seen agreed with its fixture in every field, and every error shape seen has one. The same two fixtures were never seen.
+- **What it does not show.** Everything named under the second run, and a new hold on the card of a hold that the provider ended by itself after seven days. That Stripe itself makes a new hold for another amount than asked was not seen either: that case is `ALTERED`. The box stays open.
 
 **Rollback:** revert; no data, setting or contract changes. The adapter would again fail to refund a charge without a fee.

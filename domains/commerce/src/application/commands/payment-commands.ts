@@ -67,6 +67,7 @@ import {
   readId,
   requestInvalid,
   requireExpectedVersion,
+  requireSeenScope,
   requireProviders,
   userActor,
 } from './runtime.js';
@@ -213,7 +214,15 @@ export interface PaymentCommandInput {
   readonly expectedVersion?: unknown;
 }
 
-export interface AuthorizePaymentInput extends PaymentCommandInput {
+/**
+ * A hold is asked for by a person who saw what they approve: the body's `scope_version_id`. Never optional, so
+ * that no caller forgets it (G-COM-005-33).
+ */
+export interface HoldCommandInput extends PaymentCommandInput {
+  readonly scopeVersionId: unknown;
+}
+
+export interface AuthorizePaymentInput extends HoldCommandInput {
   /** The provider's opaque reference of the method entered on its own page (never card data). */
   readonly paymentMethodReference: unknown;
 }
@@ -256,6 +265,7 @@ export async function authorizePaymentCommand(
     );
     if (profile === undefined) throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
     requireExpectedVersion(payment.version, input.expectedVersion);
+    requireSeenScope(payment, price, input.scopeVersionId);
     // the card entry is refused before this; a card entered earlier is refused here
     if (await untakenHoldsNeedReview(runtime, tx, payment)) {
       throw precondition('EARLIER_HOLDS_NEED_REVIEW');
@@ -289,7 +299,7 @@ export async function authorizePaymentCommand(
 
 // AdjustAuthorization ---------------------------------------------------------------------------
 
-export interface AdjustAuthorizationInput extends PaymentCommandInput {
+export interface AdjustAuthorizationInput extends HoldCommandInput {
   /** Another card the payer entered on the provider's page: its opaque reference (never card data). */
   readonly paymentMethodReference?: unknown;
 }
@@ -324,6 +334,7 @@ export async function adjustAuthorizationCommand(
       payment,
       actor,
       expectedVersion: input.expectedVersion,
+      seenScopeVersionId: input.scopeVersionId,
       otherCard,
     });
     // G-COM-002-7: before anything is saved; `askBeforeFirstHold` asked the provider and told a person

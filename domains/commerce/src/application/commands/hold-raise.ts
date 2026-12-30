@@ -33,6 +33,7 @@ import {
   personOf,
   requireExpectedVersion,
   requireProviders,
+  requireSeenScope,
 } from './runtime.js';
 
 /**
@@ -101,12 +102,16 @@ export async function prepareHoldRaise(
     readonly expectedVersion?: unknown;
     /** The payer entered another card: a hold cannot move to it, so a new one is made. */
     readonly otherCard?: boolean;
+    /** The approved scope version that the payer saw; absent where no hold is asked for: a read, the entry of a card. */
+    readonly seenScopeVersionId?: unknown;
   },
 ): Promise<HoldAsk> {
   const { payment, actor, expectedVersion } = input;
   const approvedPrice = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   requireExpectedVersion(payment.version, expectedVersion);
+  // before the choice between a raise and a new hold: nobody agrees to a price they did not see (G-COM-005-33)
+  requireSeenScope(payment, approvedPrice, input.seenScopeVersionId);
   const now = runtime.clock();
   const asking = { actor: personOf(actor), authorizations, approvedPrice };
   const ranOut = isHoldLapsed(authorizations, now);

@@ -537,6 +537,15 @@ export type Notice =
   | { readonly kind: 'entry_try_again'; readonly reference?: string }
   | undefined;
 
+/** Why the buttons wait after a refusal as out of date; announced, and gone with the new read. */
+export function RereadingNote({ on }: { readonly on: boolean }) {
+  return (
+    <div role="status" data-testid="payment-rereading">
+      {on ? <p className="notice">{COMMAND_WORDS.rereading}</p> : null}
+    </div>
+  );
+}
+
 /** What the page says after an action, in its own polite region (never a payment result). */
 export function NoticeView({ notice }: { readonly notice: Notice }) {
   const words =
