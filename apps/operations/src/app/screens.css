@@ -651,7 +651,8 @@ main .bench-facts dd ul {
 }
 .pick select {
   width: auto;
-  min-width: 14rem;
+  /* never wider than the page, also with enlarged text */
+  min-width: min(14rem, 100%);
 }
 .search-card {
   max-width: 44rem;

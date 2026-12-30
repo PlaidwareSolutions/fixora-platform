@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
+import { expectLargeTextFits } from '../baseline-checks';
 import {
   DISCONNECTED,
   type MeAnswer,
@@ -93,6 +94,7 @@ test('the claims in one state: what the server listed, the navigation entry and 
   await expect(rows).toHaveCount(2);
   await expect(page.getByTestId('claim-list-truncated')).toBeVisible();
   await axe(page);
+  await expectLargeTextFits(page);
   await page.getByLabel('Show claims that are').selectOption('REVIEW');
   await expect(rows).toHaveCount(1);
   await expect(rows.nth(0)).toContainText('In review');
