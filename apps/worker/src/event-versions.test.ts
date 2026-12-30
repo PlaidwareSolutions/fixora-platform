@@ -120,7 +120,12 @@ describe('G-COM-004-9: Operations lists the RECONCILIATION_EXCEPTION_CREATED ver
     validateEvent(contracts, { ...example, payload }).ok;
 
   test('version 2: an unmatched or unreadable report never names a payment; any other kind may name one or none', () => {
-    const matched = ['PROVIDER_OUTCOME_UNKNOWN', 'PROVIDER_ANSWER_CONFLICT', 'DISPUTE_OPENED'];
+    const matched = [
+      'PROVIDER_OUTCOME_UNKNOWN',
+      'PROVIDER_ANSWER_CONFLICT',
+      'DISPUTE_OPENED',
+      'CHARGED_JOB_ENDED',
+    ];
     const subjects = ['AUTHORIZATION', 'CAPTURE', 'REFUND', 'DISPUTE', 'PAYOUT'];
     for (const kind of [
       ...matched,

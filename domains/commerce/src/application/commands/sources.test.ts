@@ -102,6 +102,7 @@ const TIMES_THAT_STAY: readonly string[] = [
   'infrastructure/repositories/payment-repository.ts: ORDER BY c.confirmed_at',
   'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
   'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
+  'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
   'infrastructure/repositories/payment-repository.ts: ORDER BY recorded_at',
   'infrastructure/repositories/payout-comparison-repository.ts: max(c.started_at',
   'infrastructure/repositories/payout-comparison-repository.ts: max(c.started_at',
@@ -424,6 +425,8 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
     expect(askers('wasRefundSaidPaid').sort()).toEqual([
       'commands/earlier-requests.ts',
       'commands/not-taken.ts',
+      // a refund that was pending and then shown as failed is owed again (G-COM-002-16)
+      'commands/reconcile.ts',
       'commands/refund-attempts.ts',
       'commands/refund-checks.ts',
       'commands/refund-found.ts',

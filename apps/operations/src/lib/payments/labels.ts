@@ -2,9 +2,11 @@ import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
 import {
+  type PaymentIntent,
   type PaymentItem,
   type PaymentState,
   type PayoutState,
+  type ProviderRequest,
   type RequestKind,
   isAboutPayout,
 } from './offer';
@@ -86,6 +88,30 @@ export function requestInWords(
   return `${stands ? `${said}. ` : ''}The request ${ANSWERED_AS[resolution]}.`;
 }
 
+/**
+ * G-COM-002-16: since when an open request is pending at the provider, and when staff last asked about it.
+ * `undefined` for every other request.
+ */
+export function pendingInWords(
+  intent: Pick<ProviderRequest, 'resolution' | 'provider_answer' | 'asked_at' | 'provider_read'> &
+    Partial<Pick<PaymentIntent, 'not_taken'>>,
+  at: (instant: string) => string,
+): string | undefined {
+  if (intent.resolution !== null || intent.provider_answer.status !== 'PENDING') return undefined;
+  const last = [intent.provider_read?.read_at, intent.not_taken?.read?.read_at]
+    .filter((read) => read !== undefined)
+    .reduce<string | undefined>(
+      (newest, read) =>
+        newest === undefined || Date.parse(read) > Date.parse(newest) ? read : newest,
+      undefined,
+    );
+  return `Pending at the provider since ${at(intent.asked_at)}. ${
+    last === undefined
+      ? 'No staff member has asked the provider about it yet.'
+      : `The provider was last asked ${at(last)}.`
+  }`;
+}
+
 /** The provider's words are from Fixora's side; this says who won in plain words (the runbook). */
 export function disputeText(outcome: 'WON' | 'LOST' | 'OTHER' | null): string {
   switch (outcome) {
@@ -160,6 +186,11 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   HOLD_NOT_RELEASED: kind(
     'The job ended, and the card hold is not freed',
     'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. This item stays until the case is decided: until the work was charged or the hold was freed, also when the hold has run out meanwhile. When work was started and not completed, a person decides on this page: free the whole hold, or propose a charge for the work done, which a second person confirms. When the hold was reported as charged, first check that with the provider on this page; a second person confirms what it shows. When the work was completed, charge it as usual.',
+  ),
+  // G-COM-002-27; this wording waits for approval
+  CHARGED_JOB_ENDED: kind(
+    'The card was charged, and no completed work is on record',
+    'The job was taken back from the company or cancelled, or Fixora could not tell how it ended, or the work was completed and the record of that has not arrived here. Look at the job first. When it says that the work was completed, do not refund because of this item: tell the commerce lead, so that the record arrives. Until then the company is not paid for this charge, and Fixora gives nothing back by itself. When the work was not completed and the customer should get the money back, refund it on this page: the whole charge takes two refunds, a part first and then the rest. This item stays until the customer has everything back, or until the completion of the work is on record. When work was started and the company may be owed something, nobody has decided yet how it is paid: leave the item open and tell the commerce lead.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

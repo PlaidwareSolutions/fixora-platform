@@ -204,7 +204,7 @@ test.describe.serial('FIX-TECH-014: credential alerts against the real server', 
     await page.goto('/home');
     await expect(page.getByTestId('credential-alert')).toHaveAttribute('data-alert', 'suspended');
     // the profile card says the same, from its own read
-    await expect(page.getByTestId('technician-status-code')).toHaveText('SUSPENDED');
+    await expect(page.getByTestId('technician-status')).toHaveAttribute('data-status', 'SUSPENDED');
   });
 
   test("another technician's record is refused like an unknown one; the administrator route still refuses a technician", async () => {

@@ -263,6 +263,18 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
     },
   );
 
+  test('a hold that names this very raise is no proof, whatever it keeps; one that names another raise is (G-HO-013-H5-2)', async () => {
+    const fake = createScriptedPaymentProvider();
+    const id = randomUUID();
+    const raise = kindAt(3);
+    await lost(fake, raise.call(id));
+    const names = (raisedBy: string) => nothing({ holdStands: true, heldAmount: HELD, raisedBy });
+    fake.scripts.getPaymentStatus.script(names(id), names(randomUUID()));
+    const read = () => readNothingTaken(db(), fake.providers, id, CONTEXT, raise.scope);
+    expect(await read()).toMatchObject({ nothingTaken: false, showsRequest: true });
+    expect(await read()).toMatchObject({ nothingTaken: true, showsRequest: false });
+  });
+
   test('a raise whose hold is gone and was never charged holds nothing; another hold says nothing', async () => {
     const fake = createScriptedPaymentProvider();
     const id = randomUUID();

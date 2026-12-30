@@ -1398,6 +1398,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       });
     }
     if (subject === 'CAPTURE') {
+      const named = isRecord(intent.metadata) ? intent.metadata[ADJUSTMENT_METADATA_KEY] : null;
+      const raise = typeof named === 'string' && UUID.test(named) ? named : null;
       switch (intent.status) {
         case 'succeeded':
           return Object.freeze({
@@ -1418,6 +1420,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
             found: false,
             holdStands: true as const,
             heldAmount: positive(fromStripeAmount(intent.amount_capturable, currency), operation),
+            // the raise that the hold names, when one succeeded (G-HO-013-H5-2)
+            ...(raise === null ? {} : { raisedBy: raise }),
           });
         default:
           // never held: no capture to report, and that is not proof (PC-5)
@@ -1537,6 +1541,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
 
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
+    onboardsPayees: onboarding !== null,
 
     async onboardPayee(
       input: OnboardPayeeInput,
