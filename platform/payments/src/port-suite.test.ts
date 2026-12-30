@@ -53,6 +53,15 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
           amount: PORT_SUITE_AMOUNTS.refund,
         })),
       };
+    case 'listHolds':
+      return {
+        complete: true,
+        holds: listed(references.authorization).map(({ reference }, n) => ({
+          providerReference: reference,
+          operationId: null,
+          gone: n === 0,
+        })),
+      };
     case 'findCustomerReferences':
       return listed(references.customer);
     case 'findPayees':
@@ -298,6 +307,16 @@ describe('the suite finds what it is for', () => {
     expect(
       await failing(answers(paid, { ...paid, providerReference: 're_2', status: 'DECLINED' })),
     ).toContain('listRefunds: SEVERAL');
+  });
+
+  test('a list of holds that leaves a standing one out, or shows it as gone', async () => {
+    const gone = { providerReference: references.authorization, operationId: null, gone: true };
+    const answers = (...holds: unknown[]) =>
+      gatewayWith({ listHolds: () => Promise.resolve({ complete: true, holds }) });
+    expect(await failing(answers(gone))).toContain('listHolds: SEVERAL');
+    expect(await failing(answers(gone, { ...gone, providerReference: 'pi_2' }))).toContain(
+      'listHolds: SEVERAL',
+    );
   });
 
   test('a search that names one of two records, or a record of another call', async () => {

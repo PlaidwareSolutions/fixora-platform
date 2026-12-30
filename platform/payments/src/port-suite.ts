@@ -13,6 +13,7 @@ import {
   isProviderReference,
   readCustomerReferenceAnswer,
   readDisputeListAnswer,
+  readHoldListAnswer,
   readRefundListAnswer,
   readMoneyCallAnswer,
   readOnboardingAddress,
@@ -274,6 +275,32 @@ function refundListAnswers(): MethodCases['answers'] {
   return { FOUND: read('SUCCEEDED'), SEVERAL: read('SUCCEEDED', 'PENDING'), NOT_FOUND: read() };
 }
 
+/**
+ * Every hold of one customer (G-COM-005-15), read to its end. A payment can end on this answer, so a hold
+ * that may still stand is never left out and never shown as gone.
+ */
+function holdListAnswers(): MethodCases['answers'] {
+  const read =
+    (...gone: readonly boolean[]) =>
+    (answer: unknown, references: References) => {
+      const valid = readHoldListAnswer(answer);
+      assert.ok(valid.complete, 'the list was read to its end');
+      assert.deepEqual(
+        valid.holds.map((one) => one.gone),
+        gone,
+        'every hold, each as the provider shows it',
+      );
+      if (gone.length > 0) {
+        assert.equal(
+          valid.holds[0]?.providerReference,
+          references.authorization,
+          'the hold that was read',
+        );
+      }
+    };
+  return { FOUND: read(true), SEVERAL: read(true, false), NOT_FOUND: read() };
+}
+
 /** A provider may decline without making an object, so only a decline may name none. */
 function assertReference(stated: string | null, expected: string, status: MoneyCallStatus): void {
   if (status === 'DECLINED' && stated === null) return;
@@ -365,6 +392,11 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
   listRefunds: {
     call: ({ gateway }, { capture }) => gateway.listRefunds({ captureReference: capture }, CONTEXT),
     answers: refundListAnswers(),
+  },
+  listHolds: {
+    call: ({ gateway }, { customer }) =>
+      gateway.listHolds({ customerReference: customer, notBefore: CLAIMED_AT }, CONTEXT),
+    answers: holdListAnswers(),
   },
   findCustomerReferences: {
     call: ({ gateway }, { payee }) =>

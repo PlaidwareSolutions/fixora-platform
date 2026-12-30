@@ -1955,6 +1955,89 @@ describe('G-COM-005-13: every refund of one charge, whoever asked for it', () =>
   });
 });
 
+describe('G-COM-005-15: every hold of one customer, whoever asked for it', () => {
+  const NOT_BEFORE = new Date('2026-12-01T12:00:00.000Z');
+  const QUERY = { customerReference: `${ACCOUNT}/cus_Fx0000000001`, notBefore: NOT_BEFORE };
+  const id = (n: number) => `pi_Fx${String(n).padStart(10, '0')}`;
+  const intent = (n: number, status: unknown = 'canceled', over: object = {}) =>
+    object('payment_intent_requires_capture', { id: id(n), status, metadata: {}, ...over });
+  const page = (hasMore: unknown, ...data: unknown[]) =>
+    ok({ object: 'list', data, has_more: hasMore });
+  const item = (n: number, gone = true, operationId: string | null = null) => ({
+    providerReference: `${ACCOUNT}/${id(n)}`,
+    operationId,
+    gone,
+  });
+  const read = (replies: Reply[], query: object = QUERY) => {
+    const p = ports(replies);
+    return { ...p, answer: p.gateway.listHolds(query as typeof QUERY, CONTEXT) };
+  };
+
+  test('one read of the customer since the request; a hold that names no request is in it', async () => {
+    const p = read([
+      page(false, intent(1), intent(2, 'canceled', { metadata: { fixora_operation_id: OP } })),
+    ]);
+    expect(await p.answer).toEqual({ complete: true, holds: [item(1), item(2, true, OP)] });
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/payment_intents',
+      account: ACCOUNT,
+      idempotencyKey: null,
+      query: {
+        customer: 'cus_Fx0000000001',
+        limit: '100',
+        'created[gte]': String(Math.floor(NOT_BEFORE.getTime() / 1000) - 300),
+      },
+      form: {},
+    });
+    expect(await read([page(false)]).answer).toEqual({ complete: true, holds: [] });
+  });
+
+  test.each<readonly [string, object]>([
+    ['still held', intent(1, 'requires_capture')],
+    ['charged', intent(1, 'succeeded', { amount_received: 12_550 })],
+    ['being charged', intent(1, 'processing')],
+    ['waiting for a card', intent(1, 'requires_payment_method')],
+    ['waiting for the bank', intent(1, 'requires_action')],
+    ['a status this version does not know', intent(1, 'expired')],
+    ['cancelled, but money was received', intent(1, 'canceled', { amount_received: 1 })],
+    ['cancelled, without a word about money', intent(1, 'canceled', { amount_received: null })],
+  ])('%s: never shown as gone', async (_name, data) => {
+    expect(await read([page(false, data)]).answer).toEqual({
+      complete: true,
+      holds: [item(1, false)],
+    });
+  });
+
+  test('two pages are read twice, and count only when nothing changed between', async () => {
+    const same = [page(true, intent(2)), page(false, intent(1))];
+    expect(await read([...same, ...same]).answer).toEqual({
+      complete: true,
+      holds: [item(2), item(1)],
+    });
+    const changed = [page(true, intent(2)), page(false, intent(1, 'requires_capture'))];
+    expect(await read([...same, ...changed]).answer).toEqual({ complete: false });
+  });
+
+  test('a page that fails, or an object that is no hold: a failure, never a list', async () => {
+    const half = read([page(true, intent(2)), error('server_error')]);
+    expect(await failureCode(half.answer)).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    const wrong = read([page(false, { ...intent(1), id: 're_Fx0000000001' })]);
+    expect(await failureCode(wrong.answer)).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
+  test('without a customer or a time it is refused before anything is sent', async () => {
+    for (const bad of [
+      { ...QUERY, customerReference: `${ACCOUNT}/pi_Fx0000000001` },
+      { ...QUERY, notBefore: undefined },
+    ]) {
+      const p = read([], bad);
+      expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toEqual([]);
+    }
+  });
+});
+
 describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24)', () => {
   const QUERY = { disputedReference: `${ACCOUNT}/pi_Fx0000000001` };
   const dispute = (n: number, status: unknown = 'won') => ({

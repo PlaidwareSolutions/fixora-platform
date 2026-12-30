@@ -70,6 +70,7 @@ import {
   releaseSaidCharged,
 } from './false-charge.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
+import { isStrayHoldReported } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 import { reasonText } from './reason-text.js';
@@ -252,6 +253,10 @@ async function confirmHoldGone(
   // no known order of reports puts the doubt after the read (its open item keeps them); if one did, nobody kept
   // the read for two people, so it is read again
   if (readBy === null && (await holdInDoubt(runtime, tx, intent)) !== undefined) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  // another hold was reported that names no request: this one that is gone says nothing about it (G-COM-005-15)
+  if (await isStrayHoldReported(runtime, tx, payment, intent)) {
     throw notApplicable('REPORT_DISAGREES');
   }
   if (intent.resolution === null) {

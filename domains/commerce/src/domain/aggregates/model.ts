@@ -334,7 +334,10 @@ export interface NotTakenCheck {
   readonly id: string;
   /** The provider's own record shows that this request never arrived. */
   readonly nothingTaken: boolean;
-  /** A raise: its hold is gone at the provider and was never charged, so nothing can be charged on it any more. */
+  /**
+   * The hold of the raise is gone at the provider and was never charged, or every hold that a first request can
+   * have made (G-COM-005-15). Nothing can be charged on it any more, whether or not the request arrived.
+   */
   readonly holdGone: boolean;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
@@ -1013,8 +1016,8 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly references: readonly string[] },
   ): Promise<boolean>;
-  /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
-  hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
+  /** G-COM-002-2: whether any provider report about this call is recorded (`since` then), joined to it or still held. */
+  hasReportOfCall(tx: Transaction, operationId: string, since?: Date): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,
@@ -1086,6 +1089,18 @@ export interface ProviderEventRepository {
   hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
   /** When the newest report of such a refund was recorded, whoever dealt with it; `null` when none was. */
   latestUnplacedRefundReportAt(tx: Transaction, provider: string): Promise<Date | null>;
+  /**
+   * G-COM-005-15: whether this provider reported a hold, not declined, since then that names no request of
+   * Fixora's, no hold that Fixora recorded, and none of `except`; whatever became of the item about it.
+   */
+  hasUnplacedHoldReport(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly since: Date;
+      readonly except: readonly string[];
+    },
+  ): Promise<boolean>;
   /** Append only: what one check of a refund found. */
   recordRefundCheck(tx: Transaction, input: NewRefundCheck): Promise<void>;
   /** The checks of every refund of this payment, in the order they were kept. */

@@ -14,6 +14,7 @@ import { isAboutHold } from '../commands/capture-attempts.js';
 import { refundsThatTookNothing } from '../commands/earlier-requests.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
+import { needsEveryHold } from '../commands/every-hold.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
@@ -162,6 +163,7 @@ async function notTakenOf(
       intent.operationId,
       Object.freeze({
         possible_from: until.toISOString(),
+        every_hold: await needsEveryHold(runtime, tx, intent),
         read:
           check === undefined
             ? null

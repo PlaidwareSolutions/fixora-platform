@@ -112,6 +112,31 @@ describe('a charge that may have been made after all (G-COM-005-12)', () => {
 });
 
 describe('a hold of another amount than asked (G-COM-005-15)', () => {
+  it('beside another hold that was told of: asked about again, never confirmed by the one that is gone', () => {
+    const gone = {
+      id: 'read-1',
+      found: 'DECLINED' as const,
+      read_at: '2026-12-21T12:00:00.000Z',
+    };
+    const of = (every_hold: boolean) =>
+      readOffer(
+        payment({
+          state: 'AUTHORIZATION_PENDING',
+          intents: [
+            intent({
+              command: 'AuthorizePayment',
+              resolution: 'RECONCILIATION',
+              provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: false },
+              provider_read: gone,
+              not_taken: { possible_from: '2026-12-21T10:00:00.000Z', every_hold, read: null },
+            }),
+          ],
+        }),
+      );
+    expect(of(false)?.confirm).toEqual(gone);
+    expect(of(true)).toMatchObject({ check: true, confirm: undefined });
+  });
+
   it.each([
     [
       'another amount',

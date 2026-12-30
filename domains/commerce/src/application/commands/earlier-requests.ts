@@ -50,7 +50,7 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture' | 'rel
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
  */
 export async function requestInTheWay(
-  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'intents'>,
   tx: Transaction,
   request: Pick<
     ProviderCallIntent,
@@ -89,6 +89,21 @@ export async function requestInTheWay(
     !(await runtime.providerEvents.hasReportOfCall(tx, operationId))
   ) {
     return undefined;
+  }
+  // two people saw that every hold it can have made is gone (G-COM-005-15). A hold was told of before that read;
+  // what came since counts against it
+  if (
+    request.notTakenAt !== null &&
+    open.length === 0 &&
+    request.providerOperation === 'authorize'
+  ) {
+    const read = await runtime.intents.latestNotTakenCheck(tx, operationId);
+    if (
+      read?.holdGone === true &&
+      !(await runtime.providerEvents.hasReportOfCall(tx, operationId, read.startedAt))
+    ) {
+      return undefined;
+    }
   }
   if (resolution === 'APPLIED') {
     if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;

@@ -411,11 +411,15 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       await endedAndNewCard(of);
     });
 
-    test('two different holds are named: one that is gone says nothing about the other, so nobody can ask', async () => {
+    test('two different holds are named: one that is gone says nothing about the other, so only every hold can be asked about', async () => {
       const of = await disagree('SUCCEEDED');
       // the same request reported under another reference
       await report(of, { reference: `pi_${randomUUID().slice(0, 12)}` });
-      expect(await refusal(of, () => reconcile(of, 'READ', STAFF))).toBe('RESOLVED');
+      // G-COM-005-15: and not before the request can no longer arrive, so nothing is asked yet
+      await look(of);
+      expect((await requestOf(of)).not_taken).toMatchObject({ every_hold: true, read: null });
+      expect(fake.scripts.listHolds.callCount).toBe(0);
+      expect(await refusal(of, () => confirm(of))).toBe('RESOLVED');
     });
 
     test('the last alert still cannot be closed by hand', async () => {

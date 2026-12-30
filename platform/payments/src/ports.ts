@@ -330,6 +330,20 @@ export type RefundListAnswer =
   | { readonly complete: false }
   | { readonly complete: true; readonly refunds: readonly RefundListItem[] };
 
+/** One hold as the provider keeps it, whoever asked for it (G-COM-005-15). */
+export interface HoldListItem {
+  readonly providerReference: ProviderReference;
+  /** The request of Fixora that the hold itself names; `null` when it names none. */
+  readonly operationId: string | null;
+  /** The hold was cancelled or ran out, and nothing was ever charged on it. Anything unclear is `false`. */
+  readonly gone: boolean;
+}
+
+/** Every hold of one customer since a time. `complete` as in `DisputeListAnswer`: otherwise it proves nothing. */
+export type HoldListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly holds: readonly HoldListItem[] };
+
 /**
  * A read for a person's use (ADR-0019, amendment 2026-12-24, part B; ADR-0021 SC-7): the objects of a
  * kind created since `notBefore` that carry this operation id. The provider's lists have no filter for
@@ -381,6 +395,14 @@ export interface PaymentGateway {
     input: { readonly captureReference: ProviderReference },
     context: ProviderCallContext,
   ): Promise<RefundListAnswer>;
+  /**
+   * Reads every hold of one customer that was made since `notBefore`, also one that names no request of
+   * Fixora. It never makes, changes or cancels one.
+   */
+  listHolds(
+    input: { readonly customerReference: ProviderReference; readonly notBefore: Date },
+    context: ProviderCallContext,
+  ): Promise<HoldListAnswer>;
   /** The customers on this payee's account that carry the operation id. */
   findCustomerReferences(
     input: CreatedRecordQuery & { readonly payeeReference: ProviderReference },
@@ -487,6 +509,7 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
+  'listHolds',
   'findCustomerReferences',
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([

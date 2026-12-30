@@ -49,6 +49,10 @@ const newest = (intents: readonly PaymentIntent[]): PaymentIntent | undefined =>
 const wasSent = ({ provider_answer: { status } }: ProviderRequest): boolean =>
   status !== 'NOT_ASKED';
 
+/** Only a look at every hold of the customer settles this request (`not-taken.ts`, G-COM-005-15). */
+const asksEveryHold = ({ intents }: StaffPaymentResponse, { operation_id }: ProviderRequest) =>
+  intents.some((i) => i.operation_id === operation_id && i.not_taken?.every_hold === true);
+
 const DOUBT: ReadonlySet<string> = new Set(['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_CALL_MISMATCH']);
 
 /**
@@ -113,7 +117,10 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
   const read = request.provider_read;
   const check = request.resolution !== null;
   // the provider said that it was charged: a read that shows it gone does not take that back
-  const contradicts = subject === 'release' && status === 'DECLINED' && read?.found === 'DECLINED';
+  const contradicts =
+    (subject === 'release' && status === 'DECLINED' && read?.found === 'DECLINED') ||
+    // one hold that is gone says nothing about another one (G-COM-005-15)
+    asksEveryHold(payment, request);
   const confirm =
     read !== null && SETTLES[subject].includes(read.found) && !contradicts ? read : undefined;
   return check || confirm !== undefined ? { subject, request, check, confirm } : undefined;

@@ -350,6 +350,7 @@ describe('only registered providers are ever called (review C2)', () => {
       getPayeeStatus: () => Promise.resolve({ status: 'ACTIVE', occurredAt: AT }),
       listDisputes: () => Promise.resolve({ complete: true, disputes: [] }),
       listRefunds: () => Promise.resolve({ complete: true, refunds: [] }),
+      listHolds: () => Promise.resolve({ complete: true, holds: [] }),
     };
     const database = { transaction: () => Promise.reject(new Error('no statement')) } as never;
     const pair = { provider: 'scripted', gateway: shaped, payouts: shaped } as never;

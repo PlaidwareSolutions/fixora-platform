@@ -725,6 +725,19 @@ const UNPLACED_REFUND_REPORT = `f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
                  WHERE known.operation_id IN
                    (f.ask_operation_id, f.echoed_operation_id, s.restored_operation_id))`;
 
+/** `f`, `e` and `s`: a hold reported as anything but declined, of no request and no hold Fixora knows. */
+const UNPLACED_HOLD_REPORT = `f.subject IN ('AUTHORIZATION', 'AUTHORIZATION_ADJUSTMENT')
+              AND f.outcome <> 'DECLINED'
+              AND NOT EXISTS (
+                SELECT 1 FROM commerce.provider_call_intents known
+                 WHERE known.operation_id IN
+                   (f.ask_operation_id, f.echoed_operation_id, s.restored_operation_id))
+              AND NOT EXISTS (
+                SELECT 1 FROM commerce.payment_authorizations a
+                  JOIN commerce.payments p ON p.id = a.payment_id
+                 WHERE p.provider = e.provider
+                   AND a.provider_reference = e.provider_object_reference)`;
+
 /** The captures whose charge a dispute's webhook named, of the same provider. */
 const DISPUTE_OF_CAPTURE = `commerce.payment_captures c
   JOIN commerce.payments p ON p.id = c.payment_id
@@ -1124,14 +1137,16 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.found === true;
     },
 
-    async hasReportOfCall(tx: Transaction, operationId) {
+    async hasReportOfCall(tx: Transaction, operationId, since) {
       const operation = 'hasReportOfCall';
       assertTransaction(tx, operation);
       assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(since === undefined || isDate(since), operation, 'since', 'a valid Date');
       const rows = await tx.query(
         `SELECT 1 FROM commerce.provider_event_facts
-          WHERE ask_operation_id = $1 OR echoed_operation_id = $1 LIMIT 1`,
-        [operationId],
+          WHERE (ask_operation_id = $1 OR echoed_operation_id = $1)
+            AND ($2::timestamptz IS NULL OR created_at >= $2) LIMIT 1`,
+        [operationId, since ?? null],
       );
       return rows.rows.length > 0;
     },
@@ -1385,6 +1400,32 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [provider],
       );
       return rows[0]?.at ?? null;
+    },
+
+    async hasUnplacedHoldReport(tx: Transaction, input) {
+      const operation = 'hasUnplacedHoldReport';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isDate(input.since), operation, 'since', 'a valid Date');
+      assertThat(
+        input.except.every(isProviderReference),
+        operation,
+        'except',
+        'opaque provider references',
+      );
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+             LEFT JOIN commerce.provider_event_fact_sweeps s
+               ON s.provider_event_id = f.provider_event_id
+            WHERE e.provider = $1 AND f.created_at >= $2 AND ${UNPLACED_HOLD_REPORT}
+              AND (e.provider_object_reference = ANY($3::text[])) IS NOT TRUE
+         ) AS found`,
+        [input.provider, input.since, [...input.except]],
+      );
+      return rows[0]?.found === true;
     },
 
     async recordRefundCheck(tx: Transaction, input) {

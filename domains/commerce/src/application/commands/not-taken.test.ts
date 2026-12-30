@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { requestInTheWay } from './earlier-requests.js';
+import { needsEveryHold } from './every-hold.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 
 /**
@@ -101,6 +102,8 @@ const runtime = () =>
     providerEvents: {
       hasReportOfCall: () => Promise.resolve(kept.report),
       hasReportedRefund: () => Promise.resolve(false),
+      listRequestReports: () => Promise.resolve([]),
+      hasUnplacedHoldReport: () => Promise.resolve(false),
       listRefundChecks: () => Promise.resolve(kept.refundChecks),
       latestUnplacedRefundReportAt: () => Promise.resolve(kept.unknownRefundAt),
     },
@@ -214,7 +217,26 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     said.own = [{ state: 'NOT_APPLIED' }];
     expect(await standing()).toBe('ASK');
     said.own = [{ state: 'NOT_APPLIED' }, { state: 'PENDING' }];
-    expect(await standing()).toBe('NO');
+    kept.state = 'AUTHORIZED';
+    const raise = () => notTakenStanding(runtime(), tx, request('adjustAuthorization'));
+    expect(await raise()).toBe('NO');
+    said.own = [{ state: 'NOT_APPLIED' }];
+    expect(await raise()).toBe('ASK');
+  });
+
+  test('a first hold that did arrive is asked about by every hold of the homeowner (G-COM-005-15)', async () => {
+    const every = () => needsEveryHold(runtime(), tx, request('authorize'));
+    said.own = [{ state: 'NOT_APPLIED' }];
+    expect(await every()).toBe(false);
+    said.own = [{ state: 'NOT_APPLIED' }, { state: 'PENDING' }];
+    expect(await every()).toBe(true);
+    expect(await standing()).toBe('ASK');
+    said.inRepeatWindow = true;
+    expect(await standing()).toBe('TOO_EARLY');
+    // its number had carried another request: that one may have been for somebody else
+    kept.items = [{ kind: 'PROVIDER_CALL_MISMATCH', status: 'OPEN' }];
+    const used = request('authorize', { resolution: 'RECONCILIATION' });
+    expect(await needsEveryHold(runtime(), tx, used)).toBe(false);
   });
 
   test('its number had carried a request of another kind: that one says nothing about it (G-COM-005-29)', async () => {

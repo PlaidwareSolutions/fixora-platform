@@ -21,6 +21,7 @@ import {
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { holdInDoubt, isHoldReportedCharged, namedHolds } from './provider-record.js';
+import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -115,11 +116,15 @@ export async function notTakenStanding(
   intent: ProviderCallIntent,
 ): Promise<NotTakenStanding> {
   if (intent.resolution === 'APPLIED' || intent.notTakenAt !== null) return 'NO';
-  if (!(await waitsForOutcome(runtime, tx, intent))) return 'NO';
+  const everyHold = await needsEveryHold(runtime, tx, intent);
+  if (!everyHold && !(await waitsForOutcome(runtime, tx, intent))) return 'NO';
   const { operationId } = intent;
   const call = await readPaymentCallStanding(tx, operationId);
   // never sent: it took nothing, and other rules end it
   if (call === undefined) return 'NO';
+  const mayArrive = async (): Promise<boolean> =>
+    call.answerExpected || isPaymentCallInRepeatWindow(tx, operationId);
+  if (everyHold) return (await mayArrive()) ? 'TOO_EARLY' : 'ASK';
   const recorded = await readPaymentCall(tx, operationId);
   // its number carried a request of another kind: what proves that one untaken says nothing about this one
   if (recorded?.operation !== intent.providerOperation) return 'NO';
@@ -142,10 +147,7 @@ export async function notTakenStanding(
   if ((await listOwnAnswers(tx, operationId)).some((own) => !known.includes(own.state))) {
     return 'NO';
   }
-  if (call.answerExpected || (await isPaymentCallInRepeatWindow(tx, operationId))) {
-    return 'TOO_EARLY';
-  }
-  return 'ASK';
+  return (await mayArrive()) ? 'TOO_EARLY' : 'ASK';
 }
 
 /** What the provider's record is read by, besides what every status read of the request is bound to. */
@@ -207,6 +209,10 @@ export async function isSaidToHaveArrived(
   read: Pick<NotTakenCheck, 'startedAt' | 'holdGone'>,
 ): Promise<boolean> {
   const { operationId } = intent;
+  // that a hold was told of is what the question was about: only what came since the read counts
+  if (intent.providerOperation === 'authorize' && read.holdGone) {
+    return isHoldNewsSince(runtime, tx, payment, intent, read);
+  }
   if (await runtime.providerEvents.hasReportOfCall(tx, operationId)) return true;
   if ((await readUncomparedAnswer(tx, operationId))?.conflict === true) return true;
   if ((await closedCallLastShown(tx, operationId)) !== null) return true;
