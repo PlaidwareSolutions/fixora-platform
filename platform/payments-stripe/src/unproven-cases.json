@@ -1,0 +1,10 @@
+{
+  "cases": [
+    { "case": "adjustAuthorization: SUCCEEDED", "gap": "G-HO-013-H5-2" },
+    { "case": "adjustAuthorization: PENDING", "gap": "G-HO-013-H5-2" },
+    { "case": "adjustAuthorization: DECLINED", "gap": "G-HO-013-H5-2" },
+    { "case": "adjustAuthorization: OTHER_AMOUNT", "gap": "G-HO-013-H5-2" },
+    { "case": "adjustAuthorization: PROVIDER_INVALID_RESPONSE", "gap": "G-HO-013-H5-2" },
+    { "case": "capture: DECLINED", "gap": "G-COM-005-11" }
+  ]
+}

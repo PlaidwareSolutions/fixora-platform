@@ -156,7 +156,7 @@
     flex: 1 1 min-content;
     max-width: 100%;
     min-width: 0;
-    font-size: 1.25rem;
+    font-size: min(1.25rem, 9vw);
     overflow-wrap: break-word;
     white-space: normal;
     line-height: 1.15;
