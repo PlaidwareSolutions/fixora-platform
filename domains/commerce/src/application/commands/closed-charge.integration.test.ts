@@ -37,6 +37,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -293,7 +294,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN' || item.kind !== 'PROVIDER_ANSWER_CONFLICT') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId: of.paymentId,
           reconciliationItemId: item.id,
@@ -875,7 +876,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         );
         if (item === undefined) throw new Error(`no ${kind} item`);
         return inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(OTHER_STAFF),
             paymentId: of.paymentId,
             reconciliationItemId: item.id,
@@ -912,7 +913,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     );
     const close = () =>
       inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: of.paymentId,
           reconciliationItemId: item?.id,

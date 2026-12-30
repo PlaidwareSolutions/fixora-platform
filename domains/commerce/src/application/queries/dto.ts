@@ -32,6 +32,7 @@ import { latestHold, refundedAmount } from '../../domain/state-machines/payment-
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import { isReplacedHoldRelease } from '../commands/capture-attempts.js';
 import type { HoldRaise, HoldReplacement } from '../commands/hold-raise.js';
+import type { OutsideSettlementDto } from './alert-view.js';
 import { type KeptHoldDecisionDto, toKeptHoldDecisionDto } from './kept-hold-dto.js';
 import type { ProviderAnswerDto } from './provider-answer.js';
 
@@ -275,6 +276,8 @@ export interface ReconciliationItemDto {
   readonly resolved_by_user_id: string | null;
   readonly resolved_at: string | null;
   readonly version: number;
+  /** Present while the item is open and one person cannot close it: two people end it (FIX-COM-005 box 4). */
+  readonly outside?: OutsideSettlementDto;
 }
 
 /** FIX-COM-002 Part 12: a dispute as staff see it; never the provider's reference. */
@@ -424,6 +427,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly freedReplacedHolds: ReadonlySet<string>;
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
+  /** The open items that two people end, by the item's id. */
+  readonly itemsOutside: ReadonlyMap<string, OutsideSettlementDto>;
   /** By the item's id. */
   readonly itemSubjects: ReadonlyMap<string, ReconciliationItemAbout>;
   readonly disputes: readonly Dispute[];
@@ -722,6 +727,11 @@ function subjectOf(facts: StaffPaymentFacts, itemId: string): ReconciliationItem
   return found;
 }
 
+const outsideOf = (facts: StaffPaymentFacts, itemId: string) => {
+  const outside = facts.itemsOutside.get(itemId);
+  return outside === undefined ? {} : { outside };
+};
+
 const toProviderRead = (read: ClosedCallRead | undefined): IntentDto['provider_read'] =>
   read === undefined
     ? null
@@ -819,6 +829,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           resolved_by_user_id: item.resolvedByUserId,
           resolved_at: isoOrNull(item.resolvedAt),
           version: item.version,
+          ...outsideOf(facts, item.id),
         }),
       ),
     ),

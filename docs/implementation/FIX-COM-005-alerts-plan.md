@@ -1,0 +1,89 @@
+# FIX-COM-005 box 4: how every alert about money ends, and which ones need two people (2026-12-30)
+
+Tier HIGH, test money only, looked at again before live keys. Recommended option taken under the part-owner's standing instruction. It moves no money and switches nothing on. The rules that settle a payment by command are in [the plan of FIX-COM-005](FIX-COM-005-plan.md).
+
+## 1. The defect, and the rule now
+
+An alert that says that money may be in the wrong place could be closed by ONE person with a reason. After that nothing showed it any more. **Now** such an alert ends in one of these ways:
+
+1. by the command that settles it, as before;
+2. **outside Fixora, by two people:** one states what was found and done at the provider, in one of six fixed findings with a reason; ANOTHER person confirms it (`SettleReconciliationItemOutside`: `STATE`, `CONFIRM`, `WITHDRAW`). Both are named by id in the audit record;
+3. for a refund only: by one person, once a newer look at the provider shows that everything agrees (AL-6).
+
+It changes no amount and no state of a payment or a payout, and it lifts nothing that a rule holds back.
+
+## 2. Every kind of alert: its command and its end
+
+"One" and "two" are the people who end it when no command settled it. An alert keeps its other refusals in every case (`INTENT_OPEN`, `CONFIRMATION_WAITING`, `REQUEST_STUCK`, `PAYOUT_STUCK`, `AMOUNT_DIFFERS`); they come first, also for two people.
+
+| Kind | About | Command that settles it | Otherwise |
+| --- | --- | --- | --- |
+| `PROVIDER_ANSWER_CONFLICT` | a payout | `ReconcilePayout` | **two** |
+| | a refund | `ReconcilePayment` (two people, or its record is taken back) | **two**, or one after AL-6 |
+| | a hold: a first one, one in place of an earlier one, or freeing one | `ReconcilePayment`, the decision about a kept hold | **two** |
+| | a charge, once the payment does not wait for it any more | `ReconcilePayment` | **two** |
+| | a charge that is still owed (`CAPTURE_PENDING`) | `ReconcilePayment`, `RetryDeclinedCapture` | one. "Closing the doubt leaves an item that says the charge is still owed, and whoever closed it does not charge again": two people already |
+| | a raise of a hold | the raise is asked for again | one: it is the same hold for another amount |
+| `PROVIDER_FACT_REFUSED` | a payout | `ReconcilePayout` | **two** |
+| | a refund | `ReconcilePayment` | **two**, or one after AL-6 |
+| | a hold or a charge | `ReconcilePayment` | one, and never while the payment waits for it (`REQUEST_STUCK`) |
+| `PROVIDER_CALL_MISMATCH` | any request of a payment: its number had carried another one | `ReconcilePayment` | **two**: another person's card may be held or charged |
+| | a payout | `StartPayoutAgain`, `ReconcilePayout` | one: the payout did not go out, and `PAYOUT_STUCK` keeps the item until a command decides |
+| `PROVIDER_OUTCOME_UNKNOWN` | a payout or a hold whose answer is unclear once more after it was settled | `ReconcilePayout`, `ReconcilePayment` | **two** |
+| | the same, when it is the lost answer that came since | none is needed | one: nothing was in doubt after it |
+| | a refund or a charge | `ReconcilePayment` | one: closing alone frees no amount and sends nothing |
+| | a customer record or a company's account | `RecoverCustomerRecord`, `RecoverPayeeAccount` | one, only when the request ended |
+| `APPLY_CONFLICT` | a payout | `ReconcilePayout` | **two** |
+| | anything else | `ReconcilePayment` | one |
+| `PROVIDER_DECLINED` | a payout that is recorded as paid | none | **two**: it says that the company has no money |
+| | anything else: an ordinary decline | `RetryDeclinedCapture`, `RetryDeclinedRefund`, `RetryFailedPayout` | one |
+| `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_PAYOUT` | money that moved at the provider and that no payment has | none | **two** |
+| `UNMATCHED_AUTHORIZATION` | a card hold that no payment has | none | one: a hold took no money and ends by itself. As before |
+| `UNMATCHED_DISPUTE`, `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED` | a dispute | `CheckPaymentDisputes` | one, with the rules they had: whoever closes one does not release that payout. Not changed here |
+| `HOLD_NOT_RELEASED` | the hold of a job that ended | the decision about a kept hold | one, only once it is decided (`REQUEST_STUCK`) |
+| `PAYOUT_NOT_CREATED` | a payout that could not be set up | `CheckCaptureAgain` | one, never while the amounts differ (`AMOUNT_DIFFERS`) |
+| `CONFIRMATION_REQUIRED` | a late answer | `ReconcilePayment`, `ReconcilePayout` | one, only when it is settled (`INTENT_OPEN`) |
+| `PROVIDER_CALL_NOT_SENT`, `PROVIDER_NOT_APPLIED`, `WORK_ORDER_NOT_CHARGEABLE` | nothing was sent, or the provider did not take it | the next request | one: no money moved |
+| `SWEEP_ADVANCE_FAILED`, `PAYEE_NOT_READY`, `UNREADABLE_PROVIDER_EVENT` | technical | none | one. The last one closes only on the list that the person read |
+
+Held by `meaningOfItem` and `meaningOfUnmatched` (`alert-settlement.ts`). Which alerts need two follows from the kind and from what the item is about at that moment; nothing is marked.
+
+**Closable "on purpose" today, looked at again.** The plan of FIX-COM-005 says about a refund that was sent more than once and refused: "closable on purpose: an open alert stops every further refund of the payment (G-COM-002-14), and the refund keeps counting, so never too much goes back". The reason still holds: such an alert must be able to end. It does not say that ONE person has to be enough. So it can still be closed, by two, and the refund keeps counting. An ordinary decline, a refund that was never sent and one that could not be reached open another kind and stay one person's.
+
+## 3. The rules
+
+| # | Rule | Held by | Proven in `two-end-alert.integration` unless another file is named |
+| --- | --- | --- | --- |
+| AL-1 | One person cannot close such an alert (`OUTSIDE_NEEDS_TWO`), on the payment and in the list of reports that match no payment | `closeItemOfPayment`, `closeUnmatchedItem` | "one person states it, another confirms ..."; "a report of a ... that no payment has"; `alert-settlement.test.ts` (the table) |
+| AL-2 | Another person confirms, never the one who stated it. The database refuses it too | `confirmStep`; `item_settlements_second_person_check` | the same; "refuses one person as both ..." |
+| AL-3 | **The one who confirms had no part in the money** (`OWN_ACT`): did not ask for the refund, charge, hold or payout, did not send it again, and did not confirm what became of it. The one who states may have had, because that person often knows best what happened. So at least one of the two is free of it. For a report that no payment has, no such person is known | `actorsOf`, `confirmStep` | "whoever asked for the money may state it, and never confirms it" |
+| AL-4 | News in between voids a statement (`STATEMENT_VOID`): a newer report, another finding of a check, a new item, request or amount. So does the loss of the staff role by whoever stated it. What is compared is a digest of everything Fixora knows about the case, not a time or a number, so it does not matter in which order two transactions commit. Asking the provider again and finding the same is no news | `evidenceOfItem`, `evidenceOfReport`, `isStanding` | "news in between voids a statement", all; "nothing happened ..."; `commerce-routes.integration` "one who is no longer staff ..." |
+| AL-5 | Only the one who stated it takes a statement back (`NOT_YOUR_STATEMENT`). A void one is replaced by the next, so nobody has to take it back | `withdraw`, `stateStep` | "whoever asked for the money ..."; "a newer report" |
+| AL-6 | One person closes a refund's alert only when a newer look shows FACTS that agree: the refund is recorded as paid and not said to have failed, and the provider's list, read to its end, holds exactly the refunds that Fixora recorded with the same amounts. The look must have begun after the alert, after the newest report, answer and unplaced refund, and after the last look that did not agree. Everything else is refused: no look, the refund not in the list, a list not read to its end, another amount, a second refund, a look that was too early | `isRefundSeenAsRecorded`, `isRefundListAgreedSince` | "one person closes it only once a newer look ...", seven refusals and the one that is allowed |
+| AL-7 | Nothing gets easier: every refusal of the ordinary close comes first, and the two steps are refused for an alert that one person closes (`ONE_PERSON_CLOSES`) | the steps run inside the same two functions | "what the ordinary close refuses is refused here too ..."; "an ordinary alert ..." |
+| AL-8 | Both count as having judged the doubt, wherever another person must act next | `hasJudged`, `JUDGED_BY_USER` | `payouts.integration` "whoever closed an alert about a refund ..." |
+| AL-9 | One statement waits at a time; what was stated is never rewritten or deleted | `item_settlements_open_key`, `item_settlements_guard` | "two people state it at once ..."; "the database" |
+
+For payouts and holds there is no third way (AL-6): a look that shows that all is well is itself confirmed by a second person with their own commands.
+
+**The findings, in the words that staff read.** The extra money came back to Fixora. The report was wrong: the provider's own record agrees with Fixora. It belongs to another job or payment, and it is recorded there. The card hold ended at the provider, and nothing was charged. It was settled with the customer or company it concerns. It was made for something else, and nobody's money is missing. **"We accept the loss" is not among them:** who bears a loss is an owner's question. Then the alert stays open.
+
+## 4. How many people the money work needs (for the owner)
+
+- **Ordinary work: two.** Where nothing was ever in doubt no case needs a third (`alert-settlement.test.ts`, "stays one person's"). A lost answer that came later is ordinary.
+- **After a doubt: three.** The two who ended the alert have both judged it. When a payout, a refund or a charge has to be sent after that, a third colleague does it. The refusal says so and names the commerce lead when there is no third.
+- **One more** when that third colleague set up the company's account (OD-COM-002-06).
+
+So at least three staff members with these permissions are needed before live money, better four. With two people nothing goes wrong, but such a payout waits.
+
+## 5. Items that are open today, and a deploy
+
+- **Open items** need nothing. The rule looks at the kind and at what the item is about, so it applies to them at once. Items that one person closed before stay closed.
+- **During a deploy** an instance of the version before still lets one person close such an alert, for the minutes in which both run. It knows nothing of a statement, and closes past it: the statement then stays `STATED` beside a closed item, and is never confirmed. Nothing is paid by this.
+- **Back to the version before:** the table stays and is ignored; alerts are one person's again.
+
+## 6. What changes
+
+One migration (provisional number 0197; the branch carries 0192): the table `commerce.item_settlements`, CONFIDENTIAL, kept like every Commerce record. One staff operation, `settleReconciliationItemOutside`, with the permission `payment.reconcile` and a sign-in within 15 minutes. Two optional fields that staff read: `outside` on an item, `waits_for_second_person` in the list. No event, state or permission is new. The page has no new screen: the steps are in the item's own place, and the second step says for everybody that another person is needed.
+
+**The rows of the audit of box 4 that this answers:** 1, 2b, 3b, 7b, 11, 15, 18 and 19. Not answered here: the regular comparison with the provider's full list of payouts (row 17), row 4, and the dispute rows.

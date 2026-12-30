@@ -31,6 +31,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   OTHER_STAFF,
   STAFF,
@@ -1032,7 +1033,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       for (const item of (await view(of.paymentId)).reconciliation_items) {
         if (item.status !== 'OPEN' || item.kind === 'HOLD_NOT_RELEASED') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(OTHER_STAFF),
             paymentId: of.paymentId,
             reconciliationItemId: item.id,
@@ -2906,7 +2907,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       for (const item of (await view(of.paymentId)).reconciliation_items) {
         if (item.status !== 'OPEN') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: of.paymentId,
             reconciliationItemId: item.id,
@@ -3407,7 +3408,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       const [item] = open;
       if (item === undefined) throw new Error('no open item');
       return inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: of.paymentId,
           reconciliationItemId: item.id,

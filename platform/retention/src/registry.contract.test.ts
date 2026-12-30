@@ -493,6 +493,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-item-settlement',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.item_settlements',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-refund-check',
         'deferred',
         '@fixora/domain-commerce',

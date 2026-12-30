@@ -18,12 +18,13 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
   // FIX-COM-004: the sweep's candidates (one) and the consumed-fact repository (six)
   // FIX-COM-004 Part 2: the provider event's kept fact (record and load, two); the review rounds:
   // an item's operation (record and find, two) and an applied confirmation of an operation (one)
-  test('the walk covers the thirteen repositories and every method', () => {
+  test('the walk covers the fourteen repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'checkFailureRepository',
       'consumedFactRepository',
       'customerPaymentProfileRepository',
       'intentRepository',
+      'itemSettlementRepository',
       'keptHoldRepository',
       'operationRepository',
       'payeeStatusRepository',
@@ -93,7 +94,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // (three)
     // G-COM-005-37: a refund's record taken back, the newest report that it failed, and the items about another
     // refund of the same request (three)
-    expect(entries).toHaveLength(164);
+    // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people (nine)
+    expect(entries).toHaveLength(173);
   });
 
   test.each(entries)('$name', async ({ call }) => {

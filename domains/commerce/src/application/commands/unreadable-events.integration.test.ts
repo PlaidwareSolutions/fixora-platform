@@ -18,7 +18,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { unreadableEventRepository } from '../../infrastructure/repositories/unreadable-event-repository.js';
-import { type World, STAFF, composeFor, newWorld } from './application.test-support.js';
+import { closeAlert, type World, STAFF, composeFor, newWorld } from './application.test-support.js';
 import {
   UNREADABLE_EVENTS_PAGE,
   UNREADABLE_EVENTS_SHOWN,
@@ -85,7 +85,7 @@ describe('G-COM-006-3: a provider event Fixora cannot read', () => {
     );
   const close = (id: string, version: number) =>
     inTx((tx) =>
-      app.commands.resolveUnmatchedReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: { type: 'user', userId: STAFF },
         reconciliationItemId: id,
         reason: 'Looked at the provider; nothing is missing.',
@@ -311,7 +311,7 @@ describe('G-COM-006-3: a provider event Fixora cannot read', () => {
       closing = resolve;
     });
     const closed = inTx(async (tx) => {
-      await app.commands.resolveUnmatchedReconciliationItem(tx, {
+      await closeAlert(app, tx, {
         actor: { type: 'user', userId: STAFF },
         reconciliationItemId: item?.id ?? '',
         reason: 'Looked at the provider; nothing is missing.',

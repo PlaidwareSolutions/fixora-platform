@@ -1218,3 +1218,13 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **The rule.** Wherever this document says that a check must have begun after a report, an answer, another check or a confirmation, one counter of the database decides it and not the clock. When it is not certain, the check does not count and is asked for again.
 - **Rows from before the counter** are older than every numbered one. A check that was begun by the version before it has to be made again when something numbered stands beside it.
 - **What does not change.** The time windows, every state, command, event and permission, and who may do what. Where a payout is sent again (G-COM-005-23), "after" still means the database's clock.
+
+# Amendment 2026-12-30: two people end an alert about money (FIX-COM-005 box 4; sections 7, 8 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record, with one table of every kind of item: `docs/implementation/FIX-COM-005-alerts-plan.md`. No state, arrow, event or permission is new.
+
+- **The rule.** An item that says that money may be in the wrong place is no longer closed by one person: `ResolveReconciliationItem` and `ResolveUnmatchedReconciliationItem` answer `OUTSIDE_NEEDS_TWO`. It ends by the command that settles it, or by the command below. Ordinary items stay one person's.
+- **Section 7, Command contract. `SettleReconciliationItemOutside`** (Mutation; `payment.reconcile`, staff, two factors within 15 minutes, the item's version). `STATE`: one person says what was found and done at the provider, in one of six fixed findings, with a reason. `CONFIRM`: another person, who neither asked for that money nor recorded what became of it, confirms, and the item is `RESOLVED` by that person. `WITHDRAW`: whoever stated it takes it back. News in between, and the loss of the staff role, void a statement. It changes no payment and no payout, and lifts no refusal.
+- **Who judged.** Both people count as having closed the item, wherever this document asks for another person than that one.
+- **Section 8.** Staff see `outside` on an open item that two people end, with the statement that waits and whether it still stands, and `waits_for_second_person` in the list.
+- **Section 16.** New: `commerce.item_settlements`, what was stated, by whom, and who confirmed it. CONFIDENTIAL, never deleted, kept like the item. The words of the reason are in the audit record only.

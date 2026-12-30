@@ -31,6 +31,7 @@ import {
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { statusReadScopeOf } from './advance.js';
 import {
+  closeAlert,
   type Job,
   STAFF,
   TEST_FEE_BPS,
@@ -256,7 +257,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
     );
     if (item === undefined) throw new Error(`no open ${kind}`);
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId: item.id,
@@ -1216,7 +1217,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         expect(
           await appRejection(
             inTx((tx) =>
-              app.commands.resolveReconciliationItem(tx, {
+              closeAlert(app, tx, {
                 actor: person(STAFF),
                 paymentId,
                 reconciliationItemId: item?.id ?? '',
@@ -1248,7 +1249,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         [paymentId],
       );
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item?.id ?? '',
@@ -1553,7 +1554,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
           [paymentId],
         );
         return inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId,
             reconciliationItemId: item?.id ?? '',
@@ -1797,7 +1798,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         [paymentId],
       );
       const closing = inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item?.id ?? '',

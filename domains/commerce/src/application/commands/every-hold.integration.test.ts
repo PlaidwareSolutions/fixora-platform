@@ -26,6 +26,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -489,7 +490,7 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     for (const item of await openItems(of)) {
       const { version } = item;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: of.id,
           reconciliationItemId: item.id,
@@ -629,7 +630,7 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
       await tx.query('SELECT now()');
       begun();
       await gate;
-      await app.commands.resolveReconciliationItem(tx, {
+      await closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId: of.id,
         reconciliationItemId: item?.id,

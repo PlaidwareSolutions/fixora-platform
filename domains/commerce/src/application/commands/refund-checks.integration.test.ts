@@ -30,6 +30,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type World,
   OTHER_STAFF,
   STAFF,
@@ -209,7 +210,7 @@ describe('a second refund of a payment', () => {
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,
@@ -558,7 +559,7 @@ describe('a second refund of a payment', () => {
       expect(disputed).toHaveLength(1);
       for (const item of disputed) {
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId,
             reconciliationItemId: item.id,

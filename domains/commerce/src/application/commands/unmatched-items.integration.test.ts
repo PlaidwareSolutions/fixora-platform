@@ -36,6 +36,7 @@ import {
 } from '../../infrastructure/repositories/records-repositories.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import {
+  closeAlert,
   type World,
   STAFF,
   composeFor,
@@ -161,7 +162,7 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     over: Record<string, unknown> = {},
   ) =>
     inTx((tx) =>
-      app.commands.resolveUnmatchedReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         reconciliationItemId: item?.id,
         reason: 'a refund made by hand at the provider',

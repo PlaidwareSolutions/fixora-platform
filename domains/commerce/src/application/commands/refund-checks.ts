@@ -160,6 +160,22 @@ const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (EventOrde
     .filter((check) => check.refundsShown === 'AS_RECORDED' && beganAfter(check, since))
     .map((check) => check.readByUserId);
 
+/**
+ * Whether the provider's whole list agreed with Fixora's records in a check that began after all of this, after every
+ * check in which it did not, and after the newest report of a refund that no request is known for.
+ */
+export async function isRefundListAgreedSince(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+  known: readonly (EventOrder | null)[],
+): Promise<boolean> {
+  const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
+  const reported = await runtime.providerEvents.latestUnplacedRefundReport(tx, payment.provider);
+  const differed = lastKept(checks.filter((check) => check.refundsShown !== 'AS_RECORDED'));
+  return listAgreedBy(checks, [...known, differed, reported]).length > 0;
+}
+
 /** Whether the provider's list did not agree with Fixora's records, and nobody saw it agree since. */
 export async function isRefundListInDoubt(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,

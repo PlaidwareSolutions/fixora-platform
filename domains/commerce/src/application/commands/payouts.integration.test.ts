@@ -72,6 +72,7 @@ import {
   reconciliationRepository,
 } from '../../infrastructure/repositories/records-repositories.js';
 import {
+  closeAlert,
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
@@ -88,6 +89,7 @@ import {
   sweepLater,
   seenUnpaid,
   seedPayeeReference,
+  SETTLER,
 } from './application.test-support.js';
 import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
@@ -325,7 +327,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     input: Parameters<CommerceApplication['commands']['resolveReconciliationItem']>[1],
   ): Promise<void> => {
     try {
-      await app.commands.resolveReconciliationItem(tx, input);
+      await closeAlert(app, tx, input);
     } catch (error) {
       if ((error as AppError).details?.reason !== 'PAYOUT_STUCK') throw error;
       const item = await reconciliationRepository.loadReconciliationItem(
@@ -1034,7 +1036,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     test('ResolveReconciliationItem refuses a payout item while its release intent is open', async () => {
       const resolveItem = (paymentId: string, itemId: string) =>
         inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId,
             reconciliationItemId: itemId,
@@ -2154,7 +2156,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(calls()).toBe(1);
         const [item] = await itemsOf(s.payout.id);
         const closing = inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: s.payout.paymentId,
             reconciliationItemId: item?.id,
@@ -2943,7 +2945,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           );
           const [item] = await itemsOf(s.payout.id);
           const closing = inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               paymentId: s.payout.paymentId,
               reconciliationItemId: item?.id,
@@ -3756,7 +3758,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           for (const item of await itemsOf(s.payout.id)) {
             if (item.status !== 'OPEN') continue;
             await inTx((tx) =>
-              app.commands.resolveReconciliationItem(tx, {
+              closeAlert(app, tx, {
                 actor: person(OTHER_STAFF),
                 paymentId: s.payout.paymentId,
                 reconciliationItemId: item.id,
@@ -6713,7 +6715,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             [reference],
           );
           await inTx((tx) =>
-            app.commands.resolveUnmatchedReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(by),
               reconciliationItemId: item?.id ?? '',
               reason: 'made in the dashboard, not ours',
@@ -7647,7 +7649,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(items.map((row) => row.kind)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
           // the payout is stuck (G-COM-005-9): this item is all that shows it, so nobody can close it
           const closing = inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               paymentId: call.s.payout.paymentId,
               reconciliationItemId: items[0]?.id,
@@ -9299,7 +9301,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await sweepAt(8 * DAY);
         const [item] = await itemsOf(s.payout.id);
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: s.payout.paymentId,
             reconciliationItemId: item?.id,
@@ -10669,7 +10671,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       );
     const close = (s: Seeded, itemId: string | undefined) =>
       inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: s.payout.paymentId,
           reconciliationItemId: itemId,
@@ -11315,7 +11317,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         const open = (await alertsOf(s.payout.id)).find((item) => item.status === 'OPEN');
         if (open === undefined) throw new Error('no open item');
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(actor),
             paymentId: s.payout.paymentId,
             reconciliationItemId: open.id,
@@ -11793,7 +11795,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         .reconciliation_items) {
         if (item.status !== 'OPEN') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(by),
             paymentId: s.payout.paymentId,
             reconciliationItemId: item.id,
@@ -12021,7 +12023,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           WHERE kind = 'UNMATCHED_REFUND' AND status = 'OPEN'`,
       )) {
         await inTx((tx) =>
-          app.commands.resolveUnmatchedReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(by),
             reconciliationItemId: id,
             reason: 'it belongs to another system',
@@ -12042,6 +12044,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await closeUnmatched(closer);
         expect(await reasonsNow(s)).toEqual([]);
         await expect(release(s.payout.id, closer)).rejects.toMatchObject(SECOND_PERSON);
+        // whoever stated how it ended judged it as much as whoever confirmed it: a third person releases
+        await expect(release(s.payout.id, SETTLER)).rejects.toMatchObject(SECOND_PERSON);
         await paidOnce(s);
       });
 

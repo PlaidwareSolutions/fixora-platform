@@ -51,6 +51,7 @@ import {
 } from './payment-forms';
 import { useAnswers } from './payment-frame';
 import { PaymentNotice } from './payment-notice';
+import { SettleOutside } from './settle-outside';
 import { useSetupAddresses } from './setup-address';
 import { Cell, Empty, Loading, Records, RowHead } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
@@ -175,6 +176,12 @@ export function ItemTable({
                 ? withoutPayment(item, mayClose, mayOnboard)
                 : null}{' '}
               <ProviderRecord item={item} />
+              {item.waits_for_second_person === true ? (
+                <span className="hint" data-testid="waits-for-second-person">
+                  {' '}
+                  A staff member stated how it ended. Another one must confirm it.
+                </span>
+              ) : null}
             </Cell>
           </tr>
         ))}
@@ -286,6 +293,31 @@ export function CloseUnmatchedForm({
   const company = isAboutCompany(item);
   const text = company ? companyItem(item.kind) : itemKind(item.kind);
   const before = company ? text.before : beforeClosing(item);
+  const what = (
+    <>
+      <p>
+        {before} Write in the reason what you looked at and what you found.
+        {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
+      </p>
+      {/* a report that came since is another version of the item: what was read is then dropped */}
+      <UnreadableReports key={item.version} context={context} item={item} />
+      <p>
+        <ProviderRecord item={item} />
+      </p>
+    </>
+  );
+  if (item.outside !== undefined) {
+    return (
+      <SettleOutside
+        context={context}
+        item={{ ...item, outside: item.outside }}
+        scope={unmatchedScope(item.id)}
+        label={`${text.label}, opened ${when(item.detected_at)}`}
+      >
+        {what}
+      </SettleOutside>
+    );
+  }
   return (
     <PaymentCommand
       context={context}
@@ -301,15 +333,7 @@ export function CloseUnmatchedForm({
         return 'The item is closed.';
       }}
     >
-      <p>
-        {before} Write in the reason what you looked at and what you found.
-        {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
-      </p>
-      {/* a report that came since is another version of the item: what was read is then dropped */}
-      <UnreadableReports key={item.version} context={context} item={item} />
-      <p>
-        <ProviderRecord item={item} />
-      </p>
+      {what}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

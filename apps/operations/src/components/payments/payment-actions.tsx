@@ -49,6 +49,7 @@ import {
   useReason,
 } from './payment-forms';
 import { olderRead, useAskedRead } from './provider-read-forms';
+import { SettleOutside } from './settle-outside';
 
 /**
  * The commands of a payment (FIX-OPSW-008 D-4 to D-6). Each is one server command; none names a state,
@@ -272,6 +273,19 @@ export function CloseItemForm({
     customerRecordItem(item) ?? refundItemText(payment, item) ?? newHoldItem(payment, item);
   const text = special ?? itemText(payment, item);
   const before = special?.before ?? beforeClosing(item, false, text);
+  if (item.outside !== undefined) {
+    return (
+      <SettleOutside
+        context={context}
+        item={{ ...item, outside: item.outside }}
+        scope={paymentScope(payment.id)}
+        label={text.label}
+      >
+        <p>Opened {when(item.detected_at)}.</p>
+        <p>{before}</p>
+      </SettleOutside>
+    );
+  }
   return (
     <PaymentCommand
       context={context}

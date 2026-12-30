@@ -29,6 +29,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type CommandHooks,
   SEEN_BEFORE,
   SETTLED_MEANWHILE,
@@ -236,7 +237,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
   }
   const close = (reconciliationItemId: string, version: number, by = STAFF) =>
     inTx((tx) =>
-      app.commands.resolveUnmatchedReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(by),
         reconciliationItemId,
         reason: 'looked at the provider',

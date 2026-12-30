@@ -716,6 +716,8 @@ export interface ReconciliationItem {
   readonly status: ReconciliationItemStatus;
   readonly detectedAt: Date;
   readonly resolvedByUserId: string | null;
+  /** Who stated what `resolvedByUserId` confirmed, when it was settled outside Fixora by two people. */
+  readonly statedByUserId: string | null;
   readonly resolvedAt: Date | null;
   readonly version: number;
   readonly createdAt: Date;
@@ -895,6 +897,70 @@ export interface ReconciliationRepository {
   ): Promise<string | undefined>;
   /** G-COM-002-13: whether an item of that kind was ever recorded for the operation, open or closed. */
   hasItemOfOperation(tx: Transaction, operationId: string, kind: string): Promise<boolean>;
+}
+
+// an alert settled outside Fixora -----------------------------------------------------------------
+
+/** What staff may say that they found and settled at the provider. A loss that somebody accepts is not among them. */
+export const ITEM_FINDINGS = Object.freeze([
+  'EXTRA_MONEY_CAME_BACK',
+  'REPORT_WAS_WRONG',
+  'BELONGS_TO_OTHER_RECORD',
+  'HOLD_ENDED_AT_PROVIDER',
+  'SETTLED_WITH_THE_PERSON',
+  'FOR_ANOTHER_PURPOSE',
+] as const);
+export type ItemFinding = (typeof ITEM_FINDINGS)[number];
+
+/** One person's statement about an alert, and the second person's confirmation (FIX-COM-005 box 4). */
+export interface ItemSettlement {
+  readonly id: string;
+  readonly reconciliationItemId: string;
+  readonly finding: ItemFinding;
+  /** A digest of what Fixora knew when it was stated. */
+  readonly evidence: string;
+  readonly status: 'STATED' | 'CONFIRMED' | 'WITHDRAWN' | 'VOID';
+  readonly statedByUserId: string;
+  readonly statedAt: Date;
+  readonly confirmedByUserId: string | null;
+}
+
+export interface ItemSettlementRepository {
+  /** Serialises everyone who states, confirms or withdraws about the item, until the transaction ends. */
+  lockItem(tx: Transaction, itemId: string): Promise<void>;
+  record(
+    tx: Transaction,
+    input: Pick<
+      ItemSettlement,
+      'id' | 'reconciliationItemId' | 'finding' | 'evidence' | 'statedByUserId' | 'statedAt'
+    >,
+  ): Promise<void>;
+  /** The statement that waits for a second person, by the item's id. */
+  waiting(
+    tx: Transaction,
+    itemIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ItemSettlement>>;
+  /** Ends a statement that waits; `false` when it does not wait any more. */
+  end(
+    tx: Transaction,
+    id: string,
+    input:
+      | { readonly status: 'CONFIRMED'; readonly confirmedByUserId: string; readonly at: Date }
+      | { readonly status: 'WITHDRAWN' | 'VOID'; readonly at: Date },
+  ): Promise<boolean>;
+  /** Everything that is known about the payment and its payouts, one line each, in no order. */
+  knownOfPayment(tx: Transaction, paymentId: string): Promise<readonly string[]>;
+  /** Everything that is known about the provider's object that the item's report is about. */
+  knownOfReport(tx: Transaction, itemId: string): Promise<readonly string[]>;
+  /** The provider's object that the item's report is about, or `null` when it named none. */
+  reportedObjectOf(
+    tx: Transaction,
+    itemId: string,
+  ): Promise<{ readonly provider: string; readonly reference: string } | null>;
+  /** Whoever asked for the money of this request, or recorded what became of it. */
+  actorsOf(tx: Transaction, operationId: string): Promise<readonly string[]>;
+  /** The order of the newest report of a refund under this request, or `null`. */
+  latestRefundReport(tx: Transaction, operationId: string): Promise<EventOrder | null>;
 }
 
 // provider event --------------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import {
   requestInvalid,
   requireDatabase,
 } from '../commands/runtime.js';
+import { type OutsideSettlementDto, outsideOfUnmatched } from './alert-view.js';
 import { UNREADABLE_EVENT_KIND } from '../commands/unreadable-events.js';
 
 /**
@@ -61,6 +62,10 @@ export interface ListedReconciliationItemDto {
    * report that matches nothing (G-COM-002-20, part 3).
    */
   readonly payee_organization_id: string | null;
+  /** Present when two people end the item here: a charge, refund or payout that no payment has. */
+  readonly outside?: OutsideSettlementDto;
+  /** Present when one person stated how the alert ended and another one is still to confirm it. */
+  readonly waits_for_second_person?: true;
   /**
    * Events of an `UNREADABLE_PROVIDER_EVENT` item, oldest first, at most `UNREADABLE_EVENTS_SHOWN`; empty
    * for any other (G-COM-006-3).
@@ -98,6 +103,23 @@ export async function listReconciliationItems(
       listed.flatMap(({ item }) => (item.kind === UNREADABLE_EVENT_KIND ? [item.id] : [])),
       UNREADABLE_EVENTS_SHOWN,
     );
+    const waiting = await runtime.settlements.waiting(
+      tx,
+      listed.map(({ item }) => item.id),
+    );
+    const outside = await outsideOfUnmatched(
+      runtime,
+      tx,
+      listed.map(({ item }) => item),
+      waiting,
+    );
+    const outsideOf = (id: string) => {
+      const found = outside.get(id);
+      return {
+        ...(found === undefined ? {} : { outside: found }),
+        ...(waiting.has(id) ? { waits_for_second_person: true as const } : {}),
+      };
+    };
     return Object.freeze({
       items: Object.freeze(
         listed.map(({ item, payeeOrganizationId, providerRecord }) =>
@@ -111,6 +133,7 @@ export async function listReconciliationItems(
             payment_id: item.paymentId,
             payout_id: item.payoutId,
             payee_organization_id: payeeOrganizationId,
+            ...outsideOf(item.id),
             provider_record:
               providerRecord === null
                 ? null

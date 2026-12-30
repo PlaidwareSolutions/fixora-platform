@@ -2,17 +2,29 @@ import { money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import type { PayeeOnboardingIntentRepository, SweepFact } from '../../domain/aggregates/model.js';
-import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
+import type {
+  ItemSettlement,
+  PayeeOnboardingIntentRepository,
+  ReconciliationItem,
+  SweepFact,
+} from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import type { ReconciliationKind } from './advance.js';
+import {
+  type SettlementStep,
+  evidenceOfReport,
+  meaningOfUnmatched,
+  notApplicable,
+  settledBy,
+} from './alert-settlement.js';
 import { mayEndUntaken } from './held-asks.js';
 import { auditOnboarding } from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
   type CommerceRuntime,
+  type UserActor,
   handOver,
   notParticipant,
   observed,
@@ -116,6 +128,9 @@ export interface ResolveUnmatchedItemData {
  * is known, so its own members are refused. The same holds for the item about a company's account at the
  * provider (G-COM-002-7): closing it changes no answer of the provider, and the next payment or payout it
  * stops opens one again.
+ *
+ * A reported charge, refund or payout that no payment has is money that may be in the wrong place, so one person is
+ * refused (`OUTSIDE_NEEDS_TWO`): two people end it (`SettleReconciliationItemOutside`).
  */
 export async function resolveUnmatchedItemCommand(
   runtime: CommerceRuntime & { readonly onboardingIntents: PayeeOnboardingIntentRepository },
@@ -126,73 +141,15 @@ export async function resolveUnmatchedItemCommand(
   const actor = userActor(input.actor, name);
   const itemId = readId(input.reconciliationItemId, 'reconciliation_item_id');
   return observed(runtime, name, itemId, async () => {
-    const reason = reasonText(input.reason);
-    const refused = (why: string) =>
-      new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, { details: { reason: why } });
-    const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
-    if (item === undefined) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
-    const operationId = await runtime.reconciliation.operationOfItem(tx, item.id);
-    const onboarding =
-      operationId === undefined
-        ? undefined
-        : await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
-    const unmatched = item.paymentId === null && item.payoutId === null && UNMATCHED.has(item.kind);
-    const company =
-      onboarding?.payeeOrganizationId ?? (await runtime.payeeStatuses.payeeOfItem(tx, item.id));
-    if (!unmatched && company === undefined) throw refused('NOT_UNMATCHED');
-    const companies =
-      company === undefined
-        ? await runtime.reconciliation.companiesOfPayoutReport(tx, item.id)
-        : [company];
-    if (companies.length > 0) {
-      const own = await organizationsOf(runtime, actor.userId);
-      if (companies.some((one) => own.includes(one))) throw notParticipant();
-    }
-    requireExpectedVersion(item.version, input.expectedVersion);
-    if (item.status !== 'OPEN') throw refused('RESOLVED');
-    if (onboarding?.resolution === null) {
-      // the company would stay refused with nothing showing it
-      if (!(await mayEndUntaken(runtime, tx, item.id, onboarding.operationId))) {
-        throw refused('INTENT_OPEN');
-      }
-      // the provider never made the account: the request ends with its item
-      const resolution = 'NOT_APPLIED';
-      await runtime.onboardingIntents.resolveOnboardingIntent(
-        tx,
-        onboarding.operationId,
-        resolution,
-        runtime.clock(),
-      );
-      await auditOnboarding(runtime, tx, {
-        actor,
-        action: 'payee.onboarding.close',
-        intent: onboarding,
-        resolution,
-      });
-    }
-    const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
-      id: item.id,
-      version: item.version,
-      resolvedByUserId: actor.userId,
-      resolvedAt: runtime.clock(),
-    });
-    await runtime.audit(tx, {
-      actor: { type: 'user', id: actor.userId },
-      action: 'payment.reconciliation-item.resolve',
-      resource: { type: 'reconciliation_item', id: item.id },
-      reason,
-      before: { status: item.status, version: item.version },
-      after: {
-        status: resolved.status,
-        version: resolved.version,
-        reconciliation_kind: item.kind,
-        provider_event_id: item.providerEventId,
-        ...(onboarding === undefined ? {} : { operation_id: onboarding.operationId }),
-      },
+    const resolved = await closeUnmatchedItem(runtime, tx, {
+      actor,
+      itemId,
+      reason: reasonText(input.reason),
+      expectedVersion: input.expectedVersion,
     });
     return Object.freeze({
       outcome: 'changed' as const,
-      aggregateId: item.id,
+      aggregateId: resolved.id,
       data: Object.freeze({
         reconciliation_item: Object.freeze({
           id: resolved.id,
@@ -205,4 +162,97 @@ export async function resolveUnmatchedItemCommand(
       }),
     });
   });
+}
+
+/** The close itself, or the step of two people that ends in it; the item is still open when it was only stated. */
+export async function closeUnmatchedItem(
+  runtime: CommerceRuntime & { readonly onboardingIntents: PayeeOnboardingIntentRepository },
+  tx: Transaction,
+  input: {
+    readonly actor: UserActor;
+    readonly itemId: string;
+    readonly reason: string;
+    readonly expectedVersion: unknown;
+    readonly step?: SettlementStep;
+  },
+): Promise<ReconciliationItem> {
+  const { actor, itemId, reason, step } = input;
+  const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+  if (item === undefined) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
+  const operationId = await runtime.reconciliation.operationOfItem(tx, item.id);
+  const onboarding =
+    operationId === undefined
+      ? undefined
+      : await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
+  const unmatched = item.paymentId === null && item.payoutId === null && UNMATCHED.has(item.kind);
+  const company =
+    onboarding?.payeeOrganizationId ?? (await runtime.payeeStatuses.payeeOfItem(tx, item.id));
+  if (!unmatched && company === undefined) throw notApplicable('NOT_UNMATCHED');
+  const companies =
+    company === undefined
+      ? await runtime.reconciliation.companiesOfPayoutReport(tx, item.id)
+      : [company];
+  if (companies.length > 0) {
+    const own = await organizationsOf(runtime, actor.userId);
+    if (companies.some((one) => own.includes(one))) throw notParticipant();
+  }
+  requireExpectedVersion(item.version, input.expectedVersion);
+  if (item.status !== 'OPEN') throw notApplicable('RESOLVED');
+  const needsTwo = meaningOfUnmatched(item.kind) !== null;
+  if (needsTwo && step === undefined) throw notApplicable('OUTSIDE_NEEDS_TWO');
+  let settled: ItemSettlement | undefined;
+  if (step !== undefined) {
+    if (!needsTwo) throw notApplicable('ONE_PERSON_CLOSES');
+    // a report about the same object takes this lock before it looks for the item, so it is known here or comes later
+    const about = await runtime.settlements.reportedObjectOf(tx, item.id);
+    if (about !== null) {
+      await runtime.reconciliation.lockProviderObject(tx, about.provider, about.reference);
+    }
+    await runtime.settlements.lockItem(tx, item.id);
+    const evidence = await evidenceOfReport(runtime, tx, item.id);
+    settled = await step(tx, { item, evidence, operationId: null });
+    if (settled === undefined) return item;
+  }
+  if (onboarding?.resolution === null) {
+    // the company would stay refused with nothing showing it
+    if (!(await mayEndUntaken(runtime, tx, item.id, onboarding.operationId))) {
+      throw notApplicable('INTENT_OPEN');
+    }
+    // the provider never made the account: the request ends with its item
+    const resolution = 'NOT_APPLIED';
+    await runtime.onboardingIntents.resolveOnboardingIntent(
+      tx,
+      onboarding.operationId,
+      resolution,
+      runtime.clock(),
+    );
+    await auditOnboarding(runtime, tx, {
+      actor,
+      action: 'payee.onboarding.close',
+      intent: onboarding,
+      resolution,
+    });
+  }
+  const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
+    id: item.id,
+    version: item.version,
+    resolvedByUserId: actor.userId,
+    resolvedAt: runtime.clock(),
+  });
+  await runtime.audit(tx, {
+    actor: { type: 'user', id: actor.userId },
+    action: 'payment.reconciliation-item.resolve',
+    resource: { type: 'reconciliation_item', id: item.id },
+    reason,
+    before: { status: item.status, version: item.version },
+    after: {
+      status: resolved.status,
+      version: resolved.version,
+      reconciliation_kind: item.kind,
+      provider_event_id: item.providerEventId,
+      ...settledBy(settled),
+      ...(onboarding === undefined ? {} : { operation_id: onboarding.operationId }),
+    },
+  });
+  return resolved;
 }

@@ -37,6 +37,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -288,7 +289,7 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
   const closeByHand = async (of: Asked, kind: string) => {
     const item = (await paymentOf(of.id)).reconciliation_items.find((i) => i.kind === kind);
     return inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId: of.id,
         reconciliationItemId: item?.id,

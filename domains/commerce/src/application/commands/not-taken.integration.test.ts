@@ -24,6 +24,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -264,7 +265,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     );
     if (item === undefined) throw new Error('no conflict is open');
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(OTHER_STAFF),
         paymentId: of.id,
         reconciliationItemId: item.id,
@@ -1022,7 +1023,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       const of = await endRefund();
       const item = (await paymentOf(of.id)).reconciliation_items.find((i) => i.status === 'OPEN');
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: of.id,
           reconciliationItemId: item?.id,

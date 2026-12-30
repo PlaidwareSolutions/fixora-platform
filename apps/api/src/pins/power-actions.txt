@@ -78,6 +78,7 @@ revokeRole
 rotateIntegrationCredential
 scheduleCampaign
 sendTestDelivery
+settleReconciliationItemOutside
 startCampaignRun
 startPayeeOnboarding
 startPayoutAgain

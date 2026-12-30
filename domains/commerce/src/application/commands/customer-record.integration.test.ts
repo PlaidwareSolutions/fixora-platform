@@ -31,6 +31,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type CommandHooks,
   type Job,
   SEEN_BEFORE,
@@ -531,7 +532,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
 
   const close = (paymentId: string, reconciliationItemId: string) =>
     inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId,

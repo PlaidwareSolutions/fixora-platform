@@ -130,6 +130,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createStaffStandingAdapter,
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createWorkOrderClaimsAdapter,
@@ -1146,6 +1147,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 supply: fulfillmentSupply,
               }),
               memberships: createOrganizationMembershipAdapter(identityFacade),
+              staffStanding: createStaffStandingAdapter(application.staffGrants),
               policy: createCommercePolicyAdapter(trustRiskFacade),
               riskHolds: createPayoutRiskAdapter(
                 createEligibilityBlockStateReader({ database: decisionDatabase, logger }),

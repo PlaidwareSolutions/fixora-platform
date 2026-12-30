@@ -525,6 +525,75 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     }
   });
 
+  test('FIX-COM-005 box 4: two staff members end an alert about money; one who is no longer staff voids the statement', async () => {
+    const itemId = randomUUID();
+    await sql(
+      `INSERT INTO commerce.reconciliation_items (id, kind, difference_minor, currency, detected_at)
+       VALUES ($1, 'UNMATCHED_CAPTURE', 0, 'USD', now() - interval '1 minute')`,
+      [itemId],
+    );
+    const base = `/manage/reconciliation-items/${itemId}`;
+    const ask = (who: Person, body: Record<string, unknown>) =>
+      call('settleReconciliationItemOutside', 'POST', `${base}/settle-outside`, who.principal, {
+        expected_version: 1,
+        reason: 'looked at the provider',
+        ...body,
+      });
+    const reasonOf = (response: { body: unknown }) =>
+      (response.body as { error?: { details?: { reason?: string } } }).error?.details?.reason;
+    const listed = async () => {
+      const read = await call(
+        'listReconciliationItems',
+        'GET',
+        '/manage/reconciliation-items?status=OPEN',
+        staff.principal,
+      );
+      return (read.data.items as { id: string }[]).find((item) => item.id === itemId);
+    };
+    const alone = await call(
+      'resolveUnmatchedReconciliationItem',
+      'POST',
+      `${base}/resolve`,
+      staff.principal,
+      { expected_version: 1, reason: 'looked at it' },
+    );
+    expect([alone.status, reasonOf(alone)]).toEqual([409, 'OUTSIDE_NEEDS_TWO']);
+
+    const former = await world.staffUser();
+    const state = { action: 'STATE', finding: 'FOR_ANOTHER_PURPOSE' };
+    for (const body of [
+      { ...state, finding: 'LOSS_ACCEPTED' },
+      { action: 'CONFIRM' },
+      { ...state, note: 'more' },
+      { ...state, reason: undefined },
+    ]) {
+      expect((await ask(former, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    const first = await ask(former, state);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const statementOf = (response: { data: Record<string, unknown> }) =>
+      (response.data.reconciliation_item as { statement: { id: string } }).statement.id;
+    expect(await listed()).toMatchObject({
+      waits_for_second_person: true,
+      outside: { statement: { finding: 'FOR_ANOTHER_PURPOSE', stands: true } },
+    });
+    // the role is taken away: what that person stated does not count any more
+    await sql(`UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1`, [
+      former.userId,
+    ]);
+    expect(await listed()).toMatchObject({ outside: { statement: { stands: false } } });
+    const confirm = (who: Person, id: string) => ask(who, { action: 'CONFIRM', statement_id: id });
+    expect(reasonOf(await confirm(staff, statementOf(first)))).toBe('STATEMENT_VOID');
+
+    const second = await ask(staff, state);
+    expect(reasonOf(await confirm(staff, statementOf(second)))).toBe('SECOND_PERSON_NEEDED');
+    const done = await confirm(await world.staffUser(), statementOf(second));
+    expect(done.data).toMatchObject({
+      reconciliation_item: { id: itemId, status: 'RESOLVED', statement: null },
+    });
+    expect(await listed()).toBeUndefined();
+  });
+
   test('review round 2, D: the first attempt outlives its deadline after committing its intent; the replay with the same key makes exactly one provider call', async () => {
     const secondWorkOrder = await pricedWorkOrder(2);
     const made = await call(

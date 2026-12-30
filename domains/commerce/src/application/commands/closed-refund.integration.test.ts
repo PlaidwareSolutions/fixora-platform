@@ -39,6 +39,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { compareOnResolvedIntent } from './advance.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -323,7 +324,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId: of.paymentId,
           reconciliationItemId: item.id,
@@ -652,7 +653,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         const item = items.find((i) => i.kind === kind);
         if (item === undefined) throw new Error(`no ${kind}`);
         return inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(OTHER_STAFF),
             paymentId: of.paymentId,
             reconciliationItemId: item.id,

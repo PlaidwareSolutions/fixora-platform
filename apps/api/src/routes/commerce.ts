@@ -1039,6 +1039,44 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-005 box 4: an alert that money may be in the wrong place, of a payment or of none, that nothing in
+      // Fixora settles; one person states how it ended at the provider and another confirms
+      method: 'POST',
+      path: '/manage/reconciliation-items/:reconciliationItemId/settle-outside',
+      operationId: 'settleReconciliationItemOutside',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_WRITE_CONFLICT'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'action',
+          'finding',
+          'statement_id',
+          'reason',
+        ]);
+        const result = await commands.settleReconciliationItemOutside(transactionOf(request), {
+          actor: actingUser(request),
+          reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+          expectedVersion: request.expectedVersion,
+          action: body.action,
+          reason: body.reason,
+          ...(body.finding === undefined ? {} : { finding: body.finding }),
+          ...(body.statement_id === undefined ? {} : { statementId: body.statement_id }),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
       // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): a person looks for, confirms or asks
       // again for a customer record whose answer was lost. The command calls the provider itself,
       // outside any transaction (ADR-0019 PC-4), and is safe to repeat on its own terms

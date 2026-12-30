@@ -15,6 +15,7 @@ import {
   type RecoverPayeeAccountResponse,
   type ResolveReconciliationItemResponse,
   type ResolveUnmatchedReconciliationItemResponse,
+  type SettleReconciliationItemOutsideResponse,
   type StaffPaymentResponse,
   type StaffPayoutResponse,
   createCorrelation,
@@ -31,6 +32,7 @@ import {
 } from '../dispatch/dispatch-api';
 import type { ActionResult } from '../review/use-action';
 import { amountToSend } from './money';
+import type { Finding } from './outside';
 import {
   type PaymentRefusal,
   mayHaveActed,
@@ -358,6 +360,27 @@ export function closeUnmatchedItem(
   return submit(deps, `${unmatchedScope(itemId)}:close`, body, (intent) =>
     deps.api.call('resolveUnmatchedReconciliationItem', {
       params: { reconciliationItemId: itemId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+export type OutsideStep =
+  | { readonly action: 'STATE'; readonly finding: Finding }
+  | { readonly action: 'CONFIRM' | 'WITHDRAW'; readonly statement_id: string };
+
+/** One step of the two people who end an alert outside Fixora, at the ITEM's version (FIX-COM-005 box 4). */
+export function settleOutside(
+  deps: PaymentDeps,
+  item: { readonly id: string; readonly version: number },
+  step: OutsideStep,
+  reason: string,
+): Promise<PaymentResult<SettleReconciliationItemOutsideResponse>> {
+  const body = { expected_version: item.version, reason, ...step };
+  return submit(deps, `${unmatchedScope(item.id)}:outside:${step.action}`, body, (intent) =>
+    deps.api.call('settleReconciliationItemOutside', {
+      params: { reconciliationItemId: item.id },
       body,
       ...keyed(intent),
     }),

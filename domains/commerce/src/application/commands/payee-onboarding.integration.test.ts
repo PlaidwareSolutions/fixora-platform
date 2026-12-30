@@ -33,7 +33,13 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { payeeOnboardingIntentRepository } from '../../infrastructure/repositories/payee-onboarding-repository.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
-import { type World, composeFor, newWorld, person } from './application.test-support.js';
+import {
+  closeAlert,
+  type World,
+  composeFor,
+  newWorld,
+  person,
+} from './application.test-support.js';
 import { whileWaiting } from './waiting-request.test-support.js';
 
 /**
@@ -561,7 +567,7 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       // a staff member closes it, and the company may be asked for again (G-COM-002-11 b)
       const [open] = await items(id);
       await inTx((tx) =>
-        app.commands.resolveUnmatchedReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(staff),
           reconciliationItemId: open?.id,
           reason: 'the provider refused it',
@@ -696,7 +702,7 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       if (older.answer !== lost) expect((await renew()).onboarding.url).toBe(ADDRESS);
       for (const item of opened) {
         await inTx((tx) =>
-          app.commands.resolveUnmatchedReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(randomUUID()),
             reconciliationItemId: item.id,
             reason: 'the spare account stands unused',
