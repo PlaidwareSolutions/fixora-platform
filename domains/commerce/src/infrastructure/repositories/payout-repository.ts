@@ -382,7 +382,15 @@ export function createPayoutRepository(): PayoutRepository {
               OR EXISTS (SELECT 1 FROM commerce.refund_outside_records b
                            JOIN commerce.refund_outside_decisions c ON c.record_id = b.id
                           WHERE b.payment_id = o.payment_id AND c.outcome = 'CONFIRMED')
-              OR EXISTS (SELECT 1 FROM commerce.disputes d WHERE d.payment_id = o.payment_id))
+              OR EXISTS (SELECT 1 FROM commerce.disputes d WHERE d.payment_id = o.payment_id)
+              OR EXISTS (SELECT 1 FROM commerce.kept_hold_decisions k
+                           JOIN commerce.payments m ON m.id = k.payment_id
+                          WHERE k.payment_id = o.payment_id
+                            AND k.outcome = 'CHARGE' AND k.status = 'DECIDED'
+                            AND NOT EXISTS (
+                              SELECT 1 FROM commerce.work_order_service_facts s
+                               WHERE s.work_order_id = m.work_order_id
+                                 AND s.kind = 'WORK_COMPLETED')))
            UNION
            SELECT r.payment_id FROM commerce.false_charge_reviews r
             WHERE r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL

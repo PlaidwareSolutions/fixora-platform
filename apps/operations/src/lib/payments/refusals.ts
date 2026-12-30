@@ -569,7 +569,13 @@ const BY_DETAIL: Readonly<
       PAYOUT_STUCK: entry(
         'refetch',
         'The payout behind this item is stuck',
-        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If a check of the disputes holds it, check them again on the payment’s page. If the item says that Fixora does not know how much the company gets, it stays until that is decided. If nothing helps, tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If a check of the disputes holds it, check them again on the payment’s page. If nothing helps, tell the commerce lead. ${NOTHING}`,
+      ),
+      // this wording waits for approval
+      PAY_UNDECIDED: entry(
+        'refetch',
+        'The company’s pay is still not decided',
+        `This item stays while its reason holds: it is what shows that the pay for this job waits. The item says what that reason is. If it is about a dispute, check the disputes at the provider again on this page. If it is about a charge that two people recorded for a job that ended, it can be closed once the customer has all of the money back. No button here can pay the company. Tell the commerce lead. ${NOTHING}`,
       ),
       REQUEST_STUCK: entry(
         'refetch',

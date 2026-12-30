@@ -619,4 +619,4 @@ Recorded with ADR-0021, amendment "an event that cannot be read reaches a person
 
 Recorded with the Commerce amendment of the same date. The text above is unchanged; this amendment adds to it.
 
-- Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED` and `PAY_WAITS_REFUND_PAID`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.
+- Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_UNFINISHED_JOB`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED` and `PAY_WAITS_REFUND_PAID`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.

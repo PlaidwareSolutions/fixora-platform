@@ -128,8 +128,9 @@ const NEVER_RECORDED =
   'Close it ONLY when you have looked at the provider and seen that there is no dispute of this charge. If one is open, or one has ended, leave this item open: it is what stops the payout and any refund. Write in the reason what you looked at and when.';
 
 /** Pay that waits for a rule of the owners: no button of this page moves it. */
-const RULE_MISSING =
-  'Nothing went wrong technically: a rule of the owners is missing, and no button here can pay the company. Tell the commerce lead that this payment waits for that rule. This item stays until the pay is decided. Never pay the company outside Fixora because of it: it could be paid twice.';
+const PAY_STAYS =
+  'Tell the commerce lead that this payment waits for that rule. This item cannot be closed while its reason holds. Fixora does not close it by itself: once the reason is gone, a person closes it. Never pay the company outside Fixora because of it: it could be paid twice.';
+const RULE_MISSING = `Nothing went wrong technically: a rule of the owners is missing, and no button here can pay the company. ${PAY_STAYS}`;
 
 const LOOKED =
   'Close it only when you have looked at the payment at the provider and know what happened.';
@@ -199,10 +200,14 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'The provider sent reports that Fixora could not read',
     'Nothing was changed because of them, so what they say is missing in Fixora. Look up each report listed here at the provider, by its number. If one is about a dispute, a refund or a payout, tell the commerce lead before that company is paid: Fixora does not stop a payout for it. If more reports came than are shown, press “Show every report”. Close the item when somebody has dealt with every one of them; a report that comes later opens a new item. If Fixora can read such reports later, the provider can send them again.',
   ),
-  // FIX-COM-005 box 4; the wording of these four waits for approval
+  // FIX-COM-005 box 4; the wording of these five waits for approval
   PAY_WAITS_CHARGE_DIFFERS: kind(
     'Fixora does not know how much the company gets for this charge',
     `Two people recorded this charge from the provider, so Fixora never worked out its fee and the company’s share. If the job ended before its work was completed and the customer should get the money back, refund it on this page: once all of it is back, this item can be closed. ${RULE_MISSING}`,
+  ),
+  PAY_WAITS_UNFINISHED_JOB: kind(
+    'The job ended unfinished, and Fixora does not know how much the company gets',
+    `Two people charged the customer for the work that was done before the job ended. How the company is paid for unfinished work is not decided, so its payout waits. If the work was completed after all and Fixora learns of it, the reason is gone. ${RULE_MISSING}`,
   ),
   PAY_WAITS_DISPUTE_LOST: kind(
     'The bank gave the customer money back, and Fixora does not know how much the company gets',
@@ -210,7 +215,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   PAY_WAITS_DISPUTE_UNSETTLED: kind(
     'A dispute is not settled, and Fixora does not know how much the company gets',
-    `This does not say that the customer won. The bank’s inquiry ended without a decision, the reports about the dispute do not agree, or it is still open. First check the disputes at the provider on this page. If the check shows that the dispute was decided for Fixora, close this item. If an inquiry ended without a decision, whether the company is then paid is not decided. ${RULE_MISSING}`,
+    `This does not say that the customer won. The bank’s inquiry ended without a decision, the reports about the dispute do not agree, or it is still open. First check the disputes at the provider on this page. If the check shows that the dispute was decided for Fixora, close this item. If an inquiry ended without a decision, nothing went wrong technically: whether the company is then paid is a rule that the owners have not made, and no button here can pay the company. ${PAY_STAYS}`,
   ),
   PAY_WAITS_REFUND_PAID: kind(
     'The customer got a refund, and Fixora does not know how much the company gets',

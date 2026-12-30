@@ -6,6 +6,7 @@ import { isHeldByCheck } from '../../domain/state-machines/dispute-result.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { handOver } from './runtime.js';
+import { isUndecidedPayItem } from './undecided-pay-item.js';
 
 /** More than one payment can have. */
 const PAYOUTS_READ = 50;
@@ -42,8 +43,10 @@ export async function tellOfHeldPayouts(
   const held = await heldPayouts(runtime, tx, payment);
   if (held.length === 0) return;
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  // one that only says that the pay waits for a rule does not tell of what the check found
+  const telling = items.filter((item) => item.status === 'OPEN' && !isUndecidedPayItem(item));
   for (const payout of held) {
-    if (items.some((item) => item.payoutId === payout.id && item.status === 'OPEN')) continue;
+    if (telling.some((item) => item.payoutId === payout.id)) continue;
     const item = await runtime.reconciliation.createReconciliationItem(tx, {
       id: runtime.newId(),
       kind: HELD_PAYOUT_ITEM,

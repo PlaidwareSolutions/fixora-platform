@@ -70,8 +70,13 @@ async function undecidedPayOf(
   }
   const payouts = await runtime.payoutRecords.listPayoutsOfPayment(tx, payment.id, PAYOUTS_READ);
   const payout = payouts.find((p) => WAITING.includes(p.state));
-  if (payout === undefined || !(await isWorkOwed(runtime, tx, payment))) return none;
+  if (payout === undefined) return none;
   const causes: UndecidedPayKind[] = [];
+  if (!(await isWorkCompleted(runtime, tx, payment))) {
+    if (!(await isUnfinishedWorkCharged(runtime, tx, payment))) return none;
+    // the payout is refused for good without a completion, whatever is given back later
+    causes.push('PAY_WAITS_UNFINISHED_JOB');
+  }
   const byBank = await disputeReturnOf(runtime, tx, payment);
   if (byBank !== null && !isZero(byBank)) causes.push('PAY_WAITS_DISPUTE_LOST');
   else if (await isDisputeUnsettled(runtime, tx, payment)) {
@@ -103,14 +108,21 @@ async function isDisputeUnsettled(
   return !disputeStands(payment, disputes, reports, check);
 }
 
-/** The completion is on record, or two people charged the work of a job that ended before it. */
-async function isWorkOwed(
+async function isWorkCompleted(
   runtime: PayoutRuntime,
   tx: Transaction,
   payment: Payment,
 ): Promise<boolean> {
   const facts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
-  if (facts.some((fact) => fact.kind === 'WORK_COMPLETED')) return true;
+  return facts.some((fact) => fact.kind === 'WORK_COMPLETED');
+}
+
+/** Two people charged the work of a job that ended before it was completed. */
+async function isUnfinishedWorkCharged(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
   const decisions = await runtime.keptHolds.listDecisions(tx, payment.id);
   return decisions.some((d) => d.outcome === 'CHARGE' && d.status === 'DECIDED');
 }

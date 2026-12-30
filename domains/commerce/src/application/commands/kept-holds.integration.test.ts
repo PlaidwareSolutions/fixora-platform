@@ -26,6 +26,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
+import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import {
   appRejection,
   useTestDatabase,
@@ -644,35 +645,138 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ]);
     });
 
-    test('FIX-COM-005 box 4: a refund of that charge was paid before the company was: its pay waits for a rule, and staff have one item', async () => {
-      // the payout job below reads only this charge
-      await inTx(settleOpenCaptures);
-      const of = await kept();
-      await propose(of, 4_000n);
-      const asked = followUpOf(await confirm(of));
-      const reference = `ch_${randomUUID().slice(0, 12)}`;
-      fake.scripts.capture.script(answer('SUCCEEDED', reference, usd(4_000n)));
-      expect(await app.providerCalls.advance(asked)).toMatchObject({ kind: 'APPLIED' });
-      fake.scripts.getPaymentStatus.script(
-        succeed({
-          found: true as const,
-          subject: 'CAPTURE' as const,
-          status: 'SUCCEEDED' as const,
-          providerReference: reference,
-          amount: usd(4_000n),
-          occurredAt: AT,
-          processingFee: usd(3n),
-        }),
-      );
-      await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 86_400_000) });
-      const told = async () => {
+    describe('FIX-COM-005 box 4: the company is not paid for unfinished work until an owner makes a rule', () => {
+      /** A charge for unfinished work that two people decided, and its payout, which waits. */
+      async function unfinishedCharged() {
+        // the payout job below reads only this charge
+        await inTx(settleOpenCaptures);
+        const of = await kept();
+        await propose(of, 4_000n);
+        const asked = followUpOf(await confirm(of));
+        return { ...of, reference: await payoutWaits(asked, usd(4_000n)) };
+      }
+      /** The charge is made, and its payout is set up. */
+      async function payoutWaits(asked: ReturnType<typeof followUpOf>, amount: Money) {
+        const reference = `ch_${randomUUID().slice(0, 12)}`;
+        fake.scripts.capture.script(answer('SUCCEEDED', reference, amount));
+        expect(await app.providerCalls.advance(asked)).toMatchObject({ kind: 'APPLIED' });
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true as const,
+            subject: 'CAPTURE' as const,
+            status: 'SUCCEEDED' as const,
+            providerReference: reference,
+            amount,
+            occurredAt: AT,
+            processingFee: usd(3n),
+          }),
+        );
+        await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 86_400_000) });
+        return reference;
+      }
+      type Charged = Awaited<ReturnType<typeof unfinishedCharged>>;
+      const told = async (of: Charged) => {
         await app.jobs.tellOfUndecidedPay();
-        return itemsOf(of.paymentId);
+        return (await itemsOf(of.paymentId)).filter((kind) => kind.startsWith('PAY_WAITS_'));
       };
-      expect(await told()).toEqual([]);
-      await refund(of.paymentId, 500n);
-      expect(await told()).toEqual(['PAY_WAITS_REFUND_PAID']);
-      expect(await told()).toEqual(['PAY_WAITS_REFUND_PAID']);
+      const close = async (of: Charged, only: (kind: string) => boolean) => {
+        for (const item of (await view(of.paymentId)).reconciliation_items) {
+          if (item.status !== 'OPEN' || !only(item.kind)) continue;
+          await inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(THIRD_STAFF),
+              paymentId: of.paymentId,
+              reconciliationItemId: item.id,
+              reason: 'looked at with the commerce lead',
+              expectedVersion: item.version,
+            }),
+          );
+        }
+      };
+      const closeTold = (of: Charged) => close(of, (kind) => kind.startsWith('PAY_WAITS_'));
+      const stays = async (of: Charged) => {
+        expect((await refused(of.paymentId, () => closeTold(of))).reason).toBe('PAY_UNDECIDED');
+      };
+      const UNFINISHED = ['PAY_WAITS_UNFINISHED_JOB'];
+      const lost = async (of: Charged) => {
+        const providerReference = `dp_${randomUUID().slice(0, 12)}`;
+        for (const [i, stage] of (['OPENED', 'CLOSED_LOST'] as const).entries()) {
+          await report({
+            subject: 'DISPUTE',
+            outcome: 'CONFIRMED',
+            providerReference,
+            dispute: { stage, disputedReference: of.reference },
+            amount: usd(4_000n),
+            occurredAt: new Date(AT.getTime() + i * 60_000),
+          });
+        }
+        await close(of, (kind) => kind.startsWith('DISPUTE_'));
+        expect(await stateOf(of.paymentId)).toBe('DISPUTED');
+      };
+
+      test('nothing was given back: one item from the start, which names the payout and stays', async () => {
+        const of = await unfinishedCharged();
+        expect(await told(of)).toEqual(UNFINISHED);
+        expect(await told(of)).toEqual(UNFINISHED);
+        expect(
+          await rows(
+            `SELECT i.payout_id = o.id AS names_it, o.state FROM commerce.reconciliation_items i
+               JOIN commerce.payouts o ON o.payment_id = i.payment_id
+              WHERE i.payment_id = $1 AND i.kind = 'PAY_WAITS_UNFINISHED_JOB'`,
+            [of.paymentId],
+          ),
+        ).toEqual([{ names_it: true, state: 'NOT_ELIGIBLE' }]);
+        await stays(of);
+      });
+
+      test.each([
+        ['a refund was paid', (of: Charged) => refund(of.paymentId, 500n)],
+        ['the bank decided for the homeowner', lost],
+      ] as const)('%s, before or after staff were told: still that one item', async (_n, back) => {
+        const after = await unfinishedCharged();
+        expect(await told(after)).toEqual(UNFINISHED);
+        await back(after);
+        expect(await told(after)).toEqual(UNFINISHED);
+        await stays(after);
+        const before = await unfinishedCharged();
+        await back(before);
+        expect(await told(before)).toEqual(UNFINISHED);
+        await stays(before);
+      });
+
+      test('one person only proposed it, and the work was charged as usual: nobody decided it, so no item', async () => {
+        await inTx(settleOpenCaptures);
+        const of = await kept();
+        await propose(of, 4_000n);
+        completed(of.job);
+        const reference = await payoutWaits(
+          followUpOf(await captureAsk(of.paymentId)),
+          of.job.price,
+        );
+        await refund(of.paymentId, 500n);
+        expect(await statuses(of.paymentId)).not.toContain('CHARGE:DECIDED');
+        // Commerce has not heard of the completion: another question than what unfinished work is worth
+        expect(await told({ ...of, reference })).toEqual([]);
+      });
+
+      test('the completion comes after all: the item can be closed, and only then the refund is told', async () => {
+        const of = await unfinishedCharged();
+        expect(await told(of)).toEqual(UNFINISHED);
+        await refund(of.paymentId, 500n);
+        await inTx((tx) =>
+          consumedFactRepository.recordServiceFact(tx, {
+            kind: 'WORK_COMPLETED',
+            subjectId: randomUUID(),
+            workOrderId: of.job.workOrderId,
+            eventId: randomUUID(),
+            occurredAt: AT,
+          }),
+        );
+        expect(await told(of)).toEqual(UNFINISHED);
+        await closeTold(of);
+        expect(await told(of)).toEqual(['PAY_WAITS_REFUND_PAID']);
+        await stays(of);
+      });
     });
 
     test('staff ended the visit after the start and sent somebody else: the hold of the first job is decided the same way', async () => {

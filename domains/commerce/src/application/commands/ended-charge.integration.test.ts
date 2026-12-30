@@ -1101,7 +1101,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       expect(await payWaits(of)).toEqual([of.job.workOrderId]);
       expect(await toldOfPay(of)).toEqual([TOLD]);
       expect(await refused(of, () => closeAll(of, 'PAY_WAITS'))).toEqual(
-        notApplicable('PAYOUT_STUCK'),
+        notApplicable('PAY_UNDECIDED'),
       );
       // what was above the agreed amount went back: that is no second question
       await refund(of, usd(700n), 'PAID');
@@ -1119,7 +1119,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       const report = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
       expect(report.pay_waiting).toEqual([]);
       expect(await refused(of, () => closeAll(of, 'PAY_WAITS'))).toEqual(
-        notApplicable('PAYOUT_STUCK'),
+        notApplicable('PAY_UNDECIDED'),
       );
       // until the homeowner has all of the charge back
       await refund(of, of.job.price, 'PAID');

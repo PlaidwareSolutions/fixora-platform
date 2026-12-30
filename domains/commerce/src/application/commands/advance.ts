@@ -184,9 +184,10 @@ export const RECONCILIATION_KINDS = Object.freeze([
   // G-COM-006-3: the provider sent events nobody can read (`unreadable-events.ts`); it names no payment
   'UNREADABLE_PROVIDER_EVENT',
   // FIX-COM-005 box 4: a company's pay waits only because an owner's rule is missing (`undecided-pay.ts`):
-  // for a charge that two people recorded (G-COM-005-16), after a dispute that was lost or not won (G-COM-005-6), and after a
+  // for a charge that two people recorded (G-COM-005-16), or decided for unfinished work (G-COM-004-1), after a dispute that was lost or not won (G-COM-005-6), and after a
   // refund that was paid before the company was (OD-W6-06)
   'PAY_WAITS_CHARGE_DIFFERS',
+  'PAY_WAITS_UNFINISHED_JOB',
   'PAY_WAITS_DISPUTE_LOST',
   'PAY_WAITS_DISPUTE_UNSETTLED',
   'PAY_WAITS_REFUND_PAID',
