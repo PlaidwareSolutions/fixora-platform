@@ -547,7 +547,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
                LEFT JOIN commerce.reconciliation_item_operations o ON o.operation_id = r.operation_id
                JOIN commerce.reconciliation_items i
                  ON i.id IN (r.reconciliation_item_id, o.reconciliation_item_id)
-              WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL AND ${JUDGED_BY_USER} AND ${CLOSED_SINCE_REPEAT('$3')}
+              WHERE r.payment_id = $1 AND ${JUDGED_BY_USER} AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND i.kind IN ('PROVIDER_ANSWER_CONFLICT', 'CONFIRMATION_REQUIRED')
                 -- an item about a refund that Fixora never asked for can stand under any request of the payment
                 AND (r.refund_id IS NOT NULL OR EXISTS (
