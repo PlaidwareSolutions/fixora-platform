@@ -1422,6 +1422,13 @@ export interface CustomerReferenceIntentRepository {
     tx: Transaction,
     input: NewCustomerReferenceIntent,
   ): Promise<CustomerReferenceIntent>;
+  /** Lets one transaction at a time look for, and record, an ask of a payer, provider and payee. */
+  lockAsks(
+    tx: Transaction,
+    payerUserId: string,
+    provider: string,
+    payeeOrganizationId: string,
+  ): Promise<void>;
   /** The open ask of a payer, provider and payee, if any. */
   loadOpenIntent(
     tx: Transaction,
