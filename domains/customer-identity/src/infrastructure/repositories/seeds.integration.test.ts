@@ -289,12 +289,12 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     ).toEqual([]);
   });
 
-  test('AC-05: the consent types are exactly the five of FD-14 as amended, equal to the domain constant', async () => {
+  test('AC-05: the consent types are exactly the six of FD-14 as amended, equal to the domain constant', async () => {
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.consent_types ORDER BY key',
     );
     expect(keys.map((row) => row.key)).toEqual([...CONSENT_TYPES].sort());
-    expect(keys).toHaveLength(5);
+    expect(keys).toHaveLength(6);
   });
 
   test('the seeds name no wording: each vocabulary table holds its key and creation time only', async () => {

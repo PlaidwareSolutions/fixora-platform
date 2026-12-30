@@ -914,6 +914,27 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     });
   });
 
+  test('a charge of another amount: whoever closed the alert about conflicting answers does not record it; somebody else does', async () => {
+    const of = await declined();
+    const amount = usd(of.job.price.amountMinor - 1n);
+    await report(of, 'CONFIRMED', { amount });
+    expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+    await closeConflict(of, OTHER_STAFF);
+    expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:RESOLVED');
+    fake.scripts.getPaymentStatus.script(shows(of, 'SUCCEEDED', { amount }));
+    await look(of);
+    const readId = String((await readOf(of))?.id);
+    expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
+      notApplicable('SECOND_PERSON_NEEDED'),
+    );
+    await confirm(of, readId, { actor: randomUUID() });
+    expect(await paymentOf(of.paymentId)).toMatchObject({
+      state: 'CAPTURED',
+      capture: { amount: { amount_minor: Number(amount.amountMinor) } },
+      fee_splits: [],
+    });
+  });
+
   describe('the card is not asked again', () => {
     test('once the record showed the charge, no second try is asked or sent, whatever a later read says', async () => {
       const pressed = await declined();

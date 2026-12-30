@@ -228,6 +228,30 @@ describe('a charge that only a report tells of', () => {
     ]);
   });
 
+  it('disputed after the read had shown no charge: nothing to confirm, and the provider can be asked again', () => {
+    const disputed = reported(
+      PERSON_ID,
+      { state: 'AUTHORIZED', reconciliation_items: KEPT.reconciliation_items },
+      { read_by_user_id: null, shown: null },
+    );
+    const html = page(disputed, ['payment.reconcile']);
+    expect(actions(html)).toContain(`reported-check-${OPERATION}`);
+    expect(actions(html)).not.toContain(`reported-confirm-${OPERATION}`);
+    expect(html).not.toContain('beyond-reading');
+  });
+
+  it('of a hold whose answers did not fit together: the words speak of no reported charge (G-COM-005-29)', () => {
+    const html = page(
+      reported('somebody-else', {
+        state: 'AUTHORIZATION_PENDING',
+        reconciliation_items: [item({ kind: 'PROVIDER_ANSWER_CONFLICT' })],
+      }),
+      ['payment.reconcile'],
+    );
+    expect(html).toContain('Confirm that the hold is gone: asked for as $300.00');
+    expect(html).not.toContain('a charge of it had been reported');
+  });
+
   it('of a kept hold: the words fit what the provider showed, and never say that the payment ended', () => {
     const kept = { state: 'AUTHORIZED', reconciliation_items: KEPT.reconciliation_items } as const;
     const charged = page(
@@ -305,6 +329,47 @@ describe('a charge that only a report tells of', () => {
       'showed that $307.00 was charged, although Fixora had asked for $300.00',
     );
     expect(more).not.toContain('nobody at Fixora charged it');
+  });
+
+  it('of a charge whose number had carried another request: never sent, and no payout follows (G-COM-005-29)', () => {
+    const { intents } = reported('somebody-else');
+    const mismatch = item({ kind: 'PROVIDER_CALL_MISMATCH' });
+    const html = page(
+      reported(
+        'somebody-else',
+        {
+          state: 'CAPTURE_PENDING',
+          reconciliation_items: [mismatch],
+          intents: intents.map((intent) => ({
+            ...intent,
+            command: 'CapturePayment' as const,
+            resolution: 'RECONCILIATION' as const,
+            reconciliation_item_id: mismatch.id,
+          })),
+        },
+        { shown: 'CHARGED', charged_amount: usd(30000) },
+      ),
+      ['payment.reconcile'],
+    );
+    expect(html).toContain('was never sent');
+    expect(html).toContain('It was never sent: its number had already carried another request.');
+    expect(html).not.toContain('The provider confirmed it');
+    expect(html).toContain('No payout to the company follows');
+  });
+
+  it('what no read settles is not offered: the page sends staff to the commerce lead (G-COM-005-29)', () => {
+    const { intents } = reported('somebody-else');
+    const data = (operation_id: string | null) =>
+      reported(
+        'somebody-else',
+        { state: 'AUTHORIZATION_PENDING', intents },
+        { operation_id, read_by_user_id: null, shown: null },
+      );
+    const html = page(data(null), ['payment.reconcile']);
+    expect(actions(html)).toEqual([]);
+    expect(html).toContain('Tell the commerce lead.');
+    expect(html).not.toContain('There is nothing to do on this payment now');
+    expect(page(data(OPERATION), ['payment.reconcile'])).not.toContain('beyond-reading');
   });
 
   it('of an ended payment: the charge can be recorded, and what is owed back is said', () => {

@@ -18,10 +18,12 @@ import { type JobEnd, chargeTookNothing, readReleaseStanding } from './hold-rele
 import {
   chargedFeeRule,
   isHoldReportedCharged,
+  isNumberOfOtherCharge,
+  holdInDoubt,
+  holdReadForGone,
   namedHolds,
   providerReadStanding,
   reportDisagreesWithRead,
-  wrongHoldReference,
 } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -83,7 +85,8 @@ export async function isSaidChargedWhileFreed(
  * Whether what this read shows needs a second person, while the payment waits for the request. For every one:
  * the hold is gone although something said that it was charged. For a charge, and a hold that Fixora asked to
  * free, also: a charge that an answer or a report contradicts, and one of another amount than asked. And every
- * charge of a hold that Fixora never recorded, and one whose fee fits no try (G-COM-005-21). What was charged is a fact, so it is recorded, also while the job
+ * charge of a hold that Fixora never recorded, one whose fee fits no try (G-COM-005-21), and every hold in doubt
+ * (`holdInDoubt`). What was charged is a fact, so it is recorded, also while the job
  * goes on or was completed; what the company is paid is not decided by it (G-COM-005-16). One person's word would
  * set any of these doubts aside.
  */
@@ -105,6 +108,9 @@ export async function readNeedsTwo(
     const { fact, readAt } = read;
     if (fact === null) return false;
     const { provider } = payment;
+    if (isOtherCharge(intent, fact)) return true;
+    // its number had carried another request, so this one was never sent: whatever was charged, it was not by it
+    if (await isNumberOfOtherCharge(runtime, tx, intent)) return fact.outcome === 'CONFIRMED';
     if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt })) return true;
     return (
       fact.outcome === 'CONFIRMED' &&
@@ -115,8 +121,34 @@ export async function readNeedsTwo(
     return false;
   }
   if (read.ofHold === 'CHARGED') return true;
-  return read.finding === 'DECLINED' && isHoldReportedCharged(runtime, tx, intent);
+  if (read.finding !== 'DECLINED') return false;
+  // G-COM-005-29: which of the provider's words is right is a judgement, so one person never makes it alone
+  if ((await holdInDoubt(runtime, tx, intent)) !== undefined) return true;
+  return isHoldReportedCharged(runtime, tx, intent);
 }
+
+/** Whether a read shows a charge of another amount than this request asked for, as asked under its number. */
+export const isOtherCharge = (
+  { amount }: Pick<ProviderCallIntent, 'amount'>,
+  fact: ClosedCallRead['fact'],
+): boolean =>
+  fact?.outcome === 'CONFIRMED' &&
+  (fact.amount?.amountMinor !== amount.amountMinor || fact.amount.currency !== amount.currency);
+
+/**
+ * Whether the charge that this read shows is not the one this request asked for: of another amount, or made by the
+ * other request that its number had carried (G-COM-005-29). Whatever was charged then, also exactly this amount, two
+ * people record it, without the fee that this request would have taken.
+ */
+export const isChargeOfOther = async (
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: ClosedCallRead['fact'],
+): Promise<boolean> =>
+  isCaptureAttempt(intent) &&
+  (isOtherCharge(intent, fact) ||
+    (fact?.outcome === 'CONFIRMED' && (await isNumberOfOtherCharge(runtime, tx, intent))));
 
 /**
  * What a recorded charge is for, by what became of the job. Never by Commerce's own items or decisions: the
@@ -236,7 +268,45 @@ export async function isOtherHoldSaidCharged(
 }
 
 /**
- * The hold that a person may ask about for this request for a card hold: the wrong hold of a payment that
+ * Whether the server refuses to confirm what a read of this request showed, whoever confirms and whatever it is
+ * read as again (G-COM-005-29): another hold was said to be charged for this payment, or the charged hold is that of
+ * the other request that this number had carried, so nobody here knows whose card it was.
+ */
+export async function isNeverConfirmed(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+  result: 'CHARGED' | 'FALSE',
+): Promise<boolean> {
+  if (result === 'CHARGED' && (await holdInDoubt(runtime, tx, intent)) === 'NUMBER_USED')
+    return true;
+  const holds = await holdsOfPayment(runtime, tx, payment, intent);
+  return isOtherHoldSaidCharged(runtime, tx, payment, holds);
+}
+
+/**
+ * Whether this read says that the hold was not charged although a charge of it was disputed. Only a charge can be
+ * disputed, so nobody confirms this read, but a new one may show the charge.
+ */
+export async function isDisputedChargeDenied(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+  result: 'CHARGED' | 'FALSE',
+): Promise<boolean> {
+  return (
+    result === 'FALSE' &&
+    (await runtime.providerEvents.isDisputedCharge(tx, {
+      provider: payment.provider,
+      references: await holdsOfPayment(runtime, tx, payment, intent),
+    }))
+  );
+}
+
+/**
+ * The hold that a person may ask about for this request for a card hold: the wrong or doubtful hold of a payment that
  * waits, or the one hold of an ended payment, or of an ended job, that was said to be charged. With two of them "gone" would say
  * nothing about the other, so nobody can ask.
  */
@@ -245,7 +315,7 @@ export async function holdToReadOf(
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<string | undefined> {
-  const wrong = await wrongHoldReference(runtime, tx, intent);
+  const wrong = await holdReadForGone(runtime, tx, intent);
   if (wrong !== undefined || intent.providerOperation !== 'authorize') return wrong;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined || !(await isReportToCheck(runtime, tx, payment))) {

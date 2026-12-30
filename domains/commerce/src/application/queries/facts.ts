@@ -1,4 +1,4 @@
-import { isZero, toWire, zero } from '@fixora/money';
+import { equals, isZero, toWire, zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallRead,
@@ -18,8 +18,14 @@ import {
 } from '../commands/capture-attempts.js';
 import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
-import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
+import {
+  isDisputedChargeDenied,
+  isNeverConfirmed,
+  isReportToCheck,
+  readStandingOf,
+} from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
+import { holdInDoubt, isNumberOfOtherCharge } from '../commands/provider-record.js';
 import { isPaidSince, isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import { isRefundInQuestion, showsRecordedFailed } from '../commands/refund-failed.js';
 import { amountsStillOwed, refundsNotPaidOf } from '../commands/refund-cover.js';
@@ -73,6 +79,10 @@ export async function readPaymentFacts(
     chargeInDoubt:
       payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
     recordedChargeJob,
+    decisionCarriedOut:
+      recordedChargeJob === 'ENDED'
+        ? await decisionCarriedOut(runtime, tx, { captures, intents, keptHoldDecisions })
+        : null,
     disputesCounted,
     disputeReturn: disputesCounted
       ? await disputeReturnOf(runtime, tx, payment)
@@ -110,6 +120,31 @@ async function newestReadOfHold(
   return undefined;
 }
 
+/** `PaymentFacts.decisionCarriedOut` of a charge that two people recorded for an ended job. */
+async function decisionCarriedOut(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  facts: Pick<PaymentFacts, 'captures' | 'intents' | 'keptHoldDecisions'>,
+): Promise<string | null> {
+  const charged = facts.captures[0]?.amount;
+  if (charged === undefined) return null;
+  for (const { id, status, charge } of facts.keptHoldDecisions) {
+    if (status !== 'DECIDED' && status !== 'NOT_CHARGED') continue;
+    const asked = facts.intents.find((intent) => intent.keptHoldDecisionId === id);
+    if (charge === null || asked === undefined || !equals(charge.amount, charged)) continue;
+    // made by the other request that its number had carried: nobody here decided that one
+    if (!(await isNumberOfOtherCharge(runtime, tx, asked))) return id;
+  }
+  return null;
+}
+
+const NOBODY_CAN_ASK: ReportedChargeDto = Object.freeze({
+  operation_id: null,
+  read_by_user_id: null,
+  shown: null,
+  charged_amount: null,
+});
+
 /** A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. */
 async function reportedChargeOf(
   runtime: CommerceRuntime,
@@ -132,11 +167,20 @@ async function reportedChargeOf(
     // the newest answer about the hold is the one to confirm, whichever request it was asked for
     if (asked !== null && !waitsForTwo) continue;
     if ((await readStandingOf(runtime, tx, intent)) !== 'ASK') continue;
+    // whatever this read showed, the second person's confirmation is always refused: the page offers nothing
+    if (waitsForTwo && (await isNeverConfirmed(runtime, tx, payment, intent, forTwo.result))) {
+      return NOBODY_CAN_ASK;
+    }
+    // a read from before the dispute is not an answer to it: the provider is asked again
+    const confirmable =
+      waitsForTwo && !(await isDisputedChargeDenied(runtime, tx, payment, intent, forTwo.result));
     asked = intent.operationId;
-    read = waitsForTwo ? latest : undefined;
-    kept = waitsForTwo ? forTwo : undefined;
+    read = confirmable ? latest : undefined;
+    kept = confirmable ? forTwo : undefined;
   }
-  if (!toCheck && asked === null) return null;
+  if (!toCheck && asked === null) {
+    return (await isHoldBeyondReading(runtime, tx, intents)) ? NOBODY_CAN_ASK : null;
+  }
   const shown =
     kept === undefined ? null : kept.result === 'CHARGED' ? 'CHARGED' : (read?.ofHold ?? 'GONE');
   const charged = shown === 'CHARGED' ? (read?.holdCharge ?? read?.fact)?.amount : undefined;
@@ -146,6 +190,23 @@ async function reportedChargeOf(
     shown,
     charged_amount: charged === undefined || charged === null ? null : toWire(charged),
   });
+}
+
+/**
+ * A hold about which the provider's words do not fit together, and that no read settles (G-COM-005-29): two holds
+ * are named, or one without its name, or the number was used for another kind of request.
+ */
+async function isHoldBeyondReading(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intents: PaymentFacts['intents'],
+): Promise<boolean> {
+  for (const intent of intents) {
+    if ((await holdInDoubt(runtime, tx, intent)) === undefined) continue;
+    if ((await readStandingOf(runtime, tx, intent)) !== 'NO') continue;
+    if ((await notTakenStanding(runtime, tx, intent)) === 'NO') return true;
+  }
+  return false;
 }
 
 /** Each request that may never have arrived, and what the newest read of it showed (G-COM-002-16). */

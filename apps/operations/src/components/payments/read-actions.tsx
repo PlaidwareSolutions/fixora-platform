@@ -3,7 +3,13 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
-import { type ReadOffer, readInWords, reportedInWords } from '../../lib/payments/read-offer';
+import {
+  type ReadOffer,
+  isHoldInDoubt,
+  isNumberUsed,
+  readInWords,
+  reportedInWords,
+} from '../../lib/payments/read-offer';
 import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
 import type { PaymentContext } from './payment-forms';
@@ -170,9 +176,10 @@ const PAY_WAITS =
 /** What another staff member confirms about a hold that was reported as charged, by what the provider showed. */
 export function reportedWords(
   payment: StaffPaymentResponse,
-  { command, amount: asked }: ReadOffer['request'],
+  request: ReadOffer['request'],
   hold: string,
 ) {
+  const { command, amount: asked } = request;
   const ended = payment.state === 'AUTH_FAILED';
   const toFree = command === 'ReleaseAuthorization';
   // the payment waited for this hold or this charge, so it ends once the hold is gone
@@ -188,6 +195,15 @@ export function reportedWords(
         found: `showed that ${charged} was charged, although Fixora had asked for ${hold}.`,
         effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again, and it does not give money back: refund the customer after that whatever is above ${hold}. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
         applied: `The charge is recorded. Refund the customer now if more than ${hold} was charged. ${PAY_WAITS}`,
+      };
+    }
+    if (command === 'CapturePayment' && isNumberUsed(payment, request)) {
+      return {
+        shown: `the card was charged: ${charged}`,
+        title: `Confirm that the card was charged: ${charged}`,
+        found: `showed that ${charged} was charged. Fixora’s own request for ${hold} was never sent, because its number had already carried another one. ${PAY_WAITS}`,
+        effect: `Confirming records the charge of ${charged}, under your name. Nothing is charged again. An item about the other request can stay open: look at that one at the provider. The server refuses it when a newer report says something else.`,
+        applied: `The charge is recorded. ${PAY_WAITS}`,
       };
     }
     if (command === 'CapturePayment') {
@@ -231,11 +247,20 @@ export function reportedWords(
             ? 'The charge that was asked for is still owed: an open item says so until somebody tries the charge again.'
             : 'The payment goes on, and the card can be charged when the work is completed.'
           : `Nothing can be charged on this hold any more, so the payment ends without a charge, unless the job itself has ended: staff then decide about it. ${NEW_CARD}`;
+  if (isHoldInDoubt(payment)) {
+    return {
+      shown: 'the hold is gone and was not charged',
+      title: `Confirm that the hold is gone: asked for as ${hold}`,
+      found: `showed that the hold is gone and was not charged. Fixora had asked for ${hold}, and what was known about that hold did not fit together.`,
+      effect: `Confirming ends this payment without a charge, under your name, and closes the open items about it. The server refuses it when a newer report came. ${NEW_CARD}`,
+      applied: `The payment has ended without a charge. ${NEW_CARD}`,
+    };
+  }
   return {
     shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,
     found: `showed that the hold of ${hold} is ${where} and was not charged, although a charge of it had been reported.`,
-    effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it. The server refuses it when a newer report came or the charge was disputed. ${next}`,
+    effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it.${isNumberUsed(payment, request) ? ' The one about the other request can stay open: look at that one at the provider.' : ''} The server refuses it when a newer report came or the charge was disputed. ${next}`,
     applied: `The report is set aside. ${next}`,
   };
 }

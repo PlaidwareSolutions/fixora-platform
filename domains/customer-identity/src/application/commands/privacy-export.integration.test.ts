@@ -135,6 +135,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await admin.tearDown();
     await admin.setUp();
     harness = createHarness(recordTransactionWrites(database), {
+      voiceInputWordingVersion: 'voice-input-test-1',
       privacyExport: runtimeOptions,
       clock: () => now,
     });
@@ -193,6 +194,15 @@ describe('FIX-ID-006 Part C privacy export', () => {
         h().app.commands.grantConsent(tx, { actor: as(user.userId), consentType: 'marketing' }),
       ),
     );
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.grantConsent(tx, {
+          actor: as(user.userId),
+          consentType: 'voice_input',
+          body: { policy_or_terms_version: 'voice-input-test-1' },
+        }),
+      ),
+    );
     const made = valueOf(await request(user.userId));
     const id = made.data.export_id;
     // before the other sections exist: waiting, never partial
@@ -242,7 +252,11 @@ describe('FIX-ID-006 Part C privacy export', () => {
     expect(Array.isArray(own.communication_preferences)).toBe(true);
     expect(own.auth_identity_references).toHaveLength(1);
     expect(own.auth_identity_references[0]?.provider).toBe('test-provider');
-    expect(identitySection.consents.map((c) => c.consent_type)).toEqual(['marketing']);
+    expect(identitySection.consents.map((c) => c.consent_type)).toEqual([
+      'marketing',
+      // FIX-ID-010: the copy holds the voice input consent like any other
+      'voice_input',
+    ]);
     // the ready event carries ids and an instant only
     const events = await readOutboxEvents(db(), { aggregateId: id });
     expect(events.map((e) => e.event_type).sort()).toEqual([
