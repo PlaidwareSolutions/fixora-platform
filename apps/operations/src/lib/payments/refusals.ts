@@ -593,7 +593,7 @@ const BY_DETAIL: Readonly<
       OWN_ACT: entry(
         'keep',
         'A colleague who had no part in this must confirm it',
-        `You asked for the money this item is about, or you recorded what became of it. Ask a colleague who did neither. If the only other colleague is the one who stated it, that person can take the statement back; then you state it and that person confirms. ${NOTHING}`,
+        `You asked for the money this item is about, or you recorded what became of it. Ask a colleague who did neither. If the only other colleague is the one who stated it, that person can take the statement back; then you state it and that person confirms. If nobody is left who did neither, leave it open and tell the commerce lead. ${NOTHING}`,
       ),
       NOT_YOUR_STATEMENT: entry(
         'keep',

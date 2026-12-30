@@ -1149,6 +1149,15 @@ export interface ItemSettlementRepository {
       'id' | 'reconciliationItemId' | 'finding' | 'evidence' | 'statedByUserId' | 'statedAt'
     >,
   ): Promise<void>;
+  /** Keeps who confirmed what became of a request for money, for `actorsOf`. */
+  recordConfirmer(
+    tx: Transaction,
+    input: {
+      readonly operationId: string;
+      readonly confirmedByUserId: string;
+      readonly confirmedAt: Date;
+    },
+  ): Promise<void>;
   /** The statement that waits for a second person, by the item's id. */
   waiting(
     tx: Transaction,

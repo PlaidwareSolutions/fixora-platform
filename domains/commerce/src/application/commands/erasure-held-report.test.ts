@@ -73,6 +73,7 @@ const COMMERCE_TABLES = [
   ['commerce.kept_hold_decisions', 'commerce-kept-hold-decision'],
   ['commerce.false_charge_reviews', 'commerce-false-charge-review'],
   ['commerce.item_settlements', 'commerce-item-settlement'],
+  ['commerce.request_confirmers', 'commerce-request-confirmer'],
   ['commerce.refund_checks', 'commerce-refund-check'],
   ['commerce.not_taken_reads', 'commerce-not-taken-read'],
   ['commerce.not_taken_read_holds', 'commerce-not-taken-read-hold'],

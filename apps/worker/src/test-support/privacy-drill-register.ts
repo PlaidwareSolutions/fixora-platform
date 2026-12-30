@@ -139,6 +139,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     read_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
   }),
+  'commerce.request_confirmers': linked(PAYMENT, COMMERCE, { confirmed_by_user_id: STAFF }),
   'commerce.item_settlements': linked(PAYMENT, COMMERCE, {
     stated_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,

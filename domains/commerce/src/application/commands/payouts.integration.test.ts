@@ -60,6 +60,7 @@ import {
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { payoutFailureConfirmed, stuckBasis } from './payout-stuck.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
+import { itemSettlementRepository } from '../../infrastructure/repositories/item-settlement-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import {
   payeeReferenceRepository,
@@ -9184,6 +9185,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await reconcile(s.payout.id, operationId, 'CONFIRM');
           expect((await payoutNow(s.payout.id)).state).toBe(state);
           expect(movesOf()).toEqual([[move, state, STAFF]]);
+          // whoever confirmed it, and did not ask for it, confirms no alert about this money either (AL-3)
+          expect(await inTx((tx) => itemSettlementRepository.actorsOf(tx, operationId))).toContain(
+            STAFF,
+          );
           expect((await itemsOf(s.payout.id)).map((i) => i.status)).toEqual(['RESOLVED']);
           expect(await report(reference, state === 'PAID' ? 'CONFIRMED' : 'DECLINED')).toEqual({
             disposition: 'ALREADY_APPLIED',

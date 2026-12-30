@@ -500,6 +500,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-request-confirmer',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.request_confirmers',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-refund-check',
         'deferred',
         '@fixora/domain-commerce',
@@ -1634,6 +1641,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-kept-hold-decision',
         'commerce-false-charge-review',
         'commerce-item-settlement',
+        'commerce-request-confirmer',
         'commerce-refund-check',
         'commerce-not-taken-read',
         'commerce-not-taken-read-hold',

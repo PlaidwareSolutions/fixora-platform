@@ -139,8 +139,9 @@ export function meaningOfItem(
     if (!PAYOUT_KINDS.has(kind)) return null;
     return release !== undefined && isAnsweredSince(item, release) ? null : 'PAYOUT_SAID_OTHERWISE';
   }
-  if (request === undefined) return null;
+  // also of a request for the payer's customer record: the other request under that number may have been about money
   if (kind === 'PROVIDER_CALL_MISMATCH') return 'OTHER_REQUEST';
+  if (request === undefined) return null;
   const { providerOperation } = request;
   if (providerOperation === 'refund') {
     return REFUND_KINDS.has(kind) ? 'REFUND_SAID_OTHERWISE' : null;

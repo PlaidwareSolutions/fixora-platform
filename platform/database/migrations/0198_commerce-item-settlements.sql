@@ -1,4 +1,4 @@
--- 0197_commerce-item-settlements.sql (FIX-COM-005 box 4; alerts about money that one person could close)
+-- 0198_commerce-item-settlements.sql (FIX-COM-005 box 4; alerts about money that one person could close)
 -- owner: commerce
 --
 -- An alert that says that money may be in the wrong place ends by the command that settles it, or outside
@@ -13,7 +13,7 @@
 -- whatever order two transactions committed.
 --
 -- Retention: deferred like every commerce record (OD-W6-14); the schema refuses DELETE and TRUNCATE.
--- Expand only: one new table. Only SQL valid on PostgreSQL 16 and 18.
+-- Expand only: two new tables. Only SQL valid on PostgreSQL 16 and 18.
 
 CREATE TABLE commerce.item_settlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -75,3 +75,26 @@ CREATE TRIGGER item_settlements_no_truncate
 COMMENT ON TABLE commerce.item_settlements IS 'CONFIDENTIAL: what one staff member found and settled at the provider about an alert, and which second one confirmed it.';
 COMMENT ON COLUMN commerce.item_settlements.stated_by_user_id IS 'CONFIDENTIAL: the staff member who stated it; never logged.';
 COMMENT ON COLUMN commerce.item_settlements.confirmed_by_user_id IS 'CONFIDENTIAL: the second staff member; never logged.';
+
+-- Who confirmed what became of a request for money: a hold, a charge, a release, a refund or a payout. The act
+-- itself is kept, because the item that a confirmation closes keeps the kind it was opened with. That person never
+-- confirms an alert about the same money. operation_id is the number of the request, of a payment or of a payout.
+CREATE TABLE commerce.request_confirmers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  operation_id uuid NOT NULL,
+  confirmed_by_user_id uuid NOT NULL,
+  confirmed_at timestamptz NOT NULL CONSTRAINT request_confirmers_confirmed_at_check
+    CHECK (isfinite(confirmed_at)),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX request_confirmers_operation_idx ON commerce.request_confirmers (operation_id);
+
+CREATE TRIGGER request_confirmers_append_only
+  BEFORE UPDATE OR DELETE ON commerce.request_confirmers
+  FOR EACH ROW EXECUTE FUNCTION commerce.reject_append_only_change();
+CREATE TRIGGER request_confirmers_no_truncate
+  BEFORE TRUNCATE ON commerce.request_confirmers
+  FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_append_only_change();
+
+COMMENT ON TABLE commerce.request_confirmers IS 'CONFIDENTIAL: which staff member confirmed what became of a request for money, and when (append only).';
+COMMENT ON COLUMN commerce.request_confirmers.confirmed_by_user_id IS 'CONFIDENTIAL: the staff member who confirmed it; never logged.';

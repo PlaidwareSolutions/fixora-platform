@@ -51,6 +51,8 @@ describe('the alerts that need two people', () => {
     ['PROVIDER_CALL_MISMATCH', { operation: 'authorize' }, 'OTHER_REQUEST'],
     ['PROVIDER_CALL_MISMATCH', { operation: 'refund' }, 'OTHER_REQUEST'],
     ['PROVIDER_CALL_MISMATCH', { operation: 'capture' }, 'OTHER_REQUEST'],
+    // a request for the payer's customer record: the other one may have been about money
+    ['PROVIDER_CALL_MISMATCH', {}, 'OTHER_REQUEST'],
     ['PROVIDER_ANSWER_CONFLICT', { operation: 'capture' }, 'CHARGE_SAID_OTHERWISE'],
   ] as const)('%s about %j', (kind, about, expected) => {
     expect(meaning(kind, about)).toBe(expected);
