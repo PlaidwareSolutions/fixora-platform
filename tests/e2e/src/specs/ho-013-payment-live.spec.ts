@@ -8,6 +8,7 @@ import {
   WEB_ORIGIN,
   activateFulfillmentPolicies,
   activateSchedulingFixture,
+  agePrincipal,
   answerNextPayment,
   api,
   createHouseholdFor,
@@ -16,10 +17,12 @@ import {
   ensureFixtureZone,
   expect,
   holdsAsked,
+  mintMember,
   mintPlatformAdmin,
   mintPrincipal,
   newHoldsAsked,
   raisesAsked,
+  renewPrincipal,
   retireSchedulingFixture,
   seedVisit,
   test,
@@ -48,6 +51,7 @@ interface Payment {
 }
 interface Job {
   readonly owner: TestPrincipal;
+  readonly householdId: string;
   readonly requestId: string;
   readonly workOrderId: string;
   readonly technician: TestPrincipal;
@@ -84,7 +88,8 @@ async function pricedJob(): Promise<Job> {
     'startPayeeOnboarding',
   );
   const owner = await mintPrincipal('homeowner');
-  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const householdId = await createHouseholdFor(owner);
+  const propertyId = await createPropertyFor(owner, householdId);
   const visit = await seedVisit({ requester: owner, propertyId, contractorId: company.id });
   const assignment = data<{ assignments: { id: string; service_request_id: string }[] }>(
     await api(visit.technician, 'GET', '/technician/assignments'),
@@ -130,6 +135,7 @@ async function pricedJob(): Promise<Job> {
   await answerNextPayment({ answer: 'customer' });
   return {
     owner,
+    householdId,
     requestId: visit.requestId,
     workOrderId: made.id,
     technician: visit.technician,
@@ -408,5 +414,102 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     }
     expect((await paymentOf(job)).authorizations.map((one) => one.amount)).toEqual([usd(PRICE)]);
     expect(await raisesAsked(hold)).toHaveLength(1);
+  });
+
+  test('AC-4: another member of the household may read the work, and is refused at the payment: no price, no way to pay, by the page and by the server', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    const job = await pricedJob();
+    const member = await mintMember(job.householdId);
+    const outsider = await mintPrincipal('homeowner');
+    await createHouseholdFor(outsider);
+    // a household member reads the work, so the refusal below is about the payment
+    expect((await api(member, 'GET', `/work-orders/${job.workOrderId}/scope`)).status).toBe(200);
+    const asked: string[] = [];
+    page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+    for (const who of [member, outsider]) {
+      await signIn(page, who);
+      await page.goto(paymentPage(job));
+      await expect(page.getByRole('heading', { name: 'You do not have access' })).toBeVisible();
+      await expect(page.locator('main')).not.toContainText(/\$|Clear the condensate line/);
+      await expect(page.getByTestId('payment-start')).toHaveCount(0);
+    }
+    await checkAccessibility();
+    expect(asked.filter((path) => path.includes('/payments/'))).toEqual([]);
+
+    // the server refuses the same people, whatever a page would send
+    const created = data<{ payment: { id: string; version: number } }>(
+      await api(job.owner, 'POST', `/work-orders/${job.workOrderId}/payments`, {}),
+      201,
+      'createPayment',
+    ).payment;
+    const scope = data<{ current: { id: string } }>(
+      await api(job.owner, 'GET', `/work-orders/${job.workOrderId}/scope`),
+      200,
+      'getCurrentScope',
+    ).current;
+    const method = card();
+    for (const who of [member, outsider]) {
+      for (const [verb, path, body] of [
+        ['GET', `/work-orders/${job.workOrderId}/payment-status`, undefined],
+        ['GET', `/payments/${created.id}`, undefined],
+        ['POST', `/payments/${created.id}/payment-entry`, {}],
+        [
+          'POST',
+          `/payments/${created.id}/authorize/v2`,
+          {
+            expected_version: created.version,
+            scope_version_id: scope.id,
+            payment_method_reference: method,
+          },
+        ],
+      ] as const) {
+        const answer = await api(who, verb, path, body);
+        // the same refusal for both: neither learns whether there is a payment
+        expect([answer.status, answer.body.error?.code], `${verb} ${path}`).toEqual([
+          403,
+          'AUTH_FORBIDDEN',
+        ]);
+      }
+    }
+    expect(await holdsAsked(method)).toEqual([]);
+    expect(await paymentOf(job)).toMatchObject({ state: 'CREATED', authorizations: [] });
+  });
+
+  test('AC-4: a sign-in older than 15 minutes holds nothing: the page asks to sign in again, and the same card is then sent once', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    const job = await pricedJob();
+    const method = card();
+    await cardFormStandIn(page, method);
+    await signIn(page, job.owner);
+    await page.goto(paymentPage(job));
+    await openCardForm(page, job);
+    await agePrincipal(job.owner, 20);
+    await page.getByTestId('payment-entry-confirm').click();
+    await expect(page.getByRole('heading', { name: 'Sign in again to continue' })).toBeVisible();
+    await expect(page.getByTestId('payment-step-up')).toContainText('15 minutes');
+    await checkAccessibility();
+    expect(await holdsAsked(method)).toEqual([]);
+
+    const renewed = await renewPrincipal(job.owner);
+    const panel = page.getByRole('region', { name: 'Your session has ended' });
+    await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
+    await panel.getByRole('button', { name: 'Sign in' }).click();
+    await expect(panel).toHaveCount(0);
+    // the sign-in sends nothing by itself
+    await page.waitForTimeout(2_000);
+    expect(await holdsAsked(method)).toEqual([]);
+
+    await answerNextPayment({ answer: 'hold', amount_minor: PRICE });
+    await page.getByTestId('payment-resend').click();
+    await expect(title(page)).toHaveText('Your card is authorized', { timeout: 30_000 });
+    expect(await holdsAsked(method)).toEqual([String(PRICE)]);
+    expect(await paymentOf({ ...job, owner: renewed })).toMatchObject({
+      state: 'AUTHORIZED',
+      authorizations: [{ amount: usd(PRICE) }],
+    });
   });
 });
