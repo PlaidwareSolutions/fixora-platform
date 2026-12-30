@@ -81,7 +81,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
       'LEAK_REPAIR',
     ]);
     await expect(trade(page, 'OLD_TRADE').getByTestId('state').first()).toHaveText(
-      'Retired on 20 Nov 2026',
+      'Retired on Nov 20, 2026',
     );
     // a skill of a retired trade is retired by derivation and offers no control
     await expect(
@@ -248,7 +248,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await expect(page.getByTestId('outcome')).toContainText('The skill was retired');
     await expect(
       trade(page, 'PLUMBING').locator('[data-skill="LEAK_REPAIR"]').getByTestId('state'),
-    ).toHaveText(/^Retired on \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+    ).toHaveText(/^Retired on [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
     await expect(panel(page, skillPanel)).toHaveCount(0);
 
     const tradePanel = `retire-trade-${TRADE_ID}`;
@@ -258,7 +258,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await confirm(page, tradePanel);
     await expect(page.getByTestId('outcome')).toContainText('The trade was retired');
     await expect(trade(page, 'PLUMBING').getByTestId('state').first()).toHaveText(
-      /^Retired on \d{1,2} [A-Z][a-z]{2} \d{4}$/,
+      /^Retired on [A-Z][a-z]{2} \d{1,2}, \d{4}$/,
     );
     await expect(panel(page, `create-skill-${TRADE_ID}`)).toHaveCount(0);
 

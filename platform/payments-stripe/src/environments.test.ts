@@ -28,6 +28,17 @@ describe('the payment provider of each environment', () => {
     }
   });
 
+  test('no environment raises a hold while a case of a raise is unproven (G-HO-013-H5-2)', () => {
+    // a raise that arrived while its answer and its report were lost could not be told apart from one that did not
+    const unproven = UNPROVEN_PAYMENT_CASES.filter((one) =>
+      one.case.startsWith('adjustAuthorization: '),
+    );
+    const raising = APP_ENVIRONMENTS.filter(
+      (env) => PAYMENT_ENVIRONMENTS[env].holdRaises !== 'withheld',
+    );
+    expect(unproven.length === 0 ? [] : raising).toEqual([]);
+  });
+
   test('Development and Staging take test keys only; Production may select no provider', () => {
     const rules = APP_ENVIRONMENTS.map((env) => {
       const { provider, keys } = PAYMENT_ENVIRONMENTS[env];

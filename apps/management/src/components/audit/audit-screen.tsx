@@ -1,5 +1,6 @@
 'use client';
 
+import { TwiceNote, clockText, twiceText, utcText } from '@fixora/staff-shell';
 import type { AuditEventListResponse, RevealedAuditEventResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
@@ -64,8 +65,8 @@ const EMPTY_DRAFT: AuditFilterDraft = Object.freeze({
   beforeLocal: '',
 });
 
-/** The time of day of an entry, to the second, in UTC; its day is the heading over it. */
-const timeOf = (instant: string): string => `${instant.slice(11, 19)} UTC`;
+/** The time of day of an entry, to the second; its day is the heading over it. */
+const timeOf = (instant: string): string => clockText(instant, { seconds: true });
 
 function Summary({ label, value }: { readonly label: string; readonly value: unknown }) {
   return (
@@ -227,7 +228,9 @@ function Entry({
       : (AREA_LABEL[event.resource_type] ?? plainName(event.resource_type));
   return (
     <li data-audit={event.audit_id}>
-      <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
+      <time dateTime={event.occurred_at} title={utcText(event.occurred_at)}>
+        {timeOf(event.occurred_at)}
+      </time>
       <div className="row-text">
         <h4 className="row-title">
           {event.action === null ? 'An action not shown' : plainAction(event.action)}
@@ -415,12 +418,19 @@ function FilterForm({ onApply }: { readonly onApply: (filter: AuditFilter) => vo
     const problem = problems[key];
     return {
       'aria-invalid': problem === undefined ? undefined : true,
-      'aria-describedby': problem === undefined ? undefined : `filter-${key}-problem`,
+      'aria-describedby':
+        problem !== undefined
+          ? `filter-${key}-problem`
+          : twiceText(draft[key]) === undefined
+            ? undefined
+            : `filter-${key}-twice`,
     } as const;
   };
   const problemOf = (key: 'actorId' | 'fromLocal' | 'beforeLocal') => {
     const problem = problems[key];
-    return problem === undefined ? null : (
+    return problem === undefined ? (
+      <TwiceNote value={draft[key]} id={`filter-${key}-twice`} />
+    ) : (
       <p className="field-error" id={`filter-${key}-problem`}>
         {problem}
       </p>

@@ -1429,6 +1429,15 @@ It replaces "the payee is active exactly when it is recorded" (amendment 2026-12
 - **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
 - **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.
 
+# Amendment 2026-12-29: a company sees its own payout amounts only (OD-W6-20 option A; sections 8 and 9)
+
+Recorded under the delegated authority of the engineering lead for spec amendments. The text above is unchanged and reads together with this note. **Replaced here:** the statements above that the company sees the amount of a decision, that it sees `CHARGED` with that amount, and that its answer has `given_back`.
+
+- **Section 8.** In the answer of `GetContractorPayouts`, `unfinished_jobs` holds `work_order_id`, `outcome` and `decided_at`. What the homeowner was charged and what the homeowner got back are no longer answered, and the query no longer reads them. OD-W6-20 option A gives a company its own payout amounts and statuses; the amounts of the homeowner went beyond it. The owner may widen it again.
+- **The company's own amount.** A payout of such a job, if there is one, is in `payouts` with its amount and the same `work_order_id`.
+- **Route.** `GET /api/v1/contractors/{contractorId}/payouts/v2` (`listContractorPayoutsV2`), same permission. `listContractorPayouts` is retired in place: its contract stays, and its `unfinished_jobs` is always empty.
+- **Unchanged.** What the homeowner and staff see, `pay_waiting`, the outcomes and when each applies.
+
 # Amendment 2026-12-29: a provider event that cannot be read reaches a person (G-COM-006-3; sections 7, 8, 9, 15 and 16)
 
 Recorded as "recommended option taken under the part-owner's standing instruction", with ADR-0021, amendment "an event that cannot be read reaches a person". In force for test money. The text above is unchanged.
