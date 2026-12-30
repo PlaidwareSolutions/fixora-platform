@@ -16,7 +16,7 @@ import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
-import { mayAskAboutPayout, reportDisagreesWith } from './payout-silence.js';
+import { mayAskAboutPayout, reportDisagreesWithStanding } from './payout-silence.js';
 import { isProvenUnpaid, undecidedRequests } from './payout-start-again.js';
 import {
   type ListBasis,
@@ -221,8 +221,9 @@ export async function readWayOf(
 }
 
 /**
- * Whether a report contradicts what the latest read of this accepted payout showed: one person's read
- * cannot settle it any more. It stays so once two people are at it.
+ * Whether a report contradicts what the kept reads of this accepted payout showed: one person's read
+ * cannot settle it any more. It stays so once two people are at it. The latest read may be one of the version
+ * before the counter, which shows nothing by itself and hides nothing (G-COM-005-39).
  */
 async function readContradicted(
   runtime: PayoutRuntime,
@@ -234,7 +235,7 @@ async function readContradicted(
   if (read === undefined) return false;
   const reviews = await runtime.payoutReviews.listReads(tx, payout.id);
   if (reviews.some((one) => one.providerReadId === read.id)) return true;
-  return read.fact !== null && (await reportDisagreesWith(runtime, tx, payout, request, read.fact));
+  return reportDisagreesWithStanding(runtime, tx, payout, request);
 }
 
 /** Whether this read is still the newest one of any request of the payout. */
