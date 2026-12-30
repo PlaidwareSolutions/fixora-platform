@@ -22,11 +22,7 @@ import {
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
-import {
-  holdInDoubt,
-  isHoldReportedCharged,
-  isHoldUnnamed,
-} from './provider-record.js';
+import { holdInDoubt, isHoldReportedCharged, isHoldUnnamed } from './provider-record.js';
 import { namedHolds } from './holds.js';
 import { paidRefundOf } from './refund-paid.js';
 import { readRefundRecord, recordedForOthers, wasRefundSaidPaid } from './refund-record.js';
