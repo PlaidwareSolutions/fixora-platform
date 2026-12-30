@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
@@ -8,9 +13,11 @@ import { runWithContext } from '@fixora/platform-observability';
 import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
+  ageTestPaymentCall,
   createScriptedPaymentProvider,
   paymentWebhookData,
   recordTestWebhookReceipt,
+  scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
@@ -38,6 +45,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  sweepLater,
   usd,
 } from './application.test-support.js';
 import { certainlyBack, isGivenBack } from './given-back.js';
@@ -920,5 +928,229 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     ]) {
       await expect(run(statement)).rejects.toBeDefined();
     }
+  });
+
+  /** Seen in the sandbox on 2026-12-29: after a refund failed there, every further one of that charge is refused. */
+  test.each(['sent again', 'asked for anew'] as const)(
+    'G-COM-005-40: once it failed, it is %s and refused each time: nothing repeats, and it stays owed with an open item',
+    async (how) => {
+      const first = await paid();
+      await failedLater(first);
+      // the last one that was asked for; whoever confirmed the failure does not ask
+      let last = first;
+      for (const actor of [THIRD_STAFF, STAFF]) {
+        later();
+        if (how === 'asked for anew') last = await askRefund(first.paymentId, actor);
+        else {
+          const { version } = await paymentOf(first.paymentId);
+          const again = await inTx((tx) =>
+            app.commands.retryDeclinedRefund(tx, {
+              actor: person(actor),
+              paymentId: first.paymentId,
+              refundId: last.refundId,
+              expectedVersion: version,
+              reason: 'the customer still waits',
+            }),
+          );
+          last = {
+            ...last,
+            refundId: String(again.data.refund_id),
+            ask: followUpOf(again),
+          };
+        }
+        const before = sent();
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+        await app.providerCalls.advance(last.ask);
+        expect(sent()).toBe(before + 1);
+        // neither the same step again nor the two sweeps send anything
+        await app.providerCalls.advance(last.ask);
+        await app.jobs.reconcilePayments({ now: sweepLater() });
+        await app.jobs.reconcileProviderFacts({ now: sweepLater() });
+        expect(sent()).toBe(before + 1);
+
+        expect(await stateOf(first)).toBe('CAPTURED');
+        expect(await openKinds(first.paymentId)).toContain('PROVIDER_NOT_APPLIED');
+        // the homeowner reads one refund that is still owed, not two and not that it is on its way
+        const seen = (
+          await app.queries.getPayment(
+            { kind: 'payer', userId: payerOf(first.paymentId) },
+            first.paymentId,
+          )
+        ).refunds;
+        expect(seen).toMatchObject([{ id: last.refundId, not_paid: 'OWED', amount: wire(5_000) }]);
+        // what the next one needs first: a look at the provider's list
+        fake.scripts.getPaymentStatus.script(succeed({ found: false }));
+        fake.scripts.listRefunds.script(listed());
+        await ask(last, OTHER_STAFF);
+      }
+      expect(eventsOf()).toBe(1);
+      expect(await refusal(first.paymentId, THIRD_STAFF, 12_551)).toMatchObject(TOO_MUCH);
+    },
+  );
+
+  /**
+   * A repeat under the same id gives the provider's FIRST answer back unchanged (seen in the sandbox on
+   * 2026-12-29), so "paid" or "pending" may be older than a report that the refund failed.
+   */
+  describe('an answer that is older than the report', () => {
+    const REPLAYS = ['SUCCEEDED', 'PENDING'] as const;
+    const tell = (of: Asked, outcome: 'CONFIRMED' | 'DECLINED', names: 'request' | 'refund') =>
+      report({
+        subject: 'REFUND',
+        outcome,
+        providerReference: of.reference,
+        amount: FIFTY,
+        occurredAt: AT,
+        ...(names === 'request' ? { operationId: of.ask.operationId } : {}),
+      });
+    /** The first try found the provider out of reach. */
+    const unreached = async () => {
+      const of = await askRefund(await captured());
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      await app.providerCalls.advance(of.ask);
+      return of;
+    };
+    /** The same request goes out again and gets this answer, while `meanwhile` happens. */
+    async function repeated(
+      of: Asked,
+      status: Status,
+      meanwhile: () => Promise<void> = () => Promise.resolve(),
+    ) {
+      const { gateway, payouts } = fake.providers;
+      const providers = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          refund: async (...args: Parameters<typeof gateway.refund>) => {
+            await meanwhile();
+            return gateway.refund(...args);
+          },
+        }),
+        payouts,
+      });
+      const using = composeFor(db(), world, providers, { outbox });
+      const { version } = await paymentOf(of.paymentId);
+      const again = await inTx((tx) =>
+        using.commands.reconcilePayment(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.paymentId,
+          operationId: of.ask.operationId,
+          action: 'SEND_AGAIN',
+          reason: 'the provider works again',
+          expectedVersion: version,
+        }),
+      );
+      fake.scripts.refund.script(answer(status, of.reference, FIFTY));
+      await using.providerCalls.advance(followUpOf(again), { resolverUserId: OTHER_STAFF });
+    }
+    const sweep = () => app.jobs.reconcileProviderFacts({ now: sweepLater() });
+
+    test.each(
+      (['request', 'refund'] as const).flatMap((names) =>
+        (['before', 'meanwhile'] as const).flatMap((when) =>
+          REPLAYS.map((status) => [names, when, status] as const),
+        ),
+      ),
+    )(
+      'it failed, reported by the name of the %s (%s), and the repeat says %s: it is never recorded as paid, and two people end it',
+      async (names, when, status) => {
+        const of = await unreached();
+        if (when === 'before') await tell(of, 'DECLINED', names);
+        if (when === 'before' && names === 'request') {
+          // the report ended the request: nothing goes out again
+          expect(await refused(repeated(of, status))).toEqual({ reason: 'NOTHING_TO_SEND' });
+          expect(sent()).toBe(1);
+        } else {
+          await repeated(of, status, () =>
+            when === 'meanwhile' ? tell(of, 'DECLINED', names) : Promise.resolve(),
+          );
+          expect(sent()).toBe(2);
+        }
+        const conflict = sent() === 2 && status === 'SUCCEEDED';
+        const unpaid = async () => {
+          expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED', completed_at: null });
+          expect(await stateOf(of)).toBe('CAPTURED');
+          expect(eventsOf()).toBe(0);
+        };
+        await unpaid();
+        // a person is told at once
+        expect(await openKinds(of.paymentId)).toEqual(
+          conflict
+            ? ['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_NOT_APPLIED']
+            : ['PROVIDER_NOT_APPLIED'],
+        );
+        await sweep();
+        await unpaid();
+        expect(await refusal(of.paymentId, THIRD_STAFF)).toHaveProperty('precondition');
+
+        await inTx((tx) => ageTestPaymentCall(tx, of.ask.operationId, 23 * 3_600));
+        const failed = succeed({
+          found: true as const,
+          subject: 'REFUND' as const,
+          status: 'DECLINED' as const,
+          providerReference: of.reference,
+          amount: FIFTY,
+          occurredAt: AT,
+        });
+        fake.scripts.getPaymentStatus.script(failed, failed);
+        fake.scripts.listRefunds.script(listed(), listed());
+        await ask(of, STAFF);
+        await unpaid();
+        expect(await refused(confirm(of, STAFF, 'CONFIRM_NOT_TAKEN'))).toEqual({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(of, OTHER_STAFF, 'CONFIRM_NOT_TAKEN');
+        expect(await payerSees(of)).toMatchObject({ not_paid: 'OWED' });
+        await paid(5_000, of.paymentId, THIRD_STAFF);
+        expect(await refusal(of.paymentId, THIRD_STAFF, 7_551)).toMatchObject(TOO_MUCH);
+      },
+    );
+
+    test.each(REPLAYS)(
+      'the same, but the provider shows it as paid when a person looks: nobody can say that it took nothing (%s)',
+      async (status) => {
+        const of = await unreached();
+        await repeated(of, status, () => tell(of, 'DECLINED', 'request'));
+        await inTx((tx) => ageTestPaymentCall(tx, of.ask.operationId, 23 * 3_600));
+        const shownPaid = succeed({
+          found: true as const,
+          subject: 'REFUND' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: of.reference,
+          amount: FIFTY,
+          occurredAt: AT,
+        });
+        fake.scripts.getPaymentStatus.script(shownPaid, shownPaid);
+        const list = listed(shown(of.reference, 'SUCCEEDED'));
+        fake.scripts.listRefunds.script(list, list);
+        await ask(of, STAFF);
+        expect((await requestOf(of)).not_taken?.read?.nothing_taken).not.toBe(true);
+        expect(await refused(confirm(of, OTHER_STAFF, 'CONFIRM_NOT_TAKEN'))).toBeDefined();
+        expect(await refusal(of.paymentId, THIRD_STAFF)).toHaveProperty('precondition');
+      },
+    );
+
+    test.each(['request', 'refund'] as const)(
+      'it was reported as paid, by the name of the %s, and the repeat says PENDING: it stays paid',
+      async (names) => {
+        const of = await unreached();
+        await repeated(of, 'PENDING', () => tell(of, 'CONFIRMED', names));
+        await sweep();
+        expect(await refundOf(of)).toMatchObject({ status: 'COMPLETED' });
+        expect(await payerSees(of)).not.toHaveProperty('in_question');
+        expect(eventsOf()).toBe(1);
+        expect(await refusal(of.paymentId, THIRD_STAFF, 7_551)).toMatchObject(TOO_MUCH);
+      },
+    );
+
+    test('no answer at all: the request is not sent a second time, so no old answer can come', async () => {
+      const of = await askRefund(await captured());
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+      await app.providerCalls.advance(of.ask);
+      await tell(of, 'DECLINED', 'request');
+      expect(await refused(repeated(of, 'SUCCEEDED'))).toEqual({ reason: 'NOTHING_TO_SEND' });
+      await app.providerCalls.advance(of.ask);
+      expect(sent()).toBe(1);
+      expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED' });
+    });
   });
 });

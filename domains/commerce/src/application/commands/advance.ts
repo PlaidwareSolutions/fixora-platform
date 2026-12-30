@@ -1052,6 +1052,23 @@ export async function applyEstablished(
   };
   const before = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (before === undefined) throw new Error('advance: the intent names no payment');
+  if (
+    how === undefined &&
+    intent.providerOperation === 'refund' &&
+    fact.providerReference !== null &&
+    (await runtime.providerEvents.latestRefundDeclineAt(tx, {
+      provider: before.provider,
+      providerReference: fact.providerReference,
+    })) !== null
+  ) {
+    // the provider already reported that this very refund failed. A repeat under the same id gives the first
+    // answer back unchanged, so "paid" may be older than that: nothing is recorded, two people look
+    return handToPersonBeside(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      fact,
+      actor,
+      ...about,
+    });
+  }
   let applied;
   try {
     applied = await applyFact(runtime, tx, intent, fact, application);
@@ -1068,30 +1085,10 @@ export async function applyEstablished(
     }
     if (asksReconciliation(error)) {
       // FIX-COM-003 hand-off: a refusal on a provider path records the fact for a person
-      const kind = 'PROVIDER_FACT_REFUSED';
-      const linkedId = intent.reconciliationItemId;
-      const linked =
-        linkedId === null
-          ? undefined
-          : await runtime.reconciliation.loadReconciliationItem(tx, linkedId);
-      const handed = await openReconciliation(runtime, tx, intent, kind, {
-        resolve: true,
+      return handToPersonBeside(runtime, tx, intent, 'PROVIDER_FACT_REFUSED', {
         fact,
         actor,
         ...about,
-      });
-      if (linked === undefined || !UNTAKEN_ITEM_KINDS.has(linked.kind)) return handed;
-      // G-COM-002-32: the request's one item is of an earlier try and says that the provider took
-      // nothing. The provider now says that it did, so that gets an item of its own
-      return Object.freeze({
-        kind: 'RECONCILIATION',
-        reconciliationKind: kind,
-        reconciliationItemId: await openUnlinkedItem(runtime, tx, intent, kind, {
-          actor,
-          fact,
-          ...about,
-        }),
-        resolved: true,
       });
     }
     throw error;
@@ -1114,6 +1111,35 @@ export async function applyEstablished(
     await auditAppliedAnswer(runtime, tx, intent, before, actor);
   }
   return Object.freeze({ kind: 'APPLIED', transitions: applied.transitions });
+}
+
+/** Closes the request with a person, under an item of this kind even when it has one of an earlier try. */
+async function handToPersonBeside(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  kind: 'PROVIDER_FACT_REFUSED' | 'PROVIDER_ANSWER_CONFLICT',
+  about: {
+    readonly fact: PaymentProviderFact;
+    readonly actor: CommerceEventActor;
+    readonly providerEventId?: string;
+  },
+): Promise<AdvanceOutcome> {
+  const linkedId = intent.reconciliationItemId;
+  const linked =
+    linkedId === null
+      ? undefined
+      : await runtime.reconciliation.loadReconciliationItem(tx, linkedId);
+  const handed = await openReconciliation(runtime, tx, intent, kind, { resolve: true, ...about });
+  if (linked === undefined || !UNTAKEN_ITEM_KINDS.has(linked.kind)) return handed;
+  // G-COM-002-32: the request's one item is of an earlier try and says that the provider took
+  // nothing. The provider now says that it did, so that gets an item of its own
+  return Object.freeze({
+    kind: 'RECONCILIATION',
+    reconciliationKind: kind,
+    reconciliationItemId: await openUnlinkedItem(runtime, tx, intent, kind, about),
+    resolved: true,
+  });
 }
 
 /** The items an ended request may already have: each says that nothing reached the provider. */

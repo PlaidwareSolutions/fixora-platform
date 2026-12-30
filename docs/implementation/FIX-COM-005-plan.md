@@ -1370,6 +1370,8 @@ Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`
 | RF-11 | No refund is asked for or sent while a recorded refund of the payment is said to have failed, whatever became of the alert (`EARLIER_REFUND_NOT_CHECKED`). Staff check it beside that refund, as in RF-3 | An alert may have been closed before this rule existed |
 | RF-12 | While "paid after all" is open, the payer reads that a person checks the refund, not that the card provider is waited for | It is a person who settles it |
 | RF-13 | Who may ask for the money again after two people settled a refund is one rule for both commands, OD-COM-002-05. It is not part of this change: it comes with the next one of this requirement, which keeps on the request who confirmed it. **Deadline:** before live keys | One rule in one place, not half of it here |
+| RF-14 | An answer "paid" is not recorded once the provider reported that this very refund failed (`applyEstablished`): two people settle it | A repeat under the same id gives the first answer back unchanged (sandbox, 2026-12-29), so it may be older than the report. It was recorded as paid when the report named only the provider's refund and not our request |
+| RF-15 | A refund that was answered as paid or pending, was never recorded, and failed afterwards is ended by two people with `CONFIRM_NOT_TAKEN`. The answer proves nothing then; a report that it was paid still does, and refuses it | It counted for good, with no command to end it |
 
 **What the staff page does.** It names the refund that is in question, asks the provider with one press, and offers the confirmation only to a colleague of whoever asked.
 

@@ -1558,7 +1558,7 @@ Area: ordinary payments, a dispute and a refund of the same charge. Test money o
 
 ### G-COM-005-37 What a refund recorded as paid becomes when it fails at the provider later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
-**Built 2026-12-29 for test money (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, RF-1 to RF-13).** The report reaches a person and moves nothing. The homeowner reads that a person checks the refund. One staff member asks the provider about exactly that refund, another one confirms that it failed, and then it is owed and can be made again under the existing checks. No other refund of the payment goes out meanwhile. **Still open before live keys:** what the real provider does on a connected account (Z-63), and a failure that the provider never reports. Owner: the lead.
+**Built 2026-12-29 for test money (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, RF-1 to RF-15).** The report reaches a person and moves nothing. The homeowner reads that a person checks the refund. One staff member asks the provider about exactly that refund, another one confirms that it failed, and then it is owed and can be made again under the existing checks. No other refund of the payment goes out meanwhile. An answer that repeats an old "paid" after the failure was reported is not recorded (seen in the sandbox, 2026-12-29), and two people can end such a refund. **Still open before live keys:** what the real provider does on a connected account (Z-63), and a failure that the provider never reports. Owner: the lead.
 
 ### G-COM-005-38 Two refunds for different reasons can read as one (lead item; raised by the review of #1150, 2026-12-29)
 
@@ -1567,6 +1567,14 @@ Area: ordinary payments, a dispute and a refund of the same charge. Test money o
 ### G-COM-005-39 The order of a refund's reports and checks rests on the database's clock (lead item; raised by the checks of #1150, 2026-12-29). **Blocks live keys.**
 
 Area: refunds and charges, the checks at the provider that people confirm. Whether a report is newer than such a check is decided by comparing two times of the database. For disputes the number of known reports is compared as well. A clock that is set back can put the two in the wrong order. **Remedy:** compare what was known when the check began, as for disputes, not the time alone. **Deadline:** settled before live keys. Owner: the lead.
+
+### G-COM-005-40 A refund that the provider cannot return to the card (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
+
+**Now:** after a refund failed at the provider, every further refund of that charge was refused there, for any amount. Staff can send it again, and it ends as refused each time. Nothing repeats by itself, the amount stays owed, an item stays open, and the homeowner reads that the refund did not go through and that Fixora still owes the money. There is no command to say that it was given back another way. For a charge that two people recorded, the homeowner's page also still says that the money comes back to the card. **Remedy:** two different people record that it was given back outside the card provider, with the date, the amount and a reference. Fixora moves no money by it, never records more than is owed, and opens an item if the provider reports the refund as paid after all. **Question for an owner:** which way is allowed (for example a bank transfer or a check), and who does it. **Deadline:** before live keys. Owner: the lead; the rule is the owner's.
+
+### G-COM-005-41 Fixora's fee stays returned when a refund fails later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
+
+**Now:** a refund gives back a share of Fixora's fee to the company (OD-W6-06). When the refund fails afterwards, the provider gives the refunded money back to the company and does not take that share back. Fixora's records do not show it: they keep the split of the charge as it was made, and do not record a returned fee for any refund. Example: a charge of $50 with a fee of $5, and a refund of $40 that fails: Fixora keeps $1 of its fee, and the split still says $5. **A payout is not too high by it:** it is the company's share from the split, which the returned fee does not change. **Remedy:** record the fee that each refund returned, also after it failed, and show staff what Fixora really kept. Whether the company gives it back is a question for an owner. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
