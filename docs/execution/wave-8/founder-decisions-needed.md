@@ -679,6 +679,7 @@ Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes
 - **Remedy, step 2 (registered only, not planned).** A logged reveal of the email address for one request, under OD-W8-06, once an address is collected and verified. It needs a homeowner screen that says why an address is asked for, a verifier (OD-ID-008-01), an answer on removing an address (G-ID-008-2), counsel's words for the privacy notice, and a rule for the mailbox staff write from.
 - **Not taken.** A connected or masked call: it needs phone numbers, a vendor and a new decision on OD-W7-03.
 - **Needs.** Owner: the wording of the question. Counsel: OD-W7-12 (the notice). Link: OD-W7-15.
+- **Open, G-ID-009-4-P2-1 (engineering).** Staff are not told when nobody can answer the question, because the person who made the request no longer has the home. The plan says what it needs ("Part 2, as built").
 - **Placeholder (fails closed).** No contact detail is shown on a request, and staff record a try only when one was made.
 
 ### OD-ID-009-03 How often the owner reviews the staff accounts (owner value; raised by founder round 33, OD-ID-009-02 point 3)

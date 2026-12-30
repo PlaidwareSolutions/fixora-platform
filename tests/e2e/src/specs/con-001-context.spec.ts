@@ -206,12 +206,19 @@ test('the to-do list never says that nothing is waiting while a read failed, and
           id: USER,
           contractor_id: ORG,
           status: 'ACTIVE',
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: '2026-10-30T18:00:00.000Z',
           status_changed_at: '2026-11-02T10:00:00.000Z',
           version: 2,
           service_profile_approved: true,
         },
       ],
       next_after: null,
+    },
+    'payment-setup': {
+      contractor_id: ORG,
+      state: 'READY',
+      provider_answered_at: '2026-11-09T15:30:00.000Z',
     },
   };
   let failing = true;

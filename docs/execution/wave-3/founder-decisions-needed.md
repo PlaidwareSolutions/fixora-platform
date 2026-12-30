@@ -53,6 +53,11 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 - **Built so far (FIX-RISK-012, on its branch until merged).** The adopted semantics are applied in Trust & Risk: the override record for a reinstatement needs a person, a reason, a sign-in within 15 minutes, a suspended technician and a passed eligibility check; an inactive or rejected one is told to start a new onboarding. Marketplace Supply's `SUSPENDED` to `ACTIVE` row is not built, so a recorded reinstatement authorises nothing yet.
 - **Recommendation.** Suspended returns to `ACTIVE` through a person with a recorded reason, after the same eligibility check; inactive and rejected start a new onboarding. Needed before the paid pilot.
 
+### New: OD-SUP-003-04 Technician onboarding after an ended record (owner)
+
+- **Area.** Marketplace Supply, onboarding and review. The question itself goes to the owner directly and is not written here.
+- **Blocks.** Building the new onboarding that OD-SUP-003-02 adopts for an inactive or rejected technician. Until it is answered, the screens say that they cannot start again at that company yet.
+
 ### OD-SUP-003-03 Credentials with no expiry (founder with counsel)
 
 **Adopted by the lead 2026-11-07 under the owner's standing auto-adopt rule (keep the refusal): not a founder answer.** Whether any required credential has no expiry stays with OD-W3-02, which is open.

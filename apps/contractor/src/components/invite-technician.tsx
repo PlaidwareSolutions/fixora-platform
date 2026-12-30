@@ -7,7 +7,7 @@ import type {
   TechnicianResponse,
 } from '@fixora/api-client';
 import Link from 'next/link';
-import { useReducer, useState } from 'react';
+import { Fragment, useReducer, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { stateToSay } from '../lib/commands';
@@ -27,7 +27,7 @@ import { ROUTES } from '../lib/routes';
 import { minuteText } from '../lib/dates';
 import { useCommand } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
-import { PageHead, RefusedPage } from './page';
+import { PageHead, RefusedPage, focusOnMount } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -35,18 +35,41 @@ import { StateView } from './state-view';
  * slot (`inviteTechnician`, status `INVITED`) and the organization invitation
  * (`inviteToOrganization`). The administrator copies the one-time link and sends it themselves.
  *
+ * A company holds one technician record for a person, so somebody who comes back never takes a new
+ * slot. Fixora cannot tell who will open a link, so the administrator is asked: for somebody who was
+ * here before only the invitation is made. It is their word alone; the panel says what a wrong answer
+ * does and how to put it right.
+ *
  * The link is held in one reducer state of this screen and nowhere else: it is removed from the
  * answer before the command hook stores the outcome, it is not written to the URL, to any browser
  * storage, to a report or to the console, and "Done", leaving the page or a reload loses it. A
  * replay of the creating request cannot show it again, and says so.
  */
 
+const CAME_BACK_CHOICES = [
+  {
+    value: false,
+    label: 'No, they are new',
+    gets: 'You get a link and a new entry on your list.',
+  },
+  {
+    value: true,
+    label: 'Yes, they were here before',
+    gets: 'You get a link and no new entry on your list.',
+  },
+] as const;
+
 /** Before anything is created: what the link is, who sends it and what the technician does with it. */
 export function CreatePanel({
   working,
+  cameBack,
+  onCameBack,
   onCreate,
 }: {
   readonly working: boolean;
+  /** The administrator says that this person was a technician of the company before. */
+  readonly cameBack: boolean;
+  readonly onCameBack: (cameBack: boolean) => void;
   readonly onCreate: () => void;
 }) {
   return (
@@ -57,6 +80,55 @@ export function CreatePanel({
         Your technician opens the link, signs in with their own email address and joins your
         company.
       </p>
+      <fieldset disabled={working} aria-describedby="came-back-help">
+        <legend>Was this person a technician of your company in Fixora before?</legend>
+        {CAME_BACK_CHOICES.map(({ value, label, gets }) => {
+          const id = `came-back-${String(value)}`;
+          return (
+            <Fragment key={id}>
+              <label className="choice">
+                <input
+                  id={id}
+                  type="radio"
+                  name="came-back"
+                  checked={cameBack === value}
+                  aria-describedby={`${id}-gets`}
+                  onChange={() => {
+                    onCameBack(value);
+                  }}
+                />
+                {label}
+              </label>
+              <p id={`${id}-gets`} className="help">
+                {gets}
+              </p>
+            </Fragment>
+          );
+        })}
+      </fieldset>
+      <div id="came-back-help" className="help" data-testid="came-back-help">
+        {cameBack ? (
+          <>
+            <p>
+              They continue with the entry they have. If it says Inactive or Not approved, they
+              cannot start again yet: ask Fixora support before you send a link. If you are not sure
+              which entry is theirs, ask Fixora support.
+            </p>
+            <p>
+              Fixora cannot check your answer. If the person is new after all, they take the oldest
+              open entry, even if you made it for somebody else. If none is open, they have no
+              profile to start: create another invitation here and answer No. You do not need to
+              send that link.
+            </p>
+          </>
+        ) : (
+          <p>
+            Fixora cannot check your answer. If the person already has an entry they can use, they
+            continue with that one, and the next new technician takes the new entry. If their entry
+            says Inactive or Not approved, they cannot start again yet: ask Fixora support first.
+          </p>
+        )}
+      </div>
       <p className="actions">
         <button type="button" disabled={working} onClick={onCreate}>
           Create invitation
@@ -88,7 +160,9 @@ export function LinkPanel({
       aria-labelledby="link-heading"
       data-testid="invitation-link-panel"
     >
-      <h2 id="link-heading">Your one-time invitation link</h2>
+      <h2 id="link-heading" tabIndex={-1} ref={focusOnMount}>
+        Your one-time invitation link
+      </h2>
       <p className="caution" role="alert">
         This link is shown <strong>only once</strong>. Copy it now and send it to your technician
         yourself. Anyone who has it can join your company as a technician until it expires on{' '}
@@ -163,9 +237,11 @@ export function LinkLostPanel({
 
 function FailureView({
   failure,
+  slotCreated,
   onRetry,
 }: {
   readonly failure: Failure;
+  readonly slotCreated: boolean;
   readonly onRetry: () => void;
 }) {
   return (
@@ -176,7 +252,7 @@ function FailureView({
         {...(failure.reference === undefined ? {} : { reference: failure.reference })}
         onRetry={onRetry}
       />
-      {failure.step === 'invite' ? (
+      {failure.step === 'invite' && slotCreated ? (
         <p className="help">
           The technician is already on your list. Trying again does not create another.
         </p>
@@ -196,6 +272,7 @@ function referenceOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): 
 function InviteBody({ organizationId }: { readonly organizationId: string }) {
   const { api, reporter, settings } = useServices();
   const [state, dispatch] = useReducer(inviteReducer, INITIAL_INVITE);
+  const [cameBack, setCameBack] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const slot = useCommand<TechnicianResponse>();
@@ -248,7 +325,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
     dispatch({ type: 'started' });
     setCopied(false);
     setCopyFailed(false);
-    if (!state.slotCreated) {
+    if (!cameBack && !state.slotCreated) {
       const request = { params: { contractorId: organizationId } };
       const created = await slot.submit(request, (intent) =>
         api.call('inviteTechnician', {
@@ -312,10 +389,15 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
       <PageHead
         back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
         title="Invite a technician"
-        lead="This adds a technician to your company and gives you a link for them to join."
+        lead="You get a link for a technician to join your company."
       />
       {view.kind === 'idle' || view.kind === 'working' ? (
-        <CreatePanel working={view.kind === 'working'} onCreate={() => void start()} />
+        <CreatePanel
+          working={view.kind === 'working'}
+          cameBack={cameBack}
+          onCameBack={setCameBack}
+          onCreate={() => void start()}
+        />
       ) : null}
       {view.kind === 'working' ? <StateView state="loading" /> : null}
       {view.kind === 'shown' ? (
@@ -346,7 +428,11 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
         <section className="empty" role="status" data-testid="invitation-done">
           <span className="icon-chip" data-icon="check" aria-hidden="true" />
           <h2>Invitation created</h2>
-          <p>The link is no longer shown. The technician is on your list as Invited.</p>
+          <p>
+            {cameBack
+              ? 'The link is no longer shown. No new entry was made.'
+              : 'The link is no longer shown. The technician is on your list as Invited.'}
+          </p>
           <p className="actions">
             <Link href={ROUTES.technicians} className="button">
               See your technicians
@@ -355,6 +441,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
               type="button"
               className="secondary"
               onClick={() => {
+                setCameBack(false);
                 dispatch({ type: 'another' });
               }}
             >
@@ -366,6 +453,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
       {view.kind === 'failed' ? (
         <FailureView
           failure={view.failure}
+          slotCreated={!cameBack && state.slotCreated}
           onRetry={() => {
             const { step, invitationId } = view.failure;
             // a failed cancel leaves the old invitation pending: cancel it again, then create the new link

@@ -57,6 +57,8 @@ const technician = (id: string, status: string) => ({
   id,
   contractor_id: ORG,
   status,
+  created_at: '2026-10-28T18:00:00.000Z',
+  profile_started_at: '2026-10-30T18:00:00.000Z',
   status_changed_at: '2026-11-02T10:00:00.000Z',
   version: 2,
   service_profile_approved: status === 'ACTIVE',
@@ -173,6 +175,14 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
           'CANCELLED',
         ]),
       },
+    });
+  }
+  // FIX-CON-013: the state with the most on the card
+  if (path === `/contractors/${ORG}/payment-setup`) {
+    return ok({
+      contractor_id: ORG,
+      state: 'DETAILS_NEEDED',
+      provider_answered_at: '2026-12-01T13:00:00.000Z',
     });
   }
   // FIX-CON-010: two payouts, so the table and the export are on screen
@@ -421,7 +431,7 @@ const SCREENS: readonly Screen[] = [
     name: 'technician detail',
     path: `/technicians/${T1}`,
     signedIn: true,
-    ready: heading(/Technician/),
+    ready: heading(/^Profile started /),
     marker: { selector: '[data-testid="eligibility"]', min: 1 },
   },
   { name: 'invite technician', path: '/technicians/invite', signedIn: true, ready: heading(/./) },

@@ -1347,6 +1347,14 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
 - **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
 
+# Amendment 2026-12-30: a company sees how far its own payment setup is (FIX-CON-013; section 8)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, for the owner decision of 2026-12-24 (statement 1, OD-W6-21 option B).** No state, arrow, event, permission or table is new. Starting the setup from the company's side is not in this amendment.
+
+- **Section 8, Query contract.** `GetOwnPayeeSetup` (new query, contractor): how far the setup of the company in the path is at the payment provider. Permission `contractor.payout-report.read`, which only the company's administrator holds. Staff are refused: theirs is `GetPayeeSetup`. Route `GET /api/v1/contractors/{contractorId}/payment-setup`.
+- **What it answers.** The company, one state and `provider_answered_at`; never the account, an address, a staff member, an item or a reason. `NOT_AVAILABLE` and `NOT_STARTED`: as in `GetPayeeSetup`. `BEING_PREPARED`: a request without its final answer, an open item about the account, or an account whose payouts are not held for release by a person; the company can do nothing and is not told which. `DETAILS_NEEDED`: the account exists, and the provider's newest answer is not that it is active, or there is none yet. `READY`: the newest answer is that it is active.
+- **The newest stored answer, however old, with its time.** It asks no provider and decides nothing: a hold and a payout still need an answer of the last 15 minutes (G-COM-002-7).
+
 # Amendment 2026-12-30: the order of reports and checks is counted (G-COM-005-39; sections 5 and 7)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part.

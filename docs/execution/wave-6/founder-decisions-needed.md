@@ -325,6 +325,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **Prepared 2026-12-30 (FIX-OPSW-008), not built:** a status beside that sign-up, so that a company knows where it stands. One read in Commerce for the company's own setup, with the permission `contractor.payout-report.read` (no migration), which asks no provider and names no account. Draft sentences, to approve with the screen: "Fixora has not started your payment setup yet."; "Your payment setup is being prepared."; "The payment provider still needs details from you."; "Your payment setup is finished."; and always "You enter your bank details only on the payment provider's own pages, never in Fixora, by email or by phone. Fixora can pay your company only after the provider says that the setup is finished." The last two states come from the provider's last answer, so the page has to say when that was. The sign-up itself (option B) needs a requirement of its own.
 
+**Since 2026-12-30: FIX-CON-013** (row added for the owner decision of 2026-12-24, option B). Its Part 1 builds the status above, with its own draft sentences on the card; its Part 2 is the start from the Contractor app. Option C is still open.
+
 **Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
 
 - **Question.** How does a payee get a provider account in Wave 6, and does the provider's onboarding status replace Supply's manual `PAYMENT_PENDING` confirmation?
