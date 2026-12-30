@@ -6,11 +6,13 @@ import { scriptedProvider, testServices } from '../test-services';
 import {
   type DispatchDeps,
   assignTechnician,
+  closeBecauseAsked,
   dispatchScope,
   escalate,
   generateCandidates,
   offerJob,
   readExceptions,
+  recordContact,
   startMatching,
   takeOver,
 } from './dispatch-api';
@@ -142,6 +144,24 @@ describe('the commands send what the contract defines (D-2, D-5)', () => {
     expect(seen[0]?.url).toBe(`${BASE}/take-over`);
     expect(seen[0]?.body).toEqual({ expected_version: 7, reason_code: 'FIXTURE_TAKEOVER' });
   });
+
+  it('a try to reach the customer: the way and what came of it, and nothing else', async () => {
+    const { deps, seen } = await setup([
+      ok({ request: request('MANUAL_DISPATCH'), homeowner_contacts: [] }),
+    ]);
+    await recordContact(deps, SCOPE, REQUEST_ID, 'PHONE', 'NOT_REACHED');
+    expect(seen[0]?.url).toBe(`${BASE}/homeowner-contacts`);
+    expect(seen[0]?.body).toEqual({ channel: 'PHONE', outcome: 'NOT_REACHED' });
+  });
+
+  it('the close: the version the read returned and that the customer asked, never another reason', async () => {
+    const { deps, seen } = await setup([
+      ok({ request: request('CANCELLED', 8), homeowner_contacts: [] }),
+    ]);
+    await closeBecauseAsked(deps, SCOPE, REQUEST_ID, 7);
+    expect(seen[0]?.url).toBe(`${BASE}/close-before-work`);
+    expect(seen[0]?.body).toEqual({ expected_version: 7, reason_code: 'HOMEOWNER_ASKED' });
+  });
 });
 
 describe('one key per submission, nothing resent on a refusal (D-2; AC-2, AC-3)', () => {
@@ -189,6 +209,19 @@ describe('one key per submission, nothing resent on a refusal (D-2; AC-2, AC-3)'
     expect((await offerJob(deps, SCOPE, REQUEST_ID)).ok).toBe(true);
     expect(seen).toHaveLength(2);
     expect(seen[1]?.headers['idempotency-key']).not.toBe(seen[0]?.headers['idempotency-key']);
+  });
+
+  it('a try whose answer was lost is asked for again as the same one; the next try after an answer is a new one', async () => {
+    const lost = () => problem(500, 'INTERNAL_UNEXPECTED');
+    const answered = () => ok({ request: request('MANUAL_DISPATCH'), homeowner_contacts: [] });
+    const { deps, seen } = await setup([lost(), answered(), answered()]);
+    const run = () => recordContact(deps, SCOPE, REQUEST_ID, 'PHONE', 'NOT_REACHED');
+    expect((await run()).ok).toBe(false);
+    expect((await run()).ok).toBe(true);
+    expect((await run()).ok).toBe(true);
+    const keys = seen.map((s) => s.headers['idempotency-key']);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
   });
 
   it('a 503 is retried with the same key; a sign-out during the wait stops it (G-CMD-RETRY-PERSON-1)', async () => {

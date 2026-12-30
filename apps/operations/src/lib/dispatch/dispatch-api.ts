@@ -4,6 +4,7 @@ import {
   type AssignTechnicianResponse,
   type DispatchExceptionsResponse,
   type DispatchRequestResponse,
+  type HomeownerContactsResponse,
   type Intent,
   type MatchCandidatesResponse,
   type MatchingResponse,
@@ -22,7 +23,15 @@ import { RECENT_SIGN_IN_CODE } from '../access';
 import { isExpiredAnswer } from '../load-access';
 import type { ReviewDeps } from '../review/review-api';
 import type { ActionRefusal, ActionResult } from '../review/use-action';
-import { assignBody, emptyBody, escalateBody, takeOverBody } from './bodies';
+import {
+  assignBody,
+  closeAskedBody,
+  contactBody,
+  emptyBody,
+  escalateBody,
+  takeOverBody,
+} from './bodies';
+import type { ContactChannel, ContactOutcome } from './contact';
 import { type DispatchRefusal, dispatchRefusalOf } from './refusals';
 
 /**
@@ -260,5 +269,42 @@ export function takeOver(
   const body = takeOverBody(expectedVersion, reasonCode);
   return submit(deps, `${scope}:take-over`, body, (intent) =>
     deps.api.call('takeOverServiceRequest', { params: { requestId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Where the key of a try is kept. */
+export const contactIntent = (scope: string): string => `${scope}:record-contact`;
+
+/**
+ * One try to reach the customer (G-FUL-002-1, Q7a). Its key is kept after a lost answer, as for an
+ * offer: a second run would write a second try, so the next press asks for the same one again.
+ */
+export function recordContact(
+  deps: DispatchDeps,
+  scope: string,
+  requestId: string,
+  channel: ContactChannel,
+  outcome: ContactOutcome,
+): Promise<DispatchResult<HomeownerContactsResponse>> {
+  const body = contactBody(channel, outcome);
+  return submit(deps, contactIntent(scope), body, (intent) =>
+    deps.api.call('recordHomeownerContact', { params: { requestId }, body, ...keyed(intent) }),
+  );
+}
+
+/** A staff power action, as the takeover: the server asks for a sign-in within 15 minutes. */
+export function closeBecauseAsked(
+  deps: DispatchDeps,
+  scope: string,
+  requestId: string,
+  expectedVersion: number,
+): Promise<DispatchResult<HomeownerContactsResponse>> {
+  const body = closeAskedBody(expectedVersion);
+  return submit(deps, `${scope}:close-asked`, body, (intent) =>
+    deps.api.call('closeServiceRequestBeforeWork', {
+      params: { requestId },
+      body,
+      ...keyed(intent),
+    }),
   );
 }
