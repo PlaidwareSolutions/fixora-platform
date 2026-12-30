@@ -1206,12 +1206,12 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
 
   describe('G-COM-005-33: the approved scope changed after the page was read', () => {
     /** The page still shows `seen`: refused as out of date, nothing asked; for what is shown now it is asked. */
-    const outOfDate = async (seen: unknown, card?: string) => {
+    const outOfDate = async (seen: unknown, card?: string, total = usd(25_000n)) => {
       const before = await staffView();
       expect((await appRejection(ask(card, app, seen))).code).toBe('VERSION_CONFLICT');
       expect(await staffView()).toEqual(before);
       expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
-      expect((await askAndSend(made(NEW, usd(25_000n)), card)).outcome).toMatchObject({
+      expect((await askAndSend(made(NEW, total), card)).outcome).toMatchObject({
         kind: 'APPLIED',
       });
     };
@@ -1238,6 +1238,17 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       const seen = scopeNow();
       approveChange(world, job, usd(25_000n));
       await outOfDate(seen);
+    });
+
+    test.each([
+      ['the same card', undefined],
+      ['another card', 'pm_other'],
+    ])('a hold that ran out, other work for the same total, %s', async (_what, card) => {
+      world.now = new Date(Date.now() + HOLD_VALIDITY_MS + 60_000);
+      const seen = scopeNow();
+      approveChange(world, job, job.price);
+      expect(scopeNow()).not.toBe(seen);
+      await outOfDate(seen, card, job.price);
     });
 
     test('after a raise that was declined', async () => {
