@@ -1458,6 +1458,18 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
       });
 
+      test('both are said to be charged and one is gone: what was said about the other still counts', async () => {
+        await saidCharged(NEW, OTHER_TOTAL);
+        await twinReported('CAPTURE');
+        await settle(gone(NEW));
+        expect(await staffView()).toMatchObject({
+          charge_in_doubt: true,
+          reported_charge: { holds_to_settle: 1 },
+        });
+        await settle(gone(TWIN));
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false, reported_charge: null });
+      });
+
       test('a report after one was settled: that one is asked about again', async () => {
         await settle(gone(NEW));
         await twinReported('CAPTURE');
