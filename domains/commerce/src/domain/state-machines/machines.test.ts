@@ -45,6 +45,7 @@ import {
   endUnchargedPayment,
   failAuthorization,
   openDispute,
+  recordFoundRefund,
   takeBackRefund,
   prepareAuthorizationAdjustment,
   prepareAuthorizationReplacement,
@@ -211,6 +212,9 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
               'VOID_PENDING>VOIDED',
               // FIX-COM-005 box 4: a charge that Fixora asked for, and one that only the provider told of
               'CAPTURE_PENDING>CAPTURED',
+              // a refund that Fixora asked for, and one that only the provider's list tells of
+              'CAPTURED>PARTIALLY_REFUNDED',
+              'PARTIALLY_REFUNDED>REFUNDED',
             ]
           : [];
       expect([...table].sort()).toEqual([...edges, ...shared].sort());
@@ -385,6 +389,16 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       refundId: refund(usd(4_000n)).id,
       readByUserId: 'staff-who-asked',
       confirmedByUserId: 'staff-who-confirms',
+    }),
+  recordFoundRefund: (p) =>
+    recordFoundRefund(p, {
+      captures: [capture()],
+      refunds: p.state === 'PARTIALLY_REFUNDED' ? [refund(usd(4_000n), 'COMPLETED')] : [],
+      amount: p.state === 'PARTIALLY_REFUNDED' ? usd(6_000n) : usd(4_000n),
+      providerReference: 're_FOUND_1',
+      readByUserId: 'staff-who-asked',
+      confirmedByUserId: 'staff-who-confirms',
+      outside: usd(0n),
     }),
   openDispute: (p) =>
     openDispute(p, {

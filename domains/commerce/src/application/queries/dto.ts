@@ -27,6 +27,7 @@ import type {
   ReconciliationItemAbout,
   ReconciliationItemSubject,
   RecordedChargeJob,
+  FoundRefund,
   Refund,
 } from '../../domain/aggregates/model.js';
 import {
@@ -387,6 +388,18 @@ export interface StaffPaymentDto extends PaymentDto {
    * Fixora's records, and nobody saw it agree since. Left out when there is none.
    */
   readonly refund_list_operation_id?: string;
+  /**
+   * FIX-COM-005 box 4: paid refunds in the provider's list that Fixora never asked for and nobody recorded, by the
+   * newest look at it. Another person than the one who looked records one (`RECORD_FOUND_REFUND`, with its `id` as
+   * the read and this request). Left out when there is none.
+   */
+  readonly found_refunds?: readonly {
+    readonly id: string;
+    readonly operation_id: string;
+    readonly amount: MoneyWire;
+    readonly read_at: string;
+    readonly read_by_user_id: string;
+  }[];
   /** Fixora's fee as the provider last showed it to staff (G-COM-005-41); left out while it never did. */
   readonly provider_platform_fee?: {
     readonly taken_amount: MoneyWire;
@@ -472,6 +485,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly platformFeeReading: PlatformFeeReading | null;
   /** `dispute_left_aside`. */
   readonly disputeLeftAside: Money | null;
+  /** `found_refunds`. */
+  readonly foundRefunds: readonly FoundRefund[];
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
@@ -874,6 +889,21 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     dispute_return: facts.disputesCounted ? disputeReturn(facts) : null,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
+    ...(facts.foundRefunds.length === 0
+      ? {}
+      : {
+          found_refunds: Object.freeze(
+            facts.foundRefunds.map((found) =>
+              Object.freeze({
+                id: found.id,
+                operation_id: found.operationId,
+                amount: toWire(found.amount),
+                read_at: iso(found.startedAt),
+                read_by_user_id: found.readByUserId,
+              }),
+            ),
+          ),
+        }),
     ...(facts.platformFeeReading === null
       ? {}
       : { provider_platform_fee: toPlatformFeeReading(facts.platformFeeReading) }),

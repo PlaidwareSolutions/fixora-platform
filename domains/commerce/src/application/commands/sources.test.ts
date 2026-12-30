@@ -291,6 +291,7 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
       'commands/reconcile.ts',
       'commands/refund-attempts.ts',
       'commands/refund-checks.ts',
+      'commands/refund-found.ts',
       'commands/refund-unpaid.ts',
       'commands/refund-withdraw.ts',
     ]);

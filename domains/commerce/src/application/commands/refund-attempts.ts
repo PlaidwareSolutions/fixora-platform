@@ -39,7 +39,8 @@ export async function intentOfRefund(
 ): Promise<ProviderCallIntent> {
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const intent = intents.find((i) => i.refundId === refundId);
-  if (intent === undefined) throw new Error('a refund without its request');
+  // one that Fixora never asked for and two people recorded has none (FIX-COM-005 box 4): it is paid already
+  if (intent === undefined) throw precondition('REFUND_NOT_REQUESTED');
   return intent;
 }
 

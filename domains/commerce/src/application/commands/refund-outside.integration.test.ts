@@ -799,6 +799,72 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(audited).toMatchObject([{ after_summary: { reason_code: 'OUTSIDE_RECORD_WAITING' } }]);
   });
 
+  describe('beside a refund that Fixora never asked for (FIX-COM-005 box 4)', () => {
+    const byHand = (minor: number) =>
+      shown(`re_${randomUUID().slice(0, 12)}`, 'SUCCEEDED', usd(BigInt(minor)));
+    const recordFound = async (of: Asked, actor = OTHER_STAFF) => {
+      later();
+      const payment = await paymentOf(of.paymentId);
+      const found = payment.found_refunds?.[0];
+      if (found === undefined) throw new Error('nothing was found');
+      return inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(actor),
+          paymentId: of.paymentId,
+          operationId: found.operation_id,
+          action: 'RECORD_FOUND_REFUND',
+          reason: 'made by hand at the provider',
+          expectedVersion: payment.version,
+          providerReadId: found.id,
+        }),
+      );
+    };
+
+    test('while a record waits it is not recorded, because it may be the same money; once that is settled it is', async () => {
+      const of = await declined();
+      await propose(of);
+      await look(of, 'DECLINED', { others: [byHand(2_000)] });
+      expect(await refused(recordFound(of))).toEqual({ precondition: 'OUTSIDE_RECORD_WAITING' });
+      expect((await paymentOf(of.paymentId)).refunds).toHaveLength(1);
+      await withdraw(of);
+      await recordFound(of);
+      expect((await paymentOf(of.paymentId)).refunds).toMatchObject([
+        { id: of.refundId },
+        { status: 'COMPLETED', amount: wire(2_000) },
+      ]);
+    });
+
+    test.each([
+      ['one cent more than is left', 7_551, false],
+      ['exactly what is left', 7_550, true],
+    ] as const)(
+      'what was given back another way counts against the charge: %s',
+      async (_name, minor, fits) => {
+        const of = await declined();
+        await givenOutside(of);
+        await look(of, 'DECLINED', { others: [byHand(minor)] });
+        if (!fits) {
+          expect(await refused(recordFound(of))).toEqual(TOO_MUCH);
+          expect((await paymentOf(of.paymentId)).refunds).toHaveLength(1);
+          return;
+        }
+        await recordFound(of);
+        expect((await paymentOf(of.paymentId)).refunds).toHaveLength(2);
+        expect(await stateOf(of)).toBe('PARTIALLY_REFUNDED');
+      },
+    );
+
+    test('one that is recorded has no request, so nothing can be written down for it', async () => {
+      const of = await declined();
+      await look(of, 'DECLINED', { others: [byHand(2_000)] });
+      await recordFound(of);
+      const refundId = String((await paymentOf(of.paymentId)).refunds.at(-1)?.id);
+      expect(refundId).not.toBe(of.refundId);
+      const error = await appRejection(propose({ ...of, refundId }, 2_000));
+      expect(error.details).toEqual({ precondition: 'REFUND_NOT_REQUESTED' });
+    });
+  });
+
   test('two people confirm at once: one record counts once', async () => {
     const of = await declined();
     await propose(of);

@@ -458,6 +458,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-102 | G-COM-005-34: disputes of a payment that was partly refunded | Engineering | blocking | "Blocks live keys". Built 2026-12-29; done when its pull request merges |
 | Z-103 | G-COM-005-40: a refund the provider cannot return to the card needs an owner's rule | An owner's rule | blocking | "Blocks live keys". Seen in the sandbox on 2026-12-29. Built for test money: two people record that it was given back another way, and Fixora moves no money by it. Left: which way is allowed and who does it. Until then nobody uses it for real money |
 | Z-104 | G-COM-005-41: Fixora's fee stays returned when a refund fails later | Engineering | blocking | "Blocks live keys". Seen in the sandbox on 2026-12-29. Built for test money: staff see what the provider says Fixora kept. Shown in test mode on 2026-12-30 with a full test key. Left: the same read with a restricted key, and an owner's answer on whether the company gives that share back. The company is not paid too much by a payout |
+| Z-105 | G-COM-005-42: a refund made by hand at the provider, recorded and then failed, cannot be taken out of the record | Engineering | blocking | "Blocks live keys". It fails closed: it does not count as given back and no further refund goes out, but the payment stays held. Not built |
 
 ## 14. Refusals that stay
 

@@ -275,7 +275,7 @@ const BY_DETAIL: Readonly<
       FULL_REFUND_FROM_CAPTURED: entry(
         'keep',
         'The whole charge cannot be refunded in one step',
-        `The server allows a first refund of less than the whole charge. ${NOTHING} What you typed is kept.`,
+        `The server allows a first refund of less than the whole charge. If the provider already gave back the whole charge, tell the commerce lead. ${NOTHING} What you typed is kept.`,
       ),
       DISPUTE_UNKNOWN: entry('refetch', 'That dispute is not recorded', NOTHING),
       DISPUTE_REPORTED: entry(
@@ -465,7 +465,7 @@ const BY_DETAIL: Readonly<
       REFUND_EXCEEDS_REFUNDABLE: entry(
         'keep',
         'That is more than can still be refunded',
-        `Refunds together cannot be more than what was charged, and a refund still open counts. ${NOTHING} What you typed is kept.`,
+        `Refunds together cannot be more than what was charged, and a refund still open counts. If this refund was already made at the provider, tell the commerce lead. ${NOTHING} What you typed is kept.`,
       ),
       DISPUTE_EXCEEDS_CAPTURED: entry(
         'refetch',
@@ -598,7 +598,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or about all refunds of this payment, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',
@@ -607,8 +607,8 @@ const BY_DETAIL: Readonly<
       ),
       OTHER_REQUEST_UNDECIDED: entry(
         'refetch',
-        'Another request of this payout may have paid too',
-        `A payout is paid once, so it cannot be recorded as paid while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
+        'Another request may have paid the same money',
+        `This payout, or this refund, is recorded once, so it cannot be recorded while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_SINCE_READ: entry(
         'refetch',
