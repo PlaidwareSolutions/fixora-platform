@@ -10,6 +10,7 @@ import {
   isDayGivenBack,
   outsideOffer,
   refundInWords,
+  settleFirst,
   refundOffer,
 } from './refund-offer';
 
@@ -252,7 +253,7 @@ it('names the refunds the payment already lists; the one sent again and one give
 
 describe('money given back another way (G-COM-005-40)', () => {
   const owed = { not_paid: 'OWED' as const };
-  const record = (standing: 'WAITING' | 'REPLACED' | 'CONFIRMED') => ({
+  const record = (standing: 'WAITING' | 'REPLACED' | 'CONFIRMED' | 'WITHDRAWN') => ({
     id: READ_ID,
     standing,
     amount: usd(2000),
@@ -262,6 +263,8 @@ describe('money given back another way (G-COM-005-40)', () => {
     proposed_at: AT,
     confirmed_by_user_id: null,
     confirmed_at: null,
+    withdrawn_by_user_id: null,
+    withdrawn_at: null,
   });
   const offerFor = (
     one: Refund,
@@ -312,6 +315,46 @@ describe('money given back another way (G-COM-005-40)', () => {
       offerFor(refund({ ...owed, outside_records: records }))?.waiting;
     expect(of(record('REPLACED'), record('WAITING'))?.standing).toBe('WAITING');
     expect(of(record('CONFIRMED'))).toBeUndefined();
+    expect(of(record('WITHDRAWN'))).toBeUndefined();
+  });
+
+  it('a record that waits stays, whatever became of its refund, and holds every refund', () => {
+    const waits = { outside_records: [record('WAITING')] };
+    const at = (): string => 'then';
+    const NOT_COUNTED =
+      '. A record that $20.00 was given back another way on 2026-12-22 was never confirmed. Not counted: check whether the customer got this money twice';
+    for (const one of [
+      refund({ status: 'COMPLETED', completed_at: AT, ...waits }),
+      refund({ not_paid: 'CLOSED', ...waits }),
+      refund({ not_paid: 'CLOSED', covered: true, ...waits }),
+    ]) {
+      expect(offerFor(one)).toMatchObject({ owed: undefined, waiting: { standing: 'WAITING' } });
+      expect(refundInWords(one, at)).toContain(NOT_COUNTED);
+    }
+    // while it is owed, a colleague can still confirm it
+    const open = refund({ ...owed, ...waits });
+    expect(refundInWords(open, at)).not.toContain('Not counted');
+    expect(refundInWords(open, at, true)).toContain('Not counted');
+    expect(settleFirst(payment({ refunds: [refund(), open] }))).toContain(
+      'already got $20.00 another way on 2026-12-22',
+    );
+    for (const standing of ['CONFIRMED', 'WITHDRAWN', 'REPLACED'] as const) {
+      const done = refund({ ...owed, outside_records: [record(standing)] });
+      expect(settleFirst(payment({ refunds: [done] }))).toBeUndefined();
+      expect(refundInWords(done, at, true)).not.toContain('Not counted');
+    }
+  });
+
+  it('is named beside a new refund, as a whole or a part', () => {
+    const given = { given_back_outside: [{ amount: usd(5000), given_back_on: '2026-12-22' }] };
+    const whole = refund({ not_paid: 'CLOSED', covered: true, given_back: true, ...given });
+    const said =
+      ' Fixora already gave the customer $50.00 on 2026-12-22 another way than to the card: confirm only if you mean more money than that.';
+    expect(alreadyListed(payment({ refunds: [whole] }))).toBe(said);
+    expect(alreadyListed(payment({ refunds: [refund({ ...owed, ...given })] }))).toBe(said);
+    expect(alreadyListed(payment({ refunds: [whole, refund({ id: OPERATION_ID })] }))).toBe(
+      ` This payment already lists a refund of $50.00: confirm only if you mean another one.${said}`,
+    );
   });
 
   it('takes a real day from the day of the refund to today', () => {

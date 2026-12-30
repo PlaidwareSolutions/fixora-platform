@@ -3,6 +3,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import {
+  ME_ID,
   OTHER_STAFF_ID,
   PAYMENTS_ME,
   PaymentStub,
@@ -409,6 +410,8 @@ function owedRefund(written?: { readonly cents: number; readonly by: string }): 
               proposed_at: AT,
               confirmed_by_user_id: null,
               confirmed_at: null,
+              withdrawn_by_user_id: null,
+              withdrawn_at: null,
             },
           ],
         }),
@@ -441,6 +444,11 @@ test('money given back another way is written down by one person, who cannot con
   await expect(page.getByTestId(`refund-given-back-waiting-${REFUND}`)).toContainText('BOOK-17');
   await expect(page.getByTestId(`refund-given-back-second-person-${REFUND}`)).toBeVisible();
   await expect(panel(page, 'given-back-confirm')).toHaveCount(0);
+  // no refund is sent beside it
+  await expect(page.getByTestId('payment-refund-waits')).toContainText(
+    '$50.00 another way on 2026-12-22',
+  );
+  await expect(page.locator('[data-action="payment-refund"]')).toHaveCount(0);
   // nothing counts yet
   await expect(page.getByTestId('refunds')).toContainText('the customer still has to get it');
   await axe(page);
@@ -456,6 +464,57 @@ test('money given back another way is written down by one person, who cannot con
       },
     ],
   ]);
+  expect(ps.violations).toEqual([]);
+});
+
+for (const by of [ME_ID, OTHER_STAFF_ID]) {
+  test(`a record that waits is withdrawn by ${by === ME_ID ? 'whoever wrote it' : 'a colleague'}, and the refund can be asked for again`, async ({
+    page,
+  }) => {
+    const ps = owedRefund({ cents: 5000, by });
+    await open(page, ps);
+    await expect(page.getByTestId('payment-refund-waits')).toBeVisible();
+    const statement = await review(page, 'given-back-withdraw');
+    await expect(statement).toContainText('Withdraw it only when it is wrong');
+    await axe(page);
+    await confirm(page, 'given-back-withdraw');
+    await expect(page.getByTestId('done')).toContainText('The record is withdrawn');
+    await expect(page.getByTestId('payment-refund-waits')).toHaveCount(0);
+    await expect(page.locator('[data-action="payment-refund"]')).toBeVisible();
+    await expect(panel(page, 'given-back-withdraw')).toHaveCount(0);
+    expect(posts(ps)).toEqual([
+      [
+        `${REFUND_PATH}/outside-records/${operationId(93)}/withdraw`,
+        { expected_version: 6, reason: REASON },
+      ],
+    ]);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
+test('a refund that is not owed any more keeps its record on the page: not counted, and to be settled', async ({
+  page,
+}) => {
+  const ps = owedRefund({ cents: 5000, by: OTHER_STAFF_ID });
+  const payment = ps.payments[0];
+  if (payment === undefined) throw new Error('the stub has one payment');
+  payment.refunds = payment.refunds.map(({ not_paid: _owed, ...r }) => ({
+    ...r,
+    status: 'COMPLETED',
+    completed_at: AT,
+  }));
+  await open(page, ps);
+  await expect(page.getByTestId('refunds')).toContainText(
+    'Not counted: check whether the customer got this money twice',
+  );
+  await expect(panel(page, 'given-back-confirm')).toHaveCount(0);
+  await expect(panel(page, 'given-back')).toHaveCount(0);
+  await expect(page.getByTestId('payment-refund-waits')).toBeVisible();
+  await axe(page);
+  const statement = await review(page, 'given-back-withdraw');
+  await expect(statement).toContainText('First find out whether the customer got this money');
+  await confirm(page, 'given-back-withdraw');
+  await expect(page.getByTestId('refunds')).not.toContainText('Not counted');
   expect(ps.violations).toEqual([]);
 });
 

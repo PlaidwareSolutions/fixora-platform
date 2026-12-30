@@ -40,6 +40,7 @@ import {
   usd,
   type TestApplication,
 } from './application.test-support.js';
+import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { certainlyBack } from './given-back.js';
 import { refundsThatMayTakeMoney } from './refund-unpaid.js';
 
@@ -367,6 +368,21 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
       }),
     );
   };
+  const withdraw = async (of: Asked, actor = STAFF, recordId?: string) => {
+    later();
+    const { version } = await paymentOf(of.paymentId);
+    const id = recordId ?? (await recordsOf(of)).at(-1)?.id;
+    return inTx((tx) =>
+      app.commands.withdrawRefundOutside(tx, {
+        actor: person(actor),
+        paymentId: of.paymentId,
+        refundId: of.refundId,
+        recordId: id,
+        expectedVersion: version,
+        reason: 'it was another customer',
+      }),
+    );
+  };
   const givenOutside = async (of: Asked, minor = 5_000) => {
     await propose(of, minor);
     await confirmOutside(of);
@@ -471,6 +487,8 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(await refused(propose(of, 3_001))).toEqual({ precondition: 'MORE_THAN_OWED' });
     await paid(3_000, of.paymentId, THIRD_STAFF);
     expect(await refundOf(of)).toMatchObject({ covered: true, given_back: true });
+    // and the payer reads that nothing of it is left
+    expect(await payerSees(of)).toMatchObject({ not_paid: 'CLOSED', covered: true });
     // 20.00 another way and 30.00 to the card: 75.50 are left
     expect(await refusal(of.paymentId, THIRD_STAFF, 7_551)).toMatchObject(TOO_MUCH);
   });
@@ -493,14 +511,14 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
         [String(first?.id), id],
       );
       await tx.query(
-        `INSERT INTO commerce.refund_outside_confirmations
-           (record_id, refund_id, proposed_by_user_id, confirmed_by_user_id, confirmed_at)
-         VALUES ($1, $2, $3, $4, now())`,
+        `INSERT INTO commerce.refund_outside_decisions
+           (record_id, refund_id, proposed_by_user_id, outcome, decided_by_user_id, decided_at)
+         VALUES ($1, $2, $3, 'CONFIRMED', $4, now())`,
         [id, of.refundId, STAFF, OTHER_STAFF],
       );
     });
     await expect(more).rejects.toMatchObject({
-      cause: { constraint: 'refund_outside_confirmations_amount' },
+      cause: { constraint: 'refund_outside_decisions_amount' },
     });
   });
 
@@ -511,20 +529,20 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     const confirmedBy = (by: string) =>
       inTx((tx) =>
         tx.query(
-          `INSERT INTO commerce.refund_outside_confirmations
-             (record_id, refund_id, proposed_by_user_id, confirmed_by_user_id, confirmed_at)
-           VALUES ($1, $2, $3, $4, now())`,
+          `INSERT INTO commerce.refund_outside_decisions
+             (record_id, refund_id, proposed_by_user_id, outcome, decided_by_user_id, decided_at)
+           VALUES ($1, $2, $3, 'CONFIRMED', $4, now())`,
           [String(record?.id), of.refundId, STAFF, by],
         ),
       );
     await expect(confirmedBy(STAFF)).rejects.toMatchObject({
-      cause: { constraint: 'refund_outside_confirmations_two_people_check' },
+      cause: { constraint: 'refund_outside_decisions_two_people_check' },
     });
     await confirmOutside(of);
     for (const sql of [
       'UPDATE commerce.refund_outside_records SET amount_minor = 1',
-      'DELETE FROM commerce.refund_outside_confirmations',
-      'TRUNCATE commerce.refund_outside_confirmations',
+      'DELETE FROM commerce.refund_outside_decisions',
+      'TRUNCATE commerce.refund_outside_decisions',
     ]) {
       await expect(inTx((tx) => tx.query(sql))).rejects.toThrow();
     }
@@ -540,13 +558,13 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
           [id, done.refundId, done.paymentId, STAFF],
         );
         await tx.query(
-          `INSERT INTO commerce.refund_outside_confirmations
-             (record_id, refund_id, proposed_by_user_id, confirmed_by_user_id, confirmed_at)
-           VALUES ($1, $2, $3, $4, now())`,
+          `INSERT INTO commerce.refund_outside_decisions
+             (record_id, refund_id, proposed_by_user_id, outcome, decided_by_user_id, decided_at)
+           VALUES ($1, $2, $3, 'CONFIRMED', $4, now())`,
           [id, done.refundId, STAFF, OTHER_STAFF],
         );
       }),
-    ).rejects.toMatchObject({ cause: { constraint: 'refund_outside_confirmations_owed' } });
+    ).rejects.toMatchObject({ cause: { constraint: 'refund_outside_decisions_owed' } });
   });
 
   test('a newer record takes the place of one that nobody confirmed', async () => {
@@ -563,15 +581,201 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(1_000) });
   });
 
-  test('refunded by card between the two: the second person is refused, and it is not counted twice', async () => {
+  const WAITS = { precondition: 'OUTSIDE_RECORD_WAITING' };
+  const sendAgain = async (of: Asked, actor = THIRD_STAFF) => {
+    later();
+    const { version } = await paymentOf(of.paymentId);
+    return inTx((tx) =>
+      app.commands.retryDeclinedRefund(tx, {
+        actor: person(actor),
+        paymentId: of.paymentId,
+        refundId: of.refundId,
+        expectedVersion: version,
+        reason: 'once more',
+      }),
+    );
+  };
+  /** A record that no command wrote, as if it came in between: the commands refuse it there. */
+  const writtenBehind = (of: Asked) =>
+    inTx((tx) =>
+      tx.query(
+        `INSERT INTO commerce.refund_outside_records
+           (id, refund_id, payment_id, currency, amount_minor, given_back_on, reference,
+            proposed_by_user_id, proposed_at)
+         VALUES ($1, $2, $3, 'USD', 1000, '2026-12-28', 'x', $4, now())`,
+        [randomUUID(), of.refundId, of.paymentId, STAFF],
+      ),
+    );
+
+  test('while a record waits, no refund of the payment is asked for or sent again, whoever asks and whatever the amount', async () => {
+    const of = await declined();
+    await propose(of, 2_000);
+    for (const [actor, minor] of [
+      [STAFF, 5_000],
+      [OTHER_STAFF, 3_000],
+      [THIRD_STAFF, 1],
+    ] as const) {
+      expect(await refusal(of.paymentId, actor, minor)).toEqual(WAITS);
+    }
+    const calls = sent();
+    expect(await refused(sendAgain(of))).toEqual(WAITS);
+    expect(sent()).toBe(calls);
+    // another payment is not held by it
+    await paid();
+    // once it counts, only what is left goes out
+    await confirmOutside(of);
+    expect(await refused(sendAgain(of))).toEqual({ precondition: 'REFUND_PARTLY_COVERED' });
+    await paid(3_000, of.paymentId, THIRD_STAFF);
+  });
+
+  test.each([
+    ['whoever wrote it', STAFF],
+    ['another person', OTHER_STAFF],
+  ] as const)(
+    'withdrawn by %s: it stays, counts for nothing, and the refund goes out',
+    async (_n, by) => {
+      const of = await declined();
+      await propose(of);
+      const calls = sent();
+      await withdraw(of, by);
+      expect(sent()).toBe(calls);
+      expect(await recordsOf(of)).toMatchObject([
+        {
+          standing: 'WITHDRAWN',
+          withdrawn_by_user_id: by,
+          confirmed_by_user_id: null,
+          confirmed_at: null,
+        },
+      ]);
+      expect(await refundOf(of)).toMatchObject({ not_paid: 'OWED' });
+      expect(await refundOf(of)).not.toHaveProperty('given_back_outside');
+      expect(await payerSees(of)).not.toHaveProperty('outside_records');
+      const DECIDED = { precondition: 'OUTSIDE_RECORD_REPLACED' };
+      expect(await refused(withdraw(of, by))).toEqual(DECIDED);
+      expect(await refused(confirmOutside(of, THIRD_STAFF))).toEqual(DECIDED);
+      const audited = (await readAuditEvents(db(), { actorId: by })).filter(
+        (row) =>
+          row.resource_id === of.paymentId && row.action === 'payment.refund.outside.withdraw',
+      );
+      expect(audited).toMatchObject([
+        {
+          reason: 'it was another customer',
+          after_summary: { proposed_by_user_id: STAFF, withdrawn_by_user_id: by },
+        },
+      ]);
+      await sendAgain(of);
+    },
+  );
+
+  test('withdrawing: never the payer or the company, only the newest record, and a confirmed one stays', async () => {
+    const of = await declined();
+    const { payeeOrganizationId } = await paymentRow(of);
+    world.memberships.set(THIRD_STAFF, [payeeOrganizationId]);
+    await propose(of, 1_000);
+    const [older] = await recordsOf(of);
+    await propose(of, 2_000);
+    for (const by of [payerOf(of.paymentId), THIRD_STAFF]) {
+      expect((await appRejection(withdraw(of, by))).code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');
+    }
+    const REPLACED = { precondition: 'OUTSIDE_RECORD_REPLACED' };
+    expect(await refused(withdraw(of, STAFF, older?.id))).toEqual(REPLACED);
+    await confirmOutside(of);
+    expect(await refused(withdraw(of))).toEqual(REPLACED);
+    expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(3_000) });
+    // the database holds it as well: a record is decided once
+    const [, record] = await recordsOf(of);
+    await expect(
+      inTx((tx) =>
+        tx.query(
+          `INSERT INTO commerce.refund_outside_decisions
+             (record_id, refund_id, proposed_by_user_id, outcome, decided_by_user_id, decided_at)
+           VALUES ($1, $2, $3, 'WITHDRAWN', $3, now())`,
+          [String(record?.id), of.refundId, STAFF],
+        ),
+      ),
+    ).rejects.toThrow();
+  });
+
+  test('withdrawn: the older one that it had replaced does not wait again', async () => {
+    const of = await declined();
+    await propose(of, 1_000);
+    await propose(of, 2_000);
+    await withdraw(of);
+    expect((await recordsOf(of)).map((r) => r.standing)).toEqual(['REPLACED', 'WITHDRAWN']);
+    await sendAgain(of);
+  });
+
+  test('the provider paid after all while a record waits: it stays shown, holds every refund, and only withdrawing settles it', async () => {
     const of = await declined();
     await propose(of);
+    await reported(of, 'CONFIRMED', FIFTY);
+    await look(of, 'SUCCEEDED');
+    await confirm(of);
+    expect(await refundOf(of)).toMatchObject({
+      status: 'COMPLETED',
+      outside_records: [{ standing: 'WAITING' }],
+    });
+    expect(await refused(confirmOutside(of))).toEqual({ precondition: 'REFUND_NOT_REQUESTED' });
+    expect(await refusal(of.paymentId, THIRD_STAFF, 1_000)).toEqual(WAITS);
+    await withdraw(of);
+    await paid(1_000, of.paymentId, THIRD_STAFF);
+  });
+
+  test('a refund is on its way: no record is written, whichever refund it is about', async () => {
+    const of = await declined();
+    const next = await askRefund(of.paymentId, THIRD_STAFF, 1_000);
+    const UNDECIDED = { precondition: 'EARLIER_REQUEST_UNDECIDED' };
+    expect(await refused(propose(of, 4_000))).toEqual(UNDECIDED);
+    expect(await refused(propose(next, 1_000))).toEqual({ precondition: 'REFUND_NOT_OWED' });
+    // sent, and its answer is not known
+    fake.scripts.refund.script(answer('PENDING', next.reference, usd(1_000n)));
+    await app.providerCalls.advance(next.ask);
+    expect(await refused(propose(of, 4_000))).toEqual(UNDECIDED);
+    expect(await recordsOf(of)).toEqual([]);
+  });
+
+  test('a record and a refund at once: one of them is refused', async () => {
+    const of = await declined();
+    const settled = await Promise.allSettled([
+      propose(of),
+      askRefund(of.paymentId, THIRD_STAFF, 5_000),
+    ]);
+    expect(settled.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
+    const { refunds } = await paymentOf(of.paymentId);
+    expect((await recordsOf(of)).length + refunds.length).toBe(2);
+  });
+
+  test('a record that came in between: the refund that was asked for is not sent, and nobody can press it through', async () => {
+    const of = await declined();
     const next = await askRefund(of.paymentId, THIRD_STAFF);
-    // on its way, so nobody can say that it is owed
-    expect(await refused(confirmOutside(of))).toHaveProperty('precondition');
-    await pay(next, FIFTY);
-    expect(await refused(confirmOutside(of))).toEqual({ precondition: 'REFUND_NOT_OWED' });
-    expect(await refundOf(of)).not.toHaveProperty('given_back_outside');
+    await writtenBehind(of);
+    const { version } = await paymentOf(of.paymentId);
+    expect(
+      await refused(
+        inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(STAFF),
+            paymentId: of.paymentId,
+            operationId: next.ask.operationId,
+            action: 'SEND_AGAIN',
+            reason: 'send it',
+            expectedVersion: version,
+          }),
+        ),
+      ),
+    ).toEqual(WAITS);
+    const calls = sent();
+    fake.scripts.refund.script(answer('SUCCEEDED', next.reference, FIFTY));
+    await app.providerCalls.advance(next.ask);
+    expect(sent()).toBe(calls);
+    expect(await openKinds(of.paymentId)).toContain('PROVIDER_CALL_NOT_SENT');
+    const actorId = COMMERCE_SYSTEM_ACTORS['commerce.provider-answer'];
+    const audited = (await readAuditEvents(db(), { actorId })).filter(
+      (row) =>
+        row.action === 'payment.refund.not-sent' &&
+        (row.after_summary as Record<string, unknown>).operation_id === next.ask.operationId,
+    );
+    expect(audited).toMatchObject([{ after_summary: { reason_code: 'OUTSIDE_RECORD_WAITING' } }]);
   });
 
   test('two people confirm at once: one record counts once', async () => {
@@ -588,17 +792,16 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
   test('confirmed while a refund of the whole charge waits to be sent: nothing is sent', async () => {
     const of = await paid();
     await failedLater(of);
-    await propose(of);
-    // a refund asked for before the confirmation is in the way of it, so the two never stand together
     const next = await askRefund(of.paymentId, THIRD_STAFF, 12_000);
-    expect(await refused(confirmOutside(of))).toHaveProperty('precondition');
-    // whatever wrote it, the claim counts it
+    // no command does this while that refund waits; whatever wrote it, the claim counts it
+    await writtenBehind(of);
     const [record] = await recordsOf(of);
+    expect(await refused(confirmOutside(of))).toHaveProperty('precondition');
     await inTx((tx) =>
       tx.query(
-        `INSERT INTO commerce.refund_outside_confirmations
-           (record_id, refund_id, proposed_by_user_id, confirmed_by_user_id, confirmed_at)
-         VALUES ($1, $2, $3, $4, now())`,
+        `INSERT INTO commerce.refund_outside_decisions
+           (record_id, refund_id, proposed_by_user_id, outcome, decided_by_user_id, decided_at)
+         VALUES ($1, $2, $3, 'CONFIRMED', $4, now())`,
         [String(record?.id), of.refundId, STAFF, OTHER_STAFF],
       ),
     );
@@ -641,6 +844,37 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(await refused(propose(await paid()))).toEqual({ precondition: 'REFUND_NOT_REQUESTED' });
     const waiting = await askRefund(await captured());
     expect(await refused(propose(waiting))).toEqual({ precondition: 'REFUND_NOT_OWED' });
+  });
+
+  test('the payer is refused as the payer before anything else is said, also about a refund that does not exist', async () => {
+    const of = await declined();
+    const unknown = { ...of, refundId: randomUUID() };
+    expect((await appRejection(propose(unknown))).code).toBe('COMMERCE_REFUND_NOT_FOUND');
+    expect((await appRejection(propose(unknown, 5_000, payerOf(of.paymentId)))).code).toBe(
+      'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+  });
+
+  test('a refund that was closed before it was sent is owed, and still not written down: it can be sent', async () => {
+    const of = await askRefund(await captured());
+    const itemId = randomUUID();
+    await inTx(async (tx) => {
+      await tx.query(
+        `INSERT INTO commerce.reconciliation_items
+           (id, kind, payment_id, currency, difference_minor, detected_at)
+         VALUES ($1, 'PROVIDER_CALL_NOT_SENT', $2, 'USD', 0, $3)`,
+        [itemId, of.paymentId, world.now],
+      );
+      await tx.query(
+        `UPDATE commerce.provider_call_intents
+            SET resolution = 'RECONCILIATION', resolved_at = $3, reconciliation_item_id = $2
+          WHERE operation_id = $1`,
+        [of.ask.operationId, itemId, world.now],
+      );
+    });
+    expect(await refundOf(of)).toMatchObject({ not_paid: 'OWED' });
+    expect(await refused(propose(of))).toEqual({ precondition: 'REFUND_NEVER_SENT' });
+    expect(await recordsOf(of)).toEqual([]);
   });
 
   test('whoever confirmed that the refund took nothing does not write this down, and another person does', async () => {

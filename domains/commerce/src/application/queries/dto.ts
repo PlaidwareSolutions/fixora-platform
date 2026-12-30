@@ -32,6 +32,7 @@ import type {
 import {
   latestHold,
   outsideTotal,
+  outsideWaiting,
   refundedAmount,
 } from '../../domain/state-machines/payment-operations.js';
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
@@ -89,7 +90,10 @@ export interface RefundDto {
    * refund whose record was taken back is said to be paid after all.
    */
   readonly in_question?: true;
-  /** Staff only: another refund gives this money back, so nothing is owed for this one any more. */
+  /**
+   * Another refund gives this money back, or what is left of it, so nothing is owed for this one any more. The payer
+   * reads it only beside `given_back_outside`, and never where a dispute keeps back what is promised.
+   */
   readonly covered?: true;
   /** Staff only, beside `covered` or `failed_at` (sent again): what gives it back was paid, not only asked for. */
   readonly given_back?: true;
@@ -109,13 +113,15 @@ export interface GivenBackOutsideDto {
 
 export interface OutsideRecordDto extends GivenBackOutsideDto {
   readonly id: string;
-  /** `WAITING` for another staff member; `REPLACED` when a newer record took its place before anybody confirmed it. */
-  readonly standing: 'WAITING' | 'CONFIRMED' | 'REPLACED';
+  /** `WAITING` for another staff member; `REPLACED` when a newer record took its place before anybody decided it. */
+  readonly standing: 'WAITING' | 'CONFIRMED' | 'WITHDRAWN' | 'REPLACED';
   readonly reference: string;
   readonly proposed_by_user_id: string;
   readonly proposed_at: string;
   readonly confirmed_by_user_id: string | null;
   readonly confirmed_at: string | null;
+  readonly withdrawn_by_user_id: string | null;
+  readonly withdrawn_at: string | null;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -528,17 +534,20 @@ function givenBackOutside({ outside = [] }: Refund): Pick<RefundDto, 'given_back
 
 function outsideRecords({ outside = [] }: Refund): Pick<RefundDto, 'outside_records'> {
   if (outside.length === 0) return {};
+  const waiting = outsideWaiting({ outside });
   return {
     outside_records: Object.freeze(
-      outside.map((o, index) =>
+      outside.map((o) =>
         Object.freeze({
           id: o.id,
           standing:
             o.confirmedAt !== null
               ? ('CONFIRMED' as const)
-              : index === outside.length - 1
-                ? ('WAITING' as const)
-                : ('REPLACED' as const),
+              : o.withdrawnAt !== null
+                ? ('WITHDRAWN' as const)
+                : o === waiting
+                  ? ('WAITING' as const)
+                  : ('REPLACED' as const),
           amount: toWire(o.amount),
           given_back_on: o.givenBackOn,
           reference: o.reference,
@@ -546,6 +555,8 @@ function outsideRecords({ outside = [] }: Refund): Pick<RefundDto, 'outside_reco
           proposed_at: iso(o.proposedAt),
           confirmed_by_user_id: o.confirmedByUserId,
           confirmed_at: isoOrNull(o.confirmedAt),
+          withdrawn_by_user_id: o.withdrawnByUserId,
+          withdrawn_at: isoOrNull(o.withdrawnAt),
         }),
       ),
     ),
@@ -580,10 +591,16 @@ export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
     notPaid: shown,
     stillOwed: shown === 'OWED' ? facts.refundsStillOwed.get(refund.id) : undefined,
   };
-  return toRefundDto(refund, {
+  const dto = toRefundDto(refund, {
     ...words,
     inQuestion: facts.refundsInQuestion.has(refund.id) || isCheckedAgain(refund, words),
   });
+  const covered =
+    notPaid !== undefined &&
+    dto.given_back_outside !== undefined &&
+    facts.refundsCovered.has(refund.id) &&
+    !isNothingPromised(facts);
+  return covered ? Object.freeze({ ...dto, covered }) : dto;
 }
 
 /** For staff also one that another refund gave back since: closed, whether or not its item still is open. */

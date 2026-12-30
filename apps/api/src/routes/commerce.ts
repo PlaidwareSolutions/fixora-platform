@@ -829,6 +829,29 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         return ok(result.data);
       },
     }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records/:recordId/withdraw',
+      operationId: 'withdrawRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.withdrawRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          recordId: request.params.recordId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
     // FIX-COM-005 box 4: the job ended after work was started and before it was completed, so its hold is
     // kept until staff decide: free it, or charge for the work with a second person
     route({

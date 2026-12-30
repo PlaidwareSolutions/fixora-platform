@@ -17,6 +17,7 @@ import {
   type ShownFailed,
   type ShownPaid,
   alreadyListed,
+  settleFirst,
 } from '../../lib/payments/refund-offer';
 import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
@@ -63,6 +64,14 @@ function SendAgainForm({
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const shown = amountText(refund.amount);
   const declined = request.provider_answer.status === 'DECLINED';
+  const first = settleFirst(payment);
+  if (first !== undefined) {
+    return (
+      <p data-testid={`${id}-waits`}>
+        The refund of {nameOf(refund)} cannot be sent again yet. {first}
+      </p>
+    );
+  }
   return (
     <PaymentCommand
       context={context}

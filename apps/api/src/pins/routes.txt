@@ -215,6 +215,7 @@ getTechnicianServiceZones
 getTechnicianSkills
 getUnreadNotificationCount
 getUser
+getVoiceInputConsent
 getWaitlistDemand
 getWebhookDelivery
 getWebhookDeliveryV2
@@ -441,4 +442,5 @@ verifyCredential
 withdrawClaim
 withdrawConsent
 withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

@@ -28,6 +28,7 @@ import {
   isDisputeOnlyReported,
   readRefundStanding,
   refundsNotCounted,
+  requireNoOutsideRecord,
 } from './refund-attempts.js';
 import {
   type CommandResult,
@@ -95,6 +96,7 @@ export async function retryDeclinedRefundCommand(
     if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
       throw precondition('SECOND_PERSON_NEEDED');
     }
+    await requireNoOutsideRecord(runtime, tx, payment);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
     // RS-16: nor does another declined one that others give back

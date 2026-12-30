@@ -94,6 +94,8 @@ export function notTakenWords(
   intent: Pick<PaymentIntent, 'command' | 'amount' | 'replaces_hold' | 'provider_answer'>,
   notTaken: NotTaken,
   at: (instant: string) => string,
+  /** Its number had already carried another request, so this one was never sent (`isNumberUsed`). */
+  numberUsed = false,
 ) {
   const kind = kindOf(intent);
   const what = `${COMMAND_LABEL[kind]} ${amountText(intent.amount)}`;
@@ -103,6 +105,17 @@ export function notTakenWords(
   const next = gone ? HOLD_GONE.next : NEXT[kind];
   const effect = `Confirming ends this request under your name and closes the open items about it. ${next}`;
   const applied = `The request is ended. ${next}`;
+  if (numberUsed) {
+    return {
+      what,
+      title: `Confirm that nothing came of the number of this request: ${what}`,
+      ask: `The request to ${what} was never sent: its number had already carried another request. What that one did is not clear, and it may still arrive until ${at(from)}. After that, ask the provider again here. When it shows ${PROOF[intent.command]}, another staff member can confirm that.`,
+      noProof: `${asked}The provider did not show ${PROOF[intent.command]}. Look at the provider, or ask again later. Until it is clear, it stays open, so that nobody pays twice.`,
+      found: `${asked}The provider shows ${PROOF[intent.command]}. The request to ${what} was never sent, because its number had already carried another one.`,
+      effect: `${effect} An item about the other request can stay open: look at that one at the provider.`,
+      applied,
+    };
+  }
   if (isDeclinedCharge(intent)) {
     return {
       what,

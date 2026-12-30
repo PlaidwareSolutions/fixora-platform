@@ -241,6 +241,7 @@ const POWER_ACTIONS = [
   'withdrawClaim',
   // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
   'withdrawKeptHoldCharge',
+  'withdrawRefundOutside',
   // G-COM-005-13: a refund that was never sent withdrawn, as refundPayment
   'withdrawUnsentRefund',
 ];

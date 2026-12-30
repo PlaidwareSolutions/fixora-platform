@@ -6,7 +6,11 @@ import { readPaymentCallStanding } from '@fixora/platform-payments';
 import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
-import { giveBackOutside, outsideTotal } from '../../domain/state-machines/payment-operations.js';
+import {
+  giveBackOutside,
+  outsideTotal,
+  outsideWaiting,
+} from '../../domain/state-machines/payment-operations.js';
 import { REFUND_POLICY_NAME } from '../../policies/refund.js';
 import { closeItem } from './advance.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
@@ -46,6 +50,10 @@ import {
  * refund, and so much less can still be refunded; the company's payout stays held, as for any refund. Which way is
  * allowed is an owner's rule that is still open, so no way is asked for.
  *
+ * While a record waits for the second person, no refund of the payment is asked for, sent again or sent
+ * (`requireNoOutsideRecord`): people first settle whether the customer has that money. So a wrong record can be
+ * withdrawn, whatever became of its refund, and no record is written while a refund is on its way.
+ *
  * Whoever may not ask for a refund may not write one down either: every check of `RefundPayment` runs, at both
  * steps. A report that the refund was paid after all opens an item, as for every refund that was not paid.
  */
@@ -63,6 +71,8 @@ export interface ConfirmRefundOutsideInput extends PaymentCommandInput {
   readonly recordId: unknown;
   readonly reason: unknown;
 }
+
+export type WithdrawRefundOutsideInput = ConfirmRefundOutsideInput;
 
 const DAY_MS = 86_400_000;
 const MAX_REFERENCE_LENGTH = 100;
@@ -100,6 +110,18 @@ interface Asked {
   readonly policyVersion: string;
 }
 
+/** Never the payer, and never a member of the company the payment pays. */
+async function requireNoParty(
+  runtime: CommerceRuntime,
+  payment: Payment,
+  { userId }: UserActor,
+): Promise<void> {
+  if (userId === payment.payerUserId) throw notParticipant();
+  if ((await organizationsOf(runtime, userId)).includes(payment.payeeOrganizationId)) {
+    throw notParticipant();
+  }
+}
+
 /** Everything both steps ask first, and the locks: the refund's request, then the payment. */
 async function openStep(
   runtime: CommerceRuntime,
@@ -111,11 +133,7 @@ async function openStep(
 ): Promise<Asked> {
   const read = await loadPayment(runtime, tx, paymentId);
   requireExpectedVersion(read.version, expectedVersion);
-  // never the payer, and never a member of the company the payment pays
-  if (actor.userId === read.payerUserId) throw notParticipant();
-  if ((await organizationsOf(runtime, actor.userId)).includes(read.payeeOrganizationId)) {
-    throw notParticipant();
-  }
+  await requireNoParty(runtime, read, actor);
   const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, read, actor);
   const known = await runtime.payments.listRefunds(tx, paymentId);
   if (!known.some((r) => r.id === refundId)) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
@@ -236,18 +254,17 @@ export async function confirmRefundOutsideCommand(
     const reason = reasonText(input.reason);
     const asked = await openStep(runtime, tx, actor, paymentId, refundId, input.expectedVersion);
     const { payment, intent, refund } = asked;
-    const record = refund.outside?.at(-1);
-    if (record?.id !== recordId || record.confirmedAt !== null) {
-      throw precondition('OUTSIDE_RECORD_REPLACED');
-    }
+    const record = outsideWaiting(refund);
+    if (record?.id !== recordId) throw precondition('OUTSIDE_RECORD_REPLACED');
     if (record.proposedByUserId === actor.userId) throw precondition('SECOND_PERSON_NEEDED');
     await requireOwed(runtime, tx, asked, record.amount, actor, record.proposedByUserId);
-    await runtime.payments.confirmRefundOutside(tx, paymentId, payment.version, {
+    await runtime.payments.decideRefundOutside(tx, paymentId, payment.version, {
       recordId,
       refundId,
       proposedByUserId: record.proposedByUserId,
-      confirmedByUserId: actor.userId,
-      confirmedAt: runtime.clock(),
+      outcome: 'CONFIRMED',
+      decidedByUserId: actor.userId,
+      decidedAt: runtime.clock(),
     });
     // nothing is left to do for a refund that is given back as a whole
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
@@ -290,6 +307,60 @@ export async function confirmRefundOutsideCommand(
         refund_policy_name: REFUND_POLICY_NAME,
         refund_policy_version: asked.policyVersion,
         ...(closed.length === 0 ? {} : { closed_reconciliation_item_ids: closed.join(',') }),
+      },
+    });
+    return respond(runtime, tx, 'changed', paymentId, undefined, { refund_id: refundId });
+  });
+}
+
+/**
+ * `WithdrawRefundOutside`: a record that is wrong, or that nobody can confirm any more, no longer waits. Whoever
+ * wrote it down may do it, or another person who may refund. It never counted and moves no money, so nothing about
+ * the refund, a dispute or the policy refuses it. The record and who withdrew it stay.
+ */
+export async function withdrawRefundOutsideCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: WithdrawRefundOutsideInput,
+): Promise<CommandResult<PaymentCommandData>> {
+  const name = 'WithdrawRefundOutside';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  const refundId = readId(input.refundId, 'refund_id');
+  const recordId = readId(input.recordId, 'record_id');
+  return observed(runtime, name, paymentId, async () => {
+    const reason = reasonText(input.reason);
+    const read = await loadPayment(runtime, tx, paymentId);
+    requireExpectedVersion(read.version, input.expectedVersion);
+    await requireNoParty(runtime, read, actor);
+    const payment = await runtime.payments.lockPayment(tx, paymentId);
+    if (payment === undefined) throw new Error(`${name}: the payment vanished`);
+    requireExpectedVersion(payment.version, input.expectedVersion);
+    const refund = (await runtime.payments.listRefunds(tx, paymentId)).find(
+      (r) => r.id === refundId,
+    );
+    if (refund === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+    const record = outsideWaiting(refund);
+    if (record?.id !== recordId) throw precondition('OUTSIDE_RECORD_REPLACED');
+    await runtime.payments.decideRefundOutside(tx, paymentId, payment.version, {
+      recordId,
+      refundId,
+      proposedByUserId: record.proposedByUserId,
+      outcome: 'WITHDRAWN',
+      decidedByUserId: actor.userId,
+      decidedAt: runtime.clock(),
+    });
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.refund.outside.withdraw',
+      before: payment,
+      after: await loadPayment(runtime, tx, paymentId),
+      reason,
+      extra: {
+        refund_id: refundId,
+        outside_record_id: recordId,
+        proposed_by_user_id: record.proposedByUserId,
+        withdrawn_by_user_id: actor.userId,
       },
     });
     return respond(runtime, tx, 'changed', paymentId, undefined, { refund_id: refundId });

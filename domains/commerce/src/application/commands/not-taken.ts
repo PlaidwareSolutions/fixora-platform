@@ -21,7 +21,12 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { isHoldReportedCharged } from './provider-record.js';
+import {
+  holdInDoubt,
+  isHoldReportedCharged,
+  isHoldUnnamed,
+  namedHolds,
+} from './provider-record.js';
 import { paidRefundOf } from './refund-paid.js';
 import { readRefundRecord, recordedForOthers, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -63,18 +68,36 @@ import type { CommerceRuntime } from './runtime.js';
  */
 export type NotTakenStanding = 'ASK' | 'TOO_EARLY' | 'NO';
 
+type StandingRecords = Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>;
+
+/**
+ * Whether the number of this request for a first hold had already carried another request for a hold, and nothing
+ * names the hold of that one (G-COM-005-29). This request was never sent. What must be shown is that no hold
+ * under its number is on the homeowner's card. One that something names is read itself (`holdReadForGone`).
+ */
+export async function isNumberUsedForUnknownHold(
+  runtime: StandingRecords,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if ((await holdInDoubt(runtime, tx, intent)) !== 'NUMBER_USED') return false;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment === undefined || (await isHoldUnnamed(runtime, tx, payment, intent))) return false;
+  return (await namedHolds(runtime, tx, payment, intent)).length === 0;
+}
+
 async function waitsForOutcome(
-  runtime: Pick<CommerceRuntime, 'payments'>,
+  runtime: StandingRecords,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
   switch (intent.providerOperation) {
     case 'authorize':
       // once it is closed its payment ended, and a person's look at the provider lets another card through
+      if (intent.resolution !== null) return isNumberUsedForUnknownHold(runtime, tx, intent);
       return (
-        intent.resolution === null &&
         (await runtime.payments.loadPayment(tx, intent.paymentId))?.state ===
-          'AUTHORIZATION_PENDING'
+        'AUTHORIZATION_PENDING'
       );
     case 'capture':
       return (
@@ -176,7 +199,7 @@ export async function isRaisePending(
 }
 
 export async function notTakenStanding(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  runtime: StandingRecords,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<NotTakenStanding> {
@@ -192,12 +215,19 @@ export async function notTakenStanding(
   ];
   const isRefund = intent.providerOperation === 'refund';
   const recorded = await readPaymentCall(tx, operationId);
-  const declined = await isDeclinedAfterDoubt(tx, intent);
+  // its number carried a request of another kind: what proves that one untaken says nothing about this one
+  if (recorded?.operation !== intent.providerOperation) return 'NO';
+  // a closed first hold is here only because its number had carried another one: whatever that one was answered
+  // is no answer to this request
+  const otherHold = intent.providerOperation === 'authorize' && intent.resolution !== null;
+  const declined = otherHold || (await isDeclinedAfterDoubt(tx, intent));
   const pending = await isRaisePending(tx, intent);
   if (others.length > 0) {
     // the money it is said to have moved is recorded for another refund, or did not move after all, whatever its
     // own call answered
-  } else if (recorded?.status === 'NOT_APPLIED' || (isRefund && recorded?.status === 'DECLINED')) {
+  } else if (otherHold) {
+    if (recorded.status === 'SUCCEEDED' || recorded.status === 'PENDING') return 'NO';
+  } else if (recorded.status === 'NOT_APPLIED' || (isRefund && recorded.status === 'DECLINED')) {
     // open, it is sent again, or closed by the question itself; closed, it may be proven already
     if (intent.resolution === null) return 'NO';
     if ((await tookNothing(tx, intent)) !== null) return 'NO';
@@ -208,7 +238,7 @@ export async function notTakenStanding(
     ) {
       return 'NO';
     }
-  } else if (recorded?.status !== 'UNKNOWN' && !declined && !pending) return 'NO';
+  } else if (recorded.status !== 'UNKNOWN' && !declined && !pending) return 'NO';
   // the provider answered one of its attempts: it did arrive. A decline leaves the other attempts open, of a
   // refund, and of a charge only by the last own answer (`isDeclinedAfterDoubt`)
   const saysNothingMoved = (own: Awaited<ReturnType<typeof listOwnAnswers>>[number]): boolean =>
