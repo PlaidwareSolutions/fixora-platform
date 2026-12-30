@@ -1,6 +1,6 @@
 import type { Money } from '@fixora/money';
 import { compare, isMoney } from '@fixora/money';
-import type { ProviderCallContext } from '@fixora/platform-adapters';
+import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
 import type {
   AdjustAuthorizationInput,
   AuthorizeInput,
@@ -771,8 +771,12 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       () =>
         stripe.applicationFees.list({ charge, limit: 2 }, { timeout: STRIPE_FOLLOW_UP_TIMEOUT_MS }),
       () => null,
-    );
-    if (!read.ok) return null;
+    ).catch((error: unknown) => {
+      // a body that is no object, or a caller that stopped waiting: the list was read all the same
+      if (isProviderFailure(error)) return null;
+      throw error;
+    });
+    if (read?.ok !== true) return null;
     const { data, has_more: hasMore } = read.value;
     if (!Array.isArray(data) || hasMore !== false || data.length !== 1) return null;
     const fee: unknown = data[0];

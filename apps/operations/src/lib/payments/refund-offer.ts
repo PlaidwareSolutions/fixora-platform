@@ -343,5 +343,10 @@ export function feeAtProviderInWords(
     failed && !isNoAmount(fee.returned_amount)
       ? ' When a refund does not go through after all, the part of the fee it sent back can stay with the company.'
       : '';
-  return `${words}. As the provider showed it ${at(fee.read_at)}.${stays}`;
+  const paidSince = payment.refunds.some(
+    (refund) =>
+      refund.completed_at !== null && Date.parse(refund.completed_at) > Date.parse(fee.read_at),
+  );
+  const again = paidSince ? ' A refund was paid since; check again.' : '';
+  return `${words}. As the provider showed it ${at(fee.read_at)}.${again}${stays}`;
 }

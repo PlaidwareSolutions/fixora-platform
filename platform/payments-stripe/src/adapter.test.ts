@@ -2381,6 +2381,7 @@ describe('G-COM-005-13: every refund of one charge, whoever asked for it', () =>
       ['more returned than taken', page(false, fee({ amount_refunded: 2101 }))],
       ['no amount returned', page(false, fee({ amount_refunded: null }))],
       ['no list', ok({ object: 'list', has_more: false, data: null })],
+      ['a bare array', ok([fee()])],
     ])('%s: the list of refunds counts all the same, without a fee', async (_name, reply) => {
       const p = read([page(false, charged(1)), reply]);
       expect(await p.answer).toEqual({ complete: true, refunds: [item(1)] });

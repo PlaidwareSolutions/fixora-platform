@@ -208,7 +208,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 
 - **The configuration section is `payments`.** Its fields:
   - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
-  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`; since 2026-12-30 the platform's application fees, for the fee beside that list, and without that permission only the fee is missing);
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`; since 2026-12-30 the platform's application fees, for the fee beside that list, and without that permission only the fee is missing; expected from the documentation and not tried yet, because the test-mode run used a full key);
   - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
   - the publishable key for FIX-HO-013's entry, which is not a secret.
 
