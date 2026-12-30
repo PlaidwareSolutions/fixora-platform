@@ -34,6 +34,8 @@ While one of these items about a dispute is open, no refund of the payment is ta
 
 A payment that reads `DISPUTED` has no refund, as before, unless two people recorded its charge (see below).
 
+**A refund that was paid just while the dispute was being reported** (G-COM-002-26) is the exception. The money went out, so Fixora must say so. On the payment, press "Check with the provider" at that refund. When the provider shows it as paid, **another person** confirms it. The payment stays disputed, no new refund becomes possible, and the payout stays refused. Tell the commerce lead: the bank may give the same money back a second time.
+
 What comes next for a refund that was already asked for depends on its own open item:
 
 | The refund's item | What it means | What you do |

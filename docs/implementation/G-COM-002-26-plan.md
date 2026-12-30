@@ -52,7 +52,7 @@ The claim locks the request, then the payment. A report about a recorded charge 
 - **A waiting refund cannot be given up,** also when the dispute is real. A partly refunded payment never reads `DISPUTED`, so only the dispute's open item holds the refund back (G-COM-002-29, blocks live keys). Before the review of #905 the request was closed here, and was then stuck when the report was a mistake.
 - **Sent again and paid while a dispute is being recorded:** the item still says that the provider did not take it (G-COM-002-32, blocks live keys; older than this change).
 - **Another reason to stop a tried refund still closes it:** an earlier refund was reported paid. That request may never be sent (G-COM-002-25 plan, section 5).
-- **A dispute reported after the send** cannot be stopped.
+- **A dispute reported after the send** cannot be stopped. Since 2026-12-30 two people record such a refund from the provider's record (`FIX-COM-005-plan.md`, last part).
 - **A dispute that names no charge, or a charge Fixora does not know,** stops nothing: Fixora cannot tell whose it is (G-COM-005-7).
 - **A dispute report that arrives while its charge is being recorded** locks no payment, because none has the charge yet. It is seen once it is saved. A refund asked for and sent in that moment could be missed.
 - What real Stripe does is not tested.

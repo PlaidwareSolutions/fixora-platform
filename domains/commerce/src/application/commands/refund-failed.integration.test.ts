@@ -699,6 +699,107 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     expect(sent()).toBe(before);
   });
 
+  describe('G-COM-002-26: a refund that was paid while the bank’s dispute was being reported', () => {
+    /** The dispute arrives while the refund is on its way, and the provider pays the refund. */
+    async function besideDispute(minor = 5_000): Promise<Asked> {
+      const of = await askRefund(await captured(), STAFF, minor);
+      fake.scripts.refund.script(answer('SUCCEEDED', of.reference, usd(BigInt(minor))));
+      const { gateway, payouts } = fake.providers;
+      const providers = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          refund: async (...args: Parameters<typeof gateway.refund>) => {
+            await report({
+              subject: 'DISPUTE',
+              outcome: 'CONFIRMED',
+              providerReference: `dp_${randomUUID().slice(0, 12)}`,
+              amount: usd(12_550n),
+              occurredAt: AT,
+              dispute: { stage: 'OPENED', disputedReference: await chargeOf(of.paymentId) },
+            });
+            return gateway.refund(...args);
+          },
+        }),
+        payouts,
+      });
+      await composeFor(db(), world, providers, { outbox }).providerCalls.advance(of.ask);
+      expect(await stateOf(of)).toBe('DISPUTED');
+      expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED' });
+      return of;
+    }
+
+    test('one person asks the provider and another one records it: the payment stays disputed', async () => {
+      const of = await besideDispute();
+      const events = eventsOf();
+      await look(of, 'SUCCEEDED');
+      // the read alone records nothing
+      expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED' });
+      expect((await requestOf(of)).refund_shown).toMatchObject({
+        amount: wire(5_000),
+        needs_second_person: true,
+        read_by_user_id: STAFF,
+      });
+      expect(await refused(confirm(of, STAFF))).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
+      expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED' });
+
+      await confirm(of);
+      expect(await stateOf(of)).toBe('DISPUTED');
+      expect(await refundOf(of)).toMatchObject({ status: 'COMPLETED', amount: wire(5_000) });
+      expect(await payerSees(of)).toMatchObject({ status: 'COMPLETED', amount: wire(5_000) });
+      expect(eventsOf()).toBe(events + 1);
+      expect(
+        appended.findLast((e) => e.event_type === 'fixora.commerce.refund_completed')?.payload,
+      ).toMatchObject({ refund_id: of.refundId, payment_state: 'PARTIALLY_REFUNDED' });
+      // nothing new becomes possible: no refund is asked for beside the dispute, and nothing was sent
+      const before = sent();
+      await expect(askRefund(of.paymentId, THIRD_STAFF)).rejects.toBeDefined();
+      expect(sent()).toBe(before);
+    });
+
+    test('the provider’s list was not read to its end: nobody records it yet', async () => {
+      const of = await besideDispute();
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'REFUND',
+          status: 'SUCCEEDED',
+          providerReference: of.reference,
+          amount: FIFTY,
+          occurredAt: AT,
+        }),
+      );
+      fake.scripts.listRefunds.script(succeed({ complete: false }));
+      await ask(of, STAFF);
+      expect((await requestOf(of)).refund_shown).toBeNull();
+      expect(await refused(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+      expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED' });
+    });
+
+    test('the provider paid the whole charge for it: not offered and refused, as on a charged payment', async () => {
+      const of = await besideDispute();
+      await look(of, 'SUCCEEDED', { amount: usd(12_550n) });
+      expect((await requestOf(of)).refund_shown).toBeNull();
+      expect(await refused(confirm(of))).toEqual({ precondition: 'FULL_REFUND_FROM_CAPTURED' });
+      expect(await stateOf(of)).toBe('DISPUTED');
+      expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED' });
+    });
+
+    test('it fails afterwards: two people take the record back, and the payment stays disputed', async () => {
+      const of = await besideDispute();
+      await look(of, 'SUCCEEDED');
+      await confirm(of);
+      later();
+      await reported(of, 'DECLINED', FIFTY);
+      expect(await payerSees(of)).toMatchObject({ in_question: true });
+      await look(of, 'DECLINED');
+      expect(await refused(confirm(of, STAFF))).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
+      await confirm(of);
+      expect(await takeBacks(of)).toBe(1);
+      expect(await stateOf(of)).toBe('DISPUTED');
+      expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED', not_paid: 'OWED' });
+    });
+  });
+
   test('two staff confirm at once: it is taken back once, with one record and one item', async () => {
     for (let round = 0; round < 4; round += 1) {
       const of = await paid();
