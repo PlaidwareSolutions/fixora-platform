@@ -391,28 +391,34 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
         } as never);
       const newCard = async (of: Asked) => askFor('authorize', of.job, await newPayment(of.job));
 
-      test('it only says that the hold is gone, with or without our request: no item, and a new card is taken', async () => {
-        const of = await ended();
-        const before = await itemsOf(of.id);
-        await tell(of, {});
-        await tell(of, { outcome: 'DECLINED' });
-        await tell(of, { outcome: 'DECLINED', operationId: of.ask.operationId });
-        await app.jobs.reconcileProviderFacts({ now: sweepLater() });
-        expect(await itemsOf(of.id)).toEqual(before);
-        const unmatched = await inTx(async (tx) =>
-          (
-            await tx.query<{ outcome: string }>(
-              `SELECT s.outcome FROM commerce.provider_event_fact_sweeps s
+      test.each([
+        ['without our request', false],
+        ['with our request too', true],
+      ])(
+        'it only says that the hold is gone, %s: no item, and a new card is taken',
+        async (_what, named) => {
+          const of = await ended();
+          const before = await itemsOf(of.id);
+          await tell(of, {});
+          await tell(of, { outcome: 'DECLINED' });
+          if (named) await tell(of, { outcome: 'DECLINED', operationId: of.ask.operationId });
+          await app.jobs.reconcileProviderFacts({ now: sweepLater(), factBatch: 1000 });
+          expect(await itemsOf(of.id)).toEqual(before);
+          const unmatched = await inTx(async (tx) =>
+            (
+              await tx.query<{ outcome: string }>(
+                `SELECT s.outcome FROM commerce.provider_event_fact_sweeps s
                    JOIN commerce.provider_events e ON e.id = s.provider_event_id
                   WHERE e.provider_object_reference = $1`,
-              [of.hold],
-            )
-          ).rows.map((row) => row.outcome),
-        );
-        expect(unmatched).not.toContain('AWAITING_PERSON');
-        expect(unmatched.length).toBeGreaterThan(0);
-        await newCard(of);
-      });
+                [of.hold],
+              )
+            ).rows.map((row) => row.outcome),
+          );
+          expect(unmatched).not.toContain('AWAITING_PERSON');
+          expect(unmatched.length).toBeGreaterThan(0);
+          await newCard(of);
+        },
+      );
 
       test.each([
         ['it stands', 'AUTHORIZATION'],
@@ -428,6 +434,12 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
           await appRejection(newCard(of));
         },
       );
+
+      test('it is about another hold of our request, also without an amount: a person is told', async () => {
+        const of = await ended();
+        await tell(of, { providerReference: 'pi_another', operationId: of.ask.operationId });
+        expect(await itemsOf(of.id)).toContain('PROVIDER_OUTCOME_UNKNOWN:OPEN');
+      });
     });
 
     test('another hold is reported after the end: a person is told', async () => {
