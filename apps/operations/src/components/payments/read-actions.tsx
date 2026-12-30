@@ -6,6 +6,7 @@ import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
 import {
   type ReadOffer,
   isHoldInDoubt,
+  isNumberUsed,
   readInWords,
   reportedInWords,
 } from '../../lib/payments/read-offer';
@@ -173,11 +174,8 @@ const PAY_WAITS =
   'No payout to the company follows from it: its pay for this job waits for a decision of the commerce lead.';
 
 /** What another staff member confirms about a hold that was reported as charged, by what the provider showed. */
-function reportedWords(
-  payment: StaffPaymentResponse,
-  { command, amount: asked }: ReadOffer['request'],
-  hold: string,
-) {
+function reportedWords(payment: StaffPaymentResponse, request: ReadOffer['request'], hold: string) {
+  const { command, amount: asked } = request;
   const ended = payment.state === 'AUTH_FAILED';
   const toFree = command === 'ReleaseAuthorization';
   // the payment waited for this hold or this charge, so it ends once the hold is gone
@@ -193,6 +191,15 @@ function reportedWords(
         found: `showed that ${charged} was charged, although Fixora had asked for ${hold}.`,
         effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again, and it does not give money back: refund the customer after that whatever is above ${hold}. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
         applied: `The charge is recorded. Refund the customer now if more than ${hold} was charged. ${PAY_WAITS}`,
+      };
+    }
+    if (command === 'CapturePayment' && isNumberUsed(payment, request)) {
+      return {
+        shown: `the card was charged: ${charged}`,
+        title: `Confirm that the card was charged: ${charged}`,
+        found: `showed that ${charged} was charged. Fixora’s own request for ${hold} was never sent, because its number had already carried another one. ${PAY_WAITS}`,
+        effect: `Confirming records the charge of ${charged}, under your name. Nothing is charged again. An item about the other request can stay open: look at that one at the provider. The server refuses it when a newer report says something else.`,
+        applied: `The charge is recorded. ${PAY_WAITS}`,
       };
     }
     if (command === 'CapturePayment') {

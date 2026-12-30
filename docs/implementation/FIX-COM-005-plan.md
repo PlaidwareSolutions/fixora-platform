@@ -376,7 +376,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | | A payout was withheld at the last check | `StartPayoutAgain` | D "G-COM-005-9 (D): a payout withheld for a dispute starts again once the contractor won, by another person than the one who closed the alerts" |
 | `PROVIDER_ANSWER_CONFLICT` | A charge or refund that ended unpaid was made after all | `READ` of the hold or the refund, then `CONFIRM` | CL "a closed attempt (%s): READ moves nothing; CONFIRM records the charge once"; CF "READ moves nothing; CONFIRM records it once, closes its item and publishes it" |
 | | The reports about a payout disagree, and the provider shows one clear result | `READ` of every payout named, then `CONFIRM` | P "paid at the provider: a person confirms it, RELEASED then PAID, the item closed, later reports agree"; P "failed at the provider: FAILED once confirmed; only another person may send it again, under a new id" |
-| `PROVIDER_CALL_MISMATCH` | The number of a hold or a charge had already carried another request (a defect) | `READ`, then `CONFIRM` or `CONFIRM_NOT_TAKEN` by a second person; the cases without a command are named in the last part of this file | HD "%s: gone at the provider, a second person confirms, a new card works"; "%s: no hold under it at the provider, a second person confirms, a new card works"; "the hold stands and was not charged: two people see that, and the charge is tried again once" |
+| `PROVIDER_CALL_MISMATCH` | The number of a hold or a charge had already carried another request (a defect). The same kind also exists for a payout and for the record of a customer or a company at the provider; this row does not cover those | `READ`, then `CONFIRM` or `CONFIRM_NOT_TAKEN` by a second person; the cases without a command are named in the last part of this file | HD "%s: gone at the provider, a second person confirms, a new card works"; "%s: no hold under it at the provider, a second person confirms, a new card works"; "the hold stands and was not charged: two people see that, and the charge is tried again once". For a charge the item can stay open to tell of the other request (HD-9) |
 | `PROVIDER_ANSWER_CONFLICT` | The answer and the report about a hold disagree | `READ` of the hold, then `CONFIRM` by a second person | HD, the first of these |
 | `PROVIDER_FACT_REFUSED` | The provider holds another amount than asked | Staff cancel the hold at the provider; `READ`, then `CONFIRM` ends the payment (#858) | WH "a confirmation and a new card at once: a new hold is asked for only once the wrong one ended"; WH "two people confirm at once: the payment ends once" |
 | `CONFIRMATION_REQUIRED` | A report or a read settled a lost answer | `CONFIRM` | R and P, the tests of the first row; two at once: P "FIX-COM-005 Part 2: two staff confirming one read-settled release at once apply it once" |
@@ -410,7 +410,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A lost answer, and the provider shows nothing: hold, raise, charge, refund | G-COM-002-16 | **Built 2026-12-29:** two people end it (last part of this file) |
 | A charge whose hold the provider shows as cancelled | G-COM-005-14 | Ended by `CONFIRM` of that read since 2026-12-28 (`ended-charge.integration`); until then it stays in sight |
 | A hold whose answer and report disagree, or whose id already carried another request | G-COM-005-29 | **Built 2026-12-29** where the provider's record shows what became of it: two people end it (last part of this file, with the cases that stay closed). Until then it stays in sight: PS "review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)"; R "Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it" |
-| A charge whose id already carried another request | G-COM-005-29 | **Built 2026-12-29:** two people settle it on the hold itself (last part of this file). Until then: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
+| A charge whose id already carried another request | G-COM-005-29 | **Built 2026-12-29:** two people record a charge or an end that somebody doubts; a hold that is simply gone needs one person (HD-2). The cases that stay closed are in the last part of this file. Until then: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
 | A charge that was sent more than once and then declined | G-COM-005-12 d | **Built 2026-12-29:** two people end it when the hold still stands uncharged, and the charge can be tried again (last part of this file). Until then: CR "is not proven declined: no second try, and its last alert cannot be closed" |
 | A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended, and 2026-12-29 for every other one (last part of this file): two people record what was charged. What the company is paid for it waits for a named owner. Until it is recorded, yes: CR "a charge: its last alert stays open, by the answer and by a report" |
 | A charge tried twice with different fees, and made after all | G-COM-005-21 | Built 2026-12-29: recorded with the fee that the provider names, CL "the provider names the fee it took ..." (two). Only when it names none that fits, yes: CL "nobody can record it: the split would be a guess, and the alert stays open", "a fee that no try asked for is recorded by nobody ..." |
@@ -1355,23 +1355,27 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | # | Decision | Why |
 | --- | --- | --- |
 | HD-1 | The hold itself is read, by its reference, when everything that was ever said about the request names exactly one hold | The hold's own record is newer than both words. With two holds, one that is gone says nothing about the other |
-| HD-2 | One person reads, another one confirms exactly that read, always | Which word is right is a judgement |
+| HD-2 | For a **hold** in doubt: one person reads, and always another one confirms exactly that read. For a **charge** whose number was used: two people for every charge that is shown, for an end after something had said that it was charged, and for "not charged" (`CONFIRM_NOT_TAKEN`). When its hold is gone and nothing ever spoke of a charge, one person confirms, as for every other charge | Which word is right is a judgement. A hold that is simply gone is none |
 | HD-3 | Only a hold shown as cancelled and never charged ends the payment. Standing, not found or no answer: nothing to confirm | The homeowner must not have two holds |
 | HD-4 | A hold that a disagreement was about, shown as charged, is recorded by two people as every reported charge | It is this payment's own hold |
 | HD-5 | A charged hold of the **other** request under the number is never recorded here (`NOT_CONFIRMABLE`) | Nobody knows whose card it was |
-| HD-6 | Nothing names a hold: the rules NT-1 to NT-10 apply, and the read also searches the whole account for the number. A hold found there, or a search without an answer, is no proof | The other request may have been for another homeowner, whose list Fixora would not see |
-| HD-7 | A charge whose number was used is judged by the payment's own hold. Standing: it can be tried again. Gone: the payment ends. Charged: two people record what was charged, without a fee | Fixora knows the hold and whose it is |
+| HD-6 | Nothing names a hold: the rules NT-1 to NT-10 apply, and the read also searches all of this company's own account at the provider for the number (not other accounts). A hold found there, or a search without an answer, is no proof | The other request may have been for another homeowner, whose list Fixora would not see |
+| HD-7 | A charge whose number was used is judged by the payment's own hold. Gone: the payment ends. Charged, **with whatever amount, also exactly the one asked, and whatever fee is named**: two people record what was charged, without a fee. Standing: it can be tried again only when the other request's answer was lost, or that request was declined or not taken | Fixora knows the hold and whose it is. This request was never sent, so its fee was never taken |
 | HD-8 | Fixora never cancels the hold itself | It may belong to somebody else |
+| HD-9 | When a charge whose number was used is settled, its item stays **open** unless the other request took nothing by its one answer, or charged this payment's own hold. It does not stop a new try or a new card, and a person closes it by hand after looking at the other request | That request may have charged another homeowner's hold, and nothing else would tell of it. The safe option |
+| HD-10 | Where the server would always refuse, staff are offered nothing (all of `reported_charge` is null) and the page sends them to the commerce lead | A button that never works hides that somebody must decide |
 
 **Without a command, by case.** Each keeps its last item (`REQUEST_STUCK`), and no new card is taken:
 
 - two different holds are named;
-- a conflict that names no hold;
+- a conflict that names no hold, also beside a named one;
 - the number was used for a request of another kind;
 - the named hold is a valid one of another homeowner. It must not be cancelled, so it never reads as gone. What is owed here needs the engineering lead;
 - the other request's hold was charged (HD-5): who gets the money back is a rule for the owner;
-- a hold that only the search finds and no report names.
+- a hold that only the search finds and no report names;
+- a charge whose number had carried a charge that succeeded on another hold, unless this payment's own hold is gone;
+- a charge whose number had carried a request for a hold, while this payment's own hold still stands, or was charged after that request had made another hold.
 
 These stay blocking before live keys (register G-COM-005-29).
 
-Tests: HD = `hold-in-doubt.integration.test.ts`; the page in `read-offer.test.ts` and `kept-hold.test.tsx`.
+Tests: HD = `hold-in-doubt.integration.test.ts`; the page in `read-offer.test.ts`, `not-taken.test.ts` and `kept-hold.test.tsx`.

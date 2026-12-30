@@ -19,6 +19,7 @@ import { type JobEnd, chargeTookNothing, readReleaseStanding } from './hold-rele
 import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import {
   isHoldReportedCharged,
+  isNumberOfOtherCharge,
   holdInDoubt,
   holdReadForGone,
   namedHolds,
@@ -126,8 +127,9 @@ export async function readNeedsTwo(
     if (read.ofHold === 'CHARGED') return true;
     const { fact, readAt } = read;
     const { provider } = payment;
-    // the request's number carried another request, and the hold was charged with the amount of that one
     if (isOtherCharge(intent, fact)) return true;
+    // its number had carried another request, so this one was never sent: whatever was charged, it was not by it
+    if (await isNumberOfOtherCharge(runtime, tx, intent)) return fact?.outcome === 'CONFIRMED';
     return (
       fact !== null && reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt })
     );
@@ -265,6 +267,24 @@ export async function isOtherHoldSaidCharged(
     providerReference: null,
   });
   return reports.some((r) => r.outcome === 'CONFIRMED' && other(r.providerReference));
+}
+
+/**
+ * Whether the server refuses to confirm what a read of this request showed, whoever confirms and whatever it is
+ * read as again (G-COM-005-29): another hold was said to be charged for this payment, or the charged hold is that
+ * of the other request that this number had carried, so nobody here knows whose card it was.
+ */
+export async function isNeverConfirmed(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+  result: 'CHARGED' | 'FALSE',
+): Promise<boolean> {
+  if (result === 'CHARGED' && (await holdInDoubt(runtime, tx, intent)) === 'NUMBER_USED')
+    return true;
+  const holds = await holdsOfPayment(runtime, tx, payment, intent);
+  return isOtherHoldSaidCharged(runtime, tx, payment, holds);
 }
 
 /**

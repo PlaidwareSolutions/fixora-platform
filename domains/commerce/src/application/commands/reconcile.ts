@@ -54,6 +54,7 @@ import {
   itemsAboutRequest,
   mayStillBePaid,
   reportDisagreesWithRead,
+  stillTellsOfOtherRequest,
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -694,7 +695,9 @@ async function settled(
   items: readonly [string, ...string[]],
   extra: Readonly<Record<string, string | null>> = {},
 ): Promise<CommandResult<PaymentCommandData>> {
-  for (const id of items) await closeItem(runtime, tx, id, actor.userId);
+  const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
+  const closed = items.filter((id) => !toldOfOther.has(id));
+  for (const id of closed) await closeItem(runtime, tx, id, actor.userId);
   await auditPayment(runtime, tx, {
     actor,
     action: 'payment.reconcile.confirm',
@@ -705,7 +708,7 @@ async function settled(
       ...extra,
       operation_id: intent.operationId,
       reconciliation_item_id: items[0],
-      closed_reconciliation_item_ids: items.join(','),
+      closed_reconciliation_item_ids: closed.join(','),
       confirmed_by_user_id: actor.userId,
       provider_read: read.finding,
       provider_read_id: read.id,
@@ -765,8 +768,12 @@ async function confirmRead(
     ? await runtime.keptHolds.loadFalseChargeRead(tx, read.id)
     : undefined;
   const fact = read.fact;
-  // G-COM-005-29: the number of the charge carried another request, and the hold was charged with that amount
-  const otherCharge = isCaptureAttempt(intent) && isOtherCharge(intent, fact);
+  // G-COM-005-29: the number of the charge had carried another request, so this one was never sent. Whatever was
+  // charged, also exactly this amount, two people record it, without the fee that this request would have taken
+  const otherCharge =
+    isCaptureAttempt(intent) &&
+    (isOtherCharge(intent, fact) ||
+      (fact?.outcome === 'CONFIRMED' && (await isNumberOfOtherCharge(runtime, tx, intent))));
   if (otherCharge && byTwo === undefined) throw notApplicable('REPORT_DISAGREES');
   if (byTwo !== undefined && (read.ofHold === 'CHARGED' || otherCharge)) {
     return confirmHoldChargedByTwo(runtime, tx, input, read);
@@ -988,7 +995,10 @@ async function confirmNeverArrived(
     await runtime.payments.savePayment(tx, ended.change);
     await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
   }
-  const closed = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
+  const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
+  const closed = (await itemsAboutRequest(runtime, tx, intent)).filter(
+    (i) => i.status === 'OPEN' && !toldOfOther.has(i.id),
+  );
   for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
   if (intent.providerOperation === 'capture' || intent.providerOperation === 'refund') {
     // the charge, or the refund, is still owed, and nothing else would show it

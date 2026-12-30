@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { chargeNotMade } from './charge-again';
-import { intent, payment } from './fixtures';
+import { intent, item, payment } from './fixtures';
 import { isNotTaken, notTakenOf, notTakenStep, notTakenWords } from './not-taken';
+import { isNumberUsed } from './read-offer';
 
 const FROM = '2026-12-21T10:00:00.000Z';
 const read = (nothing_taken: boolean) => ({
@@ -92,6 +93,42 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     expect(words.ask).toContain(`until ${FROM}`);
     expect(words.found).toContain('The card was not charged');
     expect(words.applied).toContain('a staff member can charge it again');
+  });
+
+  it.each(['AuthorizePayment', 'CapturePayment'] as const)(
+    '%s whose number had carried another request: it was never sent, so nobody asks whether it arrived',
+    (command) => {
+      for (const status of ['UNKNOWN', 'DECLINED'] as const) {
+        const words = notTakenWords(
+          intent({
+            command,
+            provider_answer: { status, amount: null, needs_confirmation: false },
+          }),
+          { possible_from: FROM, every_hold: false, read: read(true) },
+          (at) => at,
+          true,
+        );
+        for (const said of Object.values(words)) {
+          expect(said).not.toMatch(/Nobody knows whether|never arrived|the last try/);
+        }
+        expect(words.ask).toContain('was never sent');
+        expect(words.found).toContain('was never sent');
+        expect(words.ask).toContain(`until ${FROM}`);
+      }
+    },
+  );
+
+  it('the number counts as used only by the item that the request itself names', () => {
+    const mismatch = item({ kind: 'PROVIDER_CALL_MISMATCH' });
+    const of = { reconciliation_items: [mismatch] };
+    expect(isNumberUsed(of, { reconciliation_item_id: mismatch.id })).toBe(true);
+    expect(isNumberUsed(of, { reconciliation_item_id: null })).toBe(false);
+    expect(
+      isNumberUsed(
+        { reconciliation_items: [item({ kind: 'PROVIDER_ANSWER_CONFLICT' })] },
+        { reconciliation_item_id: mismatch.id },
+      ),
+    ).toBe(false);
   });
 
   it('once two people ended a charge that never arrived, it can be tried again', () => {

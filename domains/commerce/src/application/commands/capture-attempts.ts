@@ -173,6 +173,8 @@ export async function readCaptureStanding(
   let everyDeclineProven = attempts.length > 0;
   /** The items that only say what is proven: the charge took nothing. */
   const settled = new Set<string>();
+  /** Those that only tell of the other request that the number of an ended one had carried. */
+  const ofOther = new Set<string>();
   for (const attempt of attempts) {
     let proven = await tookNothing(tx, attempt);
     if (proven === null && attempt.resolution === 'RECONCILIATION') {
@@ -186,6 +188,8 @@ export async function readCaptureStanding(
     if (proven !== 'REJECTED') continue;
     for (const item of await runtime.reconciliation.listItemsOfOperation(tx, attempt.operationId)) {
       settled.add(item.id);
+      if (attempt.notTakenAt !== null && item.kind === 'PROVIDER_CALL_MISMATCH')
+        ofOther.add(item.id);
     }
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
@@ -208,7 +212,10 @@ export async function readCaptureStanding(
   return Object.freeze({
     everyDeclineProven,
     chargeReported,
-    otherItemOpen: items.some((i) => i.status === 'OPEN' && !raisesNoDoubt(i)),
+    otherItemOpen: items.some(
+      // two people saw that this hold was not charged: the item only tells of the other request (G-COM-005-29)
+      (i) => i.status === 'OPEN' && !raisesNoDoubt(i) && !ofOther.has(i.id),
+    ),
     // OD-COM-002-05: whoever judged a doubt about a charge does not also charge again. The declined or
     // rejected item itself raises none: its answer is proven, and the retry closes it. Whoever confirmed that an
     // attempt took nothing judged it, whatever kind of item it was shown by
