@@ -147,7 +147,7 @@ export function stubComplaint(n: number, overrides: Partial<StubComplaint> = {})
     work_order_id: workOrderId(1),
     service_request_id: serviceRequestId(1),
     subject_kind: 'TECHNICIAN',
-    category_code: 'FIXTURE_LATE',
+    category_code: 'LATE_OR_NO_SHOW',
     policy_version: 'v1',
     status: 'OPEN',
     version: 1,
@@ -162,7 +162,7 @@ export function stubIncident(n: number, overrides: Partial<StubIncident> = {}): 
     incident_id: incidentId(n),
     work_order_id: workOrderId(1),
     service_request_id: serviceRequestId(1),
-    reason_code: 'FIXTURE_WATER',
+    reason_code: 'WATER_DAMAGE',
     policy_version: 'v1',
     occurred_at: `2026-11-2${String(n)}T09:00:00.000Z`,
     status: 'OPEN',
@@ -184,9 +184,9 @@ export class ComplaintStub {
   /** Work orders Service Execution knows. */
   workOrders = new Set<string>([workOrderId(1), workOrderId(2)]);
   /** The approved category codes in force (null: no active version, OD-W6-15 placeholder). */
-  categories: string[] | null = ['FIXTURE_LATE', 'FIXTURE_RUDE'];
+  categories: string[] | null = ['LATE_OR_NO_SHOW', 'UNPROFESSIONAL_CONDUCT'];
   /** The approved incident reason codes in force (null: no active version, OD-W5-14). */
-  reasons: string[] | null = ['FIXTURE_WATER', 'FIXTURE_INJURY'];
+  reasons: string[] | null = ['WATER_DAMAGE', 'PERSONAL_INJURY'];
   /** List answers say that more exist. */
   truncated = false;
   readonly requests: Recorded[] = [];

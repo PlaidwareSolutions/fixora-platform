@@ -59,7 +59,7 @@ test('an incident appears on the home without a click, is spoken once, and leave
   qs.notifyQueue(SAFETY);
   await expect(notice(page)).toContainText('Urgent: incident');
   await expect(page.getByTestId('incident-waiting')).toHaveText(
-    '1 incident is open and nobody has taken it. It may involve an injury, so look at it first. The newest was opened 12 Nov 2026, 09:00 UTC.',
+    '1 incident is open and nobody has taken it. It may involve an injury, so look at it first. The newest was opened Nov 12, 2026, 3:00 AM CST.',
   );
   await expect(spoken(page)).toContainText('Urgent: incident.');
   expect(await said()).toHaveLength(1);
@@ -79,7 +79,7 @@ test('an incident appears on the home without a click, is spoken once, and leave
   qs.cases[1] = incident(2, { state: 'ASSIGNED', assignee: AGENT_ID, version: 3 });
   qs.cases.push(incident(3));
   qs.notifyQueue(SAFETY);
-  await expect(page.getByTestId('incident-waiting')).toContainText('13 Nov 2026');
+  await expect(page.getByTestId('incident-waiting')).toContainText('Nov 13, 2026');
   expect(await said()).toHaveLength(2);
 
   // taken and closed cases leave the notice, silently

@@ -7,7 +7,6 @@ import type { QueueRefusal } from '../../lib/queues/refusals';
 import { NOTHING_HEARD, URGENT_ANSWER, answersWaitingText, hearNew } from '../../lib/queues/urgent';
 import type { ReviewOverview } from '../../lib/queues/use-queue-data';
 import type { Loaded } from '../../lib/use-read';
-import { whenText } from '../../lib/words';
 import { When } from '../blocks';
 
 /**
@@ -71,7 +70,7 @@ export function SafetyAnswerNotice({
             </p>
             {stale && readAt !== undefined ? (
               <p data-testid="safety-answers-age">
-                This was read {whenText(readAt, true)}. It could not be read again since.
+                This was read <When iso={readAt} seconds />. It could not be read again since.
               </p>
             ) : null}
           </div>

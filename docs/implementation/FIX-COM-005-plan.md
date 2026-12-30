@@ -395,7 +395,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | W-4 | A lost answer keeps its decision open. A new decision is possible only when every earlier charge certainly took nothing | A second charge after "unknown" |
 | W-5 | The evidence is the id of a photo, a recorded part or a visit of this very job. Commerce keeps the kind and the id only | A free text: nobody could check it |
 | W-6 | The proposer's words stay in the audit record. The second person reads them there, and that reading is recorded | A copy in a Commerce table, which may hold no free text |
-| W-7 | No payout follows from such a charge (invariant 5: the work is not completed). The company sees the decision, and that it is not a payout | Paying the company by a rule nobody decided |
+| W-7 | No payout follows from such a charge (invariant 5: the work is not completed). The company sees the decision, and that it is not a payout (since 2026-12-29 without an amount: OD-W6-20 option A) | Paying the company by a rule nobody decided |
 | W-8 | A charge that Fixora never asked for is recorded without a fee, because nobody knows whether one was taken | A guessed fee |
 | W-9 | The homeowner sees the charge also when nobody is on the request any more, or a new job took its place. The payment page asks each ended work order for it | Showing it only while a technician is assigned: the person charged would not be told |
 | W-11 | The decision ends with the ordinary charge, also when that charge follows a declined decided one. What the homeowner and the company are told is read from the real charge first, and from the decision only while there is none (review of `8e287d54a`) | Ending the decision to free the hold when a charge is found: the record of what staff decided would say something that did not happen |
@@ -442,7 +442,7 @@ After the review of `8e287d54a`, each written first and failing (F), or a rule t
 | Rule removed | Test that failed |
 | --- | --- |
 | "Charge again" leaves the decided charge, or a newer proposal, open (F) | "a decided charge was declined, the work was completed and charged again in full: ..." |
-| The real charge does not come before the decision, for the homeowner; for the company (F) | "staff freed the hold and the provider had charged it: the homeowner and the company are told the real charge" |
+| The real charge does not come before the decision, for the homeowner; for the company (F) | "staff freed the hold and the provider had charged it: the homeowner is told the real charge, the company only that there was one" |
 | A charge a person looks at is told as going on (F) | The first of these two |
 | News that the hold was charged, or a dispute, just before the send does not count (F) | "... between the confirmation and the send: nothing is sent, and a person has it" |
 | The payer or a company member sees the records and the proposal (F) | "the payer, or a member of the paid company, sees neither the records nor the proposal and its words" |
