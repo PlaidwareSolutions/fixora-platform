@@ -103,6 +103,7 @@ import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
 import { holdsOf, isAnswerSetAside, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import { severalHoldsOf } from './several-holds.js';
+import { isUndecidedPayItem } from './undecided-pay-item.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
@@ -2750,6 +2751,8 @@ async function keepFalseChargeRead(
       item.kind !== KEPT_HOLD_ITEM &&
       // it asks who gets the money of a charge, never about a hold (G-COM-002-27)
       item.kind !== CHARGED_JOB_ITEM &&
+      // and these ask which rule the company's pay waits for
+      !isUndecidedPayItem(item) &&
       (!made || AWAITS_PERSON.has(item.kind)),
   );
   const kind = 'CONFIRMATION_REQUIRED';
