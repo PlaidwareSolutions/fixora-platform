@@ -87,7 +87,7 @@ describe('FIX-HO-013 D-3: the payment status allowlist', () => {
       standing: 'WAITING',
       newHold: { reason: 'HOLD_RAN_OUT', bothMayShow: false },
     });
-    for (const card of ['EARLIER_CARD', 'ENTERED_CARD']) {
+    for (const card of ['EARLIER_CARD', 'ENTERED_CARD', 'BOTH_CARDS']) {
       expect(read('NOT_RAISED', { ...more, method_not_accepted: card })).toMatchObject({
         newHold: { cardNotAccepted: card },
       });

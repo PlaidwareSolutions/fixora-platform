@@ -74,14 +74,18 @@ const isMoreHeld = (intent: ProviderCallIntent): boolean =>
   intent.providerOperation === 'adjustAuthorization' ||
   intent.providerOperation === 'replaceAuthorization';
 
+/** Whether the bank declined this request. Nothing else says that it did not accept the card. */
+const isCardDeclined = async (
+  tx: Transaction,
+  { operationId }: Pick<ProviderCallIntent, 'operationId'>,
+): Promise<boolean> => (await readPaymentCallStanding(tx, operationId))?.ownAnswer === 'DECLINED';
+
 /**
  * Whether the provider itself answered no to this request: the bank declined, or the provider refused it, for example
- * because the hold is gone. Not one that never arrived, was not reached or is unclear: that says nothing about the
- * card.
+ * because the hold is gone or Fixora's own access is wrong. Not one that never arrived, was not reached or is unclear.
  */
-async function isCardNotAccepted(tx: Transaction, intent: ProviderCallIntent): Promise<boolean> {
-  if ((await readPaymentCallStanding(tx, intent.operationId))?.ownAnswer === 'DECLINED')
-    return true;
+async function isAnsweredNo(tx: Transaction, intent: ProviderCallIntent): Promise<boolean> {
+  if (await isCardDeclined(tx, intent)) return true;
   return intent.notTakenAt === null && (await tookNothing(tx, intent)) === 'REJECTED';
 }
 
@@ -96,7 +100,7 @@ async function isRaiseDeclined(
     if (
       intent.providerOperation === 'adjustAuthorization' &&
       intent.scopeVersionId === price.scopeVersionId &&
-      (await isCardNotAccepted(tx, intent))
+      (await isAnsweredNo(tx, intent))
     ) {
       return true;
     }
@@ -162,8 +166,8 @@ export async function prepareHoldRaise(
  */
 export type HoldRaise = 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING';
 
-/** The card of the hold that stood, or one that the payer entered for the request. */
-export type RefusedCard = 'EARLIER_CARD' | 'ENTERED_CARD';
+/** The card of the hold that stood, one that the payer entered for the request, or one after the other. */
+export type RefusedCard = 'EARLIER_CARD' | 'ENTERED_CARD' | 'BOTH_CARDS';
 
 /**
  * The same when a new hold is needed instead of a raise, with why: more was approved, or the hold ran out.
@@ -174,7 +178,7 @@ export interface HoldReplacement {
   readonly reason: ReplacementReason;
   readonly standing: HoldRaise;
   readonly bothHoldsMayShow: boolean;
-  /** Which card the provider said no to at the last request for this total; `null` when it did not say no. */
+  /** Which cards the bank declined for this total; `null` when the last request was not declined. */
   readonly cardNotAccepted: RefusedCard | null;
 }
 
@@ -261,8 +265,15 @@ async function askedOffer(
 ): Promise<HoldOffer> {
   const last = asked.at(-1);
   if (last === undefined) return offerOf('NEEDED', replacement);
-  if (!(await isCardNotAccepted(tx, last))) return offerOf('NOT_RAISED', replacement);
-  return offerOf('NOT_RAISED', replacement, last.enteredAnew ? 'ENTERED_CARD' : 'EARLIER_CARD');
+  // refused for another reason: the card may not even have been asked, so nothing is said about it
+  if (!(await isCardDeclined(tx, last))) return offerOf('NOT_RAISED', replacement);
+  const declined = new Set<boolean>();
+  for (const intent of asked) {
+    if (await isCardDeclined(tx, intent)) declined.add(intent.enteredAnew);
+  }
+  const card =
+    declined.size > 1 ? 'BOTH_CARDS' : last.enteredAnew ? 'ENTERED_CARD' : 'EARLIER_CARD';
+  return offerOf('NOT_RAISED', replacement, card);
 }
 
 function offerOf(

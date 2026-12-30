@@ -1496,9 +1496,9 @@ Tier HIGH, test money only. **The defect:** when the provider refused to raise a
 
 | # | Rule | Held by | Proven in `replacement-hold.integration`, "where the account can raise a hold" |
 | --- | --- | --- | --- |
-| RC-1 | A raise that the provider refused counts like a declined one: the next request is a new hold, never the same raise again | `isCardNotAccepted` | "the provider refuses the raise itself ..." |
-| RC-2 | The payer's status names which card was not accepted: the card of the earlier hold, or the one entered since (`method_not_accepted`) | `GetPaymentStatus` | the same |
-| RC-3 | The page says plainly that this card did not accept it. After the earlier card it offers another card or support; after another card also the earlier one | The homeowner's page | `status.test.ts`; `ho-013-payment-states.spec.ts` |
-| RC-4 | A raise that never arrived says nothing about the card: it is raised again | `isCardNotAccepted` | "a raise that never arrived says nothing about the card ..." |
+| RC-1 | A raise that the provider refused counts like a declined one: the next request is a new hold, never the same raise again | `isAnsweredNo` | "the provider refuses the raise itself ..." |
+| RC-2 | The payer's status names which cards were declined for this total: the card of the earlier hold, the one entered since, or both (`method_not_accepted`). Only a decline says that. A request that the provider refused for another reason, for example a wrong access or a card that could not be read, says nothing about the card | `isCardDeclined`, `askedOffer` | "declined: the page is told which card ...", "only the entered card was declined ..." and the one above |
+| RC-3 | The page says plainly that this card did not accept it. It offers another card or support, and the earlier card only while that one was not declined. When nothing is known about the card, the words stay as they were and the earlier card stays on offer | The homeowner's page | `status.test.ts`; `ho-013-payment-states.spec.ts` |
+| RC-4 | A raise that never arrived says nothing about the card: it is raised again | `isAnsweredNo` | "a raise that never arrived says nothing about the card ..." |
 
 **Both parts of 2026-12-30 broken by hand, one at a time, each caught and restored (9).** Beside a dispute: two people cannot record it; the provider's answer alone records it; one person is enough; the whole charge in one step is recorded; a refund that failed later cannot be taken back. The raise: one that never arrived counts as refused; the two cards change places; a refused raise is offered again; the first request counts and not the last (caught only after a step was added to the test).

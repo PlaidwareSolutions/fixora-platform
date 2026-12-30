@@ -913,7 +913,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
     });
 
-    test('the provider refuses the raise itself: the same raise is not offered again, and the page can say that the card was not accepted', async () => {
+    test('the provider refuses the raise itself: the same raise is not offered again, and nothing is said about the card', async () => {
       fake.scripts.adjustAuthorization.script(
         scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
       );
@@ -924,23 +924,63 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           reason: 'NEW_TOTAL',
           standing: 'NOT_RAISED',
           both_holds_may_show: true,
-          method_not_accepted: 'EARLIER_CARD',
         },
       });
-      // the last request counts: another card, and it was not accepted either
-      world.now = new Date(world.now.getTime() + 1_000);
+      expect(await notAccepted()).toBeUndefined();
+      // nor by a new hold that the provider refuses, for example because the earlier card cannot be read
+      next();
       fake.scripts.replaceAuthorization.script(
         scriptedFailure(PROVIDER_REJECTED, 'replaceAuthorization'),
       );
-      await app.providerCalls.advance(followUpOf(await ask('pm_other')));
-      expect((await status()).hold_replacement).toMatchObject({
-        standing: 'NOT_RAISED',
-        method_not_accepted: 'ENTERED_CARD',
-      });
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect((await status()).hold_replacement).toMatchObject({ standing: 'NOT_RAISED' });
+      expect(await notAccepted()).toBeUndefined();
       // the same card once more is a new hold, never the refused raise
       await askAndSend(made());
       expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    const notAccepted = async () => (await status()).hold_replacement?.method_not_accepted;
+    /** The requests are told apart by when they were asked. */
+    const next = () => {
+      world.now = new Date(world.now.getTime() + 1_000);
+    };
+    const declineNew = async (card?: string) => {
+      next();
+      fake.scripts.replaceAuthorization.script(answered('DECLINED', NEW, null));
+      await app.providerCalls.advance(followUpOf(await ask(card)));
+    };
+
+    test('declined: the page is told which card, and both once both were', async () => {
+      fake.scripts.adjustAuthorization.script(answered('DECLINED', OLD, null));
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await notAccepted()).toBe('EARLIER_CARD');
+      await declineNew('pm_other');
+      expect(await notAccepted()).toBe('BOTH_CARDS');
+      await declineNew();
+      expect(await notAccepted()).toBe('BOTH_CARDS');
+      // the last one was refused for another reason: nothing is said about its card
+      next();
+      fake.scripts.replaceAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'replaceAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask('pm_third')));
+      expect(await notAccepted()).toBeUndefined();
+    });
+
+    test('only the entered card was declined: the earlier one was not declined for this total', async () => {
+      await declineNew('pm_other');
+      // the hold of the earlier card can still be raised, so no new hold is offered instead
+      expect(await status()).toMatchObject({ hold_raise: 'NOT_RAISED', hold_replacement: null });
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+      );
+      next();
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await notAccepted()).toBeUndefined();
+      await declineNew('pm_other');
+      expect(await notAccepted()).toBe('ENTERED_CARD');
     });
 
     test('a raise that never arrived says nothing about the card: it is raised again', async () => {

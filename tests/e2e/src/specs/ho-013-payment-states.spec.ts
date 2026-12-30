@@ -81,7 +81,7 @@ interface PaymentState {
     | {
         reason: 'NEW_TOTAL' | 'HOLD_RAN_OUT';
         both: boolean;
-        notAccepted?: 'EARLIER_CARD' | 'ENTERED_CARD';
+        notAccepted?: 'EARLIER_CARD' | 'ENTERED_CARD' | 'BOTH_CARDS';
       }
     | undefined;
   /** The hold of a job that ended (G-COM-004-1 step 3); absent: null. */

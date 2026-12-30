@@ -296,6 +296,8 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
           [true, 'EARLIER_CARD', undefined],
           [false, 'EARLIER_CARD', undefined],
           [true, 'ENTERED_CARD', NEW_HOLD_WORDS.again],
+          [true, 'BOTH_CARDS', undefined],
+          [false, 'BOTH_CARDS', undefined],
         ] as const) {
           const { text, ask, askText, otherCard, support } = raiseCopyOf({
             standing: 'NOT_RAISED',

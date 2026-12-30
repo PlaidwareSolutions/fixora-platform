@@ -429,7 +429,7 @@ export function raiseCopyOf({ standing, newHold }: RaiseView): RaiseCopy {
             reason === 'NEW_TOTAL'
               ? words.notRaised.cardNotAccepted
               : words.notRaised.cardNotAcceptedAgain,
-          // the card of the earlier hold was not asked yet, so it may still work
+          // the card of the earlier hold was not declined for this total, so it may still work
           ...(newHold.cardNotAccepted === 'ENTERED_CARD' ? { ask: words.again } : {}),
           askText: also(words.otherWay),
           otherCard: words.otherCard,

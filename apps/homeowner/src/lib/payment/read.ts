@@ -96,12 +96,12 @@ const isHoldRaise = (value: unknown): value is HoldRaise =>
 
 /** Why a new hold takes the place of the one on the card (`hold_replacement`; G-HO-013-H5-1). */
 export const NEW_HOLD_REASONS = Object.freeze(['NEW_TOTAL', 'HOLD_RAN_OUT'] as const);
-export const REFUSED_CARDS = Object.freeze(['EARLIER_CARD', 'ENTERED_CARD'] as const);
+export const REFUSED_CARDS = Object.freeze(['EARLIER_CARD', 'ENTERED_CARD', 'BOTH_CARDS'] as const);
 export interface NewHoldView {
   readonly reason: (typeof NEW_HOLD_REASONS)[number];
   /** The earlier hold still stands, so the bank may show two for a short time: said before the person asks. */
   readonly bothMayShow: boolean;
-  /** Which card the card provider said no to at the last request for this total. */
+  /** Which cards were declined for this total; absent when the last request was not declined. */
   readonly cardNotAccepted?: (typeof REFUSED_CARDS)[number];
 }
 const isNewHoldReason = (value: unknown): value is NewHoldView['reason'] =>
@@ -165,7 +165,7 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
   if (!isNewHoldReason(reason) || !isHoldRaise(standing) || typeof bothMayShow !== 'boolean') {
     return { kind: 'unreadable' };
   }
-  // absent: the last request was not refused, or an API older than this page
+  // absent: the last request was not declined, or an API older than this page
   const notAccepted = REFUSED_CARDS.find((card) => card === own(rawNew, 'method_not_accepted'));
   const newHold = Object.freeze({
     reason,

@@ -1443,4 +1443,4 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 **Status: in force for test money only; looked at again before live keys.**
 
 - **Section 7: `AdjustAuthorization`.** A raise that the provider refused outright counts like a declined one: the next request is a new hold in place of the old one, not the same raise again. A raise that never arrived is still raised again.
-- **Section 8: `GetPaymentStatus`.** `hold_replacement.method_not_accepted` says which card did not accept the new total: `EARLIER_CARD` or `ENTERED_CARD`. The homeowner's page then offers another card or support. No text of the provider is shown.
+- **Section 8: `GetPaymentStatus`.** `hold_replacement.method_not_accepted` says which card was declined for the new total: `EARLIER_CARD`, `ENTERED_CARD` or `BOTH_CARDS`. The homeowner's page then offers another card or support, and the earlier card only when that one was not declined. A request that the provider refused for another reason says nothing about the card. No text of the provider is shown.
