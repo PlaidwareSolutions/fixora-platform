@@ -609,6 +609,7 @@ Box 4 stays open and the requirement stays IN PROGRESS. Until now, that six case
 
 - The list is kept by hand. The test compares it with what the run's own code calls out of reach, against a stand-in. It proves nothing about Stripe.
 - To close a case, a run in test mode must reach it. Then it leaves `LASTING` in `test-support/test-mode-host.ts` and the list together. The test cannot see whether that run took place; the reviewer reads its record.
+- **For later pull requests:** one that adds cases to the suite needs a new recorded run in test mode, or an entry on the list for each case no recorded run has reached. The test compares with a stand-in and cannot see a real run.
 - The list names only what was not reached at all. The cases marked `ALTERED` in the second run are not on it, although Stripe did not send those outcomes.
 - The release gate check is run by hand before a release, not by CI. The refusals in the adapter and in the deployment rules do not depend on it.
 

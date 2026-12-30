@@ -8,6 +8,11 @@ export interface UnprovenCase {
   readonly gap: string;
 }
 
+/** A list as constants. Its type is stated: an emptied file has no entry left to take one from. */
+export const unprovenCases = (from: {
+  readonly cases: readonly UnprovenCase[];
+}): readonly UnprovenCase[] => Object.freeze(from.cases.map((one) => Object.freeze({ ...one })));
+
 /**
  * The cases of the port suite that were never reached in Stripe's test mode (FIX-COM-006 box 4). While
  * one is listed, no live key is taken and the live environment may select no provider
@@ -19,6 +24,4 @@ export interface UnprovenCase {
  * (`test-support/test-mode-host.ts`). An empty list therefore opens nothing by itself: every other lock
  * stays.
  */
-export const UNPROVEN_PAYMENT_CASES: readonly UnprovenCase[] = Object.freeze(
-  list.cases.map((one) => Object.freeze({ ...one })),
-);
+export const UNPROVEN_PAYMENT_CASES = unprovenCases(list);

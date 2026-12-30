@@ -1724,8 +1724,8 @@ export const PRODUCTION_SEALED_ALLOWED = Object.freeze({
  * `RAILWAY_PRODUCTION` (FIX-DEP-003 D-5): the rules a Production manifest meets beyond every other
  * rule. Every adapter starts off (`PRODUCTION_ADAPTERS_OFF`), no service holds a storage key, and
  * `fixora-api` seals the migration login (FIX-DEP-008 D-2). While a payment case is unproven
- * (FIX-COM-006 box 4), a payment provider and a sealed payment key are refused for that reason also,
- * so that neither list above opens live payments when it is widened. Empty for any other environment.
+ * (FIX-COM-006 box 4), a payment provider and every payment key, sealed or as a plain value, are
+ * refused for that reason also, so that neither list above opens live payments when it is widened. Empty for any other environment.
  */
 export function checkProduction(manifest, unproven = undefined) {
   if (manifest?.environment?.name !== PRODUCTION) return [];

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { stripeStandIn } from './test-support/stripe-stand-in.js';
 import { main } from './test-support/test-mode-run.js';
-import { UNPROVEN_PAYMENT_CASES } from './unproven-cases.js';
+import { UNPROVEN_PAYMENT_CASES, unprovenCases } from './unproven-cases.js';
 
 const listed = UNPROVEN_PAYMENT_CASES.map((one) => one.case);
 
@@ -36,6 +36,12 @@ describe('the payment cases never reached in test mode', () => {
     );
     const { notReached } = JSON.parse(out.join('')) as { notReached: { case: string }[] };
     expect([...listed].sort()).toEqual(notReached.map((one) => one.case).sort());
+  });
+
+  test('the package compiles and holds no case on the day the list is emptied', () => {
+    // the type TypeScript gives the file then: `{ "cases": [] }` has entries of no type at all
+    const emptied: { cases: never[] } = { cases: [] };
+    expect(unprovenCases(emptied)).toEqual([]);
   });
 
   test('no entry can be taken away while the service runs', () => {

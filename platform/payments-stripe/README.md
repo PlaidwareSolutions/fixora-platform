@@ -89,6 +89,10 @@ STRIPE_SMOKE_SECRET_KEY=… STRIPE_SMOKE_CONNECTED_ACCOUNT=… \
   pnpm --filter @fixora/platform-payments-stripe port-suite:test-mode > port-suite-record.txt
 ```
 
+A pull request that adds cases to the suite needs a new recorded run in Stripe's test mode, or an entry in
+`src/unproven-cases.json` for each new case that no recorded run has reached. The test of that list compares it
+with a stand-in and cannot see whether a real run took place, so the reviewer asks for the record.
+
 - `--only=createPayout,getPayoutStatus` runs some methods only, for example when Stripe has marked an
   earlier payout paid.
 - Exit code 1: a case failed, or nothing was run. `INCOMPLETE`: no case failed and some were not reached.

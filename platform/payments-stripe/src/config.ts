@@ -221,7 +221,8 @@ export function paymentWorkerSettingsFrom(
 /**
  * The API's selection (P2-D9, P2-D10): with `stripe`, an environment that may select a provider, the server key, the webhook signing secret and
  * the publishable key are required together; each is checked for its shape, a live key is refused
- * outside `LIVE_KEY_ENVIRONMENTS`, and the publishable key's mode must match the server key's.
+ * outside `LIVE_KEY_ENVIRONMENTS`, and everywhere while `unproven-cases.json` lists a case
+ * (`liveKeyRefusal`), and the publishable key's mode must match the server key's.
  */
 export function paymentApiSettingsFrom(
   config: PaymentsConfig,
