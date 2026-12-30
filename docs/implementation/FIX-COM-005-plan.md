@@ -950,7 +950,7 @@ Tests: `pending-hold.integration.test.ts`, `calls.integration.test.ts`, `adapter
 | TH-5 | The request ends once every hold is settled: a first payment ends and a new card can be entered; with an earlier hold, that one stays. Settling the first hold closes the request, and the others are still asked about after that | The provider's "pending" stays in the record, so the rule does not depend on whether the request is open |
 | TH-6 | A new card is allowed when the newest look at every hold showed it gone. A report about one of them after that asks for a new look | `holdNewsAfterTheEnd`, `unsettledHoldsOf` |
 
-Tests: `pending-hold.integration.test.ts`, the group named G-COM-005-48.
+Tests: `pending-hold.integration.test.ts`, the group named G-COM-005-48. **Broken by hand, one at a time, and restored: six.** Tests caught four. The other two (any look counts as gone; an older look counts) are second guards in `goneAtTheEnd`: `unsettledHoldsOf` refuses those cases first.
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 
