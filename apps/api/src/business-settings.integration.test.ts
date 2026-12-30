@@ -349,6 +349,9 @@ describe('FIX-MGMT-008 the business setting routes in Production', () => {
     );
     const read = await h.contact();
     expect(read.status).toBe(500);
-    expect(JSON.stringify(read.body)).not.toMatch(/support_contact|911|not valid/);
+    // the error alone: the ids beside it are random, and one can hold these digits by chance
+    const { error } = read.body as { error: unknown };
+    expect(error).toMatchObject({ code: 'INTERNAL_UNEXPECTED' });
+    expect(JSON.stringify(error)).not.toMatch(/support_contact|911|not valid/);
   });
 });
