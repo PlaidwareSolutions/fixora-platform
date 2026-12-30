@@ -204,7 +204,7 @@ export async function evidenceOfItem(
   }
   if (request !== undefined) {
     const read = await latestClosedCallRead(tx, request.operationId);
-    known.push(`read:${read?.finding ?? ''}:${read?.ofHold ?? ''}`);
+    known.push(`read:${read?.finding ?? ''}:${read?.ofHold ?? ''}:${read?.holdShown ?? ''}`);
   }
   if (release !== undefined) {
     const read = await latestSilentPayoutRead(tx, release.operationId);

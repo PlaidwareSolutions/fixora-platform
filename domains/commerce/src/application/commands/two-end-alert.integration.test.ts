@@ -431,6 +431,18 @@ describe('an alert about money needs two people', () => {
       expect(await why(confirm(item, await state(item), OTHER_STAFF))).toBe('OWN_ACT');
     });
 
+    test('whoever confirmed what the provider showed of a hold does not confirm an alert about its charge', async () => {
+      const paymentId = await captured();
+      const hold = await operationOf(paymentId, 'AuthorizePayment');
+      const confirmed = await itemAbout(paymentId, 'CONFIRMATION_REQUIRED', hold);
+      await closeAlone(paymentId, confirmed, FOURTH);
+      const charge = await operationOf(paymentId, 'CapturePayment');
+      const item = await itemAbout(paymentId, 'PROVIDER_ANSWER_CONFLICT', charge);
+      const statement = await state(item);
+      expect(await why(confirm(item, statement, FOURTH))).toBe('OWN_ACT');
+      await confirm(item, statement, randomUUID());
+    });
+
     test('a statement that was taken back or replaced is not confirmed, and somebody states it anew', async () => {
       const of = await paidOtherwise();
       const item = await openItem(of.paymentId);

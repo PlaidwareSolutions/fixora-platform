@@ -37,6 +37,7 @@ import {
   holdReadForGone,
   providerReadStanding,
   reportDisagreesWithRead,
+  pendingHoldReference,
   wrongHoldReference,
 } from './provider-record.js';
 import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
@@ -99,7 +100,8 @@ export async function isSaidChargedWhileFreed(
 
 /**
  * Whether the payment waits for this request for a card hold, which made a hold that Fixora never recorded: the
- * first one, or one in place of an earlier one for another amount than asked (ADR-0023 RH-14).
+ * first one, or one in place of an earlier one for another amount than asked (ADR-0023 RH-14), or that was
+ * answered with "pending" (G-COM-005-44).
  */
 export async function waitsForWrongHold(
   runtime: CommerceRuntime,
@@ -110,7 +112,8 @@ export async function waitsForWrongHold(
   if (intent.providerOperation === 'authorize') return payment.state === 'AUTHORIZATION_PENDING';
   return (
     intent.providerOperation === 'replaceAuthorization' &&
-    (await wrongHoldReference(runtime, tx, intent)) !== undefined
+    ((await wrongHoldReference(runtime, tx, intent)) !== undefined ||
+      (await pendingHoldReference(runtime, tx, intent)) !== undefined)
   );
 }
 
@@ -242,6 +245,8 @@ async function releaseReadNeedsTwo(
   }
   const { fact, readOrder } = read;
   if (fact === null) return false;
+  // it was answered with "pending", so nothing but this read says that the hold was charged (G-COM-005-44)
+  if (release.resolution === null) return true;
   return (
     (await listOwnAnswers(tx, release.operationId)).some((own) => own.state === 'SUCCEEDED') ||
     reportDisagreesWithRead(runtime, tx, {
@@ -508,6 +513,8 @@ export async function holdToReadOf(
   }
   const wrong = await holdReadForGone(runtime, tx, intent);
   if (wrong !== undefined || !makesHold(intent)) return wrong;
+  const pending = await pendingHoldReference(runtime, tx, intent);
+  if (pending !== undefined) return pending;
   return (await holdToCheckOf(runtime, tx, payment, intent))?.reference ?? undefined;
 }
 
