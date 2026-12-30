@@ -138,17 +138,17 @@ describe('the to-do list of the dashboard', () => {
     expect(keys({ ...settled, technicians: undefined, moreTechnicians: true })).toEqual([]);
   });
 
-  it('names the payment setup only where the details of the company are needed (FIX-CON-013)', () => {
-    const [item, ...rest] = toDosOf({ ...settled, paymentSetup: 'DETAILS_NEEDED' });
-    expect(rest).toEqual([]);
-    expect(item).toMatchObject({ key: 'payment-setup', href: '/payouts' });
-    for (const paymentSetup of [
-      'NOT_AVAILABLE',
-      'NOT_STARTED',
-      'BEING_PREPARED',
-      'READY',
-      undefined,
-    ] as const)
-      expect(keys({ ...settled, paymentSetup })).toEqual([]);
+  it('names the payment setup only where the server offers the company a step (FIX-CON-013)', () => {
+    for (const [paymentStep, title] of [
+      ['START', 'Set up how your company is paid'],
+      ['ADDRESS', 'Check your payment setup'],
+    ] as const) {
+      const [item, ...rest] = toDosOf({ ...settled, paymentStep });
+      expect(rest).toEqual([]);
+      expect(item).toMatchObject({ key: 'payment-setup', href: '/payouts', title });
+    }
+    for (const paymentStep of [null, undefined]) {
+      expect(keys({ ...settled, paymentStep })).toEqual([]);
+    }
   });
 });

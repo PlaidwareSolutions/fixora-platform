@@ -181,6 +181,7 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       contractor_id: ORG,
       state: 'DETAILS_NEEDED',
       provider_answered_at: '2026-12-01T13:00:00.000Z',
+      next_step: 'ADDRESS',
     });
   }
   // FIX-CON-010: two payouts, so the table and the export are on screen
