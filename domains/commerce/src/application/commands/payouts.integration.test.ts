@@ -4826,11 +4826,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             const failed = [{ reference: po(), status: 'DECLINED' as const }];
             const readId = await listAs(s, operationId, failed);
             // no command sends a request in this state again; the rule does not rely on that
-            await rows(
-              `UPDATE platform.payment_provider_calls SET attempt = attempt + 1
-                WHERE operation_id = $1`,
-              [operationId],
-            );
+            await inTx((tx) => setTestPaymentCall(tx, operationId, 'SENT_ONCE_MORE'));
             expect(await why(settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId))).toBe(
               'REPORT_SINCE_READ',
             );
