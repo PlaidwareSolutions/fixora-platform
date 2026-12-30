@@ -2,7 +2,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText } from './money';
 import { ANSWERED_AS, COMMAND_LABEL, disputeText, itemKind } from './labels';
-import { isAboutPayout, requestsOf } from './offer';
+import { isAboutPayout, kindOf, requestsOf } from './offer';
 
 /**
  * What happened to a payment, from the times in its own record (FIX-OPSW-008 D-11). Each line says what
@@ -29,13 +29,13 @@ export function paymentTimeline(payment: StaffPaymentResponse): readonly Timelin
     entries.push({
       id: `asked-${intent.operation_id}`,
       at: intent.asked_at,
-      text: `Fixora asked to ${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}.`,
+      text: `Fixora asked to ${COMMAND_LABEL[kindOf(intent)]} ${amountText(intent.amount)}.`,
     });
     if (intent.resolution !== null && intent.resolved_at !== null) {
       entries.push({
         id: `settled-${intent.operation_id}`,
         at: intent.resolved_at,
-        text: `The request to ${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)} ${ANSWERED_AS[intent.resolution]}.`,
+        text: `The request to ${COMMAND_LABEL[kindOf(intent)]} ${amountText(intent.amount)} ${ANSWERED_AS[intent.resolution]}.`,
       });
     }
   }

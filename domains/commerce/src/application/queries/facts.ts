@@ -10,7 +10,11 @@ import {
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
-import { isAboutHold } from '../commands/capture-attempts.js';
+import {
+  isAboutHold,
+  isReplacedHoldFreed,
+  isReplacedHoldRelease,
+} from '../commands/capture-attempts.js';
 import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { refundsThatTookNothing } from '../commands/earlier-requests.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
@@ -230,6 +234,13 @@ export async function readStaffPaymentFacts(
     aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
       ? aboutList.operationId
       : null;
+  const freedReplacedHolds = new Set<string>();
+  for (const intent of facts.intents) {
+    if (!isReplacedHoldRelease(intent)) continue;
+    if (await isReplacedHoldFreed(runtime, tx, facts.payment, intent)) {
+      freedReplacedHolds.add(intent.operationId);
+    }
+  }
   return Object.freeze({
     ...facts,
     refundListToAsk,
@@ -245,5 +256,6 @@ export async function readStaffPaymentFacts(
     answers,
     reads,
     notTaken: await notTakenOf(runtime, tx, facts.intents),
+    freedReplacedHolds,
   });
 }

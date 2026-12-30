@@ -75,7 +75,10 @@ STRIPE_SMOKE_SECRET_KEY=… STRIPE_SMOKE_WEBHOOK_SECRET=… \
 
 Without both variables it prints `SKIPPED` (and fails with `--require-credentials`). Optional:
 `STRIPE_SMOKE_CONNECTED_ACCOUNT`, an onboarded test connected account, without which the payment
-steps are recorded as skipped. The printed record has step names, outcomes and timings only.
+steps are recorded as skipped. The events step gives each listed event the version of the endpoint
+(`STRIPE_WEBHOOK_API_VERSION`) and fails the run when the verifier refuses a type the endpoint
+subscribes to. The endpoint itself is created with exactly that version
+(`docs/runbooks/payment-webhook-resend.md`). The printed record has step names, outcomes and timings only.
 
 ## The port suite in Stripe's test mode (manual, never in CI)
 
