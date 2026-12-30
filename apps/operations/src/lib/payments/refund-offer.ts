@@ -192,6 +192,7 @@ export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): st
   // a declined one can be sent again itself, so another one beside it could give the money back twice
   const ended = (r: Refund): boolean =>
     r.covered === true ||
+    r.taken_back === true ||
     (r.not_paid !== undefined &&
       payment.intents.find((i) => i.refund_id === r.id)?.provider_answer.status !== 'DECLINED');
   const { refunds } = payment;
@@ -303,6 +304,12 @@ function cardRefundInWords(
         ? ''
         : ` (Fixora asked for ${amountText(refund.asked_amount)}, and the provider gave back this amount)`;
     return `refunded ${at(refund.completed_at)}${asked}`;
+  }
+  if (refund.taken_back === true && refund.in_question === true) {
+    return 'recorded, then taken back because it failed, and the provider called it paid once more, or on its way, since. Do not refund the customer again. Ask the provider for all refunds of this payment; if it is still shown as paid, tell the commerce lead';
+  }
+  if (refund.taken_back === true && refund.failed_at !== undefined) {
+    return `not refunded: Fixora never asked for it, it failed at the provider, and its record was taken back ${at(refund.failed_at)}`;
   }
   if (refund.failed_at !== undefined) {
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;

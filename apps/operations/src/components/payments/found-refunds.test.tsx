@@ -77,6 +77,43 @@ describe('a refund that Fixora never asked for', () => {
     }
   });
 
+  it('G-COM-005-42: one that failed after it was recorded can be taken back, in every state', () => {
+    const recorded = refund({
+      status: 'COMPLETED',
+      completed_at: '2026-12-21T09:00:00.000Z',
+      in_question: true,
+    });
+    const failed = (more: Partial<StaffPaymentResponse> = {}) =>
+      payment({
+        state: 'REFUNDED',
+        refunds: [recorded],
+        failed_found_refunds: [
+          {
+            id: READ_ID,
+            operation_id: OPERATION_ID,
+            refund_id: REFUND_ID,
+            read_at: '2026-12-21T10:00:00.000Z',
+            read_by_user_id: PERSON_ID,
+            recorded_by_user_id: PERSON_ID,
+          },
+        ],
+        ...more,
+      });
+    const html = page(failed());
+    expect(html).toContain(`data-action="failed-found-refund-${READ_ID}"`);
+    // D-9: said to everybody
+    expect(html).toContain('Whoever asked the provider or recorded this refund cannot confirm it');
+    expect(html).toContain('Take back the record of a refund that failed: $50.00');
+    expect(page(failed(), [])).not.toContain('failed-found-refund-');
+    // another one that was found waits for that, and says so, below it
+    const both = page(failed({ found_refunds: withFound('CAPTURED').found_refunds ?? [] }));
+    expect(both).toContain(`found-refund-later-${READ_ID}`);
+    expect(both).not.toContain(`data-action="found-refund-${READ_ID}"`);
+    expect(both.indexOf('failed-found-refund-')).toBeLessThan(both.indexOf('found-refund-later-'));
+    // nothing is said without the refund itself
+    expect(page(failed({ refunds: [] }))).not.toContain('failed-found-refund-');
+  });
+
   it('is not offered while a record of money given back another way waits: that is settled first (G-COM-005-40)', () => {
     const record = (standing: 'WAITING' | 'WITHDRAWN') => ({
       ...withFound('CAPTURED'),
