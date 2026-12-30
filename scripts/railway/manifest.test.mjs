@@ -79,6 +79,7 @@ import {
   checkManifestSet,
   emailSendCapsOf,
   PRODUCTION_ADAPTERS_OFF,
+  checkProduction,
   productionUnset,
   composedSections,
   declaredSecretKeys,
@@ -3037,6 +3038,19 @@ describe('verify', () => {
       assert.deepEqual(checkLabelPhoto(manifest), []);
     });
 
+    test('the technician label photo needs the API reader and Development: off everywhere today (FIX-TECH-023 D-1)', () => {
+      for (const file of ['development.json', 'staging.json', 'production.json']) {
+        const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'));
+        assert.equal(byName(shipped, 'technician-web').variables.PUBLIC_LABEL_PHOTO, 'off', file);
+        byName(shipped, 'technician-web').variables.PUBLIC_LABEL_PHOTO = 'on';
+        byName(shipped, 'fixora-api').variables.LABEL_READING_PROVIDER = 'none';
+        const outside = file === 'development.json' ? 0 : 1;
+        assert.equal(checkLabelPhoto(shipped).length, 1 + outside, file);
+        byName(shipped, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic';
+        assert.equal(checkLabelPhoto(shipped).length, outside, file);
+      }
+    });
+
     test('the scripted partner ships merged and off: off everywhere, its secret by name only and never in Production, and needed live in either mode (FIX-VS-012 Part 2b)', () => {
       const SWITCH = 'INTEGRATION_SCRIPTED_PARTNER';
       const KEY = 'INTEGRATION_SECRET_TEST_RECEIVER';
@@ -4243,6 +4257,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       'RAILWAY_PRODUCTION homeowner-web',
     ],
     [
+      'the label photo offered to a technician (FIX-TECH-023)',
+      (m) => (byName(m, 'technician-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
+      'RAILWAY_PRODUCTION technician-web',
+    ],
+    [
       'diagnosis processing on',
       (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING = 'on'),
       'RAILWAY_PRODUCTION fixora-ai-worker',
@@ -4377,6 +4396,46 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
     });
   }
+
+  describe('while a payment case is unproven (FIX-COM-006 box 4)', () => {
+    const PROVIDER = ['PAYMENT', 'PROVIDER'].join('_');
+    const reasons = (change, unproven) => {
+      const manifest = production();
+      change(manifest);
+      return checkProduction(manifest, unproven).filter(({ message }) =>
+        message.includes('are unproven'),
+      );
+    };
+    const changes = {
+      'a provider switched on': (m) => (byName(m, 'fixora-api').variables[PROVIDER] = 'stripe'),
+      'a sealed payment key': (m) =>
+        byName(m, 'fixora-worker').sealedVariables === undefined
+          ? (byName(m, 'fixora-worker').sealedVariables = [`${PROVIDER}_SECRET`])
+          : byName(m, 'fixora-worker').sealedVariables.push(`${PROVIDER}_SECRET`),
+      'a publishable key as a plain value': (m) =>
+        (byName(m, 'fixora-api').variables.PAYMENT_PUBLISHABLE_KEY = 'some-value'),
+    };
+    for (const [label, change] of Object.entries(changes)) {
+      test(`refuses ${label} for that reason, with the list of this repository too`, () => {
+        assert.equal(reasons(change, ['capture: DECLINED']).length, 1);
+        assert.equal(reasons(change, undefined).length, 1);
+        assert.equal(reasons(change, []).length, 0);
+      });
+    }
+
+    test('the manifest as it is holds none of them', () => {
+      assert.deepEqual(
+        reasons(() => undefined, undefined),
+        [],
+      );
+    });
+
+    test('an empty list lifts no other rule: a provider stays refused', () => {
+      const manifest = production();
+      byName(manifest, 'fixora-api').variables[PROVIDER] = 'stripe';
+      assert.equal(checkProduction(manifest, []).length, 1);
+    });
+  });
 
   test('a test environment may not put Production in its shared budget (FIX-DEP-003 D-3)', () => {
     const staging = otherManifests[1];
