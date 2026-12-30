@@ -166,14 +166,8 @@ export const isRefundJudgedBy = (
       payment.intents.some(
         (intent) => intent.refund_id === refund.id && intent.not_taken_by_user_id === userId,
       ) &&
-      !(refund.covered === true && isPaidInstead(refund, payment.refunds)),
+      refund.given_back !== true,
   );
-
-/** Later refunds that are recorded as paid gave this money back. An amount nobody can read counts as nothing. */
-const isPaidInstead = (owed: Refund, refunds: readonly Refund[]): boolean =>
-  refunds
-    .filter((r) => r.requested_at > owed.requested_at && r.completed_at !== null)
-    .reduce((sum, r) => sum + r.amount.amount_minor, 0) >= owed.amount.amount_minor;
 
 /**
  * The words for the open item of a refund that was not paid: still owed, given back by another one, or recorded as
