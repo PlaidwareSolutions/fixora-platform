@@ -33,6 +33,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   closeAlert,
   type World,
@@ -1466,6 +1467,14 @@ describe('a second refund of a payment', () => {
           'PROVIDER_ANSWER_CONFLICT',
           'PROVIDER_DECLINED',
         ]);
+        // and whoever took the record back had a part in that money
+        const alert = after.reconciliation_items.find(
+          (i) => i.status === 'OPEN' && i.kind === 'PROVIDER_ANSWER_CONFLICT',
+        );
+        if (alert === undefined) throw new Error('no alert');
+        expect(
+          await appRejection(inTx((tx) => confirmAlertAs(app, tx, person(THIRD_STAFF), alert))),
+        ).toMatchObject({ details: { reason: 'OWN_ACT' } });
         await closeConflict(of.paymentId);
         const owedAgain = { id: of.refundId, not_paid: 'OWED' };
         expect(await refundOf(of.paymentId, of.refundId)).toMatchObject(owedAgain);
@@ -1608,6 +1617,40 @@ describe('a second refund of a payment', () => {
         });
         await check(of, 'declined', [failedOne(one)]);
         await closeConflict(of.paymentId);
+      });
+
+      test('a statement of two people does not stand once a look shows such a refund otherwise than before', async () => {
+        const { of, one } = await settledByHand();
+        await check(of, 'declined', [{ ...one, status: 'PENDING' }]);
+        // a second alert, so that this one is not the last sign of it
+        const id = randomUUID();
+        await inTx(async (tx) => {
+          await reconciliationRepository.createReconciliationItem(tx, {
+            id,
+            kind: 'PROVIDER_ANSWER_CONFLICT',
+            paymentId: of.paymentId,
+            difference: usd(0n),
+            detectedAt: world.now,
+          });
+          await reconciliationRepository.recordItemOperation(tx, id, of.ask.operationId);
+        });
+        const settle = (action: string, more: Record<string, unknown>) =>
+          inTx((tx) =>
+            app.commands.settleReconciliationItemOutside(tx, {
+              actor: person(randomUUID()),
+              reconciliationItemId: id,
+              reason: 'looked at the provider',
+              expectedVersion: 1,
+              action,
+              ...more,
+            }),
+          );
+        const stated = await settle('STATE', { finding: 'REPORT_WAS_WRONG' });
+        const statementId = stated.data.reconciliation_item.statement?.id;
+        await check(of, 'declined', [failedOne(one)]);
+        expect(await appRejection(settle('CONFIRM', { statementId }))).toMatchObject({
+          details: { reason: 'STATEMENT_VOID' },
+        });
       });
 
       test('two confirmations, reports and the regular check at once: taken back once, and owed once', async () => {
