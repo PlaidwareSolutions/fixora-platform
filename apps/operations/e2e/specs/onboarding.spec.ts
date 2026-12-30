@@ -154,7 +154,7 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
     credential(2, { contractor_id: company, technician_id: null, kind: 'INSURANCE' }),
   ];
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await page.getByRole('link', { name: /^Technician added .+ 00000501$/ }).click();
+  await page.getByRole('link', { name: /^Profile started .+ 00000501$/ }).click();
   await expect(page.getByTestId('technician-status')).toHaveText('Identity check pending');
 
   // the review
@@ -995,7 +995,7 @@ test('a company’s page: its technicians in every status, paged, its block, and
   cs.technicians = [
     technician(1, { status: 'ACTIVE' }),
     technician(2, { status: 'SUSPENDED' }),
-    technician(3, { status: 'INVITED' }),
+    technician(3, { status: 'INVITED', profile_started_at: null }),
   ];
   cs.blocks = [staffBlock(1, { subject: { type: 'contractor', id: contractorId(1) } })];
   await enter(page, cs, QUEUE);
@@ -1003,7 +1003,7 @@ test('a company’s page: its technicians in every status, paged, its block, and
   await page.getByTestId('open-company-by-id').click();
   const rows = page.locator('[data-section="company-technicians"] tbody tr');
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toContainText('Technician added Nov 1, 2026 00000501');
+  await expect(rows.nth(0)).toContainText('Profile started Nov 2, 2026 00000501');
   await expect(rows.nth(1)).toContainText('Suspended');
   // the company by its legal name, its code behind it; the tab, and so the history, keeps the code
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('FIXTURE COMPANY ONE');
@@ -1011,6 +1011,8 @@ test('a company’s page: its technicians in every status, paged, its block, and
   await expect(page).toHaveTitle(/^Company 00000601/);
   await page.getByRole('button', { name: 'Show more' }).click();
   await expect(rows).toHaveCount(3);
+  // nobody has this place: its day is said of the place
+  await expect(rows.nth(2)).toContainText('Open place, made Nov 3, 2026 00000503');
   await expect(page.getByTestId('blocks-company')).toContainText('Placed by staff');
   await page.goto(`/ops/credentials/companies/${contractorId(9)}`);
   await expect(page.locator('[data-refusal="contractor_not_found"]')).toBeVisible();
@@ -1059,7 +1061,7 @@ test('without the company key the company is never asked for, and the page says 
   cs.technicians = [technician(1, { status: 'REVIEW' })];
   await page.goto(QUEUE);
   await expect(page.getByRole('link', { name: 'Open company 00000601' })).toBeVisible();
-  await page.getByRole('link', { name: /^Technician added .+ 00000501$/ }).click();
+  await page.getByRole('link', { name: /^Profile started .+ 00000501$/ }).click();
   await expect(page.getByTestId('technician-status')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open company 00000601' })).toBeVisible();
   expect(cs.requestsTo(/\/contractors\/[0-9a-f-]+$/)).toHaveLength(0);
@@ -1089,8 +1091,8 @@ test('the queue and the technician name the company; a name that cannot be read 
   await expectAccessible(page, 'the queue with company names');
   await expectLargeTextFits(page);
 
-  await page.getByRole('link', { name: 'Technician added Nov 2, 2026 00000502' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Technician added Nov 2, 2026');
+  await page.getByRole('link', { name: 'Profile started Nov 3, 2026 00000502' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Profile started Nov 3, 2026');
   await expect(page).toHaveTitle(/^Technician 00000502/);
   await page.getByRole('link', { name: `${long} 00000601` }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(long);

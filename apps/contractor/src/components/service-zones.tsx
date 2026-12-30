@@ -34,7 +34,7 @@ import { CommandFailure } from './command-failure';
 import { OrganizationView } from './organization-view';
 import { PageHead, RefusedPage, focusOnMount } from './page';
 import { StateView } from './state-view';
-import { technicianText } from './technician-name';
+import { TechnicianCodeNote, technicianText } from './technician-name';
 
 /**
  * Service areas (FIX-CON-007). The administrator chooses regions, ZIP codes and trades for the
@@ -639,6 +639,7 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
           else show(value);
         }}
       />
+      {scopeValue === 'company' ? null : <TechnicianCodeNote />}
       {wanted === undefined ? null : save === 'sending' ? (
         <LeaveWait wanted={wanted} />
       ) : (

@@ -54,7 +54,7 @@ function Technicians({ company }: { readonly company: CompanyData }) {
           {state.data.technicians.map((technician) => (
             <tr role="row" key={technician.id}>
               <RowHead>
-                <TechnicianLink id={technician.id} added={technician.created_at} />
+                <TechnicianLink id={technician.id} technician={technician} />
               </RowHead>
               <Cell label="Status">
                 <span className="chip">{TECHNICIAN_STATUS[technician.status]}</span>

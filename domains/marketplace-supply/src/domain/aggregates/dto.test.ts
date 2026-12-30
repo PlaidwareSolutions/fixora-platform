@@ -51,7 +51,7 @@ describe('the DTOs (specification sections 8 and 18)', () => {
       createdAt: new Date('2026-11-01T08:00:00.000Z'),
       updatedAt: at,
     });
-    // the day the company added them, not the day of the status
+    // the day the place was made, not the day of the status
     expect(dto.created_at).toBe('2026-11-01T08:00:00.000Z');
     expect(dto).not.toHaveProperty('user_id');
     expect(

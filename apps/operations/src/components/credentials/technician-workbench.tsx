@@ -176,7 +176,7 @@ export function TechnicianWorkbench({ technicianId }: { readonly technicianId: s
   return (
     <RecordScreen
       title={`Technician ${shortRef(technicianId)}`}
-      name={({ technician }) => technicianTitle(technician.created_at)}
+      name={({ technician }) => technicianTitle(technician)}
       reference={shortRef(technicianId)}
       lead="The record, the credentials, and the decisions its status allows."
       chip={(data) => TECHNICIAN_STATUS[data.technician.status]}

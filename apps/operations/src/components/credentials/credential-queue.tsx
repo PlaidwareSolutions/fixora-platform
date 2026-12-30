@@ -50,7 +50,7 @@ function Row({
   return (
     <tr role="row">
       <RowHead>
-        <TechnicianLink id={item.technician_id} added={item.created_at} />
+        <TechnicianLink id={item.technician_id} technician={item} />
       </RowHead>
       <Cell label="Company">
         <CompanyLink id={item.contractor_id} name={company} />

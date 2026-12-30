@@ -18,7 +18,6 @@ import {
   CREDENTIAL_KIND_LABEL,
   CREDENTIAL_STATUS_LABEL,
   ELIGIBILITY_REASON_WORDS,
-  NO_NAMES_NOTE,
   TECHNICIAN_STATUS_LABEL,
   TECHNICIAN_STATUS_NOTE,
   dateOf,
@@ -32,7 +31,7 @@ import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
 import { BackLink, Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
-import { TechnicianName } from './technician-name';
+import { TechnicianCodeNote, TechnicianName } from './technician-name';
 
 /**
  * The technician roster and detail (FIX-CON-003). Everything shown is what the server answered for
@@ -167,7 +166,7 @@ export function RosterScreen() {
         </Link>
       </PageHead>
       <RosterPage contractorId={view.organizationId} first />
-      <p className="help">{NO_NAMES_NOTE}</p>
+      <TechnicianCodeNote />
     </>
   );
 }
@@ -303,6 +302,7 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
           </>
         }
       />
+      <TechnicianCodeNote />
       <div className="pair">
         <SectionFrame
           title="Can they take jobs?"

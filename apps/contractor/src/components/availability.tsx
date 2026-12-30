@@ -18,7 +18,7 @@ import { useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
 import { Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
-import { TechnicianName, technicianText } from './technician-name';
+import { TechnicianCodeNote, TechnicianName, technicianText } from './technician-name';
 
 /**
  * The availability overview (FIX-CON-008). Read-only: a technician sets their own times in the
@@ -191,6 +191,7 @@ export function AvailabilityScreen() {
     <>
       <PageHead title="Availability" lead={`${INTENT_NOTE} Times are shown in your time zone.`} />
       <OverviewPage contractorId={view.organizationId} first />
+      <TechnicianCodeNote />
     </>
   );
 }

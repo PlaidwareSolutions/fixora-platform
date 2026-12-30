@@ -22,7 +22,7 @@ export interface TechnicianDto {
   readonly contractor_id: string;
   readonly status: TechnicianStatus;
   readonly status_changed_at: string;
-  /** When the company added the technician; the person's name is not held anywhere. */
+  /** When the company made the place by an invitation. Not a person's day: who starts first gets the oldest. */
   readonly created_at: string;
   readonly version: number;
 }

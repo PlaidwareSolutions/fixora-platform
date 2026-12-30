@@ -1,3 +1,4 @@
+import type { TechnicianResponse } from '@fixora/api-client';
 import { dayText } from '@fixora/staff-shell';
 import Link from 'next/link';
 
@@ -5,22 +6,33 @@ import { shortRef } from '../review/labels';
 
 /**
  * How a technician and a company are named on the staff screens. Fixora holds no person's name (register
- * OD-CON-004-02), so a technician is the day their company added them, with the code behind it. An API
- * from before the field answers without the day.
+ * OD-CON-004-02), so a technician is the day they started their profile, with the code behind it. The
+ * day of an invitation belongs to the place it made, and whoever starts first takes the oldest open
+ * place, so it is said only while nobody has the place. An API from before the days answers without.
  */
-export const technicianTitle = (added: string | undefined): string =>
-  added === undefined ? 'Technician' : `Technician added ${dayText(added)}`;
+type Named = Pick<TechnicianResponse, 'status'> &
+  Partial<Pick<TechnicianResponse, 'created_at' | 'profile_started_at'>>;
+
+export const technicianTitle = ({
+  status,
+  created_at: made,
+  profile_started_at: started,
+}: Named): string => {
+  if (started !== undefined && started !== null) return `Profile started ${dayText(started)}`;
+  if (started === undefined || made === undefined) return 'Technician';
+  return `${status === 'INVITED' ? 'Open' : 'Unused'} place, made ${dayText(made)}`;
+};
 
 export function TechnicianLink({
   id,
-  added,
+  technician,
 }: {
   readonly id: string;
-  readonly added: string | undefined;
+  readonly technician: Named;
 }) {
   return (
     <Link href={`/ops/credentials/${id}`}>
-      {technicianTitle(added)} <span className="ref">{shortRef(id)}</span>
+      {technicianTitle(technician)} <span className="ref">{shortRef(id)}</span>
     </Link>
   );
 }

@@ -364,7 +364,7 @@ export const SCREENS: readonly ScreenRow[] = [
     page: '/ops/credentials/[technicianId]',
     opened: 'case_opened',
     path: `/ops/credentials/${technicianId(1)}`,
-    heading: /^Technician /,
+    heading: /^(Technician |Profile started )/,
     me: ONBOARDING_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: credentials(true),

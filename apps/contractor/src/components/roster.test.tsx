@@ -8,6 +8,7 @@ const T = {
   contractor_id: '22222222-2222-4222-8222-222222222222',
   status: 'DOCUMENTS_PENDING',
   created_at: '2026-10-28T18:00:00.000Z',
+  profile_started_at: '2026-10-30T18:00:00.000Z',
   status_changed_at: '2026-11-01T18:00:00.000Z',
   version: 3,
   service_profile_approved: false,
@@ -21,14 +22,29 @@ describe('the roster views (FIX-CON-003)', () => {
       />,
     );
     expect(markup).toContain('href="/technicians/0a1b2c3d-1111-4111-8111-111111111111"');
-    // two people added on one day are told apart by the code
-    expect(markup).toContain('Technician added Oct 28, 2026 <span class="ref">0a1b2c3d</span>');
-    expect(markup).toContain('Technician added Oct 28, 2026 <span class="ref">9f8e7d6c</span>');
+    // two people who started on one day are told apart by the code
+    expect(markup).toContain('Profile started Oct 30, 2026 <span class="ref">0a1b2c3d</span>');
+    expect(markup).toContain('Profile started Oct 30, 2026 <span class="ref">9f8e7d6c</span>');
     expect(markup).toContain('data-status="DOCUMENTS_PENDING"');
     expect(markup).toContain('Documents pending');
     expect(markup).toContain('Active');
     expect(markup).toContain('This status since Nov 1, 2026');
     expect(markup.match(/data-testid="roster-row"/g)).toHaveLength(2);
+  });
+
+  it('says the day of an invitation only of a place, never of a person', () => {
+    const list = (technician: object) =>
+      renderToStaticMarkup(<RosterList technicians={[{ ...T, ...technician }]} />);
+    // the person who starts first takes the oldest place: its day is not the day they were invited
+    expect(list({})).not.toContain('Oct 28');
+    const open = list({ status: 'INVITED', profile_started_at: null });
+    expect(open).toContain('Open place, made Oct 28, 2026 <span class="ref">0a1b2c3d</span>');
+    expect(list({ status: 'INACTIVE', profile_started_at: null })).toContain(
+      'Unused place, made Oct 28, 2026',
+    );
+    // an answer from before the days
+    const older = list({ created_at: undefined, profile_started_at: undefined });
+    expect(older).toContain('>Technician <span class="ref">0a1b2c3d</span>');
   });
 
   it('shows an unknown future status as unknown, never raw', () => {

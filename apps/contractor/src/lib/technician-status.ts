@@ -134,4 +134,4 @@ export function shortId(id: string): string {
 
 /** Why people are shown by a code, wherever they are listed. The server gives no name (register G-2). */
 export const NO_NAMES_NOTE =
-  'Names are not shown yet, so each person has a short code. A technician also shows the day they were added. They have a different code under Team and roles.';
+  'Names are not shown yet, so each person has a short code. A technician has one code under Technicians and a different one under Team and roles.';

@@ -20,6 +20,7 @@ export function technician(overrides: Partial<TechnicianResponse> = {}): Technic
     contractor_id: CONTRACTOR_ID,
     status: 'REVIEW',
     created_at: '2026-11-18T18:00:00.000Z',
+    profile_started_at: '2026-11-19T18:00:00.000Z',
     status_changed_at: '2026-11-20T10:00:00.000Z',
     version: 4,
     service_profile_approved: true,

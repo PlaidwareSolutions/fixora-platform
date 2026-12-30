@@ -115,6 +115,7 @@ export interface StubTechnician {
   status: TechStatus;
   status_changed_at: string;
   created_at: string;
+  profile_started_at: string | null;
   version: number;
   service_profile_approved: boolean;
   background_check_recorded: boolean;
@@ -239,6 +240,7 @@ export function technician(n: number, overrides: Partial<StubTechnician> = {}): 
     status: 'REVIEW',
     status_changed_at: `2026-11-1${String(n)}T10:00:00.000Z`,
     created_at: `2026-11-0${String(n)}T18:00:00.000Z`,
+    profile_started_at: `2026-11-0${String(n + 1)}T18:00:00.000Z`,
     version: 3,
     service_profile_approved: true,
     background_check_recorded: false,
@@ -394,6 +396,7 @@ export class CredentialStub {
       status: t.status,
       status_changed_at: t.status_changed_at,
       created_at: t.created_at,
+      profile_started_at: t.profile_started_at,
       version: t.version,
       service_profile_approved: t.service_profile_approved,
     };
@@ -434,6 +437,7 @@ export class CredentialStub {
           status: t.status,
           status_changed_at: t.status_changed_at,
           created_at: t.created_at,
+          profile_started_at: t.profile_started_at,
           version: t.version,
           service_profile_approved: t.service_profile_approved,
           background_check_recorded: t.background_check_recorded,
