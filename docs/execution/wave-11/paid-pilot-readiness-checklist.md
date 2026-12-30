@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 304 lines below, **26 are met, 262 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 310 lines below, **26 are met, 268 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -45,14 +45,14 @@ If the beta includes contractors doing real work, the contractor and job-wording
 - **Met:** the evidence was read in this repository and is named. **Blocking:** not true yet, or decided only in part. **Waived in writing:** the owner accepted a named risk in a decision record; none exists. **Not checked:** the reason is given.
 - **Adopted by the lead:** a working rule the lead adopted under the standing delegation, not decided by the owner, who may object. It is counted apart and is never "met".
 - Engineering never marks an item of the owner, counsel, the CPA, the broker or a supplier as met without that person's recorded decision.
-- `RG-` numbers are the gates found by `node scripts/release-gates/check.mjs`. It reads the code and settings, contacts nothing and fails while any gate is open, unknown or missing from section 3. CI does not fail on an open gate; it fails on a line nobody registered, an entry that is gone, or a disagreement with section 3.
+- `RG-` numbers are the gates found by `node scripts/release-gates/check.mjs`. It reads the code and settings, contacts nothing and fails while any gate is open, unknown or missing from section 3. CI does not fail on an open gate; it fails on a line nobody registered, an entry that is gone, or a disagreement with this list: a gate without its row in section 3, any other entry without its row in section 14, a refusal by environment called neutral, or a count that does not match its rows.
 - Steps 5 and 6 of the requirement, the pilot evidence and the owner's signature, are Part 2.
 
 ## 3. Gates found in the code and the Production settings
 
 Written from the gate check, which fails when this table and the code disagree. "Holds back" is an engineering reading of the source records; the owner decides which locks the pilot needs (OD-W11-13). If contractors do real work during the beta, the "Paid pilot" rows about contractors and job wording hold it back too.
 
-0 met, 36 blocking, 0 not checked.
+0 met, 37 blocking, 0 not checked.
 
 | ID | Gate (holds back) | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -267,7 +267,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 
 `founder-decisions-needed.md`. "Met" here means the owner's decision is recorded, not that its work is finished.
 
-6 met, 17 blocking, 0 not checked, 8 adopted by the lead.
+6 met, 18 blocking, 0 not checked, 8 adopted by the lead.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -353,7 +353,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-6 met, 83 blocking, 6 not checked.
+6 met, 87 blocking, 6 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -461,7 +461,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 
 ## 14. Refusals that stay
 
-The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-11 (registered 2026-12-26) and PR-12 (registered 2026-12-28, after its code) are of the same kind: a value marked as a sample is refused in Production. Their class is an engineering classification, not an owner decision. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
+The gate check lists these apart and does not count them. Every entry of its register that is not a gate has one row here, so nothing it finds is missing from this list; the `N-` lines matched a search word, and a person judged that none holds a release back. The check itself refuses an `N-` line only when the line, or the branch it opens, refuses by environment in words it knows (added 2026-12-29). The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-11 (registered 2026-12-26) and PR-12 (registered 2026-12-28, after its code) are of the same kind: a value marked as a sample is refused in Production. Their class is an engineering classification, not an owner decision. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
 
 | ID | Refusal | Kind |
 | --- | --- | --- |
@@ -481,3 +481,13 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
 | PR-13 | A sample support contact is neither approved, used nor shown in Production; the real contact is not decided (RG-20) | Protection |
 | PR-14 | The draft wording of the voice input consent can open nothing; nobody can give that consent until counsel's wording exists (OD-W12-06) | Protection |
+| OUT-01 | A policy with no approved, active version in the Production database refuses what it governs | Outside the repository (line Z-27) |
+| OUT-02 | Without an approved list of claim outcomes, complaint categories or incident reasons, the command that needs it refuses | Outside the repository |
+| OUT-03 | A notice without an active template is not sent, and a trial without approved variants does not start | Outside the repository |
+| N-01 | Development-only logging and runtime switches | Neutral |
+| N-02 | Lists of environment names, help texts and messages | Neutral |
+| N-03 | Empty values that mean empty | Neutral |
+| N-04 | Names that match a search word only | Neutral |
+| N-05 | Refusing defaults the deployed application replaces with the real reader | Neutral |
+| N-06 | Settings that are empty on purpose | Neutral |
+| N-07 | One person's approval of one technician's service profile: the ordinary rule before that step | Neutral |
