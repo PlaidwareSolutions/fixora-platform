@@ -100,7 +100,10 @@ export function OrganizationView({
           <p>
             There is nothing to show until your account belongs to a service company on Fixora. Ask
             your company administrator to invite you, or{' '}
-            <Link href={ROUTES.support}>contact Fixora support</Link>.
+            <Link className="in-text" href={ROUTES.support}>
+              contact Fixora support
+            </Link>
+            .
           </p>
           <p className="actions">
             <button
@@ -129,8 +132,11 @@ export function OrganizationView({
           <span className="icon-chip" data-icon="building" aria-hidden="true" />
           <h1 id="ambiguous-heading">We could not tell which company to show</h1>
           <p>
-            Your account belongs to more than one service company, and this app can show only one.
-            <Link href={ROUTES.support}>Contact Fixora support</Link> for help.
+            Your account belongs to more than one service company, and this app can show only one.{' '}
+            <Link className="in-text" href={ROUTES.support}>
+              Contact Fixora support
+            </Link>{' '}
+            for help.
           </p>
         </section>
       );

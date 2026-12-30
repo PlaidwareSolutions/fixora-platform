@@ -246,6 +246,8 @@ blockquote {
   padding: 0 1rem;
   color: var(--muted);
   font-size: 0.875rem;
+  /* "About this app": a build number has no place to break and was wider than a phone */
+  overflow-wrap: anywhere;
 }
 
 /* FIX-TECH-019 (accessibility baseline, plan D-2 A3): touch targets of at least 44 x 44 CSS px at
@@ -253,7 +255,7 @@ blockquote {
    the "About this app" summary; buttons and inputs already have it above. A link inside a sentence
    keeps its line (WCAG 2.5.8 inline exception). */
 header.shell a,
-p > a:only-child {
+p > a:only-child:where(:not(.in-text)) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
