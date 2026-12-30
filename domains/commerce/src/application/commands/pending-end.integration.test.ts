@@ -190,8 +190,13 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
       amount,
       occurredAt: AT,
     });
-  const held = (amount: Money) =>
-    succeed({ found: false as const, holdStands: true as const, heldAmount: amount });
+  const held = (amount: Money, raisedBy?: string) =>
+    succeed({
+      found: false as const,
+      holdStands: true as const,
+      heldAmount: amount,
+      ...(raisedBy === undefined ? {} : { raisedBy }),
+    });
   const holdGone = (of: Asked) =>
     succeed({
       found: true as const,
@@ -408,7 +413,7 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
         const of = await pending('adjustAuthorization', answer);
         // a lost answer is asked about by its id first
         const byId = answer === 'LOST' ? [succeed({ found: false as const })] : [];
-        expect(await look(of, [...byId, held(RAISED)])).toMatchObject({
+        expect(await look(of, [...byId, held(RAISED, of.ask.operationId)])).toMatchObject({
           reconciliationKind: 'CONFIRMATION_REQUIRED',
         });
         expect((await requestOf(of)).resolution).toBeNull();
@@ -450,7 +455,7 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
 
     test('the report comes between the read and the confirmation: the raise is recorded once', async () => {
       const of = await pending('adjustAuthorization');
-      await look(of, [held(RAISED)]);
+      await look(of, [held(RAISED, of.ask.operationId)]);
       const read = (await requestOf(of)).provider_read?.id;
       await report({
         subject: 'AUTHORIZATION_ADJUSTMENT',
@@ -484,10 +489,47 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
       expect(await look(of, [other, other])).toEqual({ kind: 'WAITING', reason: 'PENDING' });
     });
 
+    test.each(['PENDING', 'LOST'] as const)(
+      '%s, and the hold keeps the new amount without naming this raise: nothing can be confirmed or ended',
+      async (answer) => {
+        const of = await pending('adjustAuthorization', answer);
+        await age(of);
+        const byId = answer === 'LOST' ? [succeed({ found: false as const })] : [];
+        for (const raisedBy of [undefined, randomUUID()]) {
+          const shown = held(RAISED, raisedBy);
+          await look(of, [...byId, shown, shown]);
+          expect(await requestOf(of)).toMatchObject({
+            resolution: null,
+            provider_read: { found: 'NOTHING' },
+            not_taken: { read: { nothing_taken: false } },
+          });
+          expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+        }
+        expect((await paymentOf(of.id)).authorizations).toHaveLength(1);
+      },
+    );
+
+    test('its answer was lost, and the hold names it but keeps the old amount: nobody can end it as never made', async () => {
+      const of = await pending('adjustAuthorization', 'LOST');
+      await age(of);
+      const shown = held(of.job.price, of.ask.operationId);
+      await look(of, [succeed({ found: false as const }), shown, shown]);
+      const request = await requestOf(of);
+      expect(request).toMatchObject({
+        provider_read: { found: 'NOTHING' },
+        not_taken: { read: { nothing_taken: false } },
+      });
+      expect(
+        await refusalOf(
+          reconcile(of, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, request.not_taken?.read?.id),
+        ),
+      ).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+    });
+
     test('the hold is gone and was never charged: two people end it, and its payment', async () => {
       const of = await pending('adjustAuthorization');
       // shown as raised first, and nobody confirmed that before the hold ended
-      await look(of, [held(RAISED)]);
+      await look(of, [held(RAISED, of.ask.operationId)]);
       await age(of);
       await look(of, [holdGone(of), holdGone(of)]);
       const { not_taken: shown } = await requestOf(of);

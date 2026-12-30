@@ -98,7 +98,7 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
       }
       if (intent.command === 'AdjustAuthorization') {
         return only(
-          `The provider took ${request} and has not finished it. This asks the provider how much the hold keeps now. Nothing is sent again. If the hold keeps the higher amount, a person confirms that next.`,
+          `The provider took ${request} and has not finished it. This asks the provider how much the hold keeps now. Nothing is sent again. If the hold keeps the higher amount because of this request, a person confirms that next.`,
         );
       }
       return only(

@@ -85,7 +85,7 @@ const RAISED_AT_PROVIDER =
  * on the hold proves nothing, and only a hold that is gone ends it here.
  */
 const pendingWords = (what: string, asked: string, from: string) => ({
-  ask: `The provider answered the request to ${what} with “pending” and has not finished it. Ask the provider here what the hold shows now. If the hold keeps the higher amount, a staff member can confirm that. If the hold is gone and was never charged, two staff members can end the request, from ${from} on.`,
+  ask: `The provider answered the request to ${what} with “pending” and has not finished it. Ask the provider here what the hold shows now. If the hold keeps the higher amount because of this request, a staff member can confirm that. If the hold is gone and was never charged, two staff members can end the request, from ${from} on.`,
   noProof: `${asked}The provider has not finished the request to ${what}, and the hold does not show that it is over. The old amount on the hold proves nothing while the request is pending. Until it is clear, it stays open, so that nobody pays twice. Ask the provider again later.`,
 });
 

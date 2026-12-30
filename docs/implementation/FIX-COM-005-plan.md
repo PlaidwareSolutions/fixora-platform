@@ -645,7 +645,7 @@ Tests: RC = `refund-checks.integration.test.ts`.
 
 **Open, by area.**
 
-- A raise that did arrive, but whose answer and report were both lost, stays open until the provider reports it or its hold ends. **It cannot happen today (2026-12-30):** raises are withheld in every environment by reviewed code, a raise is refused before anything is sent, and approved extra work is held with a new hold, which is looked for by its operation id among the customer's holds (not yet seen in the provider's test mode). The way out and the cases that must be shown first are the condition for switching raises on (G-HO-013-H5-2).
+- A raise that did arrive, but whose answer and report were both lost, stays open until the provider reports it or its hold ends. **It cannot happen today (2026-12-30):** raises are withheld in every environment by reviewed code, a raise is refused before anything is sent, and approved extra work is held with a new hold, which is looked for by its operation id among the customer's holds (not yet seen in the provider's test mode). The way out is built since 2026-12-30 (PE-4 and PE-9 below, test money). The cases that must be shown first are the condition for switching raises on (G-HO-013-H5-2).
 - A raise that the provider **refused** because its hold is gone leaves the payment as it was. While the job goes on at the new price, nothing ends that payment yet: the hold is not charged, and no new card is asked for.
 - A payout that never arrived has its own rules (G-COM-005-9, G-COM-005-19). The same pattern can serve it.
 - ~~A refund paid with another amount than asked, or shown under a reference that another refund holds.~~ Closed by the next part.
@@ -861,12 +861,12 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | PE-1 | A refund is asked for by the provider's own number from its answer | The provider named it, so nothing has to be searched for |
 | PE-2 | "Paid" and "failed" each wait for a person to confirm that read | A read is never applied by itself (ADR-0019 PC-5a) |
 | PE-3 | A refund that failed ends its request as a report of it would, and it is still owed | The steps after it exist already: two people see that nothing was paid, then it is asked for again |
-| PE-4 | A raise counts as made only when the hold keeps exactly the asked amount | The provider keeps no record of the raise itself |
+| PE-4 | A raise counts as made only when the hold names this very raise and keeps exactly the asked amount | The amount alone could come from another raise. The provider keeps no record of the raise itself, but writes its number on the hold when it succeeds. The test mode has to show that (G-HO-013-H5-2, R1 to R4) |
 | PE-5 | The old amount proves nothing while the raise is pending | It may still be raised |
 | PE-6 | A hold that is gone and was never charged ends the raise and its payment, by two people | Nothing can be raised or charged on it any more. Same steps as for a lost raise |
 | PE-7 | A report that comes later is only compared | A raise that was confirmed is never recorded twice |
 | PE-8 | An ended refund that was shown as pending once is also asked for by that number | Otherwise "not found" would hold back every further refund for good |
-| PE-9 | A raise whose answer was lost, and whose hold keeps the new amount, is confirmed in the same way | Until now it waited until its hold ended |
+| PE-9 | A raise whose answer was lost is confirmed in the same way. When the hold names it, nobody can end it as never made, whatever amount is shown | Until now it waited until its hold ended |
 
 **Open, by area.** What follows when a request stays "pending" for good: an owner's question, before live keys. The sandbox run is part of Z-63.
 

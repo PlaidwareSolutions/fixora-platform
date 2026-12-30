@@ -171,7 +171,7 @@ const FOUND: Readonly<Record<ReadSubject, Readonly<Record<ProviderRead['found'],
     raise: Object.freeze({
       SUCCEEDED: 'The provider showed that the hold now keeps the higher amount',
       DECLINED: 'The provider showed something unexpected about this hold. Tell the commerce lead',
-      NOTHING: 'The provider did not show the higher amount on the hold. Ask again later',
+      NOTHING: 'The provider did not show that this request raised the hold. Ask again later',
     }),
     reported: Object.freeze({
       SUCCEEDED: 'The provider showed that this hold was charged, so the report is true',

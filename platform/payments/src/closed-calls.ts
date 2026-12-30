@@ -179,17 +179,19 @@ function shownResult(
 }
 
 /**
- * A raise that was made: the hold it was asked on stands and keeps exactly the asked amount, the new total. The
- * provider gives no time for that, so it is the time (Fixora's) at which it was seen.
+ * A raise that was made: the hold it was asked on stands, names this very raise, and keeps exactly the asked
+ * amount, the new total. The amount alone could come from another raise (G-HO-013-H5-2). The provider gives no
+ * time for that, so it is the time (Fixora's) at which it was seen.
  */
 function shownRaised(
   answer: StatusAnswer,
   holdReference: string | null,
+  operationId: string,
   asked: Money,
   seenAt: Date,
 ): Shown | null {
   if (answer.found || answer.holdStands !== true || holdReference === null) return null;
-  if (!sameMoney(answer.heldAmount ?? null, asked)) return null;
+  if (answer.raisedBy !== operationId || !sameMoney(answer.heldAmount ?? null, asked)) return null;
   return { finding: 'SUCCEEDED', reference: holdReference, occurredAt: seenAt };
 }
 
@@ -321,7 +323,7 @@ export async function readClosedCall(
   }
   const isRaise = operation === 'adjustAuthorization';
   const found = isRaise
-    ? shownRaised(answer, readBy, asked, new Date(startedAt))
+    ? shownRaised(answer, readBy, operationId, asked, new Date(startedAt))
     : shownResult(answer, subject, readBy, asked, refundReference !== undefined);
   // a hold that was charged is not gone, whatever the amount
   const shown = isReadForGone(operation) && found?.finding === 'SUCCEEDED' ? null : found;
