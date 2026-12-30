@@ -2898,28 +2898,25 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         return db().transaction(async (tx) => ({
           finding: kept?.finding,
           isFact: kept?.fact !== null,
-          maybeFailed: kept?.maybeFailed,
           last: await closedCallLastShown(tx, operationId),
           charged: await closedCallShowedCharge(tx, operationId),
           replaced: await isClosedCallReadReplaced(tx, String(kept?.id), [operationId]),
         }));
       };
       const unproven = { finding: 'NOTHING', isFact: false, replaced: true };
-      const proven = { isFact: true, maybeFailed: null, replaced: false };
+      const proven = { isFact: true, replaced: false };
       expect(await read('DECLINED', true)).toEqual({
         ...unproven,
-        maybeFailed: 're_mine',
         last: null,
         charged: false,
       });
       const failed = { finding: 'DECLINED', last: 'DECLINED', charged: false };
       expect(await read('DECLINED')).toEqual({ ...proven, ...failed });
       const paid = { last: 'SUCCEEDED', charged: true };
-      expect(await read('SUCCEEDED', true)).toEqual({ ...unproven, maybeFailed: null, ...paid });
+      expect(await read('SUCCEEDED', true)).toEqual({ ...unproven, ...paid });
       // "not paid" takes "paid" back only when it proves something itself
       expect(await read('DECLINED', true)).toEqual({
         ...unproven,
-        maybeFailed: 're_mine',
         ...paid,
       });
       expect(await read('DECLINED')).toEqual({ ...proven, ...failed });

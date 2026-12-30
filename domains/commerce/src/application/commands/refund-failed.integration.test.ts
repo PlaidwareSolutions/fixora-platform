@@ -459,16 +459,14 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     await inTx((tx) => clockWasAhead(tx, of.paymentId));
     await reported(of, 'DECLINED', FIFTY);
     expect(await payerSees(of)).toMatchObject({ in_question: true });
-    // a look that shows it as failed, by the version before the counter during a deploy: nobody can confirm it, and
-    // nobody can count on the refund either
-    await look(of, 'SUCCEEDED');
-    await closeItems(of.paymentId, OTHER_STAFF);
-    expect(await payerSees(of)).not.toHaveProperty('in_question');
-    await look(of, 'DECLINED');
-    await inTx((tx) => keptByOldVersion(tx, of.ask));
-    await closeItems(of.paymentId, OTHER_STAFF);
-    expect(await payerSees(of)).toMatchObject({ in_question: true });
-    expect(await refused(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+    // looks by the version before the counter during a deploy: neither says that it was paid, and nobody can confirm
+    // that it failed
+    for (const status of ['SUCCEEDED', 'DECLINED'] as const) {
+      await look(of, status);
+      await inTx((tx) => keptByOldVersion(tx, of.ask));
+      expect(await payerSees(of)).toMatchObject({ in_question: true });
+      expect(await refused(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+    }
     // a report that it was paid, after the read that a person is about to confirm, stops that too
     await look(of, 'DECLINED');
     await inTx((tx) => clockWasAhead(tx, of.paymentId));

@@ -52,7 +52,6 @@ export async function isRecordedRefundSaidFailed(
   if (refund.status !== 'COMPLETED' || refund.providerReference === null) return false;
   const read = await latestClosedCallRead(tx, operationId);
   if (showsRecordedFailed(read, refund)) return true;
-  if (read?.maybeFailed === refund.providerReference) return true;
   const reported = await runtime.providerEvents.latestRefundDecline(tx, {
     provider: payment.provider,
     providerReference: refund.providerReference,
