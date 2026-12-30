@@ -16,6 +16,8 @@ const said = vi.hoisted(() => ({
   doubts: [] as string[],
   own: [] as { state: string }[],
   recorded: 'UNKNOWN',
+  /** What its number had carried, when that was another kind of request. */
+  carried: null as string | null,
   ownAnswer: null as string | null,
   attempts: 1,
   answerExpected: false,
@@ -37,7 +39,8 @@ vi.mock('@fixora/platform-payments', async (original) => ({
   listOwnAnswers: () => Promise.resolve(said.own),
   isPaymentCallInRepeatWindow: () => Promise.resolve(said.inRepeatWindow),
   paymentCallRepeatableUntil: () => Promise.resolve(said.isRecorded ? said.until : undefined),
-  readPaymentCall: () => Promise.resolve({ status: said.recorded }),
+  readPaymentCall: () =>
+    Promise.resolve({ status: said.recorded, operation: said.carried ?? asked.kind }),
   readPaymentCallStanding: () =>
     Promise.resolve({
       ownAnswer: said.ownAnswer,
@@ -65,6 +68,7 @@ vi.mock('./refund-record.js', async (original) => ({
   wasRefundSaidPaid: () => Promise.resolve(said.refundPaid),
 }));
 
+const asked = vi.hoisted(() => ({ kind: '' }));
 const QUIET = structuredClone(said);
 const OPERATION = 'op-1';
 const READ_AT = new Date('2026-12-29T10:00:00.000Z');
@@ -111,8 +115,9 @@ const runtime = () =>
     },
     keptHolds: { falseChargeReadAt: () => Promise.resolve(null) },
   }) as never;
-const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}) =>
-  ({
+const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}) => {
+  asked.kind = providerOperation;
+  return {
     operationId: OPERATION,
     paymentId: payment.id,
     providerOperation,
@@ -121,7 +126,8 @@ const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}
     notTakenAt: null,
     updatedAt: READ_AT,
     ...over,
-  }) as ProviderCallIntent;
+  } as ProviderCallIntent;
+};
 const arrived = (kind: Kind, holdGone = false) =>
   isSaidToHaveArrived(runtime(), tx, payment, request(kind), { startedAt: READ_AT, holdGone });
 
@@ -208,6 +214,11 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     said.own = [{ state: 'NOT_APPLIED' }];
     expect(await standing()).toBe('ASK');
     said.own = [{ state: 'NOT_APPLIED' }, { state: 'PENDING' }];
+    expect(await standing()).toBe('NO');
+  });
+
+  test('its number had carried a request of another kind: that one says nothing about it (G-COM-005-29)', async () => {
+    said.carried = 'capture';
     expect(await standing()).toBe('NO');
   });
 
