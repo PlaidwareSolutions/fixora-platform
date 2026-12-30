@@ -70,32 +70,59 @@ export const CUSTOMER_ITEM: ItemKindText = Object.freeze({
 export const SPARE_CUSTOMER_ITEM: ItemKindText = Object.freeze({
   label: 'The provider may have made a second record for this customer',
   before:
-    'The customer can pay: Fixora keeps using the record it stored first. Look at the provider whether an unused second one is there, and write in the reason what you found.',
+    'The customer has a record: Fixora keeps using the one it stored first. Look at the provider whether an unused second one is there, and write in the reason what you found.',
   dispute: false,
 });
 
 const NOTHING_WAITS =
-  'Nothing waits for the older request, and it is not sent again. Look at the provider whether it made an unused second one, and write in the reason what you found. If the server says that the request is still open, its answer may be on its way: wait a minute and try again.';
+  'Nothing waits for the older request, and it is not sent again. Look at the provider whether it made an unused second one, and write in the reason what you found. If the server says that an answer may still arrive, try again later.';
+
+const SECOND_SET_UP =
+  'If the company did set up a second one, leave this item open and tell the commerce lead: Fixora sends its money to the account it holds, not to that one.';
 
 /** The answer was lost, and the customer has got a record since. Wording waits for approval. */
 export const HELD_CUSTOMER_ITEM: ItemKindText = Object.freeze({
   label: 'An older request for a customer record got no answer',
-  before: `The customer can pay: Fixora holds a record for this customer and keeps using it. ${NOTHING_WAITS}`,
+  before: `The customer has a record: Fixora holds it and keeps using it. ${NOTHING_WAITS}`,
   dispute: false,
 });
 
 /** The same for a company's account. Wording waits for approval. */
 export const HELD_COMPANY_ITEM: ItemKindText = Object.freeze({
   label: 'An older request for a company’s account got no answer',
-  before: `The company has its account: Fixora holds it and keeps using it. ${NOTHING_WAITS} Make sure too that the company did not set the second one up.`,
+  before: `The company has its account: Fixora holds it and keeps using it. ${NOTHING_WAITS} ${SECOND_SET_UP}`,
   dispute: false,
+});
+
+const RECORDS_DISAGREE =
+  'Nothing on this page settles which record is right: tell the commerce lead. The server refuses to close this while the request is still open and no record is stored.';
+
+/** The provider answered one request with two records. Wording waits for approval. */
+export const CONFLICT_CUSTOMER_ITEM: ItemKindText = Object.freeze({
+  label: 'The provider’s answers about a customer record disagree',
+  before: `The provider may have made two records for this customer. ${RECORDS_DISAGREE}`,
+  dispute: false,
+});
+
+/** The number of the request had carried another one. Wording waits for approval. */
+export const MISMATCH_CUSTOMER_ITEM: ItemKindText = Object.freeze({
+  label: 'A request for a customer record does not match its record at the provider',
+  before: `The other request under this number may have been about money. ${RECORDS_DISAGREE}`,
+  dispute: false,
+});
+
+const CUSTOMER_ITEMS: Readonly<Record<string, ItemKindText>> = Object.freeze({
+  [UNCLEAR]: CUSTOMER_ITEM,
+  [SPARE]: SPARE_CUSTOMER_ITEM,
+  PROVIDER_ANSWER_CONFLICT: CONFLICT_CUSTOMER_ITEM,
+  PROVIDER_CALL_MISMATCH: MISMATCH_CUSTOMER_ITEM,
 });
 
 /** The words of an item about a customer record, where it has its own. */
 export const customerRecordItem = (item: PaymentItem): ItemKindText | undefined => {
   if (subjectOf(item) !== 'CUSTOMER_RECORD') return undefined;
-  if (item.kind === UNCLEAR) return isHeld(item) ? HELD_CUSTOMER_ITEM : CUSTOMER_ITEM;
-  return item.kind === SPARE ? SPARE_CUSTOMER_ITEM : undefined;
+  if (item.kind === UNCLEAR && isHeld(item)) return HELD_CUSTOMER_ITEM;
+  return Object.hasOwn(CUSTOMER_ITEMS, item.kind) ? CUSTOMER_ITEMS[item.kind] : undefined;
 };
 
 const DISAGREE =
@@ -122,7 +149,8 @@ export const COMPANY_ITEM: Readonly<Record<string, ItemKindText>> = Object.freez
   CONFIRMATION_REQUIRED: Object.freeze({
     label: 'The provider may have made a second account for this company',
     before:
-      'The company has its account: Fixora keeps using the one it stored first. Look at the provider whether an unused second one is there, make sure that the company did not set that one up, and write in the reason what you found.',
+      'The company has its account: Fixora keeps using the one it stored first. Look at the provider whether an unused second one is there, and write in the reason what you found. ' +
+      SECOND_SET_UP,
     dispute: false,
   }),
   // G-COM-002-7; this wording waits for approval

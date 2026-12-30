@@ -40,6 +40,7 @@ import {
   failingDatabase,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   racedDatabase,
   runtimeFor,
@@ -1776,6 +1777,18 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await check();
       expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    });
+
+    test('the same while an item about the customer record is open: it does not stand in for that alert', async () => {
+      const { job, paymentId } = await held();
+      await inTx((tx) => openCustomerItem(tx, { paymentId, job }, fake.providers.provider));
+      inState(job, 'COMPLETED');
+      world.assignmentEnds.set(job.serviceRequestId, 'REQUEST_CANCELLED');
+      await check();
+      expect([...(await itemsOf(paymentId))].sort()).toEqual([
+        'CONFIRMATION_REQUIRED',
+        'HOLD_NOT_RELEASED',
+      ]);
     });
 
     test('a declined charge on a job that then ended: its open item already shows the payment, so none is added and nothing is freed', async () => {

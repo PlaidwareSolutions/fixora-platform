@@ -1,7 +1,13 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, isSameAmount } from './money';
-import { type PaymentIntent, type ProviderRequest, requestsOf, stateOf } from './offer';
+import {
+  type PaymentIntent,
+  type ProviderRequest,
+  requestsOf,
+  stateOf,
+  subjectOf as aboutOf,
+} from './offer';
 
 /**
  * When the page offers to read a charge or a hold at the provider and to confirm that read (FIX-OPSW-008;
@@ -61,7 +67,10 @@ const DOUBT: ReadonlySet<string> = new Set(['PROVIDER_ANSWER_CONFLICT', 'PROVIDE
  */
 export const isHoldInDoubt = (payment: StaffPaymentResponse): boolean =>
   payment.state === 'AUTHORIZATION_PENDING' &&
-  payment.reconciliation_items.some(({ kind }) => DOUBT.has(kind));
+  payment.reconciliation_items.some(
+    // one about the customer record says nothing about the hold
+    (item) => DOUBT.has(item.kind) && aboutOf(item) !== 'CUSTOMER_RECORD',
+  );
 
 /** The server says that no read at the provider settles this one, so nothing is offered (G-COM-005-29). */
 export const isBeyondReading = (payment: StaffPaymentResponse): boolean =>

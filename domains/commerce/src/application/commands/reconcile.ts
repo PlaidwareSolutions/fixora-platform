@@ -1461,7 +1461,8 @@ export async function reconcilePaymentCommand(
  * answer or webhook, or handed to a person), or an unlinked item (a conflict or an unknown fact about
  * an intent already applied). It moves no money and no state of the payment: the item's one move,
  * `OPEN` to `RESOLVED` by that person, with a reason in the audit row. An item whose intent is still
- * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An
+ * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An older request
+ * for a customer record ends with its item, but not while it may still be answered (`ANSWER_EXPECTED`). An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
  * finding 2): the release call may still be on its way. So is an item about the last release of a
  * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one that shows another captured
@@ -1506,7 +1507,10 @@ async function isRecordSaidFailed(
   return refund !== undefined && isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent);
 }
 
-/** The payer has a customer reference already: nothing waits for this older request, so it ends with its item. */
+/**
+ * The payer has a customer reference already: nothing waits for this older request, so it ends with its item, but
+ * not while its answer may still come. `false`: the payer has none.
+ */
 async function endedAsSpare(
   runtime: CustomerReferenceRuntime,
   tx: Transaction,
@@ -1523,15 +1527,11 @@ async function endedAsSpare(
   );
   if (own === undefined) return false;
   const recorded = own.providerCustomerReference;
-  return endSpareCustomerAsk(
-    runtime,
-    tx,
-    actor,
-    payment,
-    ask,
-    recorded,
-    'ResolveReconciliationItem',
-  );
+  const name = 'ResolveReconciliationItem';
+  if (!(await endSpareCustomerAsk(runtime, tx, actor, payment, ask, recorded, name))) {
+    throw notApplicable('ANSWER_EXPECTED');
+  }
+  return true;
 }
 
 export async function resolveReconciliationItemCommand(

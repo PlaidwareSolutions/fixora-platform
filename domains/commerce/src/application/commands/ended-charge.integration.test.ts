@@ -968,6 +968,52 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       expect(await payWaits(of)).toEqual([of.job.workOrderId]);
     });
 
+    test('an item about the customer record never stands in for the one that tells of the charge', async () => {
+      const of = await ended();
+      await chargeReported(of);
+      const open = async () =>
+        (await paymentOf(of.id)).reconciliation_items.filter((i) => i.status === 'OPEN');
+      const closeItem = async (id: string) => {
+        const item = (await open()).find((i) => i.id === id);
+        return inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: of.id,
+            reconciliationItemId: id,
+            reason: 'looked at it',
+            expectedVersion: item?.version,
+          }),
+        );
+      };
+      const [telling, ...more] = await open();
+      if (telling === undefined || more.length > 0) throw new Error('one item tells of the charge');
+      const spare = await inTx((tx) =>
+        openCustomerItem(tx, { paymentId: of.id, job: of.job }, fake.providers.provider),
+      );
+      expect(await refused(of, () => closeItem(telling.id))).toEqual(
+        notApplicable('REQUEST_STUCK'),
+      );
+
+      // an older version of the server let it be closed: the other one is the last visible sign now
+      await inTx((tx) =>
+        tx.query(
+          `UPDATE commerce.reconciliation_items
+              SET status = 'RESOLVED', resolved_by_user_id = $2, resolved_at = now(), version = version + 1
+            WHERE id = $1`,
+          [telling.id, STAFF],
+        ),
+      );
+      expect(await refused(of, () => closeItem(spare))).toEqual(notApplicable('REQUEST_STUCK'));
+
+      // a read opens an item of its own, and the other one can be closed
+      await askAboutHold(of, of.job.price);
+      const now = await open();
+      expect(now.map((i) => i.id)).toContain(spare);
+      expect(now).toHaveLength(2);
+      await closeItem(spare);
+      expect((await open()).map((i) => i.id)).not.toContain(spare);
+    });
+
     test('an item about the customer record stays open when two people record the charge', async () => {
       const of = await ended();
       await chargeReported(of);

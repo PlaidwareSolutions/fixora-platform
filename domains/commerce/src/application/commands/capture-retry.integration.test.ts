@@ -736,6 +736,14 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       },
     );
 
+    test('a request for a customer record whose number had carried another request holds the next try back: that one may have been about money', async () => {
+      const p = await rejected();
+      await inTx((tx) =>
+        openCustomerItem(tx, p, fake.providers.provider, 'PROVIDER_CALL_MISMATCH'),
+      );
+      expect(await refused(p.paymentId)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
+    });
+
     test('its alert cannot be closed while the payment waits, and the same person may try again and again', async () => {
       const p = await rejected();
       expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');

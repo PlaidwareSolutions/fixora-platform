@@ -434,7 +434,10 @@ export async function openCustomerItem(
   tx: Transaction,
   payment: { readonly paymentId: string; readonly job: Job },
   provider: string,
-  kind: 'CONFIRMATION_REQUIRED' | 'PROVIDER_OUTCOME_UNKNOWN' = 'CONFIRMATION_REQUIRED',
+  kind:
+    | 'CONFIRMATION_REQUIRED'
+    | 'PROVIDER_OUTCOME_UNKNOWN'
+    | 'PROVIDER_CALL_MISMATCH' = 'CONFIRMATION_REQUIRED',
 ): Promise<string> {
   const { payerUserId, payeeOrganizationId } = payment.job;
   const operationId = randomUUID();

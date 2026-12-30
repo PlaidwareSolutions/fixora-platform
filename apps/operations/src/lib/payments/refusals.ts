@@ -520,6 +520,12 @@ const BY_DETAIL: Readonly<
         'The request behind this item is still open',
         `Settle it first. If the item is about a lost customer record or a company’s account, look for that record: the buttons are beside the item. If the provider did not take the request, send it again first: the item can be closed only when it is too late for that, or when the provider refused the request. If it is about a hold, a charge, a refund or a payout, ask the provider about it on the page of the payment or of the payout. If neither is offered, tell the commerce lead. ${NOTHING}`,
       ),
+      // this wording waits for approval
+      ANSWER_EXPECTED: entry(
+        'refetch',
+        'An answer to this older request may still arrive',
+        `Fixora holds the record or account already, and does not send this request again. Wait a few minutes, then try to close the item again. If it is refused for longer than an hour, tell the commerce lead. ${NOTHING}`,
+      ),
       NOT_RECOVERABLE: entry(
         'refetch',
         'This item cannot be settled by looking for a record',

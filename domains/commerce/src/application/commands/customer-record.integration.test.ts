@@ -337,7 +337,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
       };
       fake.scripts.createCustomerReference.script(made(one.reference));
       await one.recover('REPEAT');
-      expect(meanwhile).toEqual({ reason: 'INTENT_OPEN' });
+      expect(meanwhile).toEqual({ reason: 'ANSWER_EXPECTED' });
       expect(await stored(one.job)).toEqual([first]);
       for (const item of await items(one.paymentId)) {
         if (item.status === 'OPEN') await close(one, item.id);

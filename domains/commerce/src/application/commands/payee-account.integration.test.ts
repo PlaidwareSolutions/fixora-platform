@@ -344,7 +344,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       };
       fake.scripts.onboardPayee.script(account(one.reference));
       await one.recover('REPEAT');
-      expect(meanwhile).toEqual({ reason: 'INTENT_OPEN' });
+      expect(meanwhile).toEqual({ reason: 'ANSWER_EXPECTED' });
       expect(await stored(one.company)).toEqual([first]);
       // once it came, a person can close all there is
       for (const item of await items(one.company)) {

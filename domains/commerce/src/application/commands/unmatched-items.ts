@@ -155,11 +155,10 @@ export async function resolveUnmatchedItemCommand(
       const { operationId: asked } = onboarding;
       // the company has its account under another request: nothing waits for this one, and it ends with its item
       const spare = await endIfSpare(runtime, tx, actor, asked);
-      if (spare !== 'ENDED') {
+      if (spare === 'LEFT') throw refused('ANSWER_EXPECTED');
+      if (spare === 'NO') {
         // the company would stay refused with nothing showing it
-        if (spare === 'LEFT' || !(await mayEndUntaken(runtime, tx, item.id, asked))) {
-          throw refused('INTENT_OPEN');
-        }
+        if (!(await mayEndUntaken(runtime, tx, item.id, asked))) throw refused('INTENT_OPEN');
         // the provider never made the account: the request ends with its item
         const resolution = 'NOT_APPLIED';
         await runtime.onboardingIntents.resolveOnboardingIntent(

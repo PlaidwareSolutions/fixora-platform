@@ -173,7 +173,10 @@ export async function isUndecidedHold(
 /**
  * G-COM-005-24: a payment that ended without a charge, and something said since that its hold was charged
  * after all. No other card of the job is held or charged then, no command moves this payment, and the money
- * may be gone, so its last open item stays, whatever it is about. Read under the payment's lock.
+ * may be gone, so its last open item stays, whatever it is about. An item about the customer record does not
+ * tell of that money, so it never lets the last one that does be closed; and where only it is left (closed by an
+ * older version of the server), it stays too, until a read at the provider opens an item of its own. Read under
+ * the payment's lock.
  */
 export async function isLastSignOfEndedCharge(
   runtime: Records,
@@ -187,6 +190,5 @@ export async function isLastSignOfEndedCharge(
   if (locked?.state !== 'AUTH_FAILED' || !(await isEverSaidCharged(runtime, tx, locked)))
     return false;
   const items = await listMoneyItems(runtime, tx, payment.id);
-  if (!items.some((own) => own.id === item.id)) return false;
   return !items.some((other) => other.status === 'OPEN' && other.id !== item.id);
 }
