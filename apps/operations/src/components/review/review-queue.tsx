@@ -96,6 +96,7 @@ function HeldRow({
         {ROUTABLE.has(item.status) ? (
           <ConfirmButton
             label="Send to review"
+            about={`case ${shortRef(item.diagnostic_case_id)}`}
             busy={action.busy || deps === undefined}
             statement="This puts the case in the review queue. It does not clear a refusal and does not start AI analysis."
             onConfirm={() => {

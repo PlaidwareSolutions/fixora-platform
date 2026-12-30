@@ -35,7 +35,7 @@ import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { ShellContext, type ShellState, useShell } from '../../lib/shell-context';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { readableCode } from '../../lib/words';
-import { Cell, Done, Empty, Loading, Records, RowHead, When } from '../blocks';
+import { Cell, Done, type DoneMessage, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { LiveStatus } from '../live-status';
 import { OfflineNotice } from '../offline-notice';
 import { ConfirmButton } from '../review/confirm-button';
@@ -80,6 +80,7 @@ function TakeAction({
     <span data-action="take">
       <ConfirmButton
         label="Take"
+        about={`case ${ref}`}
         statement={`Assign case ${ref} to you. If another person holds it, it moves to you.`}
         busy={action.busy}
         onConfirm={() => {
@@ -111,7 +112,9 @@ function Row({
   return (
     <tr role="row" data-case={entry.id}>
       <RowHead>
-        <Link href={`/ops/cases/${entry.id}`}>{shortRef(entry.id)}</Link>
+        <Link href={`/ops/cases/${entry.id}`} aria-label={`Open case ${shortRef(entry.id)}`}>
+          {shortRef(entry.id)}
+        </Link>
         <span className="row-note">{readableCode(entry.case_kind)}</span>
         {isUrgent(entry) ? <UrgentMark /> : null}
       </RowHead>
@@ -191,7 +194,10 @@ function FilterLinks<K extends keyof QueueFilters>({
       {choices.map((choice) => (
         <Fragment key={choice.key}>
           {choice.on ? (
-            <strong aria-current="true">{choice.text}</strong>
+            <strong aria-current="true">
+              {choice.text}
+              <span className="heard-only"> (chosen)</span>
+            </strong>
           ) : (
             <Link href={choice.href}>{choice.text}</Link>
           )}{' '}
@@ -273,7 +279,8 @@ export function QueuePageBody({
         </Empty>
       ) : (
         <Records
-          label="Cases of the queue"
+          label="Cases of the queue (list)"
+          caption="Cases that are not closed, in this queue"
           columns={['Case', 'About', 'State', 'Opened', 'Last change', 'Action']}
         >
           {page.cases.map((entry) => (
@@ -331,7 +338,7 @@ function QueuePageForFilters({
   const shell = useShell();
   const { reporter } = useServices();
   const [notice, setNotice] = useState<QueueRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/queues' });
@@ -340,7 +347,7 @@ function QueuePageForFilters({
   const take = takeContextFor(shell, deps, queueId, {
     onDone: (message) => {
       setNotice(undefined);
-      setDone(message);
+      setDone({ text: message });
       refresh();
     },
     onRefusal: (refusal) => {
@@ -378,7 +385,7 @@ function QueuePageForFilters({
           Take is switched off; the queue is read again when you are back online.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <Done message={done} />}
       {notice === undefined ? null : (
         <QueueNotice
           refusal={notice}

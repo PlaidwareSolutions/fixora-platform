@@ -8,11 +8,14 @@ import { useConfirmFocus } from '../../lib/use-confirm-focus';
 /** A button that first states what it will change, then asks for confirmation (FIX-OPSW-005 D5). */
 export function ConfirmButton({
   label,
+  about,
   statement,
   busy,
   onConfirm,
 }: {
   readonly label: string;
+  /** Which record it is for: said after the label, as many rows have the same button. */
+  readonly about: string;
   readonly statement: string;
   readonly busy: boolean;
   readonly onConfirm: () => void;
@@ -29,6 +32,7 @@ export function ConfirmButton({
         type="button"
         className="secondary"
         disabled={disabled}
+        aria-label={`${label}: ${about}`}
         onClick={() => {
           setAsking(true);
         }}

@@ -21,6 +21,7 @@ import {
   latestClosedCallRead,
   readChargeRefunds,
   readClosedCall,
+  readHoldsSinceRequest,
   readNothingTaken,
   markAnswerCompared,
   readPaymentCall,
@@ -32,6 +33,7 @@ import {
 import type {
   Payment,
   PaymentAuthorization,
+  NotTakenCheck,
   ProviderCallIntent,
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
@@ -53,7 +55,13 @@ import {
   requireRetryStillSafe,
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
-import { notTakenScopeOf, notTakenStanding } from './not-taken.js';
+import {
+  isListWithoutDoubt,
+  isStrayHoldReported,
+  judgeEveryHold,
+  needsEveryHold,
+} from './every-hold.js';
+import { isNumberUsedForUnknownHold, notTakenScopeOf, notTakenStanding } from './not-taken.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   isCaptureAttempt,
@@ -2026,7 +2034,22 @@ async function askIfNotTaken(
       ...(await statusReadScopeOf(runtime, tx, operationId)),
       ...(await notTakenScopeOf(runtime, tx, intent)),
     };
-    if (intent.providerOperation !== 'refund') return { scope };
+    if (await needsEveryHold(runtime, tx, intent)) return { scope, everyHold: true as const };
+    // a hold was reported that names no request, so "never arrived" also needs the homeowner's own list
+    const payment = await loadPayment(runtime, tx, intent.paymentId);
+    const strayHold =
+      (intent.providerOperation === 'authorize' ||
+        intent.providerOperation === 'replaceAuthorization') &&
+      (await isStrayHoldReported(runtime, tx, payment, intent));
+    if (await isNumberUsedForUnknownHold(runtime, tx, intent)) {
+      const { accountReference } = scope;
+      return {
+        scope,
+        strayHold,
+        wholeAccount: accountReference === undefined ? {} : { accountReference },
+      };
+    }
+    if (intent.providerOperation !== 'refund') return { scope, strayHold };
     const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
     return { scope, captureReference: capture?.providerReference ?? null };
   });
@@ -2035,9 +2058,48 @@ async function askIfNotTaken(
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
-  const read = await readNothingTaken(database, providers, operationId, context, asked.scope);
-  if (read === undefined) return;
-  if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
+  if (asked.everyHold === true) {
+    const { customerReference } = asked.scope;
+    if (customerReference !== undefined) {
+      await askForEveryHold(runtime, operationId, actor, customerReference, context);
+    }
+    return;
+  }
+  const own = await readNothingTaken(database, providers, operationId, context, asked.scope);
+  if (own === undefined) return;
+  if (own.failureCode !== null) reportUnsettledRead(runtime, own.failureCode);
+  let read = own;
+  if (asked.wholeAccount !== undefined && own.nothingTaken) {
+    // G-COM-005-29: the other request under this number may have been for another customer, so the account is
+    // searched for the number too. That it finds nothing proves nothing by itself; a hold that it finds counts
+    const search = await readNothingTaken(
+      database,
+      providers,
+      operationId,
+      context,
+      asked.wholeAccount,
+    );
+    if (search === undefined) return;
+    if (search.failureCode !== null) reportUnsettledRead(runtime, search.failureCode);
+    read = {
+      ...own,
+      nothingTaken: search.failureCode === null && !search.showsRequest,
+      showsRequest: search.showsRequest,
+    };
+  }
+  const holds =
+    asked.strayHold === true && read.nothingTaken && asked.scope.customerReference !== undefined
+      ? await readHoldsSinceRequest(
+          database,
+          providers,
+          operationId,
+          context,
+          asked.scope.customerReference,
+        )
+      : undefined;
+  if (holds !== undefined && holds.failureCode !== null) {
+    reportUnsettledRead(runtime, holds.failureCode);
+  }
   // the refund that the provider keeps may name no request of Fixora, so every refund must be a known one
   const listed =
     asked.captureReference === undefined
@@ -2071,7 +2133,11 @@ async function askIfNotTaken(
       const check = { startedAt: read.startedAt, listed };
       await onRefundChecked(runtime, tx, operationId, actor, undefined, check);
     }
-    const nothingTaken = read.nothingTaken && shown === 'AS_RECORDED';
+    const nothingTaken =
+      read.nothingTaken &&
+      shown === 'AS_RECORDED' &&
+      (asked.strayHold !== true ||
+        (holds !== undefined && (await isListWithoutDoubt(runtime, tx, intent, holds))));
     // settled meanwhile, by a colleague or a report
     if ((await notTakenStanding(runtime, tx, intent)) !== 'ASK') {
       // two people ended it while this read was on its way, and this read shows something of it all the same.
@@ -2081,27 +2147,88 @@ async function askIfNotTaken(
       }
       return;
     }
-    const id = runtime.newId();
-    await runtime.intents.recordNotTakenCheck(tx, {
-      id,
-      paymentId: intent.paymentId,
-      operationId,
-      readByUserId: actor.id,
+    await keepNotTakenRead(runtime, tx, intent, actor, {
       nothingTaken,
       holdGone: nothingTaken && read.holdGone,
       startedAt: read.startedAt,
+      shownHolds: [],
     });
-    await runtime.audit(tx, {
-      actor: { type: actor.type, id: actor.id },
-      action: 'payment.reconcile.not-taken-read',
-      resource: { type: 'payment', id: intent.paymentId },
-      after: {
-        operation_id: operationId,
-        provider_read_id: id,
-        nothing_taken: nothingTaken,
-        hold_gone: nothingTaken && read.holdGone,
-      },
+  });
+}
+
+/**
+ * The question about every hold of the homeowner since this request (G-COM-005-15), kept for another person to
+ * confirm. What it proves is judged under the locks, against everything that was named by then.
+ */
+async function askForEveryHold(
+  runtime: CommerceRuntime,
+  operationId: string,
+  actor: Extract<CommerceEventActor, { type: 'user' }>,
+  customerReference: string,
+  context: ProviderCallContext,
+): Promise<void> {
+  const database = requireDatabase(runtime);
+  const providers = requireProviders(runtime);
+  const read = await readHoldsSinceRequest(
+    database,
+    providers,
+    operationId,
+    context,
+    customerReference,
+  );
+  if (read === undefined) return;
+  if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
+  await database.transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('advance: the intent vanished');
+    const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+    if (payment === undefined) throw new Error('advance: the payment vanished');
+    const shown = await judgeEveryHold(runtime, tx, payment, intent, read);
+    const settled =
+      (await notTakenStanding(runtime, tx, intent)) !== 'ASK' ||
+      !(await needsEveryHold(runtime, tx, intent));
+    if (settled) {
+      // two people ended it while this read was on its way, and it shows a hold all the same
+      if (intent.notTakenAt !== null && shown.showsRequest) {
+        await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', { actor });
+      }
+      return;
+    }
+    await keepNotTakenRead(runtime, tx, intent, actor, {
+      nothingTaken: shown.allGone,
+      holdGone: shown.allGone,
+      startedAt: read.startedAt,
+      shownHolds: shown.ofRequest,
     });
+  });
+}
+
+/** Keeps what the provider showed, with who asked. */
+async function keepNotTakenRead(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  { paymentId, operationId }: ProviderCallIntent,
+  actor: Extract<CommerceEventActor, { type: 'user' }>,
+  shown: Pick<NotTakenCheck, 'nothingTaken' | 'holdGone' | 'startedAt' | 'shownHolds'>,
+): Promise<void> {
+  const id = runtime.newId();
+  await runtime.intents.recordNotTakenCheck(tx, {
+    id,
+    paymentId,
+    operationId,
+    readByUserId: actor.id,
+    ...shown,
+  });
+  await runtime.audit(tx, {
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.reconcile.not-taken-read',
+    resource: { type: 'payment', id: paymentId },
+    after: {
+      operation_id: operationId,
+      provider_read_id: id,
+      nothing_taken: shown.nothingTaken,
+      hold_gone: shown.holdGone,
+    },
   });
 }
 

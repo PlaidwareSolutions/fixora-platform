@@ -41,6 +41,7 @@ const PERSON_ID = /(^|_)(user_id|actor_id|by|by_id)$/;
 const PROGRAM_TEXT: ReadonlySet<string> = new Set([
   'commerce.customer_payment_profile_references.provider_customer_reference',
   'commerce.disputes.provider_reference',
+  'commerce.not_taken_read_holds.provider_reference',
   'commerce.payee_provider_references.provider_payee_reference',
   'commerce.payment_authorizations.provider_reference',
   'commerce.payment_captures.provider_reference',

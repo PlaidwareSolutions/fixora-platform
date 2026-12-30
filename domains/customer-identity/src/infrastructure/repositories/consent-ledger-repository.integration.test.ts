@@ -175,7 +175,7 @@ describe('FIX-ID-001 ConsentLedgerRepository against a real PostgreSQL', () => {
     expect(await inTx((tx) => repository.listConsents(tx, userId))).toEqual([]);
   });
 
-  test('AC-05: each of the five consent types is stored and read on its own', async () => {
+  test('AC-05: each of the six consent types is stored and read on its own', async () => {
     const userId = await createUser();
     for (const [index, consentType] of CONSENT_TYPES.entries()) {
       const key = keyFor(userId, { consentType });
@@ -201,6 +201,7 @@ describe('FIX-ID-001 ConsentLedgerRepository against a real PostgreSQL', () => {
       ai_training_evaluation: 'GRANTED',
       marketing: 'WITHDRAWN',
       waitlist: 'GRANTED',
+      voice_input: 'GRANTED',
     });
   });
 

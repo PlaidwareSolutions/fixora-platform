@@ -464,6 +464,33 @@ export const IDENTITY_LAST_ROLE_CHANGE_DECIDER = defineError({
   owner: 'FIX-ID-009',
 });
 
+/**
+ * A grant of a consent bound to its wording (`voice_input`) while no wording is current (FIX-ID-010
+ * D-4, D-9; OD-W12-06): the consent is not offered. Nothing is written. Raised with no details.
+ */
+export const IDENTITY_CONSENT_NOT_OFFERED = defineError({
+  code: 'IDENTITY_CONSENT_NOT_OFFERED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This consent is not available yet.',
+  owner: 'FIX-ID-010',
+});
+
+/**
+ * A grant of a consent bound to its wording that names no wording version, or another one than the
+ * current (FIX-ID-010 D-5, D-9): the person has to read the current wording first. Nothing is
+ * written, and the version sent is never echoed. Raised with no details.
+ */
+export const IDENTITY_CONSENT_WORDING_NOT_CURRENT = defineError({
+  code: 'IDENTITY_CONSENT_WORDING_NOT_CURRENT',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The text of this consent has changed. Read the current text, then choose again.',
+  owner: 'FIX-ID-010',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,
@@ -503,4 +530,6 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED,
   IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE,
   IDENTITY_LAST_ROLE_CHANGE_DECIDER,
+  IDENTITY_CONSENT_NOT_OFFERED,
+  IDENTITY_CONSENT_WORDING_NOT_CURRENT,
 ] as const);

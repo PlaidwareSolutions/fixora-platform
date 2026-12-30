@@ -1729,7 +1729,8 @@ test('H-5: the hold is raised once: two taps, a lost answer and a reload are one
     raise: undefined,
   };
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$185.50', { timeout: 15_000 });
-  await expect(page.getByTestId('payment-raise')).toHaveCount(0);
+  // the status is read before the payment, so its word can be one read behind: the page's next poll, after 5 s
+  await expect(page.getByTestId('payment-raise')).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator('main')).not.toContainText(/was charged/);
 });
 

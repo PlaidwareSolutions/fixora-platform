@@ -470,6 +470,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
           nothingTaken,
           holdGone: false,
           startedAt: new Date(startedAt),
+          shownHolds: [],
         }),
       );
     // the first one is slow: it began before the second, and is kept after the second began
@@ -776,6 +777,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
             nothingTaken: false,
             holdGone: true,
             startedAt: new Date(),
+            shownHolds: [],
           }),
         ),
       ).rejects.toThrow();
@@ -1213,6 +1215,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
         nothingTaken: true,
         holdGone: false,
         startedAt: new Date(Date.now() - 3_600_000),
+        shownHolds: [],
       }),
     );
     expect(await refusalOf(confirm(of))).toEqual({ reason: 'TOO_EARLY' });

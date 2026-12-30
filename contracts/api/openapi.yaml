@@ -3855,7 +3855,7 @@ paths:
     get:
       operationId: getEffectiveConsent
       summary: Own effective consents
-      description: 'GetEffectiveConsent: the effective status of each of the five FD-14 consent types on the account scope; NOT_GRANTED where no record exists. Permission consent.read.'
+      description: 'GetEffectiveConsent: the effective status of each FD-14 consent type on the account scope; NOT_GRANTED where no record exists. Permission consent.read.'
       security:
         - bearerAuth: []
       responses:
@@ -3899,18 +3899,66 @@ paths:
         - DATABASE_UNAVAILABLE
         - IDENTITY_STATE_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/me/voice-input-consent:
+    get:
+      operationId: getVoiceInputConsent
+      summary: Own voice input consent
+      description: 'GetVoiceInputConsent (FIX-ID-010): whether the consent to voice input is offered, the wording version a grant has to name, and the own state. An app offers voice input only when it is offered. Permission consent.read.'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The voice input consent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/VoiceInputConsentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_STATE_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/me/consents/{consentType}/grant:
     post:
       operationId: grantConsent
       summary: Grant one consent
-      description: GrantConsent on the account scope, with an optional policy or terms version recorded as data. A repeat returns the current state and writes nothing. Permission consent.grant.
+      description: 'GrantConsent on the account scope, with an optional policy or terms version recorded as data. A repeat returns the current state and writes nothing. voice_input needs the version of the current wording: without a current wording it answers IDENTITY_CONSENT_NOT_OFFERED, with another or no version IDENTITY_CONSENT_WORDING_NOT_CURRENT, and a grant of a newer wording is recorded as a new grant (FIX-ID-010). Permission consent.grant.'
       security:
         - bearerAuth: []
       parameters:
         - name: consentType
           in: path
           required: true
-          description: 'One of the five FD-14 consent types: media_capture, audio_narration, ai_training_evaluation, marketing, waitlist.'
+          description: 'One of the FD-14 consent types: media_capture, audio_narration, ai_training_evaluation, marketing, waitlist, voice_input.'
           schema:
             type: string
         - name: Idempotency-Key
@@ -3980,6 +4028,8 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_CONSENT_NOT_OFFERED
+        - IDENTITY_CONSENT_WORDING_NOT_CURRENT
         - IDENTITY_REQUEST_INVALID
         - IDENTITY_STATE_INVALID
         - IDENTITY_TRANSITION_NOT_ALLOWED
@@ -3991,14 +4041,14 @@ paths:
     post:
       operationId: withdrawConsent
       summary: Withdraw one consent
-      description: WithdrawConsent on the account scope; withdrawing marketing disables every marketing preference in the same transaction. Open to a suspended account (R18 mark). Permission consent.withdraw.
+      description: WithdrawConsent on the account scope; withdrawing marketing disables every marketing preference in the same transaction. Open to a suspended account (R18 mark) and to a person who no longer holds a role (FIX-ID-010). For voice_input a version in the body is ignored and the record names the wording that was granted. Permission consent.withdraw.
       security:
         - bearerAuth: []
       parameters:
         - name: consentType
           in: path
           required: true
-          description: 'One of the five FD-14 consent types: media_capture, audio_narration, ai_training_evaluation, marketing, waitlist.'
+          description: 'One of the FD-14 consent types: media_capture, audio_narration, ai_training_evaluation, marketing, waitlist, voice_input.'
           schema:
             type: string
         - name: Idempotency-Key
@@ -35444,6 +35494,29 @@ components:
                   - GRANTED
                   - WITHDRAWN
                   - NOT_GRANTED
+    VoiceInputConsentResponse:
+      description: The consent to voice input of the acting user (FIX-ID-010).
+      type: object
+      required:
+        - offered
+        - current_version
+        - status
+      additionalProperties: false
+      properties:
+        offered:
+          description: Whether it can be granted. False while no wording is current; then voice input is not offered.
+          type: boolean
+        current_version:
+          description: The wording version a grant has to name, or null while it is not offered.
+          type: [string, 'null']
+        status:
+          description: OUTDATED is a grant of another wording than the current one; it opens nothing.
+          type: string
+          enum:
+            - NOT_GRANTED
+            - GRANTED
+            - WITHDRAWN
+            - OUTDATED
     ConsentHistoryResponse:
       description: Every consent record of the acting user, oldest first.
       type: object
@@ -44559,7 +44632,7 @@ components:
           description: 'G-COM-005-16: whether two staff members took this charge into the record from the provider. No payout follows from such a charge.'
           type: boolean
         reported_charge:
-          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
+          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request. All four fields are null when no read settles it (G-COM-005-29): what the provider said about a hold names two holds, one without its name, or a request of another kind, or a confirmation of what was shown is always refused, because it may be about a hold of another payment. Nothing is offered then, and the commerce lead decides.'
           type: [object, 'null']
           required: [operation_id, read_by_user_id, shown, charged_amount]
           additionalProperties: false
@@ -44737,12 +44810,13 @@ components:
                   found: { type: string, enum: [SUCCEEDED, DECLINED, NOTHING] }
                   read_at: { type: string, format: date-time }
               not_taken:
-                description: 'G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged.'
+                description: 'G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged. With every_hold (G-COM-005-15) the provider told of a hold and no single one can be asked about: the read shows whether every hold of the payer since the request is gone and was never charged.'
                 type: [object, 'null']
-                required: [possible_from, read]
+                required: [possible_from, every_hold, read]
                 additionalProperties: false
                 properties:
                   possible_from: { type: string, format: date-time }
+                  every_hold: { type: boolean }
                   read:
                     type: [object, 'null']
                     required: [id, nothing_taken, hold_gone, read_at, read_by_user_id]
@@ -44751,12 +44825,12 @@ components:
                       id: { type: string, format: uuid }
                       nothing_taken: { type: boolean }
                       hold_gone:
-                        description: 'A raise only: the hold itself is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
+                        description: 'A raise, or every_hold: the hold itself, or every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
                         type: boolean
                       read_at: { type: string, format: date-time }
                       read_by_user_id: { type: string, format: uuid }
               not_taken_at:
-                description: 'When a second person confirmed that the request never arrived at the provider (G-COM-002-16), or that a refund took nothing of its own (G-COM-005-17, G-COM-005-13), or that a charge which was declined after an unanswered try did not charge the card (G-COM-005-12 d); null otherwise.'
+                description: 'When a second person confirmed that the request never arrived at the provider (G-COM-002-16), or that a refund took nothing of its own (G-COM-005-17, G-COM-005-13), or that every hold it can have made is gone (G-COM-005-15), or that a charge which was declined after an unanswered try did not charge the card (G-COM-005-12 d); null otherwise.'
                 type: [string, 'null']
                 format: date-time
               not_taken_by_user_id:

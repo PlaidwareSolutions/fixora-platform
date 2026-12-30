@@ -56,7 +56,7 @@ Unit: the meaning of each answer, one attempt, the person read again, what is fi
 ## 5. Open, not decided here
 
 - Real use waits for FIX-DIAG-013, OD-W2-09, OD-W12-04 (counsel: a technician's photo in a customer's home), OD-W12-10 and the wording of D-10.
-- **G-TECH-023-1.** With text at 200% on a phone, the app's header runs past the edge of the page and the labels of the bottom bar overlap. That is on every screen of this app and was so before. The panel itself fits.
+- **G-TECH-023-1.** With text at 200% on a phone, the app's header runs past the edge of the page and the labels of the bottom bar overlap. That is on every screen of this app and was so before. The panel itself fits. **Closed 2026-12-29:** the header and the bar by #1202; the raised button, long titles and the build number by the pull request that adds this line.
 - One failed read empties the form, against the rule that a failed read keeps what was typed: the session was renewed while the photo was being sent and the server could not say who is signed in now. The typed text may then belong to somebody else, so the screen starts over, as it does for every send of this app.
 - After a part was recorded the form starts again, so the offer comes back also when label reading was "not available" before. One more press then says so again.
 - Applying the manifests adds one variable (`off`) to `technician-web`. Until then the check of the live settings reports the difference.

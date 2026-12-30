@@ -494,6 +494,15 @@ test('a number from a photo that the person corrected survives the next photo', 
   await page.getByRole('button', { name: 'Use these numbers' }).click();
   await expect(serial).toHaveValue('SYN24H0071930');
   await expect(model).toHaveValue('NVC-3614B'); // untouched since the first photo, so replaced
+
+  // changed and put back by hand: it is the person's now, also when it reads as the photo did
+  await model.fill('NVC-3614');
+  await model.fill('NVC-3614B');
+  reply = answer({ ...READ, model: value('NVC-3614C') });
+  await take(page);
+  await expect(panel(page)).toContainText('Your form keeps “NVC-3614B”');
+  await expect(page.getByRole('button', { name: 'Use these numbers' })).toHaveCount(0); // both are theirs
+  await expect(model).toHaveValue('NVC-3614B');
 });
 
 test('the type of equipment may change while the label is read: the choice and the numbers both hold', async ({
