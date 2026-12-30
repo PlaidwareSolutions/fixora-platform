@@ -102,6 +102,7 @@ const TIMES_THAT_STAY: readonly string[] = [
   'infrastructure/repositories/payment-repository.ts: ORDER BY c.confirmed_at',
   'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
   'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
+  'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
   'infrastructure/repositories/payment-repository.ts: ORDER BY recorded_at',
   'infrastructure/repositories/payout-release-repository.ts: ORDER BY r.asked_at',
   'infrastructure/repositories/payout-release-repository.ts: ORDER BY r.resolved_at',

@@ -13,7 +13,8 @@
  *   browser, and an assignment to `fetch` (`fetch = ...`, `window.fetch`, `globalThis.fetch`,
  *   `self.fetch`); the harness modules are scanned for the interception names and bracket forms only,
  *   because `harness/idp.ts` legitimately injects the identity-provider SDK stand-in
- *   (`addInitScript`, FIX-HO-021), which answers no API request;
+ *   (`addInitScript`, FIX-HO-021), and `harness/card-fields.ts` the stand-in for the payment provider's card
+ *   form (FIX-VS-007 Part 2a); neither answers an API request;
  * - in a spec only: the mocked-answer helpers of `harness/contract-mocks.ts` and that module.
  *
  * Comments and string contents are not code, so a header that names the rule does not trip it.
