@@ -236,7 +236,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W9-19 Pricing and configuration administration scope (founder; money; ask, question 1)
 
-- **Hold lifted 2026-12-29 (a part-owner), for demo and test money only.** Asked for the lowest job price of the three pilot trades, the part-owner answered to go ahead with numbers that are not real. A demo price list now exists, so the pricing half of FIX-MGMT-008 is built for that list. The amounts are examples chosen by engineering, not approved prices. Record `docs/01-business/founder-decisions/owner-decision-2026-12-29-demo-price-list.md`. **Not delivered yet:** any real price, and general business configuration, which the answer did not cover (G-MGMT-008-1).
+- **Hold lifted 2026-12-29 (a part-owner), for demo and test money only.** Asked for the lowest job price of the three pilot trades, the part-owner answered to go ahead with numbers that are not real. A demo price list now exists, so the pricing half of FIX-MGMT-008 is built for that list. The amounts are examples chosen by engineering, not approved prices. Record `docs/01-business/founder-decisions/owner-decision-2026-12-29-demo-price-list.md`. **Not delivered:** any real price. General business configuration, which the answer did not cover, is Part 2 (G-MGMT-008-1).
 - **Decided, founder round 27 (2026-11-28): A.** FIX-MGMT-008 stays in Wave 9, held until a price list exists; no price or fee is named.
 - **Question.** What should FIX-MGMT-008 administer, given that no price list exists (technicians price each job: FIX-TECH-021, DONE, #459), the fee percentage is FD-12 (OPEN) and money policy values are entered as policy versions?
 - **Why.** Outline G-7; no pricing route exists in the API specification.
@@ -245,13 +245,12 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A. No price or fee is proposed.
 - **Placeholder until decided (fails closed).** The row stays in the sequence (15) and cannot be planned for build; no pricing route or screen exists.
 
-### G-MGMT-008-1 General business configuration, `/manage/config` (engineering; to be built)
+### G-MGMT-008-1 General business configuration, `/manage/config` (engineering; built)
 
-- **Status: OPEN, not delivered.** Raised 2026-12-29. The catalogued title and objective of FIX-MGMT-008 and the Management specification (sections 4 and 5) name it, and nobody approved leaving it out. **FIX-MGMT-008 is not DONE until it is delivered.**
-- **What is missing.** A screen and a store for a business value that is neither a policy nor a feature flag: draft, validation, approval, activation and going back. Policies are versions (FIX-MGMT-004, 005), flags have their own store (FIX-MGMT-006), and everything else loads once from the environment (FIX-PLAT-007 discrepancy 3).
-- **Blocks.** FIX-MGMT-008 DONE.
-- **Engineering recommendation.** Deliver it in the next pull request for the smallest real value of this kind, by a plan of its own.
-- **Until then (fails closed).** No `/manage/config` page exists, and no screen offers such a value.
+- **Status: built by FIX-MGMT-008 Part 2, 2026-12-29; closed when pull request #1180 merges.** Plan `docs/implementation/FIX-MGMT-008-part-2-plan.md`, record ADR-0024.
+- **What was missing.** A screen and a store for a business value that is neither a policy nor a feature flag: draft, validation, approval, activation and going back.
+- **Recommended option taken under the part-owner's standing instruction:** option C of OD-W9-19, for one setting, the contact on the support pages. No owner was asked it separately.
+- **Not decided here.** The real phone number, email address and hours (FD-15, OD-W11-09). Until then staff can enter an example marked "(Placeholder)", which Production refuses.
 
 ### G-MGMT-008-2 The price page treats every price as an example (engineering; before live money)
 
@@ -259,6 +258,13 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **The notice at the top is fixed.** It says "example amounts" also beside a price that is not marked as a placeholder.
 - **"Use again" makes an example.** An earlier real price, entered again, is saved with the placeholder mark, and Production then refuses it.
 - **Close before live money.** The notice follows the prices shown, and a real price is entered and used again as a real one, by a rule the owners' approved amounts bring (OD-W6-05).
+
+### G-MGMT-008-3 The support contact page can enter examples only (engineering; before the first real contact)
+
+- **Status: OPEN.** Raised 2026-12-29 by the review of FIX-MGMT-008 Part 2. Harmless until the owners choose a contact.
+- **What is missing.** `/manage/config` saves every contact with the placeholder mark and refuses a phone number or address that could be real. The server accepts a real contact; the page needs a code change and a release first.
+- **Until then.** In Production the page offers nothing to set and says why; the support pages say that the support line is not open.
+- **Close when a real contact is chosen** (FD-15, OD-W11-09): the page lets staff say that a contact is real, without the examples-only checks.
 
 ### OD-W9-20 AI-written campaign content (owner; product mechanics; adopt)
 

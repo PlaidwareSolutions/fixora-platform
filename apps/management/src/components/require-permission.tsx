@@ -8,6 +8,7 @@ import { StateView } from '@fixora/staff-shell';
 import {
   AI_ROLLOUT_READ_PERMISSION,
   ANALYTICS_READ_PERMISSION,
+  BUSINESS_SETTING_READ_PERMISSION,
   CAMPAIGN_READ_PERMISSION,
   AUDIT_READ_PERMISSION,
   ECOSYSTEM_PARTNER_READ_PERMISSION,
@@ -85,6 +86,13 @@ export function AuditOnly({ children }: { readonly children: ReactNode }) {
 /** The access pages' gate: `user.read` (FIX-MGMT-012 D-1). */
 export function UsersOnly({ children }: { readonly children: ReactNode }) {
   return <RequirePermission permission={USER_READ_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The support contact page's gate: `business-setting.read` (FIX-MGMT-008 Part 2). */
+export function ConfigOnly({ children }: { readonly children: ReactNode }) {
+  return (
+    <RequirePermission permission={BUSINESS_SETTING_READ_PERMISSION}>{children}</RequirePermission>
+  );
 }
 
 /** The feature flag page's gate: `feature-flag.read` (FIX-MGMT-006 D-1). */

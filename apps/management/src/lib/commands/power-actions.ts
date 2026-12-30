@@ -12,9 +12,11 @@ import type { FORWARDED_OPERATION_IDS } from '../server/forwarded-operations';
 export type ManagementOperation = (typeof FORWARDED_OPERATION_IDS)[number];
 
 export const POWER_OPERATIONS: ReadonlySet<ManagementOperation> = new Set<ManagementOperation>([
+  'activateBusinessSettingChange',
   'activateIntegration',
   'activatePolicyVersion',
   'approveAiRollout',
+  'approveBusinessSettingChange',
   'approveFeatureFlagRollout',
   'approvePolicyVersion',
   'approveRoleChange',
