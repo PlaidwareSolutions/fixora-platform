@@ -163,8 +163,8 @@ describe('a refund that the provider shows otherwise', () => {
 
   type How = 'declined' | 'refused';
   /** The provider answers no, at the only attempt. */
-  async function plainNo(how: How, paymentId?: string): Promise<Asked> {
-    const of = await askRefund(paymentId ?? (await captured()));
+  async function plainNo(how: How, paymentId?: string, minor = 5_000): Promise<Asked> {
+    const of = await askRefund(paymentId ?? (await captured()), STAFF, minor);
     fake.scripts.refund.script(
       how === 'declined'
         ? answer('DECLINED', of.reference, null)
@@ -623,6 +623,152 @@ describe('a refund that the provider shows otherwise', () => {
       await reported(of, 'CONFIRMED', usd(12_000n));
       expect(await refused(confirm(of, OTHER_STAFF, 'CONFIRM_NOT_TAKEN'))).toEqual({
         reason: 'REPORT_DISAGREES',
+      });
+    });
+
+    describe('G-COM-002-29: a refund that was tried and not paid is carried to its end', () => {
+      const outOfReach = async (of: Asked) => {
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+        await app.providerCalls.advance(of.ask);
+      };
+      const sendAgain = async (of: Asked) => {
+        const { version } = await paymentOf(of.paymentId);
+        return inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(STAFF),
+            paymentId: of.paymentId,
+            operationId: of.ask.operationId,
+            action: 'SEND_AGAIN',
+            reason: 'the provider works again',
+            expectedVersion: version,
+          }),
+        );
+      };
+
+      const sendDeclinedAgain = async (of: Asked) => {
+        const { version } = await paymentOf(of.paymentId);
+        return inTx((tx) =>
+          app.commands.retryDeclinedRefund(tx, {
+            actor: person(STAFF),
+            paymentId: of.paymentId,
+            refundId: of.refundId,
+            expectedVersion: version,
+            reason: 'it was declined',
+          }),
+        );
+      };
+
+      test('tried twice and never taken, with every item closed: two people end it, and all of it can be asked for again', async () => {
+        const of = await askRefund(await captured(), STAFF, 12_000);
+        await outOfReach(of);
+        const again = await sendAgain(of);
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+        await app.providerCalls.advance(followUpOf(again), { resolverUserId: STAFF });
+        await closeItems(of.paymentId, OTHER_STAFF);
+        expect(await openKinds(of.paymentId)).toEqual([]);
+        expect(await refused(askRefund(of.paymentId, OTHER_STAFF, 12_000))).toMatchObject(TOO_MUCH);
+        await age(of, WINDOW);
+        await prove(of, 'refused', []);
+        await confirm(of, OTHER_STAFF, 'CONFIRM_NOT_TAKEN');
+        expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+        await pay(await askRefund(of.paymentId, STAFF, 12_000), usd(12_000n));
+        expect(await refused(askRefund(of.paymentId, STAFF, 551))).toMatchObject(TOO_MUCH);
+      });
+
+      test('tried once, and then an earlier refund turns out to be paid: two people end it, and exactly the rest can go', async () => {
+        const first = await plainNo('declined');
+        await check(first, 'declined');
+        world.now = new Date(world.now.getTime() + 60_000);
+        const second = await askRefund(first.paymentId, OTHER_STAFF);
+        await outOfReach(second);
+        await reported(first, 'CONFIRMED', FIFTY);
+        await sendAgain(second).then(
+          (again) => app.providerCalls.advance(followUpOf(again), { resolverUserId: STAFF }),
+          () => undefined,
+        );
+        await look(first, FIFTY);
+        await confirm(first);
+        await age(second, WINDOW);
+        const list = [shown(first.reference, 'SUCCEEDED')];
+        await prove(second, 'refused', list);
+        await prove(second, 'refused', list);
+        await confirm(second, OTHER_STAFF, 'CONFIRM_NOT_TAKEN');
+        expect(await refused(askRefund(first.paymentId, STAFF, 7_551))).toMatchObject(TOO_MUCH);
+        await pay(await askRefund(first.paymentId, STAFF, 7_550), usd(7_550n));
+        expect(await stateOf(first)).toBe('REFUNDED');
+      });
+
+      test('a real dispute of a partly refunded payment: two people end the refund that waits, and nothing more goes out', async () => {
+        const first = await askRefund(await captured(), STAFF, 500);
+        await pay(first, usd(500n));
+        const of = await askRefund(first.paymentId, STAFF, 600);
+        await outOfReach(of);
+        const charge = await inTx((tx) =>
+          tx.query<{ provider_reference: string }>(
+            'SELECT provider_reference FROM commerce.payment_captures WHERE payment_id = $1',
+            [of.paymentId],
+          ),
+        );
+        await report({
+          subject: 'DISPUTE',
+          outcome: 'CONFIRMED',
+          providerReference: `dp_${randomUUID().slice(0, 12)}`,
+          amount: usd(12_550n),
+          occurredAt: AT,
+          dispute: {
+            stage: 'CLOSED_LOST',
+            disputedReference: String(charge.rows[0]?.provider_reference),
+          },
+        });
+        const before = sent();
+        await age(of, WINDOW);
+        const list = [shown(first.reference, 'SUCCEEDED', usd(500n))];
+        await prove(of, 'refused', list);
+        await prove(of, 'refused', list);
+        await confirm(of, OTHER_STAFF, 'CONFIRM_NOT_TAKEN');
+        expect(sent()).toBe(before);
+        await closeItems(of.paymentId, OTHER_STAFF);
+        expect(await openKinds(of.paymentId)).toEqual([]);
+        expect(await refused(askRefund(of.paymentId, STAFF, 100))).toEqual({
+          precondition: 'DISPUTE_REPORTED',
+        });
+      });
+
+      test('declined, and it was too large: closed as not owed, it stops counting, and what is owed goes out', async () => {
+        const of = await plainNo('declined', undefined, 10_000);
+        await check(of, 'declined');
+        expect(await refused(askRefund(of.paymentId, OTHER_STAFF, 5_000))).toMatchObject(TOO_MUCH);
+        await closeItems(of.paymentId, OTHER_STAFF);
+        world.now = new Date(world.now.getTime() + 60_000);
+        await pay(await askRefund(of.paymentId, STAFF, 5_000), FIFTY);
+        expect(await openKinds(of.paymentId)).toEqual([]);
+        // its record stays, and nobody sends all of it now that a part was given back
+        expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED', not_paid: 'CLOSED' });
+        expect(await refused(sendDeclinedAgain(of))).toEqual({
+          precondition: 'REFUND_PARTLY_COVERED',
+        });
+        expect(await refused(askRefund(of.paymentId, STAFF, 7_551))).toMatchObject(TOO_MUCH);
+      });
+
+      test('closed as not owed, and it turns out to be paid before the smaller one goes out: nothing is sent', async () => {
+        const of = await plainNo('declined', undefined, 10_000);
+        await check(of, 'declined');
+        await closeItems(of.paymentId, OTHER_STAFF);
+        const smaller = await askRefund(of.paymentId, STAFF, 5_000);
+        await reported(of, 'CONFIRMED', usd(10_000n));
+        const before = sent();
+        await app.providerCalls.advance(smaller.ask);
+        expect(sent()).toBe(before);
+        expect(await openKinds(of.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT');
+        expect(await refused(askRefund(of.paymentId, OTHER_STAFF, 2_551))).toMatchObject(TOO_MUCH);
+      });
+
+      test('closed as not owed by mistake: it can still be sent again, and then it counts', async () => {
+        const of = await plainNo('declined', undefined, 10_000);
+        await check(of, 'declined');
+        await closeItems(of.paymentId, OTHER_STAFF);
+        await sendDeclinedAgain(of);
+        expect(await refused(askRefund(of.paymentId, STAFF, 2_551))).toMatchObject(TOO_MUCH);
       });
     });
 
