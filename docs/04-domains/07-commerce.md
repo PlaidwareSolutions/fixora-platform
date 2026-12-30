@@ -1321,3 +1321,11 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Section 8.** Staff read `found_refunds` on the payment: the amount, when it was found and by whom, never the provider's reference. The payer reads the refund once it is recorded.
 - **Section 15.** `payment.refund.record-found` names both people, the reason and the read; `payment.refund.take-back-found` names all three.
 - **Section 16.** `commerce.found_refunds`, `commerce.found_refund_records`, `commerce.found_refund_looks` (a later look that did not show such a refund as paid) and `commerce.found_refund_take_backs` (who took a record back, and by which look; the database holds that this person neither looked nor recorded it, that the look showed the refund as failed, and that it happens once). The database holds that the two people differ and that what was found is recorded once, and one refund of a provider on one payment only. Rows are never changed.
+
+# Amendment 2026-12-30: the order of reports and checks is counted (G-COM-005-39; sections 5 and 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part.
+
+- **The rule.** Wherever this document says that a check must have begun after a report, an answer, another check or a confirmation, one counter of the database decides it and not the clock. When it is not certain, the check does not count and is asked for again.
+- **Rows from before the counter** are older than every numbered one. A check that the version before it keeps while a new one is being deployed proves nothing and has to be made again, but it can end or contradict an earlier one.
+- **What does not change.** The time windows, every state, command, event and permission, and who may do what. Where a payout is sent again (G-COM-005-23), "after" still means the database's clock.

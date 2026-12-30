@@ -31,8 +31,10 @@ import {
   TEST_FEE_BPS,
   type TestApplication as CommerceApplication,
   approveChange,
+  clockWasAhead,
   composeFor,
   followUpOf,
+  keptByOldVersion,
   newWorld,
   person,
   runtimeFor,
@@ -741,6 +743,46 @@ describe('a hold, a charge or a release that the provider answered with "pending
         await look(of, [stands(of.amount)]);
         await confirm(of);
         expect((await paymentOf(of.id)).authorizations).toHaveLength(2);
+      },
+    );
+
+    test.each([
+      ['made', 'cancelled'],
+      ['made', 'failed'],
+      ['not held', 'made'],
+    ] as const)(
+      'G-COM-005-39: a new hold is seen as %s, the clock is set back, and a report that names only the hold says %s: the read does not count',
+      async (seen, said) => {
+        const of = await pending('replaceAuthorization');
+        await look(of, seen === 'made' ? [stands(of.amount)] : cancelled(of));
+        await inTx((tx) => clockWasAhead(tx, of.id));
+        await keyless(of, said);
+        expect(await refusalOf(confirm(of))).toEqual({ reason: 'REPORT_DISAGREES' });
+        // and the other way round: the next look is newer, although the clock says the report is
+        await inTx((tx) => clockWasAhead(tx, of.id));
+        await look(of, said === 'made' ? [stands(of.amount)] : cancelled(of));
+        await confirm(of);
+        expect((await paymentOf(of.id)).authorizations).toHaveLength(said === 'made' ? 2 : 1);
+      },
+    );
+
+    test.each(HOLDS)(
+      'G-COM-005-39: %s: a look that the version before the counter makes during a deploy ends the one before it, and nobody confirms it',
+      async (operation) => {
+        const of = await pending(operation);
+        const holds = (await paymentOf(of.id)).authorizations.length;
+        for (const shows of [[stands(of.amount)], cancelled(of)]) {
+          await look(of, [stands(of.amount)]);
+          expect(await latestRead(of)).toMatchObject({ holdShown: 'MADE' });
+          await look(of, shows);
+          await inTx((tx) => keptByOldVersion(tx, { operationId: of.ask.operationId }));
+          expect(await latestRead(of)).toMatchObject({ finding: 'NOTHING', holdShown: null });
+          expect(await refusalOf(confirm(of))).toEqual({ reason: 'READ_REPLACED' });
+          expect((await paymentOf(of.id)).authorizations).toHaveLength(holds);
+        }
+        await look(of, [stands(of.amount)]);
+        await confirm(of);
+        expect((await paymentOf(of.id)).authorizations).toHaveLength(holds + 1);
       },
     );
 

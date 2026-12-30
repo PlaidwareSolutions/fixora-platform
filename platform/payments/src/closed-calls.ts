@@ -8,6 +8,7 @@ import { type Database, type Transaction, isInsideTransaction } from '@fixora/pl
 
 import { isProviderReference } from './answers.js';
 import { assertDatabase, assertTransaction } from './calls.js';
+import type { EventOrder } from './event-order.js';
 import { type PaymentProviderFact, mintPaymentFact } from './facts.js';
 import type { StatusAnswer, StatusReadScope } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
@@ -300,7 +301,8 @@ export async function readClosedCall(
     if (row === undefined || !isReadOperation(row.operation)) return undefined;
     const asked = (await amountsOf(tx, operationId)).asked;
     if (asked === null) throw new Error(`${where}: the call has no recorded ask`);
-    const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
+    const started = (await tx.query<{ started_at: string; started_no: number }>(READ_STARTED_SQL))
+      .rows[0];
     if (started === undefined) throw new Error(`${where}: no database time`);
     const pending = (
       await tx.query<{ showed_reference: string }>(CLOSED_CALL_PENDING_REFERENCE_SQL, [operationId])
@@ -312,10 +314,11 @@ export async function readClosedCall(
       subject: READ_SUBJECT[row.operation],
       asked,
       startedAt: started.started_at,
+      startedNo: started.started_no,
     };
   });
   if (begun === undefined) return NOT_RECORDED;
-  const { row, pendingReference, operation, subject, asked, startedAt } = begun;
+  const { row, pendingReference, operation, subject, asked, startedAt, startedNo } = begun;
   if (row.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
   }
@@ -405,6 +408,7 @@ export async function readClosedCall(
       showed === 'PAID_OTHERWISE' || showed === 'PENDING' || showed === 'CHARGED'
         ? referenceShown(answer)
         : null,
+      startedNo,
       holdShown,
     ]);
     const readId = kept.rows[0]?.read_id;
@@ -444,6 +448,8 @@ export interface ClosedCallRead {
   readonly finding: ClosedCallFinding;
   /** When the read was made (Fixora's time). */
   readonly readAt: Date;
+  /** What came first, whatever the clock says (G-COM-005-39): the order of a report or an answer compares with it. */
+  readonly readOrder: EventOrder;
   /**
    * What it established, for a person to confirm (PC-5a option B: a read is never applied without
    * one); `null` when it established nothing, and when it shows that a hold is gone which was asked for or was
@@ -475,6 +481,7 @@ interface ReadRow {
   readonly provider_reference: string | null;
   readonly provider_occurred_at: Date | null;
   readonly started_at: Date;
+  readonly started_order: number;
   readonly showed: string | null;
   readonly hold_shown: HoldShown | null;
   readonly charge_reference: string | null;
@@ -523,6 +530,7 @@ export async function latestClosedCallRead(
     id: read.read_id,
     finding: read.finding,
     readAt: read.started_at,
+    readOrder: read.started_order,
     fact:
       read.finding === 'NOTHING' ||
       isReadForGone(call.operation) ||
@@ -596,7 +604,7 @@ export async function closedCallLastShown(
 export async function closedCallShowedCharge(
   tx: Transaction,
   operationId: string,
-  since: Date | null = null,
+  since: EventOrder | null = null,
   holdReference: string | null = null,
 ): Promise<boolean> {
   const where = 'closedCallShowedCharge';
@@ -618,6 +626,8 @@ export interface ClosedCallReadOfObject {
   readonly gone: boolean;
   readonly charged: boolean;
   readonly readAt: Date;
+  /** When the provider was asked, among everything that was kept (G-COM-005-39). */
+  readonly readOrder: EventOrder;
 }
 
 /**
@@ -633,19 +643,23 @@ export async function listHoldReads(
   assertOperationId(operationId, where);
   const { rows } = await tx.query<{
     readonly read_id: string;
+    /** The finding, or nothing when nobody knows when the read began: then it takes nothing back. */
+    readonly proven: ClosedCallFinding;
     readonly finding: ClosedCallFinding;
     readonly showed: string | null;
     readonly reference: string | null;
     readonly started_at: Date;
+    readonly started_order: number;
   }>(LIST_CLOSED_CALL_READS_SQL, [operationId]);
   return Object.freeze(
     rows.map((row) =>
       Object.freeze({
         id: row.read_id,
         reference: row.reference,
-        gone: row.finding === 'DECLINED',
+        gone: row.proven === 'DECLINED',
         charged: row.finding === 'SUCCEEDED' || row.showed === 'CHARGED',
         readAt: row.started_at,
+        readOrder: row.started_order,
       }),
     ),
   );

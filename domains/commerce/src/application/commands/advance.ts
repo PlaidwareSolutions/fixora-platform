@@ -1216,7 +1216,7 @@ export async function applyEstablished(
     how?.confirmer === undefined &&
     intent.providerOperation === 'refund' &&
     fact.providerReference !== null &&
-    (await runtime.providerEvents.latestRefundDeclineAt(tx, {
+    (await runtime.providerEvents.latestRefundDecline(tx, {
       provider: before.provider,
       providerReference: fact.providerReference,
     })) !== null
@@ -2225,7 +2225,7 @@ async function askIfNotTaken(
             await loadPayment(runtime, tx, intent.paymentId),
           )) !== undefined))
     ) {
-      const check = { startedAt: read.startedAt, listed };
+      const check = { startedAt: read.startedAt, startedOrder: read.startedOrder, listed };
       await onRefundChecked(runtime, tx, operationId, actor, undefined, check);
     }
     const nothingTaken =
@@ -2248,6 +2248,7 @@ async function askIfNotTaken(
       nothingTaken,
       holdGone: nothingTaken && read.holdGone,
       startedAt: read.startedAt,
+      startedOrder: read.startedOrder,
       shownHolds: [],
     });
   });
@@ -2295,6 +2296,7 @@ async function askForEveryHold(
       nothingTaken: shown.allGone,
       holdGone: shown.allGone,
       startedAt: read.startedAt,
+      startedOrder: read.startedOrder,
       shownHolds: shown.ofRequest,
     });
   });
@@ -2306,7 +2308,10 @@ async function keepNotTakenRead(
   tx: Transaction,
   { paymentId, operationId }: ProviderCallIntent,
   actor: Extract<CommerceEventActor, { type: 'user' }>,
-  shown: Pick<NotTakenCheck, 'nothingTaken' | 'holdGone' | 'startedAt' | 'shownHolds'>,
+  shown: Pick<
+    NotTakenCheck,
+    'nothingTaken' | 'holdGone' | 'startedAt' | 'startedOrder' | 'shownHolds'
+  >,
 ): Promise<void> {
   const id = runtime.newId();
   await runtime.intents.recordNotTakenCheck(tx, {
@@ -2409,7 +2414,7 @@ async function askForRefundList(
     const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
     return {
       captureReference: capture?.providerReference ?? null,
-      startedAt: await runtime.providerEvents.providerAskStart(tx),
+      ...(await runtime.providerEvents.providerAskStart(tx)),
     };
   });
   if (asked === undefined) return undefined;
@@ -2418,7 +2423,8 @@ async function askForRefundList(
     cancellation: NEVER_CANCELLED,
   });
   return database.transaction(async (tx) => {
-    const check = { startedAt: asked.startedAt, listed };
+    const { startedAt, startedOrder } = asked;
+    const check = { startedAt, startedOrder, listed };
     const told = await onRefundChecked(runtime, tx, operationId, actor, undefined, check);
     return told ?? resolutionOf(runtime, tx, operationId);
   });
@@ -2470,7 +2476,7 @@ async function askTheRecord(
         scope: recorded === null ? scope : { ...scope, refundReference: recorded },
         refundsOf: {
           captureReference: capture?.providerReference ?? null,
-          startedAt: await runtime.providerEvents.providerAskStart(tx),
+          ...(await runtime.providerEvents.providerAskStart(tx)),
         },
       };
     }
@@ -2492,6 +2498,7 @@ async function askTheRecord(
       ? undefined
       : {
           startedAt: asked.refundsOf.startedAt,
+          startedOrder: asked.refundsOf.startedOrder,
           listed: await refundsAtProvider(runtime, asked.refundsOf.captureReference, context),
         };
   let outcome: AdvanceOutcome | undefined;
@@ -2760,6 +2767,7 @@ async function keepFalseChargeRead(
     paymentId: intent.paymentId,
     operationId: intent.operationId,
     readAt: read.readAt,
+    readOrder: read.readOrder,
     readByUserId: actor.id,
     result: read.ofHold === 'CHARGED' || read.finding === 'SUCCEEDED' ? 'CHARGED' : 'FALSE',
   });

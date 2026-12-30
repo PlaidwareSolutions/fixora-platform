@@ -1,6 +1,7 @@
 import { type Money, money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
+import type { EventOrder } from './event-order.js';
 import { type MoneyOperation, isMoneyOperation } from './ports.js';
 import type { PaymentCallResult, PaymentCallState } from './record.js';
 import {
@@ -153,6 +154,8 @@ export interface OwnAnswer {
   readonly amount: Money | null;
   /** When the answer was saved (database clock). */
   readonly savedAt: Date;
+  /** What came first, whatever the clock says (G-COM-005-39). */
+  readonly savedOrder: EventOrder;
 }
 
 /**
@@ -172,6 +175,7 @@ export async function listOwnAnswers(
     readonly saved_at: Date;
     readonly amount_minor: string | null;
     readonly currency: string | null;
+    readonly saved_order: number;
     readonly [column: string]: unknown;
   }>(LIST_CALL_ANSWERS_SQL, [operationId]);
   return Object.freeze(
@@ -185,6 +189,7 @@ export async function listOwnAnswers(
             ? null
             : money(BigInt(row.amount_minor), row.currency),
         savedAt: row.saved_at,
+        savedOrder: row.saved_order,
       }),
     ),
   );

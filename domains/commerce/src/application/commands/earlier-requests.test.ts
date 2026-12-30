@@ -15,12 +15,15 @@ describe('isCheckByPerson: which closing of an item is a check of an ended reque
     ended: number;
     possibleUntil: number;
     afterLoss?: boolean;
+    /** The order of the closing and of the end; as the seconds say, unless the clock was set back. */
+    counted?: readonly [number | null, number];
     status?: string;
   }) =>
     isCheckByPerson(
       {
         status: input.status ?? 'RESOLVED',
         updatedAt: at(input.closed),
+        closedOrder: input.counted === undefined ? input.closed : input.counted[0],
         // the server's clock, wrong by a minute: never read
         resolvedAt: at(input.closed + 60),
       } as ReconciliationItem,
@@ -31,7 +34,7 @@ describe('isCheckByPerson: which closing of an item is a check of an ended reque
         attempts: 2,
         settledAfterLoss: input.afterLoss === true,
       },
-      { updatedAt: at(input.ended) },
+      { updatedAt: at(input.ended), changedOrder: input.counted?.[1] ?? input.ended },
     );
 
   test('closed after the request ended: a check', () => {
@@ -41,6 +44,13 @@ describe('isCheckByPerson: which closing of an item is a check of an ended reque
   test("closed by the transaction that applied the call's own answer, or by one that began before it: no check", () => {
     expect(counts({ closed: 20, ended: 20, possibleUntil: 10 })).toBe(false);
     expect(counts({ closed: 15, ended: 20, possibleUntil: 10 })).toBe(false);
+  });
+
+  test('G-COM-005-39: closed before the request ended, although the clock says after: no check', () => {
+    expect(counts({ closed: 30, ended: 20, possibleUntil: 10, counted: [1, 2] })).toBe(false);
+    expect(counts({ closed: 30, ended: 20, possibleUntil: 10, counted: [null, 2] })).toBe(false);
+    // the closing's transaction may have begun before the end: the time says so
+    expect(counts({ closed: 15, ended: 20, possibleUntil: 10, counted: [2, 1] })).toBe(false);
   });
 
   test('a lost answer: the CONFIRM that ended the request is itself the check', () => {

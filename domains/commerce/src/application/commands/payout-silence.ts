@@ -2,9 +2,8 @@ import { type Money, equals } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentProviderFact,
-  type SilentPayoutFinding,
-  latestSilentPayoutRead,
   readPaymentCall,
+  standingPayoutFindings,
 } from '@fixora/platform-payments';
 
 import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
@@ -61,7 +60,7 @@ export async function mayAskAboutPayout(
 
 /**
  * Condition 6: whether a paid or failed report disagrees with what the latest read found and nobody
- * confirmed yet. Such a report moves nothing: a person reconciles the two (PC-9).
+ * confirmed yet, also a read that the version before the counter kept during a deploy (G-COM-005-39). Such a report moves nothing: a person reconciles the two (PC-9).
  */
 export async function disagreesWithUnconfirmedRead(
   tx: Transaction,
@@ -72,10 +71,8 @@ export async function disagreesWithUnconfirmedRead(
   const reported = resultOf(fact);
   if (reported === null) return false;
   if (payout.state !== 'RELEASE_PENDING' && payout.state !== 'RELEASED') return false;
-  const found: SilentPayoutFinding | undefined = (
-    await latestSilentPayoutRead(tx, intent.operationId)
-  )?.finding;
-  return found !== undefined && found !== 'NOTHING' && found !== reported;
+  const found = await standingPayoutFindings(tx, intent.operationId);
+  return found.some((finding) => finding !== reported);
 }
 
 /**

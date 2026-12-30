@@ -2,6 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import { equals } from '@fixora/money';
 import {
+  type EventOrder,
   type NamedPayoutRequest,
   type PaymentProviderFact,
   type PaymentWebhookFact,
@@ -255,20 +256,20 @@ export async function onOpenIntent(
 }
 
 /**
- * Whether a kept report that a refund failed was received before the newest read of the provider's record, which
+ * Whether a kept report that a refund failed was stored before the newest read of the provider's record began, which
  * shows this very refund as paid: whoever recorded it knew more than the report. One received since is news.
  */
 async function isFailureLookedAt(
   tx: Transaction,
   intent: ProviderCallIntent,
   fact: PaymentProviderFact,
-  receivedAt: Date,
+  storedOrder: EventOrder,
 ): Promise<boolean> {
   if (intent.providerOperation !== 'refund' || fact.outcome !== 'DECLINED') return false;
   const read = await latestClosedCallRead(tx, intent.operationId);
   return (
     read !== undefined &&
-    read.readAt > receivedAt &&
+    read.readOrder > storedOrder &&
     fact.providerReference !== null &&
     paidRefundOf(read)?.providerReference === fact.providerReference
   );
@@ -287,10 +288,10 @@ export async function onAppliedIntent(
   source: FactSource,
   providerEventId: string,
   run: AdvanceRun = RUN,
-  /** When a report that was kept until now was received. */
-  receivedAt?: Date,
+  /** The order of a report that was kept until now. */
+  storedOrder?: EventOrder,
 ): Promise<Settled> {
-  if (receivedAt !== undefined && (await isFailureLookedAt(tx, intent, fact, receivedAt))) {
+  if (storedOrder !== undefined && (await isFailureLookedAt(tx, intent, fact, storedOrder))) {
     return settled('ALREADY_APPLIED');
   }
   const compared = await compareWithApplied(runtime, tx, intent, fact, source, {

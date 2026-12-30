@@ -1639,9 +1639,9 @@ Waits for the owner: OD-SEC-002-01. **To be counted, per person:** card pages as
 
 **Now:** when a refund did not go through and a later one of at least the same amount did not either, the later one counts in the place of the earlier one, because staff mostly ask for the same money again. Staff never said that it was the same. Example: $25 for a late visit and $45 for a broken part are both declined; the pages then say that $45 is owed, not $70. The words no longer say that the refund "was asked for again", and tell staff how to give both. Likewise, a declined refund that was not sent again and turns out to be paid after all counts as if it had been paid at once, also when it comes out late. Never more than the charge is given back, but after such late news too much or too little can read as owed. The same when a part payment fails later (G-COM-005-37): $25 did not go through, $20 of it were paid with another refund and $5 are left, and then the $20 fail too. $45 then read as owed, not $25. **Remedy:** staff say, when they ask for a refund while another one is owed, whether it is in its place or beside it. **Deadline:** settled before live keys. Owner: the lead.
 
-### G-COM-005-39 The order of a refund's reports and checks rests on the database's clock (lead item; raised by the checks of #1150, 2026-12-29). **Blocks live keys.**
+### G-COM-005-39 The order of a refund's reports and checks rests on the database's clock (lead item; raised by the checks of #1150, 2026-12-29). **Built 2026-12-30 for test money.**
 
-Area: refunds and charges, the checks at the provider that people confirm. Whether a report is newer than such a check is decided by comparing two times of the database. For disputes the number of known reports is compared as well. A clock that is set back can put the two in the wrong order. **Remedy:** compare what was known when the check began, as for disputes, not the time alone. **Deadline:** settled before live keys. Owner: the lead.
+Area: refunds and charges, the checks at the provider that people confirm. Whether a report is newer than such a check was decided by comparing two times of the database, and a clock that is set back can put the two in the wrong order. **Built 2026-12-30 (its own pull request; `docs/implementation/FIX-COM-005-plan.md`, EO-1 to EO-10):** a counter of the database gives the order, and in doubt the check is needed again. **Still open before live keys:** the comparisons that stay on a clock are listed there by area, and the lead judges them. Owner: the lead.
 
 ### G-COM-005-40 A refund that the provider cannot return to the card (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
@@ -1672,6 +1672,10 @@ Area: refunds that somebody made at the provider, beside money given back anothe
 ### G-COM-005-46 A card hold whose answer was lost, and that Stripe shows as cancelled, is not ended by the regular check (lead item; found while G-COM-005-44 was built, 2026-12-30)
 
 Area: requests for a hold whose answer was lost. **Now:** the regular check takes "cancelled" as no proof and goes on waiting, so the homeowner waits longer than needed. No money moves, and nothing is held on the card. When nothing else ever told of that hold, nobody can end the request, and no new card is taken for that job. **Remedy:** end it as "no hold", without counting it as a declined card. Owner of the preparation: the lead.
+
+### G-COM-005-47 Two holds were named for one request that Stripe answered with "pending", and staff can ask about neither (lead item; raised by the review of #1301, 2026-12-30)
+
+Area: requests for a hold that are still open. **Now:** one hold says nothing about the other, so nothing is settled. No money moves and no second hold is asked for, but the homeowner stays blocked, and staff can only look at Stripe and tell the commerce lead. **Remedy:** offer the step that exists for a request whose answer was lost (each hold is asked about by itself, and two people settle it; ADR-0023 RH-16) for an open one that was answered with "pending" too. Owner of the preparation: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
