@@ -28,6 +28,8 @@ import type {
   PaymentGateway,
   PaymentStatusQuery,
   RefundInput,
+  HoldListAnswer,
+  HoldListItem,
   RefundListAnswer,
   RefundListItem,
   ReleaseAuthorizationAnswer,
@@ -249,11 +251,14 @@ export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
 /** How many pages of 100 disputes or refunds of one charge are read before the list counts as unread. */
 const MAX_CHARGE_LIST_PAGES = 10;
 
-/** One page of Stripe's list of what belongs to one charge. */
-interface ChargeListQuery {
-  readonly limit: number;
+/** What a list about one charge is asked with. */
+interface OfCharge {
   readonly payment_intent?: string;
   readonly charge?: string;
+}
+/** Which page of a list is asked for. */
+interface PageQuery {
+  readonly limit: number;
   readonly starting_after?: string;
 }
 interface ListPage {
@@ -417,9 +422,37 @@ function hasOperation(value: unknown, operationId: string): value is Obj {
   );
 }
 
+/** The operation id the object itself carries, whatever it is. */
+function namedOperation({ metadata }: Obj): string | null {
+  const named = isRecord(metadata) ? metadata[OPERATION_METADATA_KEY] : undefined;
+  return typeof named === 'string' ? named : null;
+}
+
+const ofCharge = (charge: CompositeReference): OfCharge =>
+  charge.kind === 'pi' ? { payment_intent: charge.objectId } : { charge: charge.objectId };
+
 /** True only when Stripe says that it pays out by hand (`manual`), never by its own schedule. */
 function paidOutByHand(payouts: unknown): boolean {
   return isRecord(payouts) && isRecord(payouts.schedule) && payouts.schedule.interval === 'manual';
+}
+
+/**
+ * Whether the answer is the account that was asked for, with the fields below. One that says less, or is
+ * about another account, tells nothing about this one: it is no answer, and never "not finished". A
+ * field Stripe states as `null` is stated. Missing payout settings or a missing `details_submitted` is
+ * still an answer: the status is then a cautious one, never `ACTIVE`.
+ */
+function isAccountAnswer(answer: Obj, asked: string): boolean {
+  const { requirements } = answer;
+  return (
+    answer.object === 'account' &&
+    answer.id === asked &&
+    typeof answer.charges_enabled === 'boolean' &&
+    typeof answer.payouts_enabled === 'boolean' &&
+    isRecord(requirements) &&
+    (requirements.currently_due === null || Array.isArray(requirements.currently_due)) &&
+    (requirements.disabled_reason === null || typeof requirements.disabled_reason === 'string')
+  );
 }
 
 /**
@@ -1131,7 +1164,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (charge === null) throw failure('PROVIDER_REJECTED', operation);
       const disputes = await wholeListOf(
         operation,
-        charge,
+        charge.account,
+        ofCharge(charge),
         context,
         (query, stripeAccount) => stripe.disputes.list(query, { stripeAccount }),
         (dispute): DisputeListItem => ({
@@ -1158,7 +1192,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (charge === null) throw failure('PROVIDER_REJECTED', operation);
       const refunds = await wholeListOf(
         operation,
-        charge,
+        charge.account,
+        ofCharge(charge),
         context,
         (query, stripeAccount) => stripe.refunds.list(query, { stripeAccount }),
         (refund): RefundListItem => ({
@@ -1170,6 +1205,36 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       return refunds === null
         ? Object.freeze({ complete: false })
         : Object.freeze({ complete: true, refunds });
+    },
+
+    /**
+     * Every PaymentIntent of the customer since `notBefore` (G-COM-005-15), also one that carries no operation
+     * id of Fixora. Read to its end as `listDisputes` is. Only one that Stripe shows as cancelled, with nothing
+     * received, is gone: any other may hold the card, may have charged it, or may still do so.
+     */
+    async listHolds(
+      input: { readonly customerReference: string; readonly notBefore: Date },
+      context: ProviderCallContext,
+    ): Promise<HoldListAnswer> {
+      const operation = 'listHolds';
+      const customer = parseComposite(input.customerReference, CUSTOMER);
+      if (customer === null) throw failure('PROVIDER_REJECTED', operation);
+      const created = createdSince(input.notBefore, operation);
+      const holds = await wholeListOf(
+        operation,
+        customer.account,
+        { customer: customer.objectId, created },
+        context,
+        (query, stripeAccount) => stripe.paymentIntents.list(query, { stripeAccount }),
+        (intent): HoldListItem => ({
+          providerReference: referenceOf(customer.account, intent, PAYMENT_INTENT, operation),
+          operationId: namedOperation(intent),
+          gone: intent.status === 'canceled' && intent.amount_received === 0,
+        }),
+      );
+      return holds === null
+        ? Object.freeze({ complete: false })
+        : Object.freeze({ complete: true, holds });
     },
 
     async findCustomerReferences(
@@ -1194,14 +1259,15 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
   });
 
   /**
-   * Every item of one list about a charge, in Stripe's order, each once; `null` when that cannot be said:
+   * Every item of one list, in Stripe's order, each once; `null` when that cannot be said:
    * too many pages, a list that changed between two readings, or one item on two pages.
    */
-  async function wholeListOf<T extends { readonly providerReference: string }>(
+  async function wholeListOf<T extends { readonly providerReference: string }, Q extends object>(
     operation: string,
-    charge: CompositeReference,
+    account: string,
+    of: Q,
     context: ProviderCallContext,
-    list: (query: ChargeListQuery, stripeAccount: string) => Promise<ListPage>,
+    list: (query: Q & PageQuery, stripeAccount: string) => Promise<ListPage>,
     itemOf: (item: Obj) => T,
   ): Promise<readonly T[] | null> {
     const readPages = async (): Promise<{ readonly pages: number; items: readonly T[] } | null> => {
@@ -1212,12 +1278,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           list(
             {
               limit: 100,
-              ...(charge.kind === 'pi'
-                ? { payment_intent: charge.objectId }
-                : { charge: charge.objectId }),
+              ...of,
               ...(after === undefined ? {} : { starting_after: after }),
             },
-            charge.account,
+            account,
           ),
         );
         const data: unknown = page.data;
@@ -1487,7 +1551,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         stripe.accounts.retrieve(input.payeeReference),
       );
       // an answer that does not name the account asked for says nothing about it
-      if (account.id !== input.payeeReference) {
+      if (!isAccountAnswer(account, input.payeeReference)) {
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
       }
       return Object.freeze({

@@ -2138,7 +2138,13 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       await inTx((tx) => completeWithConflict(tx, c.dispatched));
       // G-COM-005-13: with the amount, which the call's record does not show either
       const own = [
-        { state: 'SUCCEEDED', conflict: true, providerReference: c.reference, amount: USD(1_200n) },
+        {
+          state: 'SUCCEEDED',
+          conflict: true,
+          providerReference: c.reference,
+          amount: USD(1_200n),
+          savedAt: expect.any(Date) as Date,
+        },
       ];
       expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
       await inTx((tx) => markAnswerCompared(tx, c.operationId));

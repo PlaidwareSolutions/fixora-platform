@@ -101,8 +101,8 @@ export async function closingOfChargeItem(
  * Whether `item` is the last thing that shows this request to a person. Read under the request's lock:
  *
  * - a hold that the provider made for another amount than asked;
- * - a hold whose id already carried another request, or whose answer and report disagree: no command
- *   moves it (G-COM-005-29);
+ * - a hold whose id already carried another request, or whose answer and report disagree: only two people
+ *   end it, after a read at the provider, and in some cases nobody can (G-COM-005-29);
  * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
  * - a release of the hold that ended without freeing it, while the payment waits for it: Fixora asks once,
  *   so nothing else shows it (G-COM-004-1);

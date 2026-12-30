@@ -42,9 +42,9 @@ export const holdSubjectOf = (
     ? 'AUTHORIZATION_REPLACEMENT'
     : 'AUTHORIZATION';
 
-/** Every hold that an answer to this request, or a report about it, names. */
+/** Every hold that an answer to this request, a report about it, or a list that staff asked for names. */
 export async function namedHolds(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
   tx: Transaction,
   payment: Pick<Payment, 'provider'>,
   intent: ProviderCallIntent,
@@ -60,10 +60,13 @@ export async function namedHolds(
       providerReference: null,
     })),
   ];
-  return named.flatMap((n) => {
-    const reference = n?.providerReference ?? null;
-    return reference === null ? [] : [reference];
-  });
+  return [
+    ...named.flatMap((n) => {
+      const reference = n?.providerReference ?? null;
+      return reference === null ? [] : [reference];
+    }),
+    ...(await runtime.intents.listShownHolds(tx, intent.operationId)),
+  ];
 }
 
 /**

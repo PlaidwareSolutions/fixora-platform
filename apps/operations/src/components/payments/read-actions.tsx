@@ -6,6 +6,8 @@ import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
 import {
   type ReadOffer,
   isEarlierHold,
+  isHoldInDoubt,
+  isNumberUsed,
   readInWords,
   reportedInWords,
 } from '../../lib/payments/read-offer';
@@ -218,6 +220,15 @@ export function reportedWords(
         applied: `The charge is recorded. Refund the customer now if more than ${hold} was charged. ${PAY_WAITS}`,
       };
     }
+    if (command === 'CapturePayment' && isNumberUsed(payment, request)) {
+      return {
+        shown: `the card was charged: ${charged}`,
+        title: `Confirm that the card was charged: ${charged}`,
+        found: `showed that ${charged} was charged. Fixora’s own request for ${hold} was never sent, because its number had already carried another one. ${PAY_WAITS}`,
+        effect: `Confirming records the charge of ${charged}, under your name. Nothing is charged again. An item about the other request can stay open: look at that one at the provider. The server refuses it when a newer report says something else.`,
+        applied: `The charge is recorded. ${PAY_WAITS}`,
+      };
+    }
     if (command === 'CapturePayment') {
       return {
         shown: `the card was charged: ${charged}`,
@@ -269,11 +280,20 @@ export function reportedWords(
                   ? OWED
                   : 'The payment goes on, and the card can be charged when the work is completed.'
                 : `Nothing can be charged on this hold any more, so the payment ends without a charge, unless the job itself has ended: staff then decide about it. ${NEW_CARD}`;
+  if (isHoldInDoubt(payment)) {
+    return {
+      shown: 'the hold is gone and was not charged',
+      title: `Confirm that the hold is gone: asked for as ${hold}`,
+      found: `showed that the hold is gone and was not charged. Fixora had asked for ${hold}, and what was known about that hold did not fit together.`,
+      effect: `Confirming ends this payment without a charge, under your name, and closes the open items about it. The server refuses it when a newer report came. ${NEW_CARD}`,
+      applied: `The payment has ended without a charge. ${NEW_CARD}`,
+    };
+  }
   return {
     shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,
     found: `showed that the hold of ${hold} is ${where} and was not charged, although a charge of it had been reported.`,
-    effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it. The server refuses it when a newer report came or the charge was disputed. ${next}`,
+    effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it.${isNumberUsed(payment, request) ? ' The one about the other request can stay open: look at that one at the provider.' : ''} The server refuses it when a newer report came or the charge was disputed. ${next}`,
     applied: `The report is set aside. ${next}`,
   };
 }

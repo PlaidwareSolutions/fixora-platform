@@ -118,6 +118,31 @@ describe('a charge that may have been made after all (G-COM-005-12)', () => {
 });
 
 describe('a hold of another amount than asked (G-COM-005-15)', () => {
+  it('beside another hold that was told of: asked about again, never confirmed by the one that is gone', () => {
+    const gone = {
+      id: 'read-1',
+      found: 'DECLINED' as const,
+      read_at: '2026-12-21T12:00:00.000Z',
+    };
+    const of = (every_hold: boolean) =>
+      readOffer(
+        payment({
+          state: 'AUTHORIZATION_PENDING',
+          intents: [
+            intent({
+              command: 'AuthorizePayment',
+              resolution: 'RECONCILIATION',
+              provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: false },
+              provider_read: gone,
+              not_taken: { possible_from: '2026-12-21T10:00:00.000Z', every_hold, read: null },
+            }),
+          ],
+        }),
+      );
+    expect(of(false)?.confirm).toEqual(gone);
+    expect(of(true)).toMatchObject({ check: true, confirm: undefined });
+  });
+
   it.each([
     [
       'another amount',
@@ -284,6 +309,16 @@ describe('a charge that was reported after the payment had ended (FIX-COM-005)',
     ['nobody can ask', ended(null, { ...unseen, operation_id: null }), 'nothing'],
     // a read from before the report is not an answer to it
     ['an older read', ended('DECLINED', unseen), 'reported check'],
+    [
+      'a kept hold, read as gone before its charge was disputed',
+      { ...ended('DECLINED', unseen), state: 'AUTHORIZED' as const },
+      'reported check',
+    ],
+    [
+      'a kept hold, read as still there before its charge was disputed',
+      { ...ended('NOTHING', unseen), state: 'AUTHORIZED' as const },
+      'reported check',
+    ],
     ['shown as gone', ended('DECLINED', seen), 'reported check confirm'],
     ['shown as charged', ended('SUCCEEDED', unseen), 'reported check'],
     ['nothing shown', ended('NOTHING', unseen), 'reported check'],
@@ -374,4 +409,20 @@ it('the same finding means the opposite for a charge and a hold, and a refund ha
   expect(words('CapturePayment', 'NOTHING')).toContain('no proof');
   expect(words('RefundPayment', 'SUCCEEDED')).toBeUndefined();
   expect(readInWords(intent())).toBeUndefined();
+});
+
+describe('a hold about which the provider’s words do not fit together (G-COM-005-29)', () => {
+  const asked = { ...closed, provider_answer: answer('CONFIRMED', 30000), amount: usd(30000) };
+  const withItem = (kind: string): StaffPaymentResponse => ({
+    ...hold(asked),
+    reconciliation_items: [item({ kind })],
+  });
+
+  it.each([
+    ['its answer and its report disagree', 'PROVIDER_ANSWER_CONFLICT', 'hold check'],
+    ['its number had carried another request', 'PROVIDER_CALL_MISMATCH', 'hold check'],
+    ['anything else about a hold as asked', 'PROVIDER_OUTCOME_UNKNOWN', 'nothing'],
+  ])('%s', (_case, kind, expected) => {
+    expect(offered(withItem(kind))).toBe(expected);
+  });
 });

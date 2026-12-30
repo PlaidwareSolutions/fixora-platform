@@ -189,7 +189,7 @@ export const INSERT_CALL_ANSWER_AMOUNT_SQL =
 
 /** Every own answer the call gave, compared or not, by attempt. */
 export const LIST_CALL_ANSWERS_SQL =
-  'SELECT a.state, a.conflict, a.provider_reference, m.amount_minor::text AS amount_minor, m.currency FROM platform.payment_call_answers a LEFT JOIN platform.payment_call_answer_amounts m ON m.operation_id = a.operation_id AND m.attempt = a.attempt WHERE a.operation_id = $1::uuid ORDER BY a.attempt';
+  'SELECT a.state, a.conflict, a.provider_reference, a.saved_at, m.amount_minor::text AS amount_minor, m.currency FROM platform.payment_call_answers a LEFT JOIN platform.payment_call_answer_amounts m ON m.operation_id = a.operation_id AND m.attempt = a.attempt WHERE a.operation_id = $1::uuid ORDER BY a.attempt';
 
 const NO_LATER_ANSWER =
   'NOT EXISTS (SELECT 1 FROM platform.payment_call_answers later WHERE later.operation_id = a.operation_id AND later.attempt > a.attempt)';

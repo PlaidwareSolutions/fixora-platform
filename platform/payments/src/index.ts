@@ -61,6 +61,8 @@ export type {
   ProviderReference,
   RecordOperation,
   RefundInput,
+  HoldListAnswer,
+  HoldListItem,
   RefundListAnswer,
   RefundListItem,
   StatusAnswer,
@@ -163,8 +165,12 @@ export type {
   ClosedCallReadOutcome,
   KeptClosedCallRead,
 } from './closed-calls.js';
-export { paymentCallRepeatableUntil, readNothingTaken } from './not-taken.js';
-export type { NotTakenRead, NotTakenScope } from './not-taken.js';
+export {
+  paymentCallRepeatableUntil,
+  readHoldsSinceRequest,
+  readNothingTaken,
+} from './not-taken.js';
+export type { HoldsRead, NotTakenRead, NotTakenScope } from './not-taken.js';
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,

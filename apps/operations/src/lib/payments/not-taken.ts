@@ -70,6 +70,13 @@ const HOLD_GONE = Object.freeze({
   next: 'This payment ends without a charge. If the job goes on, the customer can enter a card again.',
 });
 
+/** Several holds were told of, or one that nobody can name: only all of them gone ends it (G-COM-005-15). */
+const EVERY_HOLD = Object.freeze({
+  proof:
+    'every hold that this request can have made is gone from the card, and none of them was charged',
+  next: 'This payment ends without a charge. If the job goes on, the customer can enter a card again.',
+});
+
 const RAISED_AT_PROVIDER =
   ' If the provider already shows the higher hold, the request did arrive: its report settles it. If that does not come, tell the commerce lead.';
 
@@ -85,6 +92,8 @@ export function notTakenWords(
   intent: Pick<PaymentIntent, 'command' | 'amount' | 'replaces_hold' | 'provider_answer'>,
   notTaken: NotTaken,
   at: (instant: string) => string,
+  /** Its number had already carried another request, so this one was never sent (`isNumberUsed`). */
+  numberUsed = false,
 ) {
   const kind = kindOf(intent);
   const what = `${COMMAND_LABEL[kind]} ${amountText(intent.amount)}`;
@@ -94,6 +103,28 @@ export function notTakenWords(
   const next = gone ? HOLD_GONE.next : NEXT[kind];
   const effect = `Confirming ends this request under your name and closes the open items about it. ${next}`;
   const applied = `The request is ended. ${next}`;
+  if (notTaken.every_hold) {
+    return {
+      what,
+      title: `Confirm that no hold is left on the card: ${what}`,
+      ask: `The provider told of a hold for this request, but not clearly which one: there may be more than one. After ${at(from)}, ask the provider again here. Fixora then looks at every hold of this customer since the request. When all that can belong to it are gone and none was charged, another staff member can confirm that.`,
+      noProof: `${asked}The provider did not show that every hold is gone. One may still be on the card, may have been charged, or may belong to no request that Fixora knows. Look at the provider and cancel a hold that is left there, then ask again. If it stays unclear, tell the commerce lead. Until then the customer cannot enter another card, so that nobody pays twice.`,
+      found: `${asked}The provider’s records show that ${EVERY_HOLD.proof}.`,
+      effect: `Confirming ends this request under your name and closes the open items about it. The server refuses it when a newer report came. ${EVERY_HOLD.next}`,
+      applied: `The request is ended. ${EVERY_HOLD.next}`,
+    };
+  }
+  if (numberUsed) {
+    return {
+      what,
+      title: `Confirm that nothing came of the number of this request: ${what}`,
+      ask: `The request to ${what} was never sent: its number had already carried another request. What that one did is not clear, and it may still arrive until ${at(from)}. After that, ask the provider again here. When it shows ${PROOF[intent.command]}, another staff member can confirm that.`,
+      noProof: `${asked}The provider did not show ${PROOF[intent.command]}. Look at the provider, or ask again later. Until it is clear, it stays open, so that nobody pays twice.`,
+      found: `${asked}The provider shows ${PROOF[intent.command]}. The request to ${what} was never sent, because its number had already carried another one.`,
+      effect: `${effect} An item about the other request can stay open: look at that one at the provider.`,
+      applied,
+    };
+  }
   if (isDeclinedCharge(intent)) {
     return {
       what,
