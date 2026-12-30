@@ -12,16 +12,28 @@ import {
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
 import { systemActorId } from '@fixora/platform-events';
+import {
+  NOOP_TELEMETRY,
+  createLogger,
+  createMemorySink,
+  runWithContext,
+} from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { IDENTITY } from './application.test-support.js';
 import {
+  EVENT_CONTRACTS,
   type Harness,
   codeOf,
   createHarness,
   userAt,
   valueOf,
 } from './application-integration.test-support.js';
+import { createCommandRuntime } from './command-support.js';
+import { eraseUserPersonalData } from './erase-user.js';
+import { IDENTITY_STORE } from './store.js';
 import { createCustomerIdentityFacade } from '../../contracts/public.js';
 import { CONSENT_TYPES } from '../../domain/aggregates/consent-ledger.js';
 import { consentLedgerRepository } from '../../infrastructure/repositories/consent-ledger-repository.js';
@@ -29,7 +41,7 @@ import { connectTestDatabase } from '../../infrastructure/repositories/identity.
 
 /**
  * FIX-ID-002 consent, terms and preference commands against a real PostgreSQL (decisions D6, D11,
- * D15; FD-14 statement 1; AC-06, AC-10): each of the five consent types granted and withdrawn on
+ * D15; FD-14 statement 1; AC-06, AC-10): each consent type granted and withdrawn on
  * its own, reflected at once by `GetEffectiveConsent` and the facade; a repeat writes no record and
  * no audit row; terms record their document type; a marketing preference needs marketing consent,
  * and withdrawing it disables the preference in the same transaction.
@@ -68,7 +80,8 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
     await admin.tearDown();
     await admin.setUp();
     recording = recordTransactionWrites(database);
-    harness = createHarness(recording);
+    // the wording current for voice_input is the version the suite grants every type with
+    harness = createHarness(recording, { voiceInputWordingVersion: 'privacy-2026-11' });
   });
 
   afterAll(async () => {
@@ -79,7 +92,7 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
     }
   });
 
-  test('AC-06: each of the five types is granted and withdrawn on its own; queries and the facade see it at once', async () => {
+  test('AC-06: each of the six types is granted and withdrawn on its own; queries and the facade see it at once', async () => {
     const user = await userAt(h(), 'ACTIVE');
     const facade = createCustomerIdentityFacade({ database: db() });
     expect((await h().app.queries.getEffectiveConsent(user.userId)).consents).toEqual(
@@ -122,7 +135,7 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
       expect(await statusOf(user.userId, consentType)).toBe('WITHDRAWN');
     }
     const audit = await readAuditEvents(db(), { actorId: user.userId });
-    expect(audit.filter((row) => row.action.startsWith('identity.consent.'))).toHaveLength(10);
+    expect(audit.filter((row) => row.action.startsWith('identity.consent.'))).toHaveLength(12);
   });
 
   test('D6: a repeat grant returns the state and writes no consent record and no audit row', async () => {
@@ -465,5 +478,212 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
         (p) => p.channel === 'email',
       )?.enabled,
     ).toBe(true);
+  });
+
+  describe('voice_input, bound to its wording (FIX-ID-010)', () => {
+    const voice = (user: string, version?: string) => ({
+      actor: as(user),
+      consentType: 'voice_input',
+      ...(version === undefined ? {} : { body: { policy_or_terms_version: version } }),
+    });
+    const at = (version: string) =>
+      createHarness(recordTransactionWrites(db()), {
+        voiceInputWordingVersion: version,
+      });
+    const records = async (userId: string) =>
+      (await db().transaction((tx) => consentLedgerRepository.listConsents(tx, userId))).map(
+        (r) => [r.status, r.policyOrTermsVersion],
+      );
+
+    test('D-4, D-5: with no current wording, no version or another one, nothing is written', async () => {
+      const user = await userAt(h(), 'ACTIVE');
+      const closed = createHarness(recordTransactionWrites(db()));
+      for (const version of [undefined, 'v1']) {
+        const refused = await closed.run((tx) =>
+          closed.app.commands.grantConsent(tx, voice(user.userId, version)),
+        );
+        expect(codeOf(refused)).toBe('IDENTITY_CONSENT_NOT_OFFERED');
+        expect(refused.tables).toEqual([]);
+      }
+      const open = at('v1');
+      for (const version of [undefined, 'v0', 'V1']) {
+        const refused = await open.run((tx) =>
+          open.app.commands.grantConsent(tx, voice(user.userId, version)),
+        );
+        expect(codeOf(refused)).toBe('IDENTITY_CONSENT_WORDING_NOT_CURRENT');
+        expect(refused.tables).toEqual([]);
+      }
+      expect(await records(user.userId)).toEqual([]);
+    });
+
+    test('D-6: a newer wording is recorded once, also when two requests race; a withdrawal keeps the wording granted', async () => {
+      const user = await userAt(h(), 'ACTIVE');
+      const old = at('v1');
+      valueOf(await old.run((tx) => old.app.commands.grantConsent(tx, voice(user.userId, 'v1'))));
+      const [one, two] = [at('v2'), at('v2')];
+      const outcomes = await Promise.all(
+        [one, two].map((harnessNow) =>
+          harnessNow.run((tx) =>
+            harnessNow.app.commands.grantConsent(tx, voice(user.userId, 'v2')),
+          ),
+        ),
+      );
+      expect(outcomes.map((ran) => valueOf(ran).outcome).sort()).toEqual(['changed', 'unchanged']);
+      // while closed, and with a version of the client's own, right or not even a version
+      const closed = createHarness(recordTransactionWrites(db()));
+      valueOf(
+        await closed.run((tx) =>
+          closed.app.commands.withdrawConsent(tx, {
+            actor: as(user.userId),
+            consentType: 'voice_input',
+            body: { policy_or_terms_version: 7 },
+          }),
+        ),
+      );
+      expect(await records(user.userId)).toEqual([
+        ['GRANTED', 'v1'],
+        ['GRANTED', 'v2'],
+        ['WITHDRAWN', 'v2'],
+      ]);
+      // each record has its one event, with the same wording
+      const ledger = await db().transaction((tx) =>
+        consentLedgerRepository.listConsents(tx, user.userId),
+      );
+      const events = [];
+      for (const record of ledger) {
+        for (const event of await readOutboxEvents(db(), { aggregateId: record.id })) {
+          const payload = event.payload_json as Record<string, unknown>;
+          events.push([
+            event.event_type.split('.').at(-1),
+            payload.consent_type,
+            payload.policy_or_terms_version,
+          ]);
+        }
+      }
+      expect(events).toEqual([
+        ['consent_granted', 'voice_input', 'v1'],
+        ['consent_granted', 'voice_input', 'v2'],
+        ['consent_withdrawn', 'voice_input', 'v2'],
+      ]);
+    });
+
+    test('D-6: of the other types a newer wording still changes nothing', async () => {
+      const user = await userAt(h(), 'ACTIVE');
+      const grant = (version: string) =>
+        h().run((tx) =>
+          h().app.commands.grantConsent(tx, {
+            ...voice(user.userId, version),
+            consentType: 'audio_narration',
+          }),
+        );
+      valueOf(await grant('v1'));
+      expect(valueOf(await grant('v2')).outcome).toBe('unchanged');
+    });
+
+    test('D-7, D-8: speech may be sent only under a grant of the current wording', async () => {
+      const facade = (version?: string) =>
+        createCustomerIdentityFacade({
+          database: db(),
+          ...(version === undefined ? {} : { voiceInputWordingVersion: version }),
+        });
+      const user = await userAt(h(), 'ACTIVE');
+      const other = await userAt(h(), 'ACTIVE');
+      const open = at('v1');
+      const statusAt = async (harnessNow: Harness, userId = user.userId) =>
+        harnessNow.app.queries.getVoiceInputConsent(userId);
+      expect(await facade('v1').mayUseVoiceInput(user.userId)).toBe(false);
+      // the consent for the video's sound opens nothing here
+      valueOf(
+        await h().run((tx) =>
+          h().app.commands.grantConsent(tx, {
+            actor: as(user.userId),
+            consentType: 'audio_narration',
+            body: { policy_or_terms_version: 'v1' },
+          }),
+        ),
+      );
+      expect(await facade('v1').mayUseVoiceInput(user.userId)).toBe(false);
+      expect(await statusAt(open)).toEqual({
+        offered: true,
+        current_version: 'v1',
+        status: 'NOT_GRANTED',
+      });
+      valueOf(await open.run((tx) => open.app.commands.grantConsent(tx, voice(user.userId, 'v1'))));
+      expect(await facade('v1').mayUseVoiceInput(user.userId)).toBe(true);
+      expect((await statusAt(open)).status).toBe('GRANTED');
+      expect(await facade('v1').mayUseVoiceInput(other.userId)).toBe(false);
+      expect((await statusAt(open, other.userId)).status).toBe('NOT_GRANTED');
+      // a newer wording, and closed again
+      expect(await facade('v2').mayUseVoiceInput(user.userId)).toBe(false);
+      expect((await statusAt(at('v2'))).status).toBe('OUTDATED');
+      expect(await facade().mayUseVoiceInput(user.userId)).toBe(false);
+      expect(await statusAt(createHarness(recordTransactionWrites(db())))).toEqual({
+        offered: false,
+        current_version: null,
+        status: 'OUTDATED',
+      });
+      // a grant of voice input opens no other consent
+      const media = await userAt(h(), 'ACTIVE');
+      valueOf(
+        await open.run((tx) => open.app.commands.grantConsent(tx, voice(media.userId, 'v1'))),
+      );
+      expect(await statusOf(media.userId, 'audio_narration')).toBe('NOT_GRANTED');
+      // withdrawn
+      valueOf(await open.run((tx) => open.app.commands.withdrawConsent(tx, voice(user.userId))));
+      expect(await facade('v1').mayUseVoiceInput(user.userId)).toBe(false);
+      expect((await statusAt(open)).status).toBe('WITHDRAWN');
+      // an unknown person, and a read that fails: an error, never a yes
+      expect(await facade('v1').mayUseVoiceInput(randomUUID())).toBe(false);
+      const broken = createCustomerIdentityFacade({
+        database: { transaction: () => Promise.reject(new Error('no database')) } as never,
+        voiceInputWordingVersion: 'v1',
+      });
+      await expect(broken.mayUseVoiceInput(media.userId)).rejects.toThrow('no database');
+    });
+
+    test('D-7: a suspended, a closed and an erased account may not send, whatever it granted', async () => {
+      const facade = createCustomerIdentityFacade({
+        database: db(),
+        voiceInputWordingVersion: 'v1',
+      });
+      const open = at('v1');
+      const status = (userId: string, value: string) =>
+        db().transaction((tx) =>
+          tx.query('UPDATE identity.users SET status = $2 WHERE id = $1', [userId, value]),
+        );
+      const user = await userAt(h(), 'ACTIVE');
+      valueOf(await open.run((tx) => open.app.commands.grantConsent(tx, voice(user.userId, 'v1'))));
+      await status(user.userId, 'SUSPENDED');
+      expect(await facade.mayUseVoiceInput(user.userId)).toBe(false);
+      await status(user.userId, 'ACTIVE');
+      expect(await facade.mayUseVoiceInput(user.userId)).toBe(true);
+      valueOf(
+        await open.run((tx) =>
+          open.app.commands.closeOwnAccount(tx, {
+            actor: as(user.userId),
+            body: { expected_version: user.version },
+          }),
+        ),
+      );
+      expect(await facade.mayUseVoiceInput(user.userId)).toBe(false);
+      const runtime = createCommandRuntime({
+        store: IDENTITY_STORE,
+        logger: createLogger({ identity: IDENTITY, sink: createMemorySink(), level: 'debug' }),
+        telemetry: NOOP_TELEMETRY,
+        outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
+      });
+      const erased = await runWithContext({ correlation_id: randomUUID() }, () =>
+        db().transaction((tx) =>
+          eraseUserPersonalData(runtime, tx, {
+            actor: { type: 'system', id: systemActorId('customer-identity.hard-delete') },
+            userId: user.userId,
+          }),
+        ),
+      );
+      expect(erased.data.result).toBe('erased');
+      expect(await facade.mayUseVoiceInput(user.userId)).toBe(false);
+      // the record stays, like every consent, under an id that names nobody any more
+      expect(await records(user.userId)).toEqual([['GRANTED', 'v1']]);
+    });
   });
 });

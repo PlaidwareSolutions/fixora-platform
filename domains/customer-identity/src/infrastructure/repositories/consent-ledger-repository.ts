@@ -7,13 +7,14 @@ import type {
   ConsentRecord,
   ConsentStatus,
   ConsentType,
+  EffectiveConsent,
   EffectiveConsentStatus,
   NewConsentRecord,
   NewTermsAcceptance,
   TermsAcceptance,
 } from '../../domain/aggregates/consent-ledger.js';
 import {
-  effectiveConsent,
+  effectiveConsentRecord,
   isConsentScope,
   isConsentStatus,
   isConsentType,
@@ -107,7 +108,7 @@ function assertKey(value: unknown, operation: string): ConsentKey {
     !(value.householdId === null || isUuid(value.householdId))
   ) {
     throw new TypeError(
-      `${operation}: the consent key must be a uuid userId, one of the five FD-14 consent types, a scope identifier and a uuid or null householdId`,
+      `${operation}: the consent key must be a uuid userId, one of the FD-14 consent types, a scope identifier and a uuid or null householdId`,
     );
   }
   return {
@@ -149,6 +150,10 @@ export const consentLedgerRepository: ConsentLedgerRepository = Object.freeze({
   },
 
   async readEffectiveConsent(tx: Transaction, key: ConsentKey): Promise<EffectiveConsentStatus> {
+    return (await consentLedgerRepository.readEffectiveConsentRecord(tx, key)).status;
+  },
+
+  async readEffectiveConsentRecord(tx: Transaction, key: ConsentKey): Promise<EffectiveConsent> {
     const operation = 'readEffectiveConsent';
     assertTransaction(tx, operation);
     const valid = assertKey(key, operation);
@@ -158,7 +163,7 @@ export const consentLedgerRepository: ConsentLedgerRepository = Object.freeze({
       valid.scope,
       valid.householdId,
     ]);
-    return effectiveConsent(result.rows.map(toConsent), valid);
+    return effectiveConsentRecord(result.rows.map(toConsent), valid);
   },
 
   async listConsents(tx: Transaction, userId: string): Promise<readonly ConsentRecord[]> {
