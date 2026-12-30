@@ -105,4 +105,9 @@ As the FIX-VS-001 to FIX-VS-004 slices: plan written and recorded before it star
 
 ## Implementation
 
-Part 1 (server side, CI) is built: `apps/api/src/vs-012-partner-integration.integration.test.ts`, recorded in `docs/implementation/FIX-VS-012-plan.md` section 6 with its three deviations (D-1a, D-2a, D-7a). Part 2 (the partner adapter composed in `fixora-worker`, the Management browser and the Staging run) has not started; its gates are in the plan's section 1.
+Part 1 (server side, CI) is built: `apps/api/src/vs-012-partner-integration.integration.test.ts`, recorded in `docs/implementation/FIX-VS-012-plan.md` section 6 with its three deviations (D-1a, D-2a, D-7a). Part 2 is built up to the Staging run (2026-12-28), recorded in the same section and in section 7:
+
+- **Part 2a (#1067), tests only:** a partner outage beside a real visit in the browser, through the real Management app, and the integration jobs on the worker's own schedule.
+- **Part 2b (#1068):** a test partner and its receiver in the deployed programs, behind `INTEGRATION_SCRIPTED_PARTNER`. It is `off` in every environment and refused in Production.
+
+**Still open:** the recorded run on Staging, with a forced outage and a check for secrets and personal data (`docs/runbooks/partner-staging-run.md`). Its gates are in the plan's section 1. No box above is ticked before that run is recorded and reviewed.
