@@ -95,6 +95,49 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
     expect(owed([out(6_000, 5), refund('e', 4, 1_000)], { e: 'OWED' })).toEqual({ e: 1_000 });
   });
 
+  describe('G-COM-005-42: one that failed and another one made by hand in its place', () => {
+    const found = { isFound: true as const };
+    const out = (id: string, recorded: number, until: number) =>
+      refund(id, recorded, 4_500, { ...found, ...failed(until), isTakenOut: true });
+    const second = (recorded: number, minor = 4_500) =>
+      refund('g', recorded, minor, { ...found, paid: recorded });
+
+    test('whichever is settled first, the second one covers what the first one had covered', () => {
+      // taken back, then the second one recorded; and the other way round
+      expect(owed([A, out('f', 3, 5), second(6)], { a: 'OWED' })).toEqual({ a: 0 });
+      expect(owed([A, out('f', 3, 5), second(4)], { a: 'OWED' })).toEqual({ a: 0 });
+      expect(owed([A, out('f', 3, 5), second(4, 1_000)], { a: 'OWED' })).toEqual({ a: 3_500 });
+    });
+
+    test('what it covered when it was recorded is not there twice', () => {
+      // the second one went against `b`; what is left of it against `a`
+      const both5 = [A, B, out('f', 3, 5), second(4, 3_000)];
+      expect(owed(both5, both)).toEqual({ a: 4_000, b: 0 });
+      // one that Fixora was asked for in between is still beside it
+      const asked = refund('c', 4, 4_500, { paid: 4 });
+      expect(owed([A, out('f', 3, 5), asked], { a: 'OWED' })).toEqual({ a: 4_500 });
+    });
+
+    test('the second one fails too: owed again since then, and what was asked for since goes against it', () => {
+      expect(owed([A, out('f', 3, 5), out('g', 4, 7)], { a: 'OWED' })).toEqual({ a: 4_500 });
+      expect(owed([A, out('f', 3, 7), out('g', 4, 5)], { a: 'OWED' })).toEqual({ a: 4_500 });
+      const asked = refund('c', 6, 4_500, { paid: 6 });
+      // while the second one stood for it, it was asked for beside that
+      expect(owed([A, out('f', 3, 5), out('g', 4, 7), asked], { a: 'OWED' })).toEqual({ a: 4_500 });
+      const since = refund('c', 8, 4_500, { paid: 8 });
+      expect(owed([A, out('f', 3, 5), out('g', 4, 7), since], { a: 'OWED' })).toEqual({ a: 0 });
+    });
+
+    test('a refund that Fixora asked for failed after it was paid: the one made by hand before that was settled covers it', () => {
+      const back = { ...A, takenBackAt: at(5) };
+      expect(owed([back, second(4)], { a: 'OWED' })).toEqual({ a: 0 });
+      // one made by hand before it was asked for does not
+      expect(owed([{ ...back, requestedAt: at(5) }, second(4)], { a: 'OWED' })).toEqual({
+        a: 4_500,
+      });
+    });
+  });
+
   test('the record is taken back, and it is sent again and declined: one that was paid beside it before is not for it', () => {
     const beside = refund('b', 3, 2_500, { paid: 4 });
     const old = { ...A, ...failed(6), takenBackAt: at(5) };

@@ -109,19 +109,35 @@ function allocate(
   };
   // Whether nothing had been paid for it when another one was asked for at `at`. Two are never on their way at
   // once (`requireNoEarlierRequest`), so an earlier one that is not decided now had ended then
-  const wasOwed = ({ owedSince, last }: Line, at: Date): boolean => {
+  const wasOwed = ({ askedAt, owedSince, last }: Line, by: Line, at: Date): boolean => {
     const endedAt = last.failedAt ?? last.completedAt;
-    return owedSince < at && (endedAt === null || endedAt > at);
+    // nobody asked Fixora for one that was found, so nobody can say that it was made beside the earlier one
+    const since = by.last.isFound === true ? askedAt : owedSince;
+    return since < at && (endedAt === null || endedAt > at);
   };
   // what one that was taken back covered while it counted. It is owed again since, whole: what was asked for in
   // between was asked for beside it
   let held: readonly { readonly until: Date; readonly of: Line; readonly amount: bigint }[] = [];
+  // what each found one gave beyond what was owed when it was recorded. It covers what is owed again after that: so it
+  // makes no difference which of two is settled first, the one that failed or the one that was made in its place
+  const free = new Map<Line, bigint>();
   const giveBack = (at?: Date): void => {
-    const isOver = (until: Date): boolean => at === undefined || until <= at;
-    for (const { until, of, amount } of held) {
-      if (isOver(until)) left.set(of, (left.get(of) ?? 0n) + amount);
+    for (;;) {
+      const [next] = held
+        .filter(({ until }) => at === undefined || until <= at)
+        .sort((a, b) => a.until.getTime() - b.until.getTime());
+      if (next === undefined) return;
+      const { until, of } = next;
+      held = held.filter((one) => one !== next);
+      left.set(of, (left.get(of) ?? 0n) + next.amount);
+      for (const [found, has] of free) {
+        const failedAt = found.last.failedAt;
+        if ((failedAt !== null && failedAt <= until) || !wasOwed(of, found, until)) continue;
+        const amount = take(of, has);
+        free.set(found, has - amount);
+        if (failedAt !== null) held = [...held, { until: failedAt, of, amount }];
+      }
     }
-    held = held.filter(({ until }) => !isOver(until));
   };
   for (const later of lines) {
     giveBack(later.askedAt);
@@ -130,7 +146,7 @@ function allocate(
     const passesOn = later.standing === 'UNPAID' || later.standing === 'WITHDRAWN';
     for (const earlier of lines) {
       if (earlier === later || earlier.standing === 'TAKEN_OUT') continue;
-      if (!wasOwed(earlier, later.askedAt)) continue;
+      if (!wasOwed(earlier, later, later.askedAt)) continue;
       const isMoved = earlier.standing === 'MOVED';
       if (passesOn) {
         // that one was paid after all, so as much less is owed for the one that was to replace it. It replaced it
@@ -165,6 +181,7 @@ function allocate(
         held = [...held, { until, of: earlier, amount }];
       }
     }
+    if (later.last.isFound === true) free.set(later, gives);
   }
   giveBack();
   let rest = asking;
@@ -189,7 +206,9 @@ function allocate(
  * One that was asked for before that was asked for beside it, not in its place.
  *
  * One that Fixora never asked for and that was taken back (G-COM-005-42) gives nothing: exactly what it covered is
- * owed again. What was asked for while it counted was asked for beside that, not in its place.
+ * owed again. What was asked for while it counted was asked for beside that, not in its place. But another one that
+ * Fixora never asked for may have been made by hand in the place of the one that failed, so what is left of it goes
+ * against that too, whichever of the two staff settled first. Otherwise the money could go back twice.
  *
  * A refund that was withdrawn keeps what went against it before, so that never moves to another one. With
  * `paidOnly`, only what was paid counts: not one that is still on its way, nor one that is owed instead.

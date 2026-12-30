@@ -26,6 +26,9 @@ async function coveredRequests(
   );
 }
 
+/** The items that say only that a refund was not paid. */
+const SAYS_OWED: ReadonlySet<string> = new Set(['PROVIDER_DECLINED', 'PROVIDER_NOT_APPLIED']);
+
 /** Says that this refund is owed again. */
 const openOwedItem = async (
   runtime: CommerceRuntime,
@@ -106,6 +109,33 @@ export async function takeOutRefund<T>(
     openedItemIds.push(await openOwedItem(runtime, tx, intent, actor));
   }
   return Object.freeze({ done, openedItemIds: Object.freeze(openedItemIds) });
+}
+
+/**
+ * Runs `record`, which records a refund that Fixora never asked for. The items that say only that a refund is owed
+ * which this one covers whole are closed with it: nothing is owed there any more. An alert that two answers disagree
+ * stays. The caller holds the payment's lock.
+ */
+export async function coverOwedRefunds(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  userId: string,
+  record: () => Promise<void>,
+): Promise<readonly string[]> {
+  const options = { despiteConflict: true };
+  const before = await coveredRequests(runtime, tx, paymentId, options);
+  await record();
+  const closed: string[] = [];
+  for (const operationId of await coveredRequests(runtime, tx, paymentId, options)) {
+    if (before.has(operationId)) continue;
+    for (const item of await runtime.reconciliation.listItemsOfOperation(tx, operationId)) {
+      if (item.status !== 'OPEN' || !SAYS_OWED.has(item.kind)) continue;
+      await closeItem(runtime, tx, item.id, userId);
+      closed.push(item.id);
+    }
+  }
+  return Object.freeze(closed);
 }
 
 /** Closes every open item that says that this refund was declined, once it is sent again or withdrawn. */

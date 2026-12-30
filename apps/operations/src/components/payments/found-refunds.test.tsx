@@ -101,6 +101,11 @@ describe('a refund that Fixora never asked for', () => {
     expect(html).toContain(`data-action="failed-found-refund-${READ_ID}"`);
     expect(html).toContain('Take back the record of a refund that failed: $50.00');
     expect(page(failed(), [])).not.toContain('failed-found-refund-');
+    // another one that was found waits for that, and says so, below it
+    const both = page(failed({ found_refunds: withFound('CAPTURED').found_refunds ?? [] }));
+    expect(both).toContain(`found-refund-later-${READ_ID}`);
+    expect(both).not.toContain(`data-action="found-refund-${READ_ID}"`);
+    expect(both.indexOf('failed-found-refund-')).toBeLessThan(both.indexOf('found-refund-later-'));
     // nothing is said without the refund itself
     expect(page(failed({ refunds: [] }))).not.toContain('failed-found-refund-');
   });

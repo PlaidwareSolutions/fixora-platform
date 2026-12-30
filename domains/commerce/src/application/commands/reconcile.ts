@@ -91,7 +91,7 @@ import {
   isRecordedRefundSaidFailed,
   showsRecordedFailed,
 } from './refund-failed.js';
-import { closeRefundItem, takeOutRefund } from './refund-owed-again.js';
+import { closeRefundItem, coverOwedRefunds, takeOutRefund } from './refund-owed-again.js';
 import { refundShownPaid } from './refund-paid.js';
 import {
   closingOfChargeItem,
@@ -1264,6 +1264,11 @@ async function confirmFoundRefund(
   ) {
     throw notApplicable('REPORT_DISAGREES');
   }
+  // G-COM-005-42: the list shows another recorded one as failed. This one may have been made in its place, so its
+  // record is taken back first
+  if (await runtime.providerEvents.isFoundRefundShownFailed(tx, paymentId)) {
+    throw notApplicable('RECORDED_REFUND_FAILED');
+  }
   const named = { provider, providerReference };
   // the same refund of the provider is recorded once, on one payment
   await runtime.reconciliation.lockProviderObject(tx, provider, providerReference);
@@ -1284,13 +1289,15 @@ async function confirmFoundRefund(
     readByUserId: found.readByUserId,
     confirmedByUserId: actor.userId,
   });
-  const saved = await runtime.payments.savePayment(tx, recorded.change);
   const refundId = runtime.newId();
-  await runtime.payments.recordFoundRefund(tx, paymentId, saved.version, {
-    refundId,
-    found,
-    confirmedByUserId: actor.userId,
-    recordedAt: runtime.clock(),
+  const closedItemIds = await coverOwedRefunds(runtime, tx, paymentId, actor.userId, async () => {
+    const saved = await runtime.payments.savePayment(tx, recorded.change);
+    await runtime.payments.recordFoundRefund(tx, paymentId, saved.version, {
+      refundId,
+      found,
+      confirmedByUserId: actor.userId,
+      recordedAt: runtime.clock(),
+    });
   });
   await handOver(runtime, tx, intent.command, recorded.transitions, personActor(actor), [
     { kind: 'REFUND_COMPLETED', paymentId, refundId },
@@ -1308,6 +1315,7 @@ async function confirmFoundRefund(
       provider_read_at: found.startedAt.toISOString(),
       read_by_user_id: found.readByUserId,
       confirmed_by_user_id: actor.userId,
+      closed_reconciliation_item_ids: closedItemIds.join(','),
     },
   });
   const facts = await readPaymentFacts(runtime, tx, paymentId);
@@ -1750,8 +1758,13 @@ export async function resolveReconciliationItemCommand(
         }
       }
     }
-    // FR-10: a recorded refund without a request is said to have failed, and this is the last alert about it
-    if (request !== undefined && (await foundRefundsSaidFailed(runtime, tx, payment)).length > 0) {
+    // FR-10: a recorded refund without a request is said to have failed, or one whose record was taken back is
+    // said to be paid (G-COM-005-42), and this is the last alert about it
+    if (
+      request !== undefined &&
+      ((await foundRefundsSaidFailed(runtime, tx, payment)).length > 0 ||
+        (await runtime.providerEvents.listPaidOnceMore(tx, paymentId)).length > 0)
+    ) {
       // two people who close the last two at the same moment
       await runtime.payments.lockPayment(tx, paymentId);
       const open = await openConflicts(runtime, tx, intents);

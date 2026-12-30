@@ -217,6 +217,8 @@ export interface Refund {
   readonly completedAt: Date | null;
   /** When two people last took its completion back (G-COM-005-37); left out when they never did. */
   readonly takenBackAt?: Date;
+  /** Two people recorded it from the provider's list: Fixora never asked for it. Left out for every other one. */
+  readonly isFound?: true;
   /**
    * It was recorded from the provider's list, and taken back since (G-COM-005-42): `FAILED` for good, with no
    * request that could be sent again. Left out for every other one.
@@ -300,6 +302,12 @@ export interface RecordedFoundRefund {
   readonly startedAt: Date;
   /** When the newest look was kept that did not show it as paid; `null` when none was. */
   readonly notShownPaidAt: Date | null;
+}
+
+/** One whose record was taken back, and of which the last word is that it was paid once more. */
+export interface PaidOnceMore {
+  readonly refundId: string;
+  readonly providerReference: string;
 }
 
 /** The newest look at the provider's list shows a refund recorded that way as failed (migration `0192`). */
@@ -423,6 +431,8 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
     readonly refundId: string;
     readonly shown: 'FAILED' | 'MISSING' | 'OTHERWISE';
   }[];
+  /** Those whose record was taken back since and that this list shows as paid once more. */
+  readonly paidOnceMore: readonly string[];
 }
 
 /**
@@ -1269,6 +1279,16 @@ export interface ProviderEventRepository {
   listFoundRefunds(tx: Transaction, paymentId: string): Promise<readonly FoundRefund[]>;
   /** Those that are recorded as paid and that the newest check of this payment showed as failed. */
   listFailedFoundLooks(tx: Transaction, paymentId: string): Promise<readonly FailedFoundLook[]>;
+  /**
+   * Whether the newest list that was read to its end shows as failed a refund that is still recorded that way. A
+   * newer look that proved nothing does not change that, as for `listFoundRefunds`.
+   */
+  isFoundRefundShownFailed(tx: Transaction, paymentId: string): Promise<boolean>;
+  /**
+   * Those whose record was taken back and that a report, or a look at the whole list, called paid since, while no
+   * whole list that was asked for after that shows them otherwise. A report of one that is still on its way counts.
+   */
+  listPaidOnceMore(tx: Transaction, paymentId: string): Promise<readonly PaidOnceMore[]>;
   /** The refunds of this payment that were recorded from what the provider showed and that nobody took back. */
   listFoundRefundRecords(
     tx: Transaction,

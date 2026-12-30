@@ -392,6 +392,42 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     expect(await refusal(next.paymentId, THIRD_STAFF, 7_551)).toMatchObject(TOO_MUCH);
   });
 
+  test.each(['before', 'after'])(
+    'another one was made by hand in its place, and is recorded %s that is settled: it covers it, and nothing is sent again',
+    async (when) => {
+      const of = await paid();
+      const byHand = shown(`re_${randomUUID().slice(0, 12)}`, 'SUCCEEDED');
+      await reported(of, 'DECLINED', FIFTY);
+      later();
+      await look(of, 'DECLINED', { others: [byHand] });
+      const record = async () => {
+        later();
+        const { version, found_refunds: found } = await paymentOf(of.paymentId);
+        await inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: of.paymentId,
+            operationId: found?.[0]?.operation_id,
+            action: 'RECORD_FOUND_REFUND',
+            reason: 'made by hand at the provider',
+            expectedVersion: version,
+            providerReadId: found?.[0]?.id,
+          }),
+        );
+      };
+      if (when === 'before') await record();
+      await confirm(of);
+      if (when === 'after') await record();
+      await look(of, 'DECLINED', { others: [byHand] });
+      await closeItems(of.paymentId, THIRD_STAFF);
+      expect(await refundOf(of)).toMatchObject({ covered: true });
+      expect(await stateOf(of)).toBe('PARTIALLY_REFUNDED');
+      expect(
+        (await paymentOf(of.paymentId)).refunds.filter((r) => r.status === 'COMPLETED'),
+      ).toMatchObject([{ amount: wire(5_000) }]);
+    },
+  );
+
   test('the record names both people, the reason, the read and what was taken back', async () => {
     const of = await paid();
     const completed = (await refundOf(of))?.completed_at;

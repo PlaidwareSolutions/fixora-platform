@@ -1491,6 +1491,32 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | FR-11 | One refund of the provider is recorded once, on one payment | Two payments could otherwise both count the same money | "the same refund of the provider is recorded on one payment only" |
 | FR-12 | When the newest look at the whole list shows a recorded one as failed, another person than whoever looked and whoever recorded it takes the record back (`TAKE_BACK_FOUND_REFUND`, G-COM-005-42). Missing from the list, pending, or listed with another amount is no proof. Refused after any newer look, and when a report since says anything but that it failed | One person would otherwise judge their own look or their own record. G-COM-005-37 bars only whoever looked, because there Fixora itself had asked for the refund and nobody had recorded it by hand | "another person takes it back ..."; "one that ... proves nothing"; "only the newest look counts ..."; "a report since the look says that it was paid ..."; "never the payer ..."; "the database holds who may confirm ..." |
 | FR-13 | It is then `FAILED` for good: no request could pay it, it counts against no limit, and the payer does not see it. Exactly what it covered is owed again, once, with an item; what was asked for while it counted was asked for beside that. One that a person had closed as not owed before stays closed | The homeowner does not have that money, and a new refund must be possible | "another person takes it back ..."; "two confirmations, reports and the regular check at once ..."; "exactly what it covered is owed again ..."; "a refund that a person had closed ..."; "the whole charge had been given back ..."; "G-COM-005-42: one that was taken out ..." in `refund-cover.test.ts` |
+| FR-14 | While the list shows a recorded one as failed, no other one is recorded: that record is taken back first. And whichever is settled first, what is left of a refund made by hand covers what is owed again, also when the one that failed was asked for by Fixora | The second one may have been made in place of the one that failed. In the other order it covered nothing, and the same money could be sent again | "the second one is recorded first: refused ..."; "a second one was made by hand in its place, and it is taken back first ..."; "both were recorded before the first one failed ..."; "another one was made by hand in its place ..." in `refund-failed.integration`; "one that failed and another one made by hand ..." in `refund-cover.test.ts` |
+| FR-15 | Recording one closes the items that say only that a refund is owed which it covers whole | Nothing is owed there any more | "a second one was made by hand in its place ..." |
+| FR-16 | One that was taken back takes no money: it holds no payout and stands in no refund's way, until a report or the list calls it paid once more. Then it counts again for both, a person is told, and the item stays until a later whole list shows it otherwise | It has no request to ask about, so only the provider's word on it counts | "after it is taken back ... goes out, once, and is paid"; "it holds no payout any more ..."; "a report alone calls it paid once more ..."; "called paid once more before the new refund is sent ..."; "it is shown as paid again after that ..."; "G-COM-005-42: made by hand ..." in `payouts.integration` |
+
+**Who reads failed or recorded refunds, and one that was taken back (every caller, looked at on 2026-12-30).** `failed for good` means `FAILED` with `isTakenOut`, and no request.
+
+| Reader | What it does with one that was taken back |
+| --- | --- |
+| `refundsFitTheCharge` (the claim) | **Was wrong:** looked for its request and stopped with an error, so no later refund was ever sent. Now left out, unless it is called paid once more |
+| `refundsThatMayTakeMoney` (payouts) | **Was wrong:** counted it for good. Now as above |
+| `amountsStillOwed` (`refund-cover.ts`) | **Was wrong** for a second one made by hand before that (FR-14). Gives nothing, is never owed |
+| `confirmFoundRefund` | **Was wrong:** did not look at it (FR-14, FR-15). The limit leaves it out |
+| `tellOfFoundRefund`, the sweep, closing an item | **Was wrong** for "paid once more" (FR-16). "It failed" once more is no news |
+| `retryDeclinedRefund`, `withdrawUnsentRefund` | **Was wrong** for every one that Fixora never asked for: ended in an error. Now refused (`REFUND_NOT_REQUESTED`) |
+| `recordedForOthers`, `refundsSetAside` (what is said under another refund's name) | **Was wrong:** its name counted for the request again. Now it stays the name of that other one |
+| `GetRefund` for the payer | **Was wrong:** read as waited for. Now closed. The payer's list leaves it out |
+| `GetRefund` and the list for staff | Right: `taken_back`; now also `in_question` when it is called paid once more |
+| `RefundPayment` and the refund rules (`refundTotal`), the payment's state after a refund or a take-back | Right: a failed one counts against no limit |
+| `readRefundStanding`, `replacedRefundsStillFailed`, `failCountedRefundAgain` | Right: only refunds that replace one another; one without a request never does |
+| `countFailedRefundAgain`, `earlierRequestInTheWay`, `refundNewsSinceAsked`, `refundsNotPaidOf`, `isRefundUndecided`, `uncheckedRefundInTheWay` | Right: they go by requests, and it has none. The report or the list that calls it paid stops the send in the last one |
+| `refundsShown`, `foundNotShownPaid`, `foundRefundsEverFailed`, `foundRefundsSaidFailed`, `foundRefundsInQuestion`, `refundListToCheck`, `requestOfUnknownRefund` | Right: only those recorded as paid. In the list it is no longer expected; shown as paid, the list differs |
+| `foundIn`, `isProviderRefundKnown` | Right: it is known by its name, so it is never offered or recorded a second time |
+| `certainlyBack`, `isGivenBack`, `refundsSaidFailed` | Right: only completed ones give money back |
+| `closeRefundItem`, `takeOutRefund`, `closeOwedRefundItems` | Right: they go by requests |
+| `confirmRefundFailed`, `refundToConfirm`, `isRecordSaidFailed`, `provider-record.ts`, `not-taken.ts`, `advance.ts` (completing, scope, a read of a recorded one) | Right: they look up the refund of one request |
+| The events (`outbox-sink.ts`) | Right: only completed ones are summed; the take-back tells nobody that money moved |
 
 **Fixora cannot know who made it.** The provider does not say, so whoever made the refund by hand is not refused. The page says so and asks that person to leave the confirmation to a colleague.
 
@@ -1498,7 +1524,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 - A refund that would take all refunds together above the charge, and one that gives back the whole charge in one step, stay blocked with their item. Both wait for the owner.
 - A refund beside a dispute.
-- **One that was taken back and is shown as paid once more.** The provider's list then never agrees again, so no further refund of the payment goes out, and no step ends that: a refund of the provider is recorded once. A person is told and has to go to the commerce lead. Nobody has seen the provider do that, and no sandbox run tried it; it fails closed.
+- **One that was taken back and is shown as paid once more.** While the provider's list goes on showing it as paid, no further refund and no payout of the payment goes out, and no step ends that: a refund of the provider is recorded once. A person is told, the item cannot be closed, and staff have to go to the commerce lead. Nobody has seen the provider do that, and no sandbox run tried it; it fails closed.
 - While a payment is disputed, such a record cannot be taken back on this branch; it can after the dispute. #1243 allows it beside a dispute.
 - A refund at the provider that carries a request number unknown to Fixora reads like one made by hand: the list reader does not pass that number on.
 - If no report comes and nobody asks for the list, nothing notices a refund made by hand.

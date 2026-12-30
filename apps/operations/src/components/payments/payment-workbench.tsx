@@ -426,22 +426,22 @@ export function PaymentBody({
           />
         ) : null}
         {holds('ask')
-          ? found.map((one) => (
-              <FoundRefundActions
-                key={`found:${one.id}:${String(payment.version)}`}
-                context={context}
-                payment={payment}
-                found={one}
-              />
-            ))
-          : null}
-        {holds('ask')
           ? failedFound.map((failed) => (
               <TakeBackFoundRefundForm
                 key={`failed-found:${failed.look.id}:${String(payment.version)}`}
                 context={context}
                 payment={payment}
                 failed={failed}
+              />
+            ))
+          : null}
+        {holds('ask')
+          ? found.map((one) => (
+              <FoundRefundActions
+                key={`found:${one.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                found={one}
               />
             ))
           : null}

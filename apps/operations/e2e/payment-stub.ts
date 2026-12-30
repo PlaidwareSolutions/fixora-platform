@@ -871,6 +871,7 @@ export class PaymentStub {
       const one = payment.found_refunds?.find((f) => f.id === fields.provider_read_id);
       if (one === undefined) return refused('READ_REPLACED');
       if (one.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+      if (payment.failed_found_refunds !== undefined) return refused('RECORDED_REFUND_FAILED');
       delete payment.found_refunds;
       payment.refunds = [
         ...payment.refunds,

@@ -107,6 +107,21 @@ export async function foundRefundsSaidFailed(
   );
 }
 
+/**
+ * Those whose record was taken back because they had failed, and that the provider calls paid since (G-COM-005-42).
+ * Until a whole list shows them as not paid once more, nobody can say that this money is still there.
+ */
+export async function paidOnceMore(
+  runtime: Records,
+  tx: Transaction,
+  payment: Pick<Payment, 'id'>,
+  refunds: readonly Refund[],
+): Promise<ReadonlySet<string>> {
+  if (!refunds.some((r) => r.isTakenOut)) return new Set();
+  const paid = await runtime.providerEvents.listPaidOnceMore(tx, payment.id);
+  return new Set(paid.map((one) => one.refundId));
+}
+
 /** The same, or a person has not yet closed the alert that told of it. */
 export async function foundRefundsInQuestion(
   runtime: Records & Pick<CommerceRuntime, 'reconciliation'>,

@@ -51,6 +51,10 @@ import {
 import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { certainlyBack, isGivenBack } from './given-back.js';
+import { earlierRequestInTheWay } from './earlier-requests.js';
+import { refundsFitTheCharge } from './refund-attempts.js';
+import { uncheckedRefundInTheWay } from './refund-checks.js';
+import { refundsThatMayTakeMoney } from './refund-unpaid.js';
 
 /**
  * FIX-COM-005 box 2 (G-COM-005-13 point 5, G-COM-002-23): the checks before a further refund
@@ -1535,18 +1539,266 @@ describe('a second refund of a payment', () => {
         expect((await paymentOf(of.paymentId)).state).toBe('REFUNDED');
       });
 
+      /** `RetryDeclinedRefund`: the declined refund is asked for once more. */
+      const sendAgain = async (of: Asked, actor: string): Promise<Asked> => {
+        const { version } = await paymentOf(of.paymentId);
+        const again = await inTx((tx) =>
+          app.commands.retryDeclinedRefund(tx, {
+            actor: person(actor),
+            paymentId: of.paymentId,
+            refundId: of.refundId,
+            expectedVersion: version,
+            reason: 'it is still owed',
+          }),
+        );
+        return {
+          paymentId: of.paymentId,
+          refundId: String(again.data.refund_id),
+          ask: followUpOf(again),
+          reference: `re_${randomUUID().slice(0, 12)}`,
+        };
+      };
+      const goesOut = async (one: Asked, amount = FIFTY) => {
+        const before = sent();
+        fake.scripts.refund.script(answer('SUCCEEDED', one.reference, amount));
+        expect(await app.providerCalls.advance(one.ask)).toMatchObject({ kind: 'APPLIED' });
+        expect(sent()).toBe(before + 1);
+        expect(await refundOf(one.paymentId, one.refundId)).toMatchObject({ status: 'COMPLETED' });
+      };
+      const mayTakeMoney = (paymentId: string) =>
+        inTx(async (tx) => {
+          const runtime = runtimeFor(db(), world, fake.providers);
+          const payment = await runtime.payments.loadPayment(tx, paymentId);
+          if (payment === undefined) throw new Error('no payment');
+          return (await refundsThatMayTakeMoney(runtime, tx, payment)).map((r) => r.id);
+        });
+      /** What each check of the claim says about this request now, in the order in which they are asked. */
+      const checksOf = ({ paymentId, ask: { operationId } }: Asked, askedBy: string) =>
+        inTx(async (tx) => {
+          const runtime = runtimeFor(db(), world, fake.providers);
+          const payment = await runtime.payments.loadPayment(tx, paymentId);
+          if (payment === undefined) throw new Error('no payment');
+          return {
+            fits: await refundsFitTheCharge(runtime, tx, operationId),
+            earlier: await earlierRequestInTheWay(runtime, tx, 'refund', payment, operationId),
+            unchecked: await uncheckedRefundInTheWay(runtime, tx, payment, {
+              askedBy,
+              except: operationId,
+            }),
+          };
+        });
+
+      test.each(['a new refund', 'the declined one sent again'])(
+        'after it is taken back %s goes out, once, and is paid',
+        async (what) => {
+          const { of, one } = await settledByHand();
+          await check(of, 'declined', [failedOne(one)]);
+          await takeBack(of.paymentId);
+          await check(of, 'declined', [failedOne(one)]);
+          await closeAlert(of.paymentId);
+          minuteLater();
+          const next =
+            what === 'a new refund'
+              ? await askRefund(of.paymentId, OTHER_STAFF)
+              : await sendAgain(of, THIRD_STAFF);
+          await goesOut(next);
+          expect(await back(of.paymentId)).toEqual([false, 5_000n]);
+          expect(await refundOf(of.paymentId, of.refundId)).toMatchObject({ given_back: true });
+        },
+      );
+
+      test('a second one was made by hand in its place, and it is taken back first: the second one covers what was owed', async () => {
+        const { of, one } = await settledByHand();
+        const second = byHand(FIFTY);
+        await check(of, 'declined', [failedOne(one), second]);
+        await takeBack(of.paymentId);
+        await closeAlert(of.paymentId);
+        expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_DECLINED']);
+        minuteLater();
+        await record(of.paymentId);
+        expect(await refundOf(of.paymentId, of.refundId)).toMatchObject({ covered: true });
+        // nothing goes on saying that it is owed
+        expect(await openKinds(of.paymentId)).toEqual([]);
+        await check(of, 'declined', [failedOne(one), second]);
+        await closeAlert(of.paymentId);
+        expect((await appRejection(sendAgain(of, THIRD_STAFF))).details).toMatchObject({
+          precondition: 'REFUND_COVERED',
+        });
+        expect(await back(of.paymentId)).toEqual([false, 5_000n]);
+        expect(sent()).toBe(1);
+      });
+
+      test('the second one is recorded first: refused, also after a newer look that proved nothing', async () => {
+        const { of, one } = await settledByHand();
+        const second = byHand(FIFTY);
+        await check(of, 'declined', [failedOne(one), second]);
+        const refused = { reason: 'RECORDED_REFUND_FAILED' };
+        expect(await refusedRecord(() => record(of.paymentId), of.paymentId)).toMatchObject(
+          refused,
+        );
+        fake.scripts.getPaymentStatus.script(nothingOf(of, 'declined'));
+        fake.scripts.listRefunds.script(succeed({ complete: false }));
+        await ask(of, STAFF);
+        expect(await failedOf(of.paymentId)).toEqual([]);
+        expect(await refusedRecord(() => record(of.paymentId), of.paymentId)).toMatchObject(
+          refused,
+        );
+        await check(of, 'declined', [failedOne(one), second]);
+        await takeBack(of.paymentId);
+        await expect(record(of.paymentId)).resolves.toBeDefined();
+        await closeAlert(of.paymentId);
+        expect(await refundOf(of.paymentId, of.refundId)).toMatchObject({ covered: true });
+      });
+
+      test('both were recorded before the first one failed: the second one covers it, and nothing is sent again', async () => {
+        const { of, one } = await settledByHand();
+        const second = byHand(FIFTY);
+        await check(of, 'declined', [one, second]);
+        await record(of.paymentId);
+        minuteLater();
+        await check(of, 'declined', [failedOne(one), second]);
+        await takeBack(of.paymentId);
+        await check(of, 'declined', [failedOne(one), second]);
+        await closeAlert(of.paymentId);
+        expect(await refundOf(of.paymentId, of.refundId)).toMatchObject({ covered: true });
+        expect(await openKinds(of.paymentId)).toEqual([]);
+        expect((await appRejection(sendAgain(of, THIRD_STAFF))).details).toMatchObject({
+          precondition: 'REFUND_COVERED',
+        });
+        expect(await back(of.paymentId)).toEqual([false, 5_000n]);
+        expect(sent()).toBe(1);
+      });
+
+      test('one that Fixora never asked for has no request to send again or to withdraw, taken back or not', async () => {
+        const { of, one, refundId = '' } = await settledByHand();
+        const both = async () => {
+          const { version } = await paymentOf(of.paymentId);
+          const input = {
+            actor: person(OTHER_STAFF),
+            paymentId: of.paymentId,
+            refundId,
+            expectedVersion: version,
+            reason: 'try it',
+          };
+          for (const act of [
+            () => inTx((tx) => app.commands.retryDeclinedRefund(tx, input)),
+            () => inTx((tx) => app.commands.withdrawUnsentRefund(tx, input)),
+          ]) {
+            expect((await appRejection(act())).details).toMatchObject({
+              precondition: 'REFUND_NOT_REQUESTED',
+            });
+          }
+        };
+        await both();
+        await check(of, 'declined', [failedOne(one)]);
+        await takeBack(of.paymentId);
+        await both();
+      });
+
+      test('it holds no payout any more, unless the provider calls it paid once more', async () => {
+        const { of, one, refundId } = await settledByHand();
+        expect(await mayTakeMoney(of.paymentId)).toContain(refundId);
+        await check(of, 'declined', [failedOne(one)]);
+        await takeBack(of.paymentId);
+        await check(of, 'declined', [failedOne(one)]);
+        await closeItems(of.paymentId, OTHER_STAFF);
+        expect(await mayTakeMoney(of.paymentId)).toEqual([]);
+        await reportByHand(one);
+        expect(await mayTakeMoney(of.paymentId)).toContain(refundId);
+        await check(of, 'declined', [failedOne(one)]);
+        await closeItems(of.paymentId, OTHER_STAFF);
+        expect(await mayTakeMoney(of.paymentId)).toEqual([]);
+      });
+
+      test('a report alone calls it paid once more: a person is told, and nobody closes that before a list shows it otherwise', async () => {
+        const { of, one, refundId } = await settledByHand();
+        await check(of, 'declined', [failedOne(one)]);
+        await takeBack(of.paymentId);
+        await check(of, 'declined', [failedOne(one)]);
+        await closeItems(of.paymentId, OTHER_STAFF);
+        const taken = await refundOf(of.paymentId, refundId);
+        expect(taken).toMatchObject({ taken_back: true });
+        expect(taken).not.toHaveProperty('in_question');
+        await reportByHand(one);
+        await sweep();
+        expect(await refundOf(of.paymentId, refundId)).toMatchObject({
+          taken_back: true,
+          in_question: true,
+        });
+        // whoever paid reads that nothing comes of it, also when asking for exactly that refund
+        const { payer_user_id: userId } = await paymentOf(of.paymentId);
+        const read = await app.queries.getRefund(
+          { kind: 'payer', userId },
+          of.paymentId,
+          String(refundId),
+        );
+        expect(read).toMatchObject({ status: 'REQUESTED', not_paid: 'CLOSED' });
+        expect(read).not.toHaveProperty('in_question');
+        expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+        expect(await sweptAs(one)).toEqual(['RECONCILIATION']);
+        const kept = { reason: 'CONFIRMATION_WAITING' };
+        const close = async () => (await appRejection(closeAlert(of.paymentId))).details;
+        expect(await close()).toMatchObject(kept);
+        // a list that shows it as paid too, and one that was not read to its end, leave it so
+        await check(of, 'declined', [one]);
+        expect(await close()).toMatchObject(kept);
+        fake.scripts.getPaymentStatus.script(nothingOf(of, 'declined'));
+        fake.scripts.listRefunds.script(succeed({ complete: false }));
+        await ask(of, STAFF);
+        expect(await close()).toMatchObject(kept);
+        // the last word is that it failed after all
+        await check(of, 'declined', [failedOne(one)]);
+        await closeAlert(of.paymentId);
+        expect(await openKinds(of.paymentId)).toEqual([]);
+      });
+
+      test.each<readonly [string, number, boolean]>([
+        ['the refunds still fit in the charge', 2_000, true],
+        ['the refunds would be more than the charge', 5_000, false],
+      ])(
+        'called paid once more before the new refund is sent, and %s: it is not sent',
+        async (_what, amount, fits) => {
+          const { of, one } = await settledByHand();
+          await check(of, 'declined', [failedOne(one)]);
+          await takeBack(of.paymentId);
+          await check(of, 'declined', [failedOne(one)]);
+          await closeItems(of.paymentId, OTHER_STAFF);
+          minuteLater();
+          const next = await askRefund(of.paymentId, THIRD_STAFF, amount);
+          expect(await checksOf(next, THIRD_STAFF)).toEqual({ fits: true });
+          await reportByHand(one);
+          // the alert under the earlier request stops it, and so does the report by itself
+          expect(await checksOf(next, THIRD_STAFF)).toEqual({
+            fits,
+            earlier: 'EARLIER_ANSWER_IN_CONFLICT',
+            unchecked: 'EARLIER_REFUND_NOT_CHECKED',
+          });
+          const before = sent();
+          await app.providerCalls.advance(next.ask);
+          expect(sent()).toBe(before);
+          expect(await openKinds(of.paymentId)).toEqual(
+            fits
+              ? ['PROVIDER_ANSWER_CONFLICT']
+              : ['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_CALL_NOT_SENT'],
+          );
+        },
+      );
+
       test('it is shown as paid again after that: a person is told, nothing goes out, and nothing records it', async () => {
         const { of, one } = await settledByHand();
         await check(of, 'declined', [failedOne(one)]);
         await takeBack(of.paymentId);
-        await reportByHand(one);
-        await sweep();
-        expect(await sweptAs(one)).toEqual(['AWAITING_PERSON']);
+        await closeItems(of.paymentId, OTHER_STAFF);
         await check(of, 'declined', [one]);
         expect(await foundOf(of.paymentId)).toEqual([]);
-        await closeItems(of.paymentId, OTHER_STAFF);
+        expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+        expect((await appRejection(closeAlert(of.paymentId))).details).toMatchObject({
+          reason: 'CONFIRMATION_WAITING',
+        });
         for (const actor of [STAFF, OTHER_STAFF, THIRD_STAFF]) {
-          expect(await refusal(of.paymentId, actor, 1_000)).toEqual(NOT_CHECKED);
+          expect(await refusal(of.paymentId, actor, 1_000)).toEqual({
+            precondition: 'EARLIER_ANSWER_IN_CONFLICT',
+          });
         }
       });
 

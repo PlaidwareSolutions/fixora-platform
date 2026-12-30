@@ -575,6 +575,11 @@ const BY_DETAIL: Readonly<
         'Another request may have paid the same money',
         `This payout, or this refund, is recorded once, so it cannot be recorded while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
       ),
+      RECORDED_REFUND_FAILED: entry(
+        'refetch',
+        'Another recorded refund failed: take that one back first',
+        `The provider shows a refund as failed that is recorded here as given back. This one may have been made in its place. If this page offers to take that record back, another staff member does that first. If not, ask the provider for all refunds of this payment again. Then record this one. ${NOTHING}`,
+      ),
       REPORT_SINCE_READ: entry(
         'refetch',
         'Something new was reported since you asked',

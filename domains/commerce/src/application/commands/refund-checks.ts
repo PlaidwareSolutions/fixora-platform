@@ -125,11 +125,21 @@ export async function keepRefundCheck(
       found:
         shown === 'DIFFERENT' ? await foundIn(runtime, tx, input.listed, refunds, own, intent) : [],
       notShownPaid: await foundNotShownPaid(runtime, tx, input, refunds, intent.paymentId),
+      paidOnceMore: input.listed.complete
+        ? refunds.filter((r) => r.isTakenOut && isListedPaid(r, input.listed)).map((r) => r.id)
+        : [],
       startedAt: input.startedAt,
     });
   }
   return shown;
 }
+
+/** Whether the provider's list shows it as paid, with whatever amount. */
+const isListedPaid = ({ providerReference }: Refund, listed: RefundListAnswer): boolean =>
+  listed.complete &&
+  listed.refunds.some(
+    (one) => one.status === 'SUCCEEDED' && one.providerReference === providerReference,
+  );
 
 /**
  * The refunds recorded without a request that this whole list does not show as paid. One that is not listed, but was

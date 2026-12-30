@@ -533,6 +533,9 @@ const isNothingPromised = ({ payment, recordedChargeJob, disputeReturn: byBank }
  * nothing is promised for one that is closed, or that another refund covers.
  */
 export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
+  // asked for by its id: nothing comes of it any more (G-COM-005-42)
+  if (refund.isTakenOut)
+    return Object.freeze({ ...toRefundDto(refund, {}), not_paid: 'CLOSED' as const });
   const notPaid = facts.refundsNotPaid.get(refund.id);
   const isClosed = facts.refundsCovered.has(refund.id) || isNothingPromised(facts);
   const shown = notPaid !== undefined && isClosed ? 'CLOSED' : notPaid;
@@ -553,7 +556,7 @@ export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
   const givenBack = refundsGivenBack.has(refund.id) ? { given_back: true as const } : {};
   if (refund.status === 'FAILED')
     return Object.freeze({
-      ...toRefundDto(refund, {}),
+      ...toRefundDto(refund, { inQuestion: facts.refundsInQuestion.has(refund.id) }),
       ...givenBack,
       ...(refund.isTakenOut === true ? { taken_back: true as const } : {}),
     });

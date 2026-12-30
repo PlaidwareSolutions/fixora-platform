@@ -6,6 +6,7 @@ import {
   type FailedFoundRefund,
   type FoundRefund,
   canRecordFound,
+  failedFoundRefundsOf,
 } from '../../lib/payments/found-refund';
 import { amountText, readAmount } from '../../lib/payments/money';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
@@ -34,6 +35,15 @@ interface Props {
 
 export function FoundRefundActions(props: Props) {
   const { payment, found } = props;
+  if (failedFoundRefundsOf(payment).length > 0) {
+    return (
+      <p data-testid={`found-refund-later-${found.id}`}>
+        The provider also shows a refund of {amountText(found.amount)} that Fixora never asked for.
+        It may have been made in place of the one that failed. First take back the record of the one
+        that failed, above. Then this one can be recorded here.
+      </p>
+    );
+  }
   if (canRecordFound(payment)) return <RecordFoundRefundForm {...props} />;
   return (
     <p data-testid={`found-refund-waits-${found.id}`}>

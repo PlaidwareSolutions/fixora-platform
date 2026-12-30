@@ -83,6 +83,8 @@ const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_m
     ORDER BY c.confirmed_at DESC, c.provider_read_id LIMIT 1) AS confirmed_minor,
   (SELECT max(t.taken_back_at) FROM commerce.refund_take_backs t
     WHERE t.refund_id = refunds.id) AS taken_back_at,
+  EXISTS (SELECT 1 FROM commerce.found_refund_records f
+    WHERE f.refund_id = refunds.id) AS is_found,
   EXISTS (SELECT 1 FROM commerce.found_refund_take_backs t
     WHERE t.refund_id = refunds.id) AS is_taken_out`;
 const PROCESSING_FEE_COLUMNS = `id, payment_id, currency, payment_capture_id,
@@ -181,6 +183,7 @@ interface RefundRow extends QueryRow {
   readonly replaces_refund_id: string | null;
   readonly confirmed_minor: string | null;
   readonly taken_back_at: Date | null;
+  readonly is_found: boolean;
   readonly is_taken_out: boolean;
   readonly created_at: Date;
   readonly updated_at: Date;
@@ -292,6 +295,7 @@ const toRefund = (row: RefundRow): Refund =>
     requestedAt: row.requested_at,
     completedAt: row.completed_at,
     ...(row.taken_back_at === null ? {} : { takenBackAt: row.taken_back_at }),
+    ...(row.is_found ? { isFound: true as const } : {}),
     ...(row.is_taken_out ? { isTakenOut: true as const } : {}),
     failedAt: row.failed_at,
     replacesRefundId: row.replaces_refund_id,

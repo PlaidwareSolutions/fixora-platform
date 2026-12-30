@@ -774,7 +774,7 @@ const UNPLACED_REFUND_REPORT = `f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
 const FOUND_RECORDS = `SELECT r.refund_id, r.payment_id, r.provider_reference, c.operation_id, c.started_at,
     (SELECT max(k.created_at) FROM commerce.found_refund_looks l
        JOIN commerce.refund_checks k ON k.id = l.refund_check_id
-      WHERE l.refund_id = r.refund_id) AS not_shown_paid_at,
+      WHERE l.refund_id = r.refund_id AND l.shown <> 'PAID') AS not_shown_paid_at,
     EXISTS (SELECT 1 FROM commerce.found_refund_take_backs t
       WHERE t.refund_id = r.refund_id) AS is_taken_out
   FROM commerce.found_refund_records r
@@ -1131,7 +1131,9 @@ export function createProviderEventRepository(): ProviderEventRepository {
            FROM commerce.not_taken_confirmations c
            JOIN commerce.provider_call_intents i ON i.operation_id = c.operation_id
            JOIN commerce.refunds r ON r.payment_id = i.payment_id AND r.id <> i.refund_id
-          WHERE c.operation_id = $1 AND r.status = 'COMPLETED' AND r.provider_reference IS NOT NULL`,
+          WHERE c.operation_id = $1 AND r.provider_reference IS NOT NULL
+            AND (r.status = 'COMPLETED' OR EXISTS (
+              SELECT 1 FROM commerce.found_refund_take_backs t WHERE t.refund_id = r.id))`,
         [operationId],
       );
       return Object.freeze(rows.map((row) => row.provider_reference));
@@ -1597,6 +1599,17 @@ export function createProviderEventRepository(): ProviderEventRepository {
           [check.id, input.paymentId, input.readByUserId, refundId, shown],
         );
       }
+      for (const refundId of input.paidOnceMore) {
+        assertThat(isUuid(refundId), operation, 'paidOnceMore', 'refunds by a lowercase uuid');
+        await insertOne(
+          tx,
+          operation,
+          `INSERT INTO commerce.found_refund_looks
+             (refund_check_id, payment_id, read_by_user_id, refund_id, shown)
+           VALUES ($1, $2, $3, $4, 'PAID') RETURNING refund_id`,
+          [check.id, input.paymentId, input.readByUserId, refundId],
+        );
+      }
     },
 
     async listFoundRefunds(tx: Transaction, paymentId) {
@@ -1684,6 +1697,62 @@ export function createProviderEventRepository(): ProviderEventRepository {
             recordedByUserId: row.recorded_by_user_id,
             startedAt: row.started_at,
           }),
+        ),
+      );
+    },
+
+    async isFoundRefundShownFailed(tx: Transaction, paymentId) {
+      const operation = 'isFoundRefundShownFailed';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.found_refund_looks l
+          WHERE l.shown = 'FAILED'
+            AND l.refund_check_id = (
+              SELECT last.id FROM commerce.refund_checks last
+               WHERE last.payment_id = $1 AND last.refunds_shown <> 'NOT_WHOLE'
+               ORDER BY last.started_at DESC, last.id DESC LIMIT 1)
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.found_refund_take_backs t WHERE t.refund_id = l.refund_id)
+          LIMIT 1`,
+        [paymentId],
+      );
+      return rows.length > 0;
+    },
+
+    async listPaidOnceMore(tx: Transaction, paymentId) {
+      const operation = 'listPaidOnceMore';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        { readonly refund_id: string; readonly provider_reference: string } & QueryRow
+      >(
+        `SELECT r.refund_id, r.provider_reference
+           FROM commerce.found_refund_records r
+           JOIN commerce.found_refund_take_backs t ON t.refund_id = r.refund_id
+          CROSS JOIN LATERAL (SELECT greatest(
+              (SELECT max(f.created_at) FROM commerce.provider_event_facts f
+                 JOIN commerce.provider_events e ON e.id = f.provider_event_id
+                WHERE e.provider = r.provider AND e.provider_object_reference = r.provider_reference
+                  AND f.subject = 'REFUND' AND f.outcome <> 'DECLINED'),
+              (SELECT max(k.created_at) FROM commerce.found_refund_looks l
+                 JOIN commerce.refund_checks k ON k.id = l.refund_check_id
+                WHERE l.refund_id = r.refund_id AND l.shown = 'PAID')) AS at) paid
+          WHERE r.payment_id = $1 AND paid.at IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.refund_checks c
+               WHERE c.payment_id = r.payment_id AND c.refunds_shown <> 'NOT_WHOLE'
+                 AND c.started_at > paid.at
+                 AND NOT EXISTS (
+                   SELECT 1 FROM commerce.found_refund_looks l
+                    WHERE l.refund_check_id = c.id AND l.refund_id = r.refund_id
+                      AND l.shown = 'PAID'))
+          ORDER BY r.recorded_at, r.refund_id`,
+        [paymentId],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({ refundId: row.refund_id, providerReference: row.provider_reference }),
         ),
       );
     },

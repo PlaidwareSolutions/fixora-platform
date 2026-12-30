@@ -10927,6 +10927,59 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       },
     );
 
+    test('G-COM-005-42: made by hand, recorded, failed there and taken back: paid in full, once, unless it is called paid once more', async () => {
+      const s = await charged();
+      const refund = await tookNothing(s, 'declined', 're_declined');
+      const byHand = (status: 'SUCCEEDED' | 'DECLINED') => [
+        { providerReference: 're_by_hand', status, amount: usd(500n) },
+      ];
+      const look = async (status: 'SUCCEEDED' | 'DECLINED') => {
+        fake.scripts.listRefunds.script(succeed({ complete: true, refunds: byHand(status) }));
+        await readRefund(s, refund, shows('DECLINED', 're_declined'));
+        return app.queries.getPaymentAsStaff(s.payout.paymentId);
+      };
+      const settle = async (
+        action: 'RECORD_FOUND_REFUND' | 'TAKE_BACK_FOUND_REFUND',
+        by: string,
+        named: { readonly id: string; readonly operation_id: string } | undefined,
+      ) => {
+        const expectedVersion = await paymentVersion(s);
+        await inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(by),
+            paymentId: s.payout.paymentId,
+            operationId: named?.operation_id,
+            action,
+            reason: 'seen at the provider',
+            expectedVersion,
+            providerReadId: named?.id,
+          }),
+        );
+      };
+      await settle(
+        'RECORD_FOUND_REFUND',
+        randomUUID(),
+        (await look('SUCCEEDED')).found_refunds?.[0],
+      );
+      expect(await reasonsNow(s)).toEqual(['PAYMENT_NOT_CAPTURED', 'REFUND_RECORDED']);
+      await settle(
+        'TAKE_BACK_FOUND_REFUND',
+        randomUUID(),
+        (await look('DECLINED')).failed_found_refunds?.[0],
+      );
+      // what it had covered is owed again, and a person closes that as not owed
+      expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+      await lookedAt(s);
+      expect(await reasonsNow(s)).toEqual([]);
+      await reported(refund, { reference: 're_by_hand', named: false });
+      await expect(release(s.payout.id)).rejects.toMatchObject({
+        details: { reasons: ['REFUND_RECORDED'] },
+      });
+      await look('DECLINED');
+      await lookedAt(s);
+      await paidOnce(s);
+    });
+
     test('never sent and withdrawn: paid in full, once', async () => {
       const s = await charged();
       await withdraw(s, await tookNothing(s, 'never sent'));
