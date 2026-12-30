@@ -642,6 +642,57 @@ export async function reportDisagreesWithRead(
 }
 
 /**
+ * The reports about a new hold in place of an earlier one that name only the hold. Without the key of its request
+ * nobody can say that it is one, so the provider's report is taken as one of a first hold and joins no request.
+ */
+const keylessReportsOfNewHold = async (
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  provider: string,
+  intent: ProviderCallIntent,
+  holdReference: string,
+) =>
+  intent.providerOperation === 'replaceAuthorization'
+    ? runtime.providerEvents.listRequestReports(tx, {
+        provider,
+        subject: 'AUTHORIZATION',
+        operationIds: [],
+        providerReference: holdReference,
+      })
+    : [];
+
+/**
+ * Whether something was reported about the hold of this request that does not agree with a read which showed it as
+ * made. One that names the request would have been applied if it agreed. One that names only the hold counts when
+ * it came since that read began, unless it tells of exactly this hold: the read is newer than what came before.
+ */
+export async function isMadeHoldContradicted(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly intent: ProviderCallIntent;
+    readonly holdReference: string;
+    readonly readAt: Date;
+  },
+): Promise<boolean> {
+  const { provider, intent, holdReference } = input;
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider,
+    subject: holdSubjectOf(intent),
+    operationIds: [intent.operationId],
+    providerReference: holdReference,
+  });
+  if (reports.length > 0) return true;
+  const keyless = await keylessReportsOfNewHold(runtime, tx, provider, intent, holdReference);
+  return keyless.some(
+    ({ outcome, amount, storedAt }) =>
+      storedAt.getTime() >= input.readAt.getTime() &&
+      !(outcome === 'CONFIRMED' && amount !== null && sameAmount(amount, intent.amount)),
+  );
+}
+
+/**
  * Whether the provider reported a hold for this request since the read that showed it gone began. The
  * read is then older news.
  */
@@ -655,12 +706,16 @@ export async function holdReportedSince(
     readonly readAt: Date;
   },
 ): Promise<boolean> {
-  const reports = await runtime.providerEvents.listRequestReports(tx, {
-    provider: input.provider,
-    subject: holdSubjectOf(input.intent),
-    operationIds: [input.intent.operationId],
-    providerReference: input.holdReference,
-  });
+  const { provider, intent, holdReference } = input;
+  const reports = [
+    ...(await runtime.providerEvents.listRequestReports(tx, {
+      provider,
+      subject: holdSubjectOf(intent),
+      operationIds: [intent.operationId],
+      providerReference: holdReference,
+    })),
+    ...(await keylessReportsOfNewHold(runtime, tx, provider, intent, holdReference)),
+  ];
   return reports.some(
     (report) =>
       report.outcome === 'CONFIRMED' && report.storedAt.getTime() >= input.readAt.getTime(),

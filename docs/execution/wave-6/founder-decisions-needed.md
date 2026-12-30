@@ -1667,7 +1667,7 @@ Area: refunds that somebody made at the provider, beside money given back anothe
 
 ### G-COM-005-46 A card hold whose answer was lost, and that Stripe shows as cancelled, is not ended by the regular check (lead item; found while G-COM-005-44 was built, 2026-12-30)
 
-Area: requests for a hold whose answer was lost. **Now:** the regular check takes "cancelled" as no proof and goes on waiting, so the homeowner waits longer than needed. No money moves, and nothing is held on the card. Two staff members can end it with the look at every hold. **Remedy:** end it as "no hold", without counting it as a declined card. Owner of the preparation: the lead.
+Area: requests for a hold whose answer was lost. **Now:** the regular check takes "cancelled" as no proof and goes on waiting, so the homeowner waits longer than needed. No money moves, and nothing is held on the card. When nothing else ever told of that hold, nobody can end the request, and no new card is taken for that job. **Remedy:** end it as "no hold", without counting it as a declined card. Owner of the preparation: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

@@ -544,6 +544,34 @@ async function tellOfFoundRefund(
   });
 }
 
+/**
+ * PH-9 for a new hold in place of an earlier one: a person confirmed that there is none, and a report that names
+ * only the hold tells of it all the same. It joins no request, but the answer to one named that hold, so the
+ * payment is known and gets its item, as after a report that names the request. The caller holds no payment's lock.
+ */
+async function tellOfNewHoldAfterAll(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  fact: PaymentProviderFact,
+  event: { readonly id: string; readonly provider: string },
+  run: AdvanceRun,
+): Promise<string | undefined> {
+  const { subject, outcome, providerReference } = fact;
+  if (subject !== 'AUTHORIZATION' || outcome !== 'CONFIRMED' || providerReference === null) {
+    return undefined;
+  }
+  const operationId = await findCallOfAnswer(tx, {
+    provider: event.provider,
+    providerReference,
+    operation: 'replaceAuthorization',
+  });
+  if (operationId === undefined) return undefined;
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent?.resolution !== 'RECONCILIATION') return undefined;
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  return (await onIntentWithPerson(runtime, tx, intent, fact, event.id, run)).itemId ?? undefined;
+}
+
 /** The item of a report that joins no request, when its payment is known all the same. */
 export const tellOfKnownPayment = async (
   runtime: CommerceRuntime,
@@ -553,6 +581,7 @@ export const tellOfKnownPayment = async (
   run: AdvanceRun = RUN,
 ): Promise<string | undefined> =>
   (await tellOfChargedHold(runtime, tx, fact, event, run)) ??
+  (await tellOfNewHoldAfterAll(runtime, tx, fact, event, run)) ??
   (await tellOfFoundRefund(runtime, tx, fact, event, run));
 
 /**

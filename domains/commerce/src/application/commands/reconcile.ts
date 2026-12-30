@@ -63,6 +63,7 @@ import {
   holdInDoubt,
   holdReadForGone,
   holdReportedSince,
+  isMadeHoldContradicted,
   isHoldReportedCharged,
   isNumberOfOtherCharge,
   isShownDoneOnly,
@@ -368,17 +369,16 @@ async function confirmHoldMade(
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
   const fact = read.holdMade;
-  if (fact === null) throw notApplicable('NOTHING_TO_CONFIRM');
+  const holdReference = fact?.providerReference ?? null;
+  if (fact === null || holdReference === null) throw notApplicable('NOTHING_TO_CONFIRM');
   if (await isHoldReportedCharged(runtime, tx, intent)) throw notApplicable('CHARGE_REPORTED');
-  // one that agrees would have been applied, so whatever a report says, it was not this
-  const reports = await runtime.providerEvents.listRequestReports(tx, {
-    provider: payment.provider,
-    subject: holdSubjectOf(intent),
-    operationIds: [intent.operationId],
-    providerReference: fact.providerReference,
-  });
   if (
-    reports.length > 0 ||
+    (await isMadeHoldContradicted(runtime, tx, {
+      provider: payment.provider,
+      intent,
+      holdReference,
+      readAt: read.readAt,
+    })) ||
     (intent.providerOperation === 'authorize' &&
       (await isStrayHoldReported(runtime, tx, payment, intent)))
   ) {
