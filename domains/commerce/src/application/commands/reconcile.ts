@@ -656,7 +656,7 @@ async function openItemsOf(
   const own = await itemsAbout(runtime, tx, settledHold?.requests ?? [intent], open);
   const kept = new Set<string>();
   for (const hold of holds) {
-    if (settledHold !== undefined && hold.reference === settledHold.reference) continue;
+    if (hold.reference === settledHold?.reference) continue;
     for (const item of await openItemsAboutHold(runtime, tx, payment, hold)) {
       if (!own.some(({ id }) => id === item.id)) kept.add(item.id);
     }
