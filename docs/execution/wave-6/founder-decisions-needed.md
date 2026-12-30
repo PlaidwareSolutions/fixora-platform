@@ -1426,6 +1426,8 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 - **A late report about a new hold that was declined:** it is kept with the request, and nobody is told of it by itself.
 - **Freeing the earlier hold is asked for once by itself.** After a refusal a person looks (RH-13); one more try by itself is not built. The items that such a case leaves say when nothing is left to do, and a person closes them (OD-W6-25 A).
 - **Not seen in the sandbox:** the same card after a hold that the provider ended by itself (seven days). When no card can be read, nothing is sent and a card is entered. The rest is proven on a connected test account.
+- **A request for a new hold that was ended as "it never arrived", and several holds reported for it afterwards, one said to be charged:** no command settles it. A person keeps the item, and nothing is charged. Before live keys.
+- **Card holds, several for one payment:** pull request #1275 must be on `main` before live keys.
 - **The new sentences** wait for approval like the other payment sentences.
 
 **Two states got a way out, 2026-12-29 (test money only):** a replaced hold that is said to be charged, and a new hold that the provider made for another amount than asked. One staff member asks the provider, another confirms (domain document 07, amendment "one of two card holds").
@@ -1645,7 +1647,7 @@ Area: refunds, one that the provider does not pay out in the end. The amount sta
 
 ### G-COM-005-41 Fixora's fee stays returned when a refund fails later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
-Area: Fixora's fee, in the record of a refund. A payout is not too high by it. **Remedy:** record the fee that each refund returned, also after it failed, and show staff what Fixora really kept. Whether the company gives it back is a question for an owner. **Deadline:** before live keys. Owner: the lead.
+Area: Fixora's fee, in the record of a refund. A payout is not too high by it. **Remedy:** record the fee that each refund returned, also after it failed, and show staff what Fixora really kept. **Built 2026-12-30 for test money only** (`docs/implementation/FIX-COM-005-plan.md`, FE-1 to FE-6): staff read the provider's own numbers. The run in the provider's test mode of 2026-12-30 showed them as expected, with a full test key. **Still open:** the same read with a restricted key, and one question for an owner: whether the company gives it back. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-005-42 A refund that Fixora never asked for, recorded and then really failed, stays in the record (lead item; raised by the review of #1225, 2026-12-29). **Blocks live keys.**
 

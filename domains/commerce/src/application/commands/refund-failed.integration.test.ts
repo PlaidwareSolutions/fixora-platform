@@ -306,7 +306,12 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
   async function look(
     of: Asked,
     status: Status,
-    { actor = STAFF, amount = FIFTY, others = [] as readonly Shown[] } = {},
+    {
+      actor = STAFF,
+      amount = FIFTY,
+      others = [] as readonly Shown[],
+      fee = undefined as { readonly taken: Money; readonly returned: Money } | null | undefined,
+    } = {},
   ) {
     fake.scripts.getPaymentStatus.script(
       succeed({
@@ -319,7 +324,14 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
       }),
     );
     fake.scripts.listRefunds.script(
-      listed(...(status === 'DECLINED' ? [] : [shown(of.reference, status, amount)]), ...others),
+      succeed({
+        complete: true,
+        refunds: [
+          ...(status === 'DECLINED' ? [] : [shown(of.reference, status, amount)]),
+          ...others,
+        ],
+        ...(fee === undefined ? {} : { platformFee: fee }),
+      }),
     );
     return ask(of, actor);
   }
@@ -398,6 +410,64 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     expect(await refundOf(of)).toMatchObject({ not_paid: 'CLOSED', covered: true });
     expect(eventsOf()).toBe(2);
     expect(await refusal(next.paymentId, THIRD_STAFF, 7_551)).toMatchObject(TOO_MUCH);
+  });
+
+  test("G-COM-005-41: staff see Fixora's fee as the provider shows it, after the refund failed too; the payer never does", async () => {
+    const of = await paid();
+    const feeOf = async () => (await paymentOf(of.paymentId)).provider_platform_fee;
+    expect(await feeOf()).toBeUndefined();
+    await reported(of, 'DECLINED', null);
+    const payouts = async () => (await paymentOf(of.paymentId)).payouts;
+    const before = await payouts();
+    // the share that went back with the refund does not come back when the refund fails
+    await look(of, 'DECLINED', { fee: { taken: usd(3_000n), returned: usd(500n) } });
+    const shownFee = {
+      taken_amount: wire(3_000),
+      returned_amount: wire(500),
+      kept_amount: wire(2_500),
+      read_at: expect.any(String) as string,
+    };
+    expect(await feeOf()).toEqual(shownFee);
+    await confirm(of);
+    expect((await refundOf(of))?.status).not.toBe('COMPLETED');
+    expect(await feeOf()).toEqual(shownFee);
+    expect(await payouts()).toEqual(before);
+    expect(
+      await app.queries.getPayment({ kind: 'payer', userId: payerOf(of.paymentId) }, of.paymentId),
+    ).not.toHaveProperty('provider_platform_fee');
+  });
+
+  test('G-COM-005-41: a later list without the fee takes nothing away, a later one with it replaces it', async () => {
+    const of = await paid();
+    await reported(of, 'DECLINED', null);
+    const kept = async () =>
+      (await paymentOf(of.paymentId)).provider_platform_fee?.kept_amount.amount_minor;
+    await look(of, 'DECLINED', { fee: { taken: usd(3_000n), returned: usd(500n) } });
+    await look(of, 'DECLINED');
+    expect(await kept()).toBe(2_500);
+    await look(of, 'DECLINED', { fee: { taken: usd(3_000n), returned: usd(0n) } });
+    expect(await kept()).toBe(3_000);
+    for (const change of [
+      'UPDATE commerce.refund_fee_readings SET returned_minor = 0',
+      'DELETE FROM commerce.refund_fee_readings',
+      'TRUNCATE commerce.refund_fee_readings',
+    ]) {
+      await expect(inTx((tx) => tx.query(change))).rejects.toThrow();
+    }
+    // the database itself never keeps more returned than taken, and another payment reads nothing of this
+    const other = await paid();
+    await reported(other, 'DECLINED', null);
+    await look(other, 'DECLINED');
+    expect((await paymentOf(other.paymentId)).provider_platform_fee).toBeUndefined();
+    await expect(
+      inTx((tx) =>
+        tx.query(
+          `INSERT INTO commerce.refund_fee_readings (refund_check_id, currency, taken_minor, returned_minor)
+           SELECT max(id), 'USD', 100, 101 FROM commerce.refund_checks WHERE payment_id = $1`,
+          [other.paymentId],
+        ),
+      ),
+    ).rejects.toMatchObject({ cause: { constraint: 'refund_fee_readings_returned_within' } });
   });
 
   test('the record names both people, the reason, the read and what was taken back', async () => {

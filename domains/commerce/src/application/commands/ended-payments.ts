@@ -2,6 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { isHoldLapsed } from '../../domain/state-machines/payment-operations.js';
 import {
   conflictsAbout,
@@ -61,6 +62,24 @@ export async function isEverSaidCharged(
   return false;
 }
 
+/** What the payment's requests to charge say about its holds, for `isHoldEverSaidCharged`. */
+export async function saidOfHolds(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+): Promise<SaidOfHolds> {
+  const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
+    isCaptureAttempt,
+  );
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const about = await itemsAbout(runtime, tx, attempts, items);
+  return {
+    attempts,
+    conflicts: await conflictsAbout(runtime, tx, attempts, about),
+    namedOnly: PAYMENT_STATES_CHARGED.includes(payment.state),
+  };
+}
+
 /**
  * `isHoldSaidCharged`, and the same said by the other charge that the number of a charge had carried
  * (G-COM-005-29). One that names no hold counts for each, as a report does.
@@ -74,7 +93,7 @@ export async function isHoldEverSaidCharged(
   said: SaidOfHolds,
 ): Promise<boolean> {
   if (await isHoldSaidCharged(runtime, tx, payment, hold, holds, said)) return true;
-  const since = await reportsCountFrom(runtime, tx, payment.id, hold.requests);
+  const since = await reportsCountFrom(runtime, tx, payment.id, hold.requests, hold.reference);
   const { attempts, namedOnly = false } = said;
   return isOwnHoldSaidChargedByOther(runtime, tx, attempts, [hold.reference], since, namedOnly);
 }

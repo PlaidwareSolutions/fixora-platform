@@ -21,6 +21,7 @@ import type {
   PaymentAuthorization,
   PaymentCapture,
   Payout,
+  PlatformFeeReading,
   ProviderCallIntent,
   ReconciliationItem,
   ReconciliationItemAbout,
@@ -346,8 +347,8 @@ export interface PaymentPayoutDto {
  * FIX-COM-005 box 4: the payment ended without a charge, or its hold was kept because the job ended, and
  * something said that this hold was charged. No card can be entered for the job, or nothing decided about it.
  * The same for a payment that waits, once a read showed something that needs a second person.
- * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because there is not
- * exactly one hold or its answer is still expected.
+ * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because no single hold can
+ * be named or its answer is still expected.
  */
 export interface ReportedChargeDto {
   readonly operation_id: string | null;
@@ -357,6 +358,11 @@ export interface ReportedChargeDto {
   readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
   /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
   readonly charged_amount: MoneyWire | null;
+  /**
+   * How many of the holds that one request made are not settled yet: each is asked about by itself (ADR-0023 RH-16).
+   * Left out when the request made one hold.
+   */
+  readonly holds_to_settle?: number;
 }
 
 export interface StaffPaymentDto extends PaymentDto {
@@ -401,6 +407,13 @@ export interface StaffPaymentDto extends PaymentDto {
     readonly read_at: string;
     readonly read_by_user_id: string;
   }[];
+  /** Fixora's fee as the provider last showed it to staff (G-COM-005-41); left out while it never did. */
+  readonly provider_platform_fee?: {
+    readonly taken_amount: MoneyWire;
+    readonly returned_amount: MoneyWire;
+    readonly kept_amount: MoneyWire;
+    readonly read_at: string;
+  };
   readonly payouts: readonly PaymentPayoutDto[];
   /** True when the payment has more payouts than the answer lists. */
   readonly payouts_truncated: boolean;
@@ -481,6 +494,7 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** The provider events that reported a dispute of this payment, by id. */
   readonly disputeEvents: ReadonlySet<string>;
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
+  readonly platformFeeReading: PlatformFeeReading | null;
   /** `dispute_left_aside`. */
   readonly disputeLeftAside: Money | null;
   /** `found_refunds`. */
@@ -865,6 +879,14 @@ const toReleaseRequest = (
     provider_answer: answerTo(facts, release.operationId),
   });
 
+const toPlatformFeeReading = ({ taken, returned, readAt }: PlatformFeeReading) =>
+  Object.freeze({
+    taken_amount: toWire(taken),
+    returned_amount: toWire(returned),
+    kept_amount: toWire(subtract(taken, returned)),
+    read_at: iso(readAt),
+  });
+
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
   const release = standingRelease(facts);
   return Object.freeze({
@@ -909,6 +931,9 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
             ),
           ),
         }),
+    ...(facts.platformFeeReading === null
+      ? {}
+      : { provider_platform_fee: toPlatformFeeReading(facts.platformFeeReading) }),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(

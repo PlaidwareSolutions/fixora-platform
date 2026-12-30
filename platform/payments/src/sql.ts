@@ -158,9 +158,14 @@ export const CLOSED_CALL_LAST_SHOWN_SQL =
 /**
  * Whether a read of a hold, for whatever request, showed it charged for whatever amount, and no newer read of
  * the same request showed that hold gone. `$2`: only reads that began then or later; null for every one.
+ * `$3`: only reads of that hold, or of one that the read does not name; null for every hold.
  */
 export const CLOSED_CALL_SHOWED_CHARGE_SQL =
-  "SELECT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND (r.finding = 'SUCCEEDED' OR r.showed = 'CHARGED') AND ($2::timestamptz IS NULL OR r.started_at >= $2::timestamptz) AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = coalesce(r.provider_reference, r.showed_reference) AND (n.started_at, n.id) > (r.started_at, r.id))) AS charged";
+  "SELECT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND (r.finding = 'SUCCEEDED' OR r.showed = 'CHARGED') AND ($2::timestamptz IS NULL OR r.started_at >= $2::timestamptz) AND ($3::text IS NULL OR coalesce(r.provider_reference, r.showed_reference, $3::text) = $3::text) AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = coalesce(r.provider_reference, r.showed_reference) AND (n.started_at, n.id) > (r.started_at, r.id))) AS charged";
+
+/** Every read of a request with the object of the provider that it showed, the newest first. */
+export const LIST_CLOSED_CALL_READS_SQL =
+  'SELECT read_id::text AS read_id, finding, showed, coalesce(provider_reference, showed_reference) AS reference, started_at FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC';
 
 /** Whether a read of one of these requests began after this one. */
 export const CLOSED_CALL_READ_REPLACED_SQL =
