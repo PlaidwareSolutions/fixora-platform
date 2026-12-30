@@ -2581,7 +2581,8 @@ async function advanceInContext(
         await requireRepeatWindow(runtime, tx, operationId);
         await noChargeSinceFirstTry(runtime, tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
-        if (!(await noDisputeOfRefund(runtime, tx, operationId))) {
+        const sentAgainBy = options.sendAgain === true ? options.resolverUserId : undefined;
+        if (!(await noDisputeOfRefund(runtime, tx, operationId, sentAgainBy))) {
           throw new RefundRetryBlocked('DISPUTE');
         }
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {

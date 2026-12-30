@@ -9,7 +9,12 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
-import { isDisputeUndecided, leftAsideForDisputes, returnedOf } from './given-back.js';
+import {
+  dealtWithRefusedDispute,
+  isDisputeUndecided,
+  leftAsideForDisputes,
+  returnedOf,
+} from './given-back.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -193,20 +198,28 @@ export async function isDisputeOnlyReported(
  * disputed, and no dispute of it was reported. A report about a recorded charge locks the payment
  * before it is recorded: it is seen here or comes after the claim. `false` means that nothing may be
  * sent. The one refund of a disputed payment is that of a recorded charge whose disputes have ended (`returnedOf`).
+ *
+ * Whoever asked for the refund may since have closed an item about the dispute, or asked the provider for the
+ * check. One person would then decide everything, so nothing is sent, unless another person sent it again:
+ * `sentAgainBy`, whom `ReconcilePayment` let send it.
  */
 export async function noDisputeOfRefund(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
+  sentAgainBy?: string,
 ): Promise<boolean> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (typeof intent?.refundId !== 'string') return true;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('noDisputeOfRefund: the intent names no payment');
-  if (payment.state === 'DISPUTED') {
-    return (await returnedOf(runtime, tx, payment)).returned !== undefined;
-  }
-  return !(await isDisputeOnlyReported(runtime, tx, payment));
+  const isClear =
+    payment.state === 'DISPUTED'
+      ? (await returnedOf(runtime, tx, payment)).returned !== undefined
+      : !(await isDisputeOnlyReported(runtime, tx, payment));
+  if (!isClear) return false;
+  const sender = sentAgainBy ?? intent.askedByUserId;
+  return sender === null || !(await dealtWithRefusedDispute(runtime, tx, payment, sender));
 }
 
 /**

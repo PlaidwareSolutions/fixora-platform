@@ -1363,13 +1363,13 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     const CHECKER = randomUUID();
     const CLOSER = randomUUID();
     /** One person closes every open item that is not of a request still open. */
-    async function closeDisputes(paymentId: string, only?: string) {
+    async function closeDisputes(paymentId: string, only?: string, userId: string = CLOSER) {
       for (const item of (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items) {
         if (item.status !== 'OPEN' || item.kind === 'PROVIDER_NOT_APPLIED') continue;
         if (only !== undefined && item.kind !== only) continue;
         await inTx((tx) =>
           app.commands.resolveReconciliationItem(tx, {
-            actor: person(CLOSER),
+            actor: person(userId),
             paymentId,
             reconciliationItemId: item.id,
             expectedVersion: item.version,
@@ -1393,11 +1393,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
               })),
             },
       );
-    const askCheck = async (paymentId: string) => {
+    const askCheck = async (paymentId: string, userId: string = CHECKER) => {
       const { version } = await app.queries.getPaymentAsStaff(paymentId);
       const { checkFollowUp } = await inTx((tx) =>
         app.commands.checkPaymentDisputes(tx, {
-          actor: person(CHECKER),
+          actor: person(userId),
           paymentId,
           expectedVersion: version,
           reason: 'the report was refused',
@@ -1405,9 +1405,13 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       );
       return checkFollowUp;
     };
-    async function checkList(paymentId: string, disputes: readonly Listed[] | null) {
+    async function checkList(
+      paymentId: string,
+      disputes: readonly Listed[] | null,
+      userId: string = CHECKER,
+    ) {
       fake.scripts.listDisputes.script(listOf(disputes));
-      return app.disputeChecks.run(await askCheck(paymentId));
+      return app.disputeChecks.run(await askCheck(paymentId, userId));
     }
     /** Two checks that overlap: `first` starts first, and is saved before or after the empty list of the other. */
     async function overlapping(paymentId: string, first: readonly Listed[], savedFirst: boolean) {
@@ -1766,6 +1770,33 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           }
         });
       });
+
+      test.each(['asked the provider about the dispute', 'closed the item about it'] as const)(
+        'whoever asked for a refund that was never tried then %s: it is not sent, and another person asks for it',
+        async (did) => {
+          const { job, paymentId, charge, reference, evt, rest } =
+            await closedReports('CLOSED_WON');
+          const won = [[reference, 'WON', rest]] as const;
+          await checkList(paymentId, won);
+          const asked = followUpOf(await askRefund(paymentId, 600n));
+          if (did === 'closed the item about it') {
+            await dispute(`${evt}_again`, {
+              reference,
+              charge,
+              stage: 'CLOSED_WON',
+              amount: job.price,
+            });
+            await closeDisputes(paymentId, undefined, STAFF);
+            await checkList(paymentId, won);
+          } else await checkList(paymentId, won, STAFF);
+          expect(await app.providerCalls.advance(asked)).toMatchObject(NOT_SENT);
+          expect(fake.scripts.refund.callCount).toBe(1);
+          expect((await appRejection(askRefund(paymentId, 600n))).details).toEqual({
+            precondition: 'SECOND_PERSON_NEEDED',
+          });
+          await askRefund(paymentId, 600n, OTHER_STAFF);
+        },
+      );
 
       test('any report after the check: nobody knows again', async () => {
         const { job, paymentId, charge, reference, evt } = await closedReports('OPENED');
