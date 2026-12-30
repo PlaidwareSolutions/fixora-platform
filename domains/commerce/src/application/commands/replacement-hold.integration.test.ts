@@ -1452,6 +1452,30 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await openItems()).toEqual([]);
       });
 
+      test('an item about the charge of a job that ended says nothing of the earlier hold: that one gets an item of its own, and settling it leaves the other open (G-COM-002-27)', async () => {
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+        await releaseSaysCharged();
+        world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+        await app.jobs.releaseHolds({ now: world.now });
+        expect(await openItems()).toContain('CHARGED_JOB_ENDED:OPEN');
+        // the items about the hold were closed before this rule, so in the table: staff can no longer close the last one
+        await inTx((tx) =>
+          tx.query(
+            `UPDATE commerce.reconciliation_items
+                SET status = 'RESOLVED', resolved_by_user_id = $1, resolved_at = detected_at
+              WHERE status = 'OPEN' AND kind <> 'CHARGED_JOB_ENDED'`,
+            [randomUUID()],
+          ),
+        );
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        const both = ['CHARGED_JOB_ENDED:OPEN', 'CONFIRMATION_REQUIRED:OPEN'];
+        expect((await openItems()).sort()).toEqual(both);
+        await confirm(old);
+        expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+        expect(await openItems()).toEqual(['CHARGED_JOB_ENDED:OPEN']);
+      });
+
       const CONFLICT = 'PROVIDER_ANSWER_CONFLICT:OPEN';
       const THIRD_STAFF = randomUUID();
       /** Every open item closed by hand; for each one why that was refused, if it was. */
@@ -1682,28 +1706,34 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           },
         );
 
-        test('staff closed the items about the new one before it is settled: the confirmation gets one of its own, and the item about the earlier hold stays', async () => {
-          await refusedRelease();
-          const [notFreed] = (await staffView()).reconciliation_items;
-          await saidCharged(NEW, NEW_TOTAL);
-          await look(await newRequest(), gone(NEW));
-          for (const item of (await staffView()).reconciliation_items) {
-            if (item.status !== 'OPEN' || item.id === notFreed?.id) continue;
-            await inTx((tx) =>
-              app.commands.resolveReconciliationItem(tx, {
-                actor: person(STAFF),
-                paymentId: id,
-                reconciliationItemId: item.id,
-                reason: 'looked at it',
-                expectedVersion: item.version,
-              }),
-            );
-          }
-          expect(await openItems()).toEqual([NOT_FREED]);
-          await confirm(await newRequest());
-          expect((await staffView()).state).toBe('AUTH_FAILED');
-          expect(await openItems()).toEqual([NOT_FREED]);
-        });
+        test.each([
+          ['the items about the new one', [NOT_FREED]],
+          ['every item', []],
+        ] as const)(
+          'staff closed %s before the new one is settled: the confirmation gets one of its own, and no other is closed or opened',
+          async (_name, left) => {
+            await refusedRelease();
+            const [notFreed] = (await staffView()).reconciliation_items;
+            await saidCharged(NEW, NEW_TOTAL);
+            await look(await newRequest(), gone(NEW));
+            for (const item of (await staffView()).reconciliation_items) {
+              if (item.status !== 'OPEN' || (left.length > 0 && item.id === notFreed?.id)) continue;
+              await inTx((tx) =>
+                app.commands.resolveReconciliationItem(tx, {
+                  actor: person(STAFF),
+                  paymentId: id,
+                  reconciliationItemId: item.id,
+                  reason: 'looked at it',
+                  expectedVersion: item.version,
+                }),
+              );
+            }
+            expect(await openItems()).toEqual(left);
+            await confirm(await newRequest());
+            expect((await staffView()).state).toBe('AUTH_FAILED');
+            expect(await openItems()).toEqual(left);
+          },
+        );
 
         test('the new one is gone and the payment ends: the item about the earlier hold stays', async () => {
           await refusedRelease();
