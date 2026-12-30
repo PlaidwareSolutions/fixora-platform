@@ -90,6 +90,7 @@ const OPERATIONS = [
   'preparePaymentEntry',
   // FIX-CON-010 (plan D-3): the company's payout report
   'listContractorPayouts',
+  'listContractorPayoutsV2',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
   'startPayeeOnboarding',
   // G-COM-002-11 (a): another setup address for a company that has its account
@@ -1365,7 +1366,10 @@ describe('G-COM-004-9: the record at the provider that a staff item is about', (
   });
 });
 
-describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
+describe.each([
+  ['listContractorPayoutsV2', '/payouts/v2'],
+  ['listContractorPayouts', '/payouts'],
+])('FIX-CON-010: %s (plan D-2 to D-6)', (operationId, path) => {
   const COMPANY = '00000000-0000-4000-8000-0000000000c1';
   const asked: unknown[][] = [];
   const known = new Set([COMPANY]);
@@ -1379,6 +1383,7 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
           as_of: 'x',
           has_more: false,
           payouts: [],
+          unfinished_jobs: [{ outcome: 'CHARGED' }],
         });
       },
     },
@@ -1388,23 +1393,21 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
   const route = commerceRoutes({
     application,
     contractorExists: (id) => Promise.resolve(known.has(id)),
-  }).find((r) => r.operationId === 'listContractorPayouts');
-  if (route === undefined) throw new Error('listContractorPayouts is not mounted');
+  }).find((r) => r.operationId === operationId);
+  if (route === undefined) throw new Error(`${operationId} is not mounted`);
   const request = (contractorId: string) =>
     ({ params: { contractorId }, actor: { kind: 'user', id: COMPANY } }) as never;
 
   test('a GET on the administrator key, decided in the path company, ordinary session rules', async () => {
     expect(route.method).toBe('GET');
-    expect(route.path).toBe('/api/v1/contractors/:contractorId/payouts');
+    expect(route.path).toBe(`/api/v1/contractors/:contractorId${path}`);
     expect(route.access?.permission.key).toBe('contractor.payout-report.read');
     expect(route.access?.sessionAge).toBeUndefined();
     expect(route.access?.recentAuthentication ?? false).toBe(false);
     const organization = route.access?.organization;
     expect(await organization?.(request(COMPANY))).toBe(COMPANY);
     expect(await organization?.(request('00000000-0000-4000-8000-0000000000c2'))).toBeUndefined();
-    const bare = commerceRoutes({ application }).find(
-      (r) => r.operationId === 'listContractorPayouts',
-    );
+    const bare = commerceRoutes({ application }).find((r) => r.operationId === operationId);
     expect(await bare?.access?.organization?.(request(COMPANY))).toBeUndefined();
   });
 
@@ -1416,8 +1419,22 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
     });
   });
 
+  test('OD-W6-20: an unfinished job is told by version 2 only, and its contract has no amount of the homeowner', async () => {
+    const told = await route.handle(request(COMPANY));
+    const v2 = operationId === 'listContractorPayoutsV2';
+    expect(JSON.stringify(told).includes('CHARGED')).toBe(v2);
+    const names = responseSchemas(operation('listContractorPayoutsV2')).flatMap((schema) =>
+      propertyNames(schema),
+    );
+    expect(names).toContain('unfinished_jobs');
+    expect(names).not.toContain('given_back');
+    // the one amount is that of a payout to the company
+    expect(names.filter((name) => name === 'amount')).toHaveLength(1);
+    expect(operation('listContractorPayouts').deprecated).toBe(true);
+  });
+
   test('the published answer names the amount paid out and no share, fee, payment, provider or reference (D-6)', () => {
-    const names = responseSchemas(operation('listContractorPayouts')).flatMap((schema) =>
+    const names = responseSchemas(operation(operationId)).flatMap((schema) =>
       propertyNames(schema),
     );
     expect(names).toContain('amount_minor');
