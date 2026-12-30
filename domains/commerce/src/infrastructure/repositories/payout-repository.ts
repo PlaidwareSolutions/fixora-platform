@@ -389,7 +389,11 @@ export function createPayoutRepository(): PayoutRepository {
               OR EXISTS (SELECT 1 FROM commerce.kept_hold_decisions k
                            JOIN commerce.payments m ON m.id = k.payment_id
                           WHERE k.payment_id = o.payment_id
-                            AND k.outcome = 'CHARGE' AND k.status = 'DECIDED'
+                            AND k.outcome = 'CHARGE'
+                            AND (k.status = 'DECIDED' OR EXISTS (
+                              SELECT 1 FROM commerce.platform_fees h
+                               WHERE h.payment_id = k.payment_id
+                                 AND h.kept_hold_charge_id = k.id))
                             AND NOT EXISTS (
                               SELECT 1 FROM commerce.work_order_service_facts s
                                WHERE s.work_order_id = m.work_order_id

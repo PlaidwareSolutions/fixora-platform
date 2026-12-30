@@ -507,8 +507,25 @@ async function tellOfChargedHold(
   });
 }
 
+/** A report that a refund failed whose record was taken back for exactly that (G-COM-005-42): nothing is left to do. */
+export async function isSaidOfTakenOut(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  {
+    subject,
+    outcome,
+    providerReference,
+  }: Pick<PaymentProviderFact, 'subject' | 'outcome' | 'providerReference'>,
+  { provider }: { readonly provider: string },
+): Promise<boolean> {
+  if (subject !== 'REFUND' || outcome !== 'DECLINED' || providerReference === null) return false;
+  const named = { provider, providerReference };
+  return (await runtime.providerEvents.findFoundRefundOfReference(tx, named))?.isTakenOut === true;
+}
+
 /**
- * A refund that two people recorded without a request of Fixora, and that the provider reports as failed: the
+ * A refund that two people recorded without a request of Fixora, and that the provider reports as failed; or one
+ * whose record was taken back for that, and that it reports as anything else since (G-COM-005-42): the
  * payment is known, so it gets an item at once, under the request that was asked about when the refund was found.
  * Nothing moves. The caller holds no payment's lock.
  */
@@ -519,16 +536,19 @@ async function tellOfFoundRefund(
   event: { readonly id: string; readonly provider: string },
   run: AdvanceRun,
 ): Promise<string | undefined> {
-  if (subject !== 'REFUND' || outcome !== 'DECLINED' || providerReference === null)
-    return undefined;
-  const recorded = await runtime.providerEvents.findFoundRefundOfReference(tx, {
-    provider: event.provider,
-    providerReference,
-  });
-  if (recorded === undefined) return undefined;
+  if (subject !== 'REFUND' || providerReference === null) return undefined;
+  const load = () =>
+    runtime.providerEvents.findFoundRefundOfReference(tx, {
+      provider: event.provider,
+      providerReference,
+    });
+  const recorded = await load();
+  if (recorded === undefined || (outcome !== 'DECLINED' && !recorded.isTakenOut)) return undefined;
   const intent = await runtime.intents.lockIntent(tx, recorded.operationId);
   if (intent === undefined) return undefined;
   await runtime.payments.lockPayment(tx, intent.paymentId);
+  // asked under the locks: its record may just have been taken back, and that it failed is no news then
+  if (outcome === 'DECLINED' && (await load())?.isTakenOut === true) return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   const { reconciliation } = runtime;
   const open = await reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind);

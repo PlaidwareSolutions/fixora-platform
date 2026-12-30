@@ -8,6 +8,7 @@ import { disputeStands } from '../../domain/state-machines/dispute-result.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { isWriteConflict } from './advance.js';
+import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
 import { disputeReturnOf, isGivenBack } from './given-back.js';
 import { WAITING, heldPayouts } from './held-payouts.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -19,6 +20,9 @@ import {
   type UndecidedPayKind,
   isUndecidedPayItem,
 } from './undecided-pay-item.js';
+
+/** An open item of one of these tells already that nobody decided the pay (G-COM-002-27 for the last one). */
+const TOLD_BY = Object.freeze([...UNDECIDED_PAY_KINDS, CHARGED_JOB_ITEM]);
 
 /** Payments read at a time by the check. */
 const BATCH = 100;
@@ -154,14 +158,19 @@ async function isUnfinishedWorkCharged(
   payment: Payment,
 ): Promise<boolean> {
   const decisions = await runtime.keptHolds.listDecisions(tx, payment.id);
-  return decisions.some((d) => d.outcome === 'CHARGE' && d.status === 'DECIDED');
+  return (
+    decisions.some((d) => d.outcome === 'CHARGE' && d.status === 'DECIDED') ||
+    // also when that charge was first said to have taken nothing, and the decision ended as one not charged
+    (await runtime.keptHolds.chargedDecision(tx, payment.id)) !== null
+  );
 }
 
 /**
  * Tells a person, under the payment's lock; `undefined` when nothing was written. One open item for each payment,
  * also when two causes hold: the first of `UNDECIDED_PAY_KINDS`. The next one follows once that item is closed,
  * which only works after its own cause is gone. A payout that a dispute check holds back has its own item
- * already (G-COM-005-34).
+ * already (G-COM-005-34), and so has a charge whose job ended before its work was completed (G-COM-002-27): a
+ * completion that comes late adds no second item beside that one, and this check tells once it is closed.
  */
 async function tell(
   runtime: PayoutRuntime,
@@ -171,7 +180,7 @@ async function tell(
   const payment = await runtime.payments.lockPayment(tx, paymentId);
   if (payment === undefined) return undefined;
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-  if (items.some((item) => item.status === 'OPEN' && isUndecidedPayItem(item))) return undefined;
+  if (items.some((item) => item.status === 'OPEN' && TOLD_BY.includes(item.kind))) return undefined;
   const { causes, payout } = await undecidedPayOf(runtime, tx, payment);
   const [kind] = causes;
   if (kind === undefined || (await heldPayouts(runtime, tx, payment)).length > 0) return undefined;
@@ -248,7 +257,7 @@ export function createTellOfUndecidedPay(
       const page = await database.transaction((tx) =>
         runtime.payoutRecords.listPaymentsWithUndecidedPay(tx, {
           waiting: WAITING,
-          toldBy: UNDECIDED_PAY_KINDS,
+          toldBy: TOLD_BY,
           limit,
           ...(from === undefined ? {} : { afterPaymentId: from }),
         }),

@@ -37,7 +37,8 @@ export default defineConfig({
   reporter: process.env.CI === undefined ? 'list' : [['list'], ['github']],
   timeout: 30_000,
   use: {
-    timezoneId: 'America/Winnipeg',
+    // US Central time, as in vitest.config.ts
+    timezoneId: 'America/Indiana/Knox',
     baseURL: WEB_ORIGIN,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

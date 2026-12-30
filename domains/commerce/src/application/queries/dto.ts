@@ -27,6 +27,7 @@ import type {
   ReconciliationItemAbout,
   ReconciliationItemSubject,
   RecordedChargeJob,
+  FailedFoundLook,
   FoundRefund,
   Refund,
 } from '../../domain/aggregates/model.js';
@@ -98,6 +99,11 @@ export interface RefundDto {
   readonly covered?: true;
   /** Staff only, beside `covered` or `failed_at` (sent again): what gives it back was paid, not only asked for. */
   readonly given_back?: true;
+  /**
+   * Staff only, beside `failed_at`: Fixora never asked for it, and its record was taken back (G-COM-005-42). It is
+   * never sent again.
+   */
+  readonly taken_back?: true;
   /** Only beside `not_paid`, when others gave back a part of it since: what is left. */
   readonly still_owed_amount?: MoneyWire;
   /** G-COM-005-40: what two staff members recorded as given back for it another way than to the card. */
@@ -347,8 +353,8 @@ export interface PaymentPayoutDto {
  * FIX-COM-005 box 4: the payment ended without a charge, or its hold was kept because the job ended, and
  * something said that this hold was charged. No card can be entered for the job, or nothing decided about it.
  * The same for a payment that waits, once a read showed something that needs a second person.
- * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because there is not
- * exactly one hold or its answer is still expected.
+ * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because no single hold can
+ * be named or its answer is still expected.
  */
 export interface ReportedChargeDto {
   readonly operation_id: string | null;
@@ -358,6 +364,11 @@ export interface ReportedChargeDto {
   readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
   /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
   readonly charged_amount: MoneyWire | null;
+  /**
+   * How many of the holds that one request made are not settled yet: each is asked about by itself (ADR-0023 RH-16).
+   * Left out when the request made one hold.
+   */
+  readonly holds_to_settle?: number;
 }
 
 export interface StaffPaymentDto extends PaymentDto {
@@ -401,6 +412,19 @@ export interface StaffPaymentDto extends PaymentDto {
     readonly amount: MoneyWire;
     readonly read_at: string;
     readonly read_by_user_id: string;
+  }[];
+  /**
+   * G-COM-005-42: refunds recorded that way that the newest look at the list shows as failed. Another person than
+   * whoever looked and whoever recorded one takes it back (`TAKE_BACK_FOUND_REFUND`, with its `id` as the read and
+   * this request). Left out when there is none.
+   */
+  readonly failed_found_refunds?: readonly {
+    readonly id: string;
+    readonly operation_id: string;
+    readonly refund_id: string;
+    readonly read_at: string;
+    readonly read_by_user_id: string;
+    readonly recorded_by_user_id: string;
   }[];
   /** Fixora's fee as the provider last showed it to staff (G-COM-005-41); left out while it never did. */
   readonly provider_platform_fee?: {
@@ -454,8 +478,9 @@ export interface PaymentFacts {
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
   /**
-   * The decision whose charge two people recorded exactly as staff decided it, only its fee is not known
-   * (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was written.
+   * The decision whose charge was made: with its fee, or recorded by two people exactly as staff decided it, only
+   * its fee is not known (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was
+   * written.
    */
   readonly decisionCarriedOut: string | null;
   readonly chargeInDoubt: boolean;
@@ -494,6 +519,7 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly disputeLeftAside: Money | null;
   /** `found_refunds`. */
   readonly foundRefunds: readonly FoundRefund[];
+  readonly failedFoundRefunds: readonly FailedFoundLook[];
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
@@ -618,6 +644,9 @@ const isNothingPromised = ({ payment, recordedChargeJob, disputeReturn: byBank }
  * nothing is promised for one that is closed, or that another refund covers.
  */
 export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
+  // asked for by its id: nothing comes of it any more (G-COM-005-42)
+  if (refund.isTakenOut)
+    return Object.freeze({ ...toRefundDto(refund, {}), not_paid: 'CLOSED' as const });
   const notPaid = facts.refundsNotPaid.get(refund.id);
   const isClosed = facts.refundsCovered.has(refund.id) || isNothingPromised(facts);
   const shown = notPaid !== undefined && isClosed ? 'CLOSED' : notPaid;
@@ -646,7 +675,11 @@ export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
     ...outsideRecords(refund),
   };
   if (refund.status === 'FAILED')
-    return Object.freeze({ ...toRefundDto(refund, {}), ...givenBack });
+    return Object.freeze({
+      ...toRefundDto(refund, { inQuestion: facts.refundsInQuestion.has(refund.id) }),
+      ...givenBack,
+      ...(refund.isTakenOut === true ? { taken_back: true as const } : {}),
+    });
   return covered
     ? Object.freeze({
         ...toRefundDto(refund, { notPaid: 'CLOSED' }),
@@ -732,7 +765,7 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   const capture = facts.captures[0];
   // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
   if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
-  // the charge that staff decided was made as decided, and only its fee is not known (G-COM-005-21)
+  // the charge that staff decided was made as decided, also when it was first said to have taken nothing
   const asDecided =
     standingRelease(facts) !== undefined
       ? undefined
@@ -922,6 +955,22 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
                 amount: toWire(found.amount),
                 read_at: iso(found.startedAt),
                 read_by_user_id: found.readByUserId,
+              }),
+            ),
+          ),
+        }),
+    ...(facts.failedFoundRefunds.length === 0
+      ? {}
+      : {
+          failed_found_refunds: Object.freeze(
+            facts.failedFoundRefunds.map((look) =>
+              Object.freeze({
+                id: look.id,
+                operation_id: look.operationId,
+                refund_id: look.refundId,
+                read_at: iso(look.startedAt),
+                read_by_user_id: look.readByUserId,
+                recorded_by_user_id: look.recordedByUserId,
               }),
             ),
           ),

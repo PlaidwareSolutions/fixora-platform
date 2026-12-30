@@ -1140,7 +1140,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       ),
       noteCheck: (check: AlertedCheck, run: CheckRun) => noteCheck(checkAlertRuntime, check, run),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
-      releaseHolds: createReleaseHoldsSweep(runtime),
+      releaseHolds: createReleaseHoldsSweep(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>

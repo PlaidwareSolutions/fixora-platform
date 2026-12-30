@@ -234,6 +234,33 @@ function ConfirmFailedForm({
   );
 }
 
+/** The provider answered it with "pending", and its record now shows that it failed (G-COM-002-16). */
+function ConfirmNotPaidForm({
+  context,
+  payment,
+  refund,
+  request,
+  read,
+}: RefundProps & { readonly request: PaymentIntent; readonly read: ProviderRead }) {
+  const shown = amountText(refund.amount);
+  return (
+    <ConfirmReadForm
+      context={context}
+      payment={payment}
+      request={request}
+      read={read}
+      id={`refund-not-paid-${refund.id}`}
+      testId={`refund-found-${refund.id}`}
+      reportAs="confirm_refund_failed"
+      title={`Confirm that the refund failed: ${shown}`}
+      found={`Asked ${when(read.read_at)}, the provider showed that this refund failed. The customer did not get the money.`}
+      effect={`Confirming ends the request for the refund of ${nameOf(refund)} under your name. The customer still has to get this ${shown}: an open item says so. Nothing is sent to the card by this.`}
+      applied={`The refund is recorded as failed. The customer still has to get this ${shown}.`}
+      valid
+    />
+  );
+}
+
 /** The refund itself is recorded as paid. What is asked is whether the provider keeps the same refunds as Fixora. */
 export function RefundListForm({
   context,
@@ -288,7 +315,7 @@ export function RefundActions({
   readonly mayReconcile: boolean;
 }) {
   if (offer.request === undefined) return null;
-  const { request, again, withdraw, check, list, confirm, failed } = offer;
+  const { request, again, withdraw, check, list, confirm, failed, notPaid } = offer;
   return (
     <>
       {mayReconcile && confirm !== undefined ? (
@@ -296,6 +323,9 @@ export function RefundActions({
       ) : null}
       {mayReconcile && failed !== undefined ? (
         <ConfirmFailedForm key={failed.read.id} {...props} request={request} failed={failed} />
+      ) : null}
+      {mayReconcile && notPaid !== undefined ? (
+        <ConfirmNotPaidForm key={notPaid.id} {...props} request={request} read={notPaid} />
       ) : null}
       {mayReconcile && check ? <CheckForm {...props} request={request} /> : null}
       {mayReconcile && list ? (

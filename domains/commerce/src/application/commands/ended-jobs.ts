@@ -3,17 +3,23 @@ import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 
+import {
+  PAYMENT_STATES_CHARGED,
+  type PaymentState,
+} from '../../domain/value-objects/vocabulary.js';
 import { listMoneyItems } from './customer-items.js';
 import { RELEASE_HOLD_ACTOR } from './actors.js';
 import { type ReconciliationKind, advancePaymentIntent } from './advance.js';
 import { chargeJobOf } from './false-charge.js';
+import { isChargeWithoutWork, completionStanding, tellOfChargedJob } from './ended-job-charge.js';
 import { type JobEnd, RELEASE_COMMAND, askForRelease, jobEndOf } from './hold-release.js';
+import type { PayoutRuntime } from './payout-commands.js';
 import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
 
 /**
  * G-COM-004-1 step 3 (ADR-0023; test money only): the regular check that frees the hold of every job
  * that ended before a charge. It needs no news: whatever a consumer missed, a late hold or a job taken
- * back without a cancelled work order, the next run finds. Each run does three things:
+ * back without a cancelled work order, the next run finds. Each run does four things:
  *
  * 1. sends each release that was asked for and never sent, and applies an answer nobody applied. One the
  *    provider did not take is not sent again here: that is a person's READ;
@@ -21,7 +27,10 @@ import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
  *    the release of those that ended. The database allows one release for each payment, so this, the
  *    consumer and a second worker never release twice;
  * 3. looks at the charges that two people took into the record (G-COM-005-16), and corrects what each is for
- *    when its job ended or was completed after that. What the homeowner and the company are shown follows.
+ *    when its job ended or was completed after that. What the homeowner and the company are shown follows;
+ * 4. looks at the ordinary charges of jobs whose completion Commerce has not heard of, and tells a person of
+ *    each whose job ended, during the charge or after it (G-COM-002-27), and of each whose work reads completed
+ *    for days while that news never reached Commerce. Nothing is paid or given back.
  *
  * A run is bounded and goes on where the last one of this process stopped, so rows that stay as they are
  * never keep later ones from being looked at. A job that ended whose hold cannot be freed reaches a person
@@ -58,6 +67,7 @@ export interface ReleaseHoldsSummary {
 
 const ACTOR = RELEASE_HOLD_ACTOR;
 const NOT_RELEASED: ReconciliationKind = 'HOLD_NOT_RELEASED';
+const HELD: readonly PaymentState[] = ['AUTHORIZED', 'CAPTURE_PENDING'];
 const CANNOT_CHECK: ReconciliationKind = 'SWEEP_ADVANCE_FAILED';
 
 /**
@@ -74,9 +84,10 @@ async function tellOnce(
   paymentId: string,
   kind: ReconciliationKind,
   owed: boolean,
+  states: readonly PaymentState[],
 ): Promise<boolean> {
   const payment = await runtime.payments.lockPayment(tx, paymentId);
-  if (payment?.state !== 'AUTHORIZED' && payment?.state !== 'CAPTURE_PENDING') return false;
+  if (payment === undefined || !states.includes(payment.state)) return false;
   const items = await listMoneyItems(runtime, tx, paymentId);
   if (!owed && items.some((item) => item.status === 'OPEN')) return false;
   if (kind === NOT_RELEASED && items.some((item) => item.kind === kind)) return false;
@@ -128,12 +139,15 @@ interface Failures {
  * `createEvaluatePayoutsSweep` keeps them. A restart starts from the oldest again and counts from none.
  */
 export function createReleaseHoldsSweep(
-  runtime: CommerceRuntime,
+  runtime: PayoutRuntime,
 ): (run?: ReleaseHoldsRun) => Promise<ReleaseHoldsSummary> {
   let afterRequest: string | undefined;
   let afterPayment: string | undefined;
   let afterCharge: string | undefined;
+  let afterUnfinished: string | undefined;
   const failures = new Map<string, Failures>();
+  /** Charges of completed work of an open visit that the last look found without the completion. */
+  const undated = new Set<string>();
 
   function keepsFailing(paymentId: string, now: Date): boolean {
     const { alertAfterFailures, failureSpacingMs } = RELEASE_HOLDS_SETTINGS;
@@ -180,10 +194,24 @@ export function createReleaseHoldsSweep(
     const tell = async (
       paymentId: string,
       kind: ReconciliationKind,
-      owed = false,
+      { owed = false, states = HELD } = {},
     ): Promise<void> => {
-      if (await database.transaction((tx) => tellOnce(runtime, tx, paymentId, kind, owed))) {
+      if (
+        await database.transaction((tx) => tellOnce(runtime, tx, paymentId, kind, owed, states))
+      ) {
         count(`item_${kind.toLowerCase()}`);
+      }
+    };
+    /** The job of this payment could not be checked: told once that has failed long enough. */
+    const checkFailed = async (paymentId: string, states = HELD): Promise<void> => {
+      if (!keepsFailing(paymentId, now)) return;
+      try {
+        await tell(paymentId, CANNOT_CHECK, { states });
+        // counted from none again: a closed alert comes back only when it goes on failing as long
+        failures.delete(paymentId);
+      } catch (toldError) {
+        // the count stays, so the next look tries to tell again
+        failed('handoff_failed', toldError);
       }
     };
 
@@ -238,20 +266,12 @@ export function createReleaseHoldsSweep(
             if (release.kind !== 'NOT_HELD' && settled) await tell(payment.id, NOT_RELEASED);
           }
         } else if (end !== 'RUNNING' && end !== 'JUST_TAKEN_BACK') {
-          await tell(payment.id, NOT_RELEASED, end !== 'UNKNOWN');
+          await tell(payment.id, NOT_RELEASED, { owed: end !== 'UNKNOWN' });
         }
         failures.delete(payment.id);
       } catch (error) {
         failed('check_failed', error);
-        if (!keepsFailing(payment.id, now)) continue;
-        try {
-          await tell(payment.id, CANNOT_CHECK);
-          // counted from none again: a closed alert comes back only when it goes on failing as long
-          failures.delete(payment.id);
-        } catch (toldError) {
-          // the count stays, so the next look tries to tell again
-          failed('handoff_failed', toldError);
-        }
+        await checkFailed(payment.id);
       }
     }
     // the end was reached: the next run starts from the oldest again
@@ -284,6 +304,46 @@ export function createReleaseHoldsSweep(
       }
     }
     if (!progress.interrupted && charges.length < limit) afterCharge = undefined;
+
+    // 4. the ordinary charges of jobs that may have ended before their work was completed
+    const unfinished = progress.interrupted
+      ? []
+      : await database.transaction((tx) =>
+          runtime.payments.listChargesWithoutCompletion(tx, {
+            provider,
+            limit,
+            ...(afterUnfinished === undefined ? {} : { afterPaymentId: afterUnfinished }),
+          }),
+        );
+    for (const payment of unfinished) {
+      if (stop()) break;
+      examined += 1;
+      afterUnfinished = payment.id;
+      try {
+        // the other domains are asked only where the money is undecided
+        if (await database.transaction((tx) => isChargeWithoutWork(runtime, tx, payment))) {
+          const end = await jobEndOf(runtime, payment.workOrderId);
+          count(`charged_job_${end.toLowerCase()}`);
+          const ended = end === 'ENDED' || end === 'WORK_MAY_HAVE_STARTED' || end === 'UNKNOWN';
+          // completed: that news is on its way to Commerce, unless it takes too long
+          const news = ended ? 'NO' : await completionStanding(runtime, payment, end, now);
+          // without a date the next run has to see the same: the news takes seconds
+          const overdue = news === 'OVERDUE' || (news === 'UNDATED' && undated.has(payment.id));
+          if (news === 'UNDATED' && !overdue) undated.add(payment.id);
+          else undated.delete(payment.id);
+          if (overdue) count('charged_job_completion_overdue');
+          const tellNow = (tx: Transaction) =>
+            tellOfChargedJob(runtime, tx, payment.id, RELEASE_COMMAND, ACTOR);
+          if ((ended || overdue) && (await database.transaction(tellNow)))
+            count('item_charged_job_ended');
+        }
+        failures.delete(payment.id);
+      } catch (error) {
+        failed('charged_check_failed', error);
+        await checkFailed(payment.id, PAYMENT_STATES_CHARGED);
+      }
+    }
+    if (!progress.interrupted && unfinished.length < limit) afterUnfinished = undefined;
     if (codes.size > 0) {
       try {
         // counts and stable codes only, never an id
@@ -292,7 +352,8 @@ export function createReleaseHoldsSweep(
           failed:
             (outcomes.check_failed ?? 0) +
             (outcomes.release_failed ?? 0) +
-            (outcomes.charge_check_failed ?? 0),
+            (outcomes.charge_check_failed ?? 0) +
+            (outcomes.charged_check_failed ?? 0),
           error_codes: [...codes].sort().join(','),
         });
       } catch {
