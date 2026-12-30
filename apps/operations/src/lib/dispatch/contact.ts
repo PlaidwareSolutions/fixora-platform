@@ -40,15 +40,20 @@ export const contactLabel = (options: readonly ReasonOption[], code: string): st
   options.find((o) => o.code === code)?.label ?? code;
 
 /**
- * What the customer said the last time staff reached them. A later try without an answer does not
- * take it back. `unread`: the server did not send the tries, which is not the same as none.
+ * What the customer said last, as the server sends it: in a talk staff recorded, or themselves in the app
+ * (G-ID-009-4). It is never worked out here from the tries, which do not hold the customer's own answer.
+ * `unread`: the server sent nothing, or a word this screen does not know. Neither is a wish to close.
  */
-export type CustomerWish = 'asked_to_close' | 'wants_to_go_on' | 'not_reached_yet' | 'unread';
+export type CustomerWish = 'asked_to_close' | 'wants_to_go_on' | 'not_said' | 'unread';
 
-export function customerWish(contacts: readonly CustomerContact[] | undefined): CustomerWish {
-  if (contacts === undefined) return 'unread';
-  const last = contacts.findLast((c) => c.outcome !== 'NOT_REACHED')?.outcome;
-  if (last === undefined) return 'not_reached_yet';
-  if (last === 'ASKED_TO_CLOSE') return 'asked_to_close';
-  return last === 'WANTS_TO_GO_ON' ? 'wants_to_go_on' : 'unread';
-}
+const WISHES: Readonly<Record<string, CustomerWish>> = Object.freeze({
+  ASKED_TO_CLOSE: 'asked_to_close',
+  WANTS_TO_GO_ON: 'wants_to_go_on',
+  NOT_SAID: 'not_said',
+});
+
+export const customerWish = (sent: string | undefined): CustomerWish =>
+  sent !== undefined && Object.hasOwn(WISHES, sent) ? (WISHES[sent] ?? 'unread') : 'unread';
+
+/** The last question put to the customer in the app, if there is one in this round. */
+export type CustomerQuestion = NonNullable<DispatchRequestResponse['homeowner_question']>;

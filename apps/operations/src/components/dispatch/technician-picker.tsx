@@ -1,7 +1,7 @@
 'use client';
 
 import type { TechniciansForRequestResponse } from '@fixora/api-client';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { type DispatchDeps, readTechnicians } from '../../lib/dispatch/dispatch-api';
 import type { DispatchRefusal } from '../../lib/dispatch/refusals';
@@ -249,10 +249,15 @@ export function TechnicianPicker({
   // after "Choose someone else", at the one chosen before
   const rows = useRef<HTMLDivElement>(null);
   const goTo = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (goTo.current === undefined) return;
-    rows.current?.querySelector<HTMLElement>(`[data-technician="${goTo.current}"]`)?.focus();
+  useLayoutEffect(() => {
+    const next = goTo.current;
     goTo.current = undefined;
+    if (next === undefined) return;
+    // who went on to a field while the page was read stays there: the count of the list is announced
+    const at = document.activeElement;
+    if (at?.matches('input, select, textarea') === true && rows.current?.contains(at) !== true)
+      return;
+    rows.current?.querySelector<HTMLElement>(`[data-technician="${next}"]`)?.focus();
   }, [asRead, folded]);
   const off = busy || degraded !== undefined || staleLists === true || readingAgain === true;
   const read = async (after?: string): Promise<void> => {
