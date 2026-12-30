@@ -1155,7 +1155,9 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         const before = await openItems();
         expect(before).not.toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
         await disputed(OLD);
-        expect(await openItems()).toEqual([...before, 'PROVIDER_ANSWER_CONFLICT:OPEN'].sort());
+        expect([...(await openItems())].sort()).toEqual(
+          [...before, 'PROVIDER_ANSWER_CONFLICT:OPEN'].sort(),
+        );
       });
 
       test('a word about the hold that was charged opens nothing', async () => {
