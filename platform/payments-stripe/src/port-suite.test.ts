@@ -89,6 +89,17 @@ const refundList = (count: number): Reply =>
     ),
   });
 
+/** Stripe's list of a customer's holds: the first is cancelled, the next still stands. */
+const holdList = (count: number): Reply =>
+  ok({
+    object: 'list',
+    has_more: false,
+    data: [
+      object('payment_intent_requires_capture', { status: 'canceled' }),
+      object('payment_intent_requires_capture', { id: 'pi_Fx0000000002' }),
+    ].slice(0, count),
+  });
+
 /** Stripe's card error, naming the same intent the good answers name. */
 const DECLINED_FOR_THE_HOLD = error('capture_card_declined');
 
@@ -176,6 +187,12 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     FOUND: refundList(1),
     SEVERAL: refundList(2),
     NOT_FOUND: refundList(0),
+    PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
+  },
+  listHolds: {
+    FOUND: holdList(1),
+    SEVERAL: holdList(2),
+    NOT_FOUND: holdList(0),
     PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
   },
   findCustomerReferences: searchReplies('customer', 'cus'),
