@@ -79,6 +79,19 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | A payment that ended without a charge, and news that its hold was charged after all (2026-12-28) | `ended-charge.integration`: before a new card, before the new charge, and between the button and the claim |
 | A refund, and a dispute reported before it goes out (#900) | D "the report is being recorded while the refund is about to be sent: the send waits and is stopped" |
 | Two people checking a charge whose amount differs, which sets up the payout | PCR "two people at once: one fee and one payout, whichever read decides first" |
+| Freeing the hold of an ended job (#910, #912), and a charge of it | HR "at the same moment, round %i: one wins, the other is refused"; HR "the charge first: no release is asked for"; HR "a charge sent twice and refused the second time: the first may have taken money, so no release" |
+| That release, and a report that the hold was charged | HR "a report still being saved when the release is about to be sent: nothing is freed"; HR "reported gone while a report of a charge is there too: it stays with a person" |
+| That release, asked for or sent more than once | HR "two at the same moment ask for one release"; HR "the news and two workers at the same moment free the hold once"; HR "two workers at once send it once" |
+| That release, and the job that goes on or is completed after all | HR "the work is completed while the two reads run: nothing is sent"; HR "taken back while another worker is about to claim it: nothing is sent" |
+| A freed hold, and whatever would use it again | HR "once freed: no charge, raise, new hold or new payment; a late report of a charge reaches a person" |
+| A new hold in place of the earlier one (ADR-0023), and a second request for it | RH "two requests at once: one is recorded, and one hold is made"; RH "the answer was lost: nothing more is asked or charged; what the provider shows is confirmed"; RH "a raise that is not decided stands in the way of a new hold, also with another card" |
+| Both holds of that payment, and its one charge | RH "the new hold first, then the earlier one is freed, and only the new one is charged, once"; RH "RH-14: the provider says that the earlier hold was charged: the new one is not, and the item stays"; RH "RH-14: a charge of the earlier hold is reported after the ask to charge: it is not sent" |
+| A new hold, and news of the earlier one before it is sent | RH "%s of a charge between the question and the send: no second hold, and a person has it"; RH "a dispute waits for the payment, so no new hold passes it unseen" |
+| Both holds, and a job that ends | RH "RH-15: the job ends while both holds stand: both are freed, with no charge" |
+| A payout sent again by a third person (G-COM-005-23), and a second press or the releaser | P "two people at once: one repeat, one send"; P "G-COM-005-23: the releaser closed a dispute item: the view offers it, the releaser stays refused, a third person sends it once" |
+| That send, and the releaser who judges something after the press | P "G-COM-005-23: the releaser judges again after the press: nothing goes out until somebody presses again"; P "the releaser's transaction began before the press and judges after it: nothing goes out" |
+
+HR = `hold-release.integration`, RH = `replacement-hold.integration`. The rows of these two and the last two were added on 2026-12-30; every test they name was there before.
 
 **Why the box stays open.** The one way to a second one that was left is closed (point 1). #910 and #912 added a way to free money and are merged. The box is ticked in the completing pull request (#1061), with their rows of the table of pairs.
 
@@ -86,6 +99,13 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 2. ~~A dispute is not read as a charge (G-COM-005-27).~~ Built with H-10, below: a dispute that names the wrong hold counts as a report that it was charged, so the payment cannot end and no new card is held.
 
 **Read as written (2026-12-29).** The box says "no retry, replay or concurrent request", without an exception, so it stays open until every point is closed or the owner says otherwise. Refunds: point 5 of G-COM-005-13 and the send of the third case of G-COM-002-29 are built for test money (last part of this file); the end of such a refund (Z-88) is built for test money too. The sandbox run (Z-63) and the owner's answer on Z-88 are still needed and block live keys. **In plain words: the refund part of box 2 is not met by this change alone. It also needs Z-63 (the sandbox run), Z-88 and G-COM-002-16.** Raises and charges that wait: G-COM-002-16. G-COM-002-26 is not a second refund by Fixora; it blocks live keys too.
+
+**Two answers that do not agree (named 2026-12-30, not decided here).** An owner or the lead has to say which one counts before box 2 is ticked; until then the stricter one does.
+
+| About | One text says | Another text says |
+| --- | --- | --- |
+| Z-63, the sandbox run | The paragraph above: the refund part of box 2 "is not met by this change alone. It also needs Z-63 (the sandbox run)" | "Can it be DONE without Staging or a Stripe account?" below: "Yes", because the requirement puts "Live provider runs" out of scope and "No box names Staging or a provider account" |
+| Z-88, the owner's answer about giving up a refund that was sent | The paragraph above: box 2 "also needs [...] Z-88" | Register, G-COM-002-29: the question is "not needed for test money", and the requirement's data are "Test data only" |
 
 ## Box 4: the endings of each kind of exception
 
@@ -175,7 +195,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A dispute the check finds at the provider and no report ever told of (#826) | G-COM-005-5 | The payout stays refused, and the finding is on the payment |
 | A payout the provider was too busy for, whose releaser also judged the dispute (#826) | G-COM-005-23 | **Built 2026-12-29:** a third person who judged nothing sends the same request again within 23 hours. After that it stays blocked (`PAYOUT_STUCK`) |
 | Finished work that was closed as taken back at the same moment | G-COM-002-27, the opposite order | Yes, and **built 2026-12-28**, last part of this file (W-10): `RetryDeclinedCapture` charges it once the work reads completed |
-| A payout of another amount, two paid payouts of one request, a payout nobody can find, or a request key that is lost | G-COM-005-9 | Yes (`INTENT_OPEN` or `PAYOUT_STUCK`): P "G-COM-005-9: a stuck payout never disappears" |
+| A payout of another amount, two paid payouts of one request, a payout nobody can find, or a request key that is lost | G-COM-005-9 | While the payout is still being released: yes (`INTENT_OPEN` or `PAYOUT_STUCK`), P "G-COM-005-9: a stuck payout never disappears". **Corrected 2026-12-30:** once a payout is recorded as released, not in every case yet; that area gets a change of its own |
 
 **Found by this reading, and repaired here.** The code let staff close the last alert of a hold whose answer and report disagree, of a hold or charge whose id was already used, and of a charge that only a report or a status read called declined. The payment then waited for good, a new card was refused, and no list showed it. `isLastSignOfStuckRequest` now holds these alerts back (`REQUEST_STUCK`). No state, event, permission or migration changes, and nothing new is sent. Recommended option taken under the part-owner's standing instruction.
 
@@ -241,11 +261,13 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 
 **One question for an owner is open, and it blocks live keys** (corrected 2026-12-29, twice; an earlier text said that none blocks this requirement). What the company is paid after a charge of another amount (G-COM-005-16) is a decision of a named owner. Until then the charge is recorded without a fee and without a payout, and that pay waits. The reviewer of the completing pull request judges whether the acceptance boxes can be ticked beside it.
 
-**For the lead to confirm:** OD-W6-08 names "a named engineer" with "the audited staff script". The script reaches every payment command under `/manage/` except `startPayeeOnboarding` (`scripts/staff/staff-call.test.mjs`); its runbook lists none of them yet. The staff commands of the customer record and the account carry no idempotency key, so the script refuses those too. Who holds the role is kept outside this public repository.
+**For the lead to confirm:** OD-W6-08 names "a named engineer" with "the audited staff script". The script reaches every payment command under `/manage/` except `startPayeeOnboarding` (`scripts/staff/staff-call.test.mjs`); its runbook lists them since 2026-12-30 (`docs/runbooks/staff-script.md`, "Payments and payouts"). The staff commands of the customer record and the account carry no idempotency key, so the script refuses those too. Who holds the role is kept outside this public repository.
 
 ## Can it be DONE without Staging or a Stripe account?
 
 **Yes.** The requirement's own words: "Live provider runs (FIX-VS-007 Part 2)" are out of scope, the data changes are "Test data only", and the objective is to "prove, as one battery". No box names Staging or a provider account. The payment screen (FIX-OPSW-008) is out of scope too. What the scripted provider cannot show is how Stripe itself behaves.
+
+**Not settled (2026-12-30):** for box 2 this answer does not agree with "Read as written" above, which asks for the sandbox run (Z-63) and Z-88. See the table there. Nobody has decided between the two.
 
 > **G-COM-005-1, -2 and -3, and the finished parts of 2026-12-24.** Moved unchanged to the archive on 2026-12-30, each under its own name:
 
