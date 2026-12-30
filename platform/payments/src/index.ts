@@ -63,6 +63,7 @@ export type {
   RefundInput,
   HoldListAnswer,
   HoldListItem,
+  PlatformFeeStanding,
   PayoutListAnswer,
   PayoutListItem,
   RefundListAnswer,

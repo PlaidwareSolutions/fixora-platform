@@ -980,6 +980,15 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 15.** `payment.refund.outside.propose`, `payment.refund.outside.confirm` and `payment.refund.outside.withdraw` name the refund, the record, the person and the reason; the last two name both people. The reference is in neither.
 - **Section 16.** `commerce.refund_outside_records` and `commerce.refund_outside_decisions` (confirmed or withdrawn; migration `_commerce-refund-outside-records.sql`). The database refuses a confirmation by whoever wrote the record, a second decision about a record, more than the refund, and a confirmation for a refund that is recorded as paid. Rows are never changed or deleted.
 
+# Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
+
+**Status: in force for test money only. Recommended option taken under the part-owner's standing instruction.** No command, state, event type or permission is new.
+
+- **Why.** A refund gives its share of Fixora's fee back to the company. When the refund fails later, that share can stay with the company (seen in the sandbox, 2026-12-29).
+- **Section 8.** Staff read `provider_platform_fee`: what was taken, what went back to the company, what Fixora keeps, and when the provider showed it. It is the provider's own statement, read together with its list of refunds whenever staff check a refund. Fixora never works it out, and the fee split of the charge stays as recorded. The payer and the company do not read it.
+- **Section 16.** `commerce.refund_fee_readings` (migration `_commerce-refund-fee-readings.sql`): one row beside a check of a refund, when the provider said it. The newest check with a row counts. Never changed or deleted.
+- **Nothing moves by it.** A payout is worked out as before and is not too high by it. Whether the company gives that share back is an owner's question.
+
 # Amendment 2026-12-29: whoever sets up a company's account does not pay it, and whoever confirms a refund took nothing does not repeat it (OD-COM-002-06, OD-COM-002-05; sections 7, 8 and 16)
 
 **Status: in force for test money only; the final rule is the owner's, before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event type or permission is new.
