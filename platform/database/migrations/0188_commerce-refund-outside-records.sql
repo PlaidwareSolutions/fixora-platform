@@ -1,4 +1,8 @@
+<<<<<<<< HEAD:platform/database/migrations/0187_commerce-refund-outside-records.sql
 -- 0187_commerce-refund-outside-records.sql (FIX-COM-005; G-COM-005-40)
+========
+-- 0188_commerce-refund-outside-records.sql (FIX-COM-005; G-COM-005-40)
+>>>>>>>> req/FIX-COM-005-refund-given-back-otherwise:platform/database/migrations/0188_commerce-refund-outside-records.sql
 -- owner: commerce
 --
 -- Money of a refund that the payment provider did not pay out, and that was given back another way. One staff

@@ -415,11 +415,19 @@ export interface NotTakenCheck {
   readonly id: string;
   /** The provider's own record shows that this request never arrived. */
   readonly nothingTaken: boolean;
-  /** A raise: its hold is gone at the provider and was never charged, so nothing can be charged on it any more. */
+  /**
+   * The hold of the raise is gone at the provider and was never charged, or every hold that a first request can
+   * have made (G-COM-005-15). Nothing can be charged on it any more, whether or not the request arrived.
+   */
   readonly holdGone: boolean;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
   readonly readByUserId: string;
+  /**
+   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15).
+   * Empty for every other read.
+   */
+  readonly shownHolds: readonly string[];
 }
 
 export interface NewNotTakenCheck extends NotTakenCheck {
@@ -1168,8 +1176,8 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly references: readonly string[] },
   ): Promise<boolean>;
-  /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
-  hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
+  /** G-COM-002-2: whether any provider report about this call is recorded (`since` then), joined to it or still held. */
+  hasReportOfCall(tx: Transaction, operationId: string, since?: Date): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,
@@ -1200,7 +1208,12 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly subject: 'REFUND' | 'CAPTURE' | 'AUTHORIZATION' | 'AUTHORIZATION_RELEASE';
+      readonly subject:
+        | 'REFUND'
+        | 'CAPTURE'
+        | 'AUTHORIZATION'
+        | 'AUTHORIZATION_REPLACEMENT'
+        | 'AUTHORIZATION_RELEASE';
       readonly operationIds: readonly string[];
       /** `null`: only the reports that joined one of these requests. */
       readonly providerReference: string | null;
@@ -1241,6 +1254,18 @@ export interface ProviderEventRepository {
   hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
   /** When the newest report of such a refund was recorded, whoever dealt with it; `null` when none was. */
   latestUnplacedRefundReportAt(tx: Transaction, provider: string): Promise<Date | null>;
+  /**
+   * G-COM-005-15: whether this provider reported a hold, not declined, since then that names no request of
+   * Fixora's, no hold that Fixora recorded, and none of `except`; whatever became of the item about it.
+   */
+  hasUnplacedHoldReport(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly since: Date;
+      readonly except: readonly string[];
+    },
+  ): Promise<boolean>;
   /** Append only: what one check of a refund found. */
   recordRefundCheck(tx: Transaction, input: NewRefundCheck): Promise<void>;
   /** The check that was kept with this read, and who asked; `undefined` when no person did. */
@@ -1772,6 +1797,8 @@ export interface IntentRepository {
   recordNotTakenCheck(tx: Transaction, input: NewNotTakenCheck): Promise<void>;
   /** The newest of them; an older one is never confirmed. */
   latestNotTakenCheck(tx: Transaction, operationId: string): Promise<NotTakenCheck | undefined>;
+  /** Every hold that any of them showed for this request: only such a list may ever have named it. */
+  listShownHolds(tx: Transaction, operationId: string): Promise<readonly string[]>;
   /**
    * The second person's confirmation, once for each request. The database refuses the person who read, and a
    * read that did not show that nothing was taken.

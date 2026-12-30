@@ -339,6 +339,50 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     expect(fake.sentInputs('capture')).toHaveLength(0);
   });
 
+  test.each([
+    ['less than the approved price', usd(14_999n)],
+    ['more than the approved price', usd(15_001n)],
+  ])(
+    'G-COM-005-15: raised to %s: a person looks at it, then the raise is asked for again and the price is held',
+    async (_, amount) => {
+      await held();
+      approveChange(world, job, RAISED);
+      fake.scripts.adjustAuthorization.script(answered(amount));
+      expect((await app.providerCalls.advance(followUpOf(await ask()))).kind).not.toBe('APPLIED');
+      const { id, hold_raise } = await read();
+      expect(hold_raise).toBe('CHECKING');
+      expect(await refusal()).toBe('EARLIER_REQUEST_UNDECIDED');
+      const staff = await app.queries.getPaymentAsStaff(id);
+      // neither amount is taken as held, and nothing is charged beside it
+      expect(staff.authorizations).toHaveLength(1);
+      expect(staff.reconciliation_items).toMatchObject([
+        { kind: 'PROVIDER_FACT_REFUSED', status: 'OPEN' },
+      ]);
+      const [item] = staff.reconciliation_items;
+
+      await app.jobs.reconcilePayments({
+        now: new Date(Date.now() + 3_600_000),
+        marginMs: 0,
+        batch: 1000,
+      });
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId: id,
+          reconciliationItemId: item?.id,
+          reason: 'checked at the provider',
+          expectedVersion: item?.version,
+        }),
+      );
+      expect((await read()).hold_raise).toBe('NOT_RAISED');
+      const again = await ask();
+      fake.scripts.adjustAuthorization.script(answered(RAISED));
+      expect((await app.providerCalls.advance(followUpOf(again))).kind).toBe('APPLIED');
+      expect((await read()).hold_raise).toBeNull();
+      expect(fake.sentInputs('capture')).toHaveLength(0);
+    },
+  );
+
   test('CHECKING until a person has checked it: the second send declined says nothing about the first', async () => {
     await held();
     approveChange(world, job, RAISED);
