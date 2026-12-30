@@ -304,3 +304,23 @@ Tests only. P2-2 searches the lines of the commands, consumers and jobs; these a
 **Not in this part.** The passes, the policy version, the 14-day delay, any environment. No migration, no change to an API or an event.
 
 **Rollback.** The variable back to `false` in the order of the runbook; or revert, since nothing is composed while it is off.
+
+## 20. Ids of staff members (2026-12-30, G-PROD-005-3)
+
+The check for the person's copy asked about a table only when a column pointed to a listed table by a foreign key or by the usual name (`user_id`). It did not see `created_by_user_id` and the like. **Now every column that ends in `_user_id` counts as an account**, so a new one fails the drill until its table has a line.
+
+It named twelve tables without a line. All twelve hold ids of staff members, never of a customer. They are listed as not decided yet; what the copy holds does not change.
+
+| Table | What it holds about staff |
+|---|---|
+| `commerce.payee_onboarding_intents` | Who asked for a company to be set up at the payment provider |
+| `ecosystem.partner_entitlements` | Who gave a partner access, and who took it away |
+| `growth.campaigns` | Who wrote, checked and approved a campaign |
+| `growth.campaign_versions`, `growth.segments`, `growth.audience_definitions` | Who wrote it |
+| `platform.event_redeliveries` | Who asked for an event to be sent again |
+| `growth.campaign_runs`, `growth.campaign_triggers`, `growth.eligibility_rules`, `growth.suppression_rules` | Nothing themselves: they belong to a campaign or a version, which names who wrote it |
+| `ecosystem.webhook_deliveries` | Nothing itself: it was sent for a partner access, which names who gave it |
+
+**Not decided here:** whether a staff member's own copy holds any of it, how long it is kept, and what happens to it when a staff member's account is closed. That is for the owner and counsel.
+
+**Still not seen:** an account id under a name without `_user_id`, such as `approved_by` or `actor_id`. The drill's other check does ask about those names, in the register.
