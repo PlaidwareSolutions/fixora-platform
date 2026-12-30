@@ -18,6 +18,11 @@ const STATUSES: readonly string[] = Object.freeze([
   'AUTOMATIC_PAYOUTS',
 ] satisfies PayeeStatusWord[]);
 
+/** The account's newest answer; of two asked for at the same instant the one that allows nothing counts. */
+const NEWEST_READING = `FROM commerce.payee_status_readings
+          WHERE payee_provider_reference_id = $1
+          ORDER BY asked_at DESC, (status = 'ACTIVE'), id LIMIT 1`;
+
 export const payeeStatusRepository: PayeeStatusRepository = Object.freeze<PayeeStatusRepository>({
   async startReading(tx: Transaction) {
     assertTransaction(tx, 'startReading');
@@ -58,13 +63,10 @@ export const payeeStatusRepository: PayeeStatusRepository = Object.freeze<PayeeS
       'maxAgeMs',
       'a positive whole number of milliseconds',
     );
-    // of two answers asked for at the same instant the one that allows nothing counts
     const row = (
       await tx.query<{ readonly status: PayeeStatusWord; readonly recent: boolean } & QueryRow>(
         `SELECT status, asked_at > clock_timestamp() - $2 * interval '1 millisecond' AS recent
-           FROM commerce.payee_status_readings
-          WHERE payee_provider_reference_id = $1
-          ORDER BY asked_at DESC, (status = 'ACTIVE'), id LIMIT 1`,
+           ${NEWEST_READING}`,
         [payeeProviderReferenceId, maxAgeMs],
       )
     ).rows[0];
@@ -75,12 +77,9 @@ export const payeeStatusRepository: PayeeStatusRepository = Object.freeze<PayeeS
     const operation = 'newestReading';
     assertTransaction(tx, operation);
     assertThat(isUuid(payeeProviderReferenceId), operation, 'payeeProviderReferenceId', 'a uuid');
-    // the same order as `latestStatus`
     const row = (
       await tx.query<{ readonly status: PayeeStatusWord; readonly asked_at: Date } & QueryRow>(
-        `SELECT status, asked_at FROM commerce.payee_status_readings
-          WHERE payee_provider_reference_id = $1
-          ORDER BY asked_at DESC, (status = 'ACTIVE'), id LIMIT 1`,
+        `SELECT status, asked_at ${NEWEST_READING}`,
         [payeeProviderReferenceId],
       )
     ).rows[0];
