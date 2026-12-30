@@ -448,12 +448,26 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     await look(of, 'DECLINED', { fee: { taken: usd(3_000n), returned: usd(0n) } });
     expect(await kept()).toBe(3_000);
     for (const change of [
-      'UPDATE commerce.refund_fee_readings SET returned_minor = taken_minor + 1',
+      'UPDATE commerce.refund_fee_readings SET returned_minor = 0',
       'DELETE FROM commerce.refund_fee_readings',
       'TRUNCATE commerce.refund_fee_readings',
     ]) {
       await expect(inTx((tx) => tx.query(change))).rejects.toThrow();
     }
+    // the database itself never keeps more returned than taken, and another payment reads nothing of this
+    const other = await paid();
+    await reported(other, 'DECLINED', null);
+    await look(other, 'DECLINED');
+    expect((await paymentOf(other.paymentId)).provider_platform_fee).toBeUndefined();
+    await expect(
+      inTx((tx) =>
+        tx.query(
+          `INSERT INTO commerce.refund_fee_readings (refund_check_id, currency, taken_minor, returned_minor)
+           SELECT max(id), 'USD', 100, 101 FROM commerce.refund_checks WHERE payment_id = $1`,
+          [other.paymentId],
+        ),
+      ),
+    ).rejects.toMatchObject({ cause: { constraint: 'refund_fee_readings_returned_within' } });
   });
 
   test('the record names both people, the reason, the read and what was taken back', async () => {
