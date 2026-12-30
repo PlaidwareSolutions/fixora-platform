@@ -411,6 +411,12 @@ describe('an alert about money needs two people', () => {
       expect(await statusesOf(item)).toEqual(['WITHDRAWN', 'CONFIRMED']);
     });
 
+    test('whoever confirmed what the refund gave back does not confirm this either', async () => {
+      const of = await listDiffered();
+      const item = await openItem(of.paymentId);
+      expect(await why(confirm(item, await state(item), OTHER_STAFF))).toBe('OWN_ACT');
+    });
+
     test('a statement that was taken back or replaced is not confirmed, and somebody states it anew', async () => {
       const of = await paidOtherwise();
       const item = await openItem(of.paymentId);

@@ -3603,6 +3603,51 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       },
     );
 
+    describe('two people end an alert about a charge outside Fixora: whoever had a part in it does not confirm', () => {
+      const endOutside = async (of: Kept, partakers: readonly string[]) => {
+        await chargeReported(of, usd(5n));
+        const item = (await view(of.paymentId)).reconciliation_items.find(
+          (i) => i.status === 'OPEN' && i.kind === 'PROVIDER_ANSWER_CONFLICT',
+        );
+        const settle = (actor: string, more: Record<string, unknown>) =>
+          inTx((tx) =>
+            app.commands.settleReconciliationItemOutside(tx, {
+              actor: person(actor),
+              reconciliationItemId: item?.id,
+              reason: 'looked at the provider',
+              expectedVersion: item?.version,
+              ...more,
+            }),
+          );
+        const stated = await settle(THIRD_STAFF, { action: 'STATE', finding: 'REPORT_WAS_WRONG' });
+        const statementId = stated.data.reconciliation_item.statement?.id;
+        for (const actor of partakers) {
+          expect(
+            await appRejection(settle(actor, { action: 'CONFIRM', statementId })),
+          ).toMatchObject({ details: { reason: 'OWN_ACT' } });
+        }
+        await settle(randomUUID(), { action: 'CONFIRM', statementId });
+        expect(await itemsOf(of.paymentId)).not.toContain('PROVIDER_ANSWER_CONFLICT');
+      };
+
+      test('who proposed and who confirmed what to charge of a kept hold', async () => {
+        const of = await kept();
+        await propose(of, 1_000n);
+        const asked = followUpOf(await confirm(of));
+        fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(1_000n)));
+        await app.providerCalls.advance(asked);
+        await endOutside(of, [STAFF, OTHER_STAFF]);
+      });
+
+      test('who confirmed at the provider that the charge was made', async () => {
+        const of = await held();
+        completed(of.job);
+        await chargeReported(of);
+        await byTwo(of, of.job.price);
+        await endOutside(of, [OTHER_STAFF]);
+      });
+    });
+
     /** Asked for, not sent because of the report, and then found false with the hold still on the card. */
     const stillOwed = async () => {
       const of = await held();

@@ -100,7 +100,8 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
 
 /**
  * Whoever asked for the money that the request `$1` moved, or recorded what became of it. For a payout every
- * request of it counts, because the alert may be about a payout that went out twice.
+ * request of it counts, because the alert may be about a payout that went out twice. For a hold or a charge also
+ * whoever decided what to charge of a kept hold, and whoever confirmed what was charged on the payment.
  */
 const ACTORS_SQL = `WITH release AS (
     SELECT o.operation_id, o.asked_by_user_id FROM commerce.payout_release_intents r
@@ -109,6 +110,13 @@ const ACTORS_SQL = `WITH release AS (
     SELECT refund_id FROM commerce.provider_call_intents
      WHERE operation_id = $1 AND refund_id IS NOT NULL)
   SELECT asked_by_user_id AS user_id FROM commerce.provider_call_intents WHERE operation_id = $1
+  UNION SELECT d.person FROM commerce.provider_call_intents i
+          JOIN commerce.kept_hold_decisions k ON k.id = i.kept_hold_decision_id
+         CROSS JOIN LATERAL (VALUES (k.proposed_by_user_id), (k.decided_by_user_id)) d (person)
+         WHERE i.operation_id = $1
+  UNION SELECT r.confirmed_by_user_id FROM commerce.provider_call_intents i
+          JOIN commerce.false_charge_reviews r ON r.payment_id = i.payment_id
+         WHERE i.operation_id = $1 AND i.refund_id IS NULL AND r.confirmed_by_user_id IS NOT NULL
   UNION SELECT asked_by_user_id FROM release
   UNION SELECT asked_by_user_id FROM commerce.payout_release_repeats
          WHERE operation_id IN (SELECT operation_id FROM release)
