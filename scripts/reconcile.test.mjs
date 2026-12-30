@@ -321,6 +321,22 @@ test('applyPullRequest writes the merging pull request on every row the change m
   assert.throws(() => applyPullRequest(report, missing, 30), /has no wave-ledger row/);
 });
 
+test('applyPullRequest moves Last updated to the day it writes, never back, and only for a DONE row', () => {
+  const row = '| 01 | FIX-A-001 | one | DONE | completed by pull request #7 on 2026-12-29 |';
+  const report = (day) => [`| Last updated | ${day} |`, row].join('\n');
+  const done = { requirements: [{ id: 'FIX-A-001', status: 'DONE', completedHere: true }] };
+  const after = applyPullRequest(report('2026-12-29'), done, 30, '2026-12-30');
+  assert.ok(after.includes('completed by pull request #30 on 2026-12-30'));
+  assert.ok(after.includes('| Last updated | 2026-12-30 |'));
+  const ahead = applyPullRequest(report('2026-12-31'), done, 30, '2026-12-30');
+  assert.ok(ahead.includes('| Last updated | 2026-12-31 |'));
+  const none = { requirements: [{ id: 'FIX-A-001', status: 'DONE', completedHere: false }] };
+  assert.equal(
+    applyPullRequest(report('2026-12-29'), none, 30, '2026-12-30'),
+    report('2026-12-29'),
+  );
+});
+
 test('a report over 1 MiB is read whole from git; a missing one is still absent', () => {
   const root = mkdtempSync(join(tmpdir(), 'reconcile-show-'));
   const size = 1_300_000;
