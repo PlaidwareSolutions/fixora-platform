@@ -923,9 +923,7 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
         expect(await refused(propose(of, 1))).toEqual({ precondition: 'SECOND_PERSON_NEEDED' });
         return { of, hand };
       };
-      const takeBack = async (of: Asked, hand: Shown) => {
-        later();
-        await look(of, 'DECLINED', { others: [{ ...hand, status: 'DECLINED' }] });
+      const takeBackFailed = async (of: Asked) => {
         later();
         const payment = await paymentOf(of.paymentId);
         const failed = payment.failed_found_refunds?.[0];
@@ -940,6 +938,11 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
             providerReadId: failed?.id,
           }),
         );
+      };
+      const takeBack = async (of: Asked, hand: Shown) => {
+        later();
+        await look(of, 'DECLINED', { others: [{ ...hand, status: 'DECLINED' }] });
+        return takeBackFailed(of);
       };
 
       test('two people record it, nothing is sent, the payout stays held, and all of both counts against the charge', async () => {
@@ -1100,6 +1103,42 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
           precondition: 'REFUND_NOT_OWED',
         });
         expect(await backOf(of)).toEqual(FIFTY);
+      });
+
+      test('RO-17: one that is owed again is open as a whole, also what a person had closed of it; two people still decide', async () => {
+        const of = await declined();
+        const [first, second] = [byHand(3_000), byHand(2_000)];
+        await look(of, 'DECLINED', { others: [first] });
+        await recordFound(of);
+        later();
+        // a person says that the other 20.00 are not owed; then a second one covers them
+        await closeItems(of.paymentId, THIRD_STAFF, [
+          'PROVIDER_ANSWER_CONFLICT',
+          'PROVIDER_DECLINED',
+        ]);
+        later();
+        await look(of, 'DECLINED', { others: [first, second] });
+        await recordFound(of);
+        later();
+        const failed: Shown = { ...first, status: 'DECLINED' };
+        await look(of, 'DECLINED', { others: [failed, second] });
+        await takeBackFailed(of);
+        await closeItems(of.paymentId, THIRD_STAFF, ['PROVIDER_ANSWER_CONFLICT']);
+        later();
+        await look(of, 'DECLINED', { others: [failed, second] });
+        expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_DECLINED']);
+        expect(await refundOf(of)).toMatchObject({
+          not_paid: 'OWED',
+          still_owed_amount: wire(3_000),
+          outside_limit_amount: wire(5_000),
+          covered_by_hand_amount: wire(2_000),
+        });
+        await propose(of, 5_000, OTHER_STAFF);
+        expect(await backOf(of)).toEqual(usd(2_000n));
+        expect(await refused(confirmOutside(of, OTHER_STAFF))).toEqual({
+          precondition: 'SECOND_PERSON_NEEDED',
+        });
+        expect(await backOf(of)).toEqual(usd(2_000n));
       });
 
       test('a part is covered: what is still owed and what is covered are told apart', async () => {
