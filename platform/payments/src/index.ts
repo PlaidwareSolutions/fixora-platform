@@ -159,6 +159,8 @@ export {
   closedCallDoubts,
   closedCallLastShown,
   closedCallShowedCharge,
+  type ClosedCallReadOfObject,
+  listHoldReads,
   isClosedCallReadReplaced,
   latestClosedCallRead,
   readClosedCall,

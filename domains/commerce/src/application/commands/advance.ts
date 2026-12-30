@@ -99,8 +99,9 @@ import {
   readNeedsTwo,
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
-import { holdsOf, makesHold } from './holds.js';
+import { holdsOf, isAnswerSetAside, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
+import { severalHoldsOf } from './several-holds.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
@@ -891,6 +892,14 @@ export async function compareOnResolvedIntent(
 ): Promise<boolean> {
   const recorded = await isStepRecorded(runtime, tx, intent);
   const said = outcome.kind === 'RESULT' ? outcome.result : undefined;
+  if (
+    !recorded &&
+    said?.status === 'SUCCEEDED' &&
+    isCaptureAttempt(intent) &&
+    (await isAnswerSetAside(runtime, tx, intent))
+  ) {
+    return false;
+  }
   if (
     recorded &&
     intent.resolution === 'RECONCILIATION' &&
@@ -2656,7 +2665,14 @@ async function keepFalseChargeRead(
   const read = await latestClosedCallRead(tx, intent.operationId);
   if (actor.type !== 'user' || read?.id !== readId) return undefined;
   if (!(await readNeedsTwo(runtime, tx, payment, intent, read))) {
-    const hold = await holdToCheckOf(runtime, tx, payment, intent);
+    const hold =
+      (await holdToCheckOf(runtime, tx, payment, intent)) ??
+      // a second charge by one of several holds of one request (RH-16)
+      (read.ofHold === 'CHARGED'
+        ? (await severalHoldsOf(runtime, tx, payment, intent)).find(
+            (one) => one.reference === (read.holdCharge ?? read.fact)?.providerReference,
+          )
+        : undefined);
     if (hold === undefined || payment === undefined) return undefined;
     const charged = read.ofHold === 'CHARGED';
     // that it is still on the card ends nothing for a payment that ended, or a hold that was never recorded

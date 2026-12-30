@@ -353,8 +353,8 @@ export interface PaymentPayoutDto {
  * FIX-COM-005 box 4: the payment ended without a charge, or its hold was kept because the job ended, and
  * something said that this hold was charged. No card can be entered for the job, or nothing decided about it.
  * The same for a payment that waits, once a read showed something that needs a second person.
- * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because there is not
- * exactly one hold or its answer is still expected.
+ * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because no single hold can
+ * be named or its answer is still expected.
  */
 export interface ReportedChargeDto {
   readonly operation_id: string | null;
@@ -364,6 +364,11 @@ export interface ReportedChargeDto {
   readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
   /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
   readonly charged_amount: MoneyWire | null;
+  /**
+   * How many of the holds that one request made are not settled yet: each is asked about by itself (ADR-0023 RH-16).
+   * Left out when the request made one hold.
+   */
+  readonly holds_to_settle?: number;
 }
 
 export interface StaffPaymentDto extends PaymentDto {

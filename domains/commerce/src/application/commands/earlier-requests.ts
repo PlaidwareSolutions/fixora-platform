@@ -22,6 +22,7 @@ import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provid
 import { wasRefundSaidPaid } from './refund-record.js';
 import { readRefundNews } from './refund-news.js';
 import type { CommerceRuntime } from './runtime.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * Whether an earlier request may still move money (G-COM-002-14). A provider report can say
@@ -66,12 +67,12 @@ const SAME_KIND: Readonly<Record<GuardedOperation, readonly IntentProviderOperat
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
  */
 export async function requestInTheWay(
-  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'intents' | 'payments'>,
-  tx: Transaction,
-  request: Pick<
-    ProviderCallIntent,
-    'operationId' | 'paymentId' | 'providerOperation' | 'resolution' | 'notTakenAt' | 'updatedAt'
+  runtime: Pick<
+    CommerceRuntime,
+    'reconciliation' | 'providerEvents' | 'intents' | 'payments' | 'keptHolds'
   >,
+  tx: Transaction,
+  request: ProviderCallIntent,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
@@ -98,6 +99,20 @@ export async function requestInTheWay(
   }
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return undefined;
+  // one hold of this request that is gone says nothing about another one (ADR-0023 RH-16)
+  if (
+    makesHold(request) &&
+    (
+      await unsettledHoldsOf(
+        runtime,
+        tx,
+        await runtime.payments.loadPayment(tx, request.paymentId),
+        request,
+      )
+    ).length > 0
+  ) {
+    return 'EARLIER_REQUEST_UNDECIDED';
+  }
   // two people saw at the provider that it never arrived (G-COM-002-16), and nothing was said about it since
   if (
     request.notTakenAt !== null &&
