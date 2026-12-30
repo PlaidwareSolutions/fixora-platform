@@ -775,13 +775,13 @@ test('send back for more evidence: the request, and the server refusing it at it
     review(2, { hold_reasons: HELD_PERSON, returns: 2 }),
   ];
   await enter(page, rs, open(1));
-  await expect(panel(page, 'send-back')).toContainText('Sent back 0 time(s) already');
+  await expect(panel(page, 'send-back')).toContainText('It has not been sent back yet.');
   await confirm(page, 'send-back', 'Send back for more evidence');
   await expect(page.getByTestId('done')).toContainText('sent back for more evidence');
   const first = rs.requestsTo(/\/complete$/);
   expect(first[0]?.body).toEqual({ expected_version: 7, outcome: 'MORE_EVIDENCE_REQUIRED' });
   await page.goto(open(2));
-  await expect(panel(page, 'send-back')).toContainText('Sent back 2 time(s) already');
+  await expect(panel(page, 'send-back')).toContainText('It has been sent back 2 times already.');
   const form = panel(page, 'send-back');
   await form.getByLabel(/Private note/).fill('kept note');
   await press(form, 'Review and confirm').click();
