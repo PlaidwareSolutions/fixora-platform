@@ -35,6 +35,11 @@ import {
   assigneeMayAct,
 } from '../../domain/state-machines/visit-allowance.js';
 import { isTimeZone } from '../../domain/state-machines/booking-blocks.js';
+import {
+  type HomeownerWish,
+  contactStanding,
+  questionsOf,
+} from '../../domain/value-objects/homeowner-contact.js';
 import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
@@ -42,6 +47,11 @@ import {
   type HomeownerContactDto,
   homeownerContacts,
 } from '../commands/close-before-work-commands.js';
+import {
+  type HomeownerQuestionDto,
+  openQuestion,
+  lastQuestionOf,
+} from '../commands/homeowner-question-commands.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
 import { CANCEL_REASONS_PROVISIONAL, homeownerCancellation } from '../commands/request-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
@@ -88,7 +98,7 @@ export const LIST_LIMIT = 50;
  * CURRENT appointment id (FIX-FUL-007 D-6; closes FIX-HO-009 H-1), so the homeowner's card is found
  * from the request and follows a replacement made by either side. With a `viewer`, also whether THIS
  * person may cancel the whole request now (G-FUL-002-1 step 1b): only the one who made it, asked of the
- * command's own rule.
+ * command's own rule. The same person gets the question staff asked in the app, while it is open.
  */
 export async function getServiceRequest(
   runtime: FulfillmentRuntime,
@@ -103,8 +113,15 @@ export async function getServiceRequest(
     await runtime.appointments.currentAppointmentIdOfRequest(tx, found.id),
     viewer === undefined ? undefined : await cancelReasonsFor(runtime, tx, found, viewer),
     await closedByStaff(runtime, tx, found),
+    viewer !== undefined && mayEnd(found, viewer)
+      ? await openQuestion(runtime, tx, found)
+      : undefined,
   );
 }
+
+/** Who may cancel the whole request, and so who may answer whether to go on with it (G-ID-009-4, A-4). */
+const mayEnd = (request: ServiceRequest, viewer: ServiceRequestViewer): boolean =>
+  viewer.mayCancel && request.requesterUserId === readId(viewer.userId, 'userId');
 
 /**
  * Whether a person at Fixora closed the request, and why when it was closed before the work (Q7a). The
@@ -136,7 +153,7 @@ async function cancelReasonsFor(
   request: ServiceRequest,
   viewer: ServiceRequestViewer,
 ): Promise<readonly string[]> {
-  if (!viewer.mayCancel || request.requesterUserId !== readId(viewer.userId, 'userId')) return [];
+  if (!mayEnd(request, viewer)) return [];
   const visits = await runtime.appointments.listAppointmentsForRequest(tx, request.id);
   try {
     homeownerCancellation(request, visits);
@@ -340,6 +357,10 @@ export async function listOpenDispatchExceptions(
  */
 export interface DispatchRequestDto extends DispatchExceptionDto {
   readonly homeowner_contacts: readonly HomeownerContactDto[];
+  /** What the homeowner wants, as the close reads it: a client never works it out from the tries. */
+  readonly homeowner_wish: HomeownerWish;
+  /** The last question asked in the app since the request last came to a person (G-ID-009-4), if any. */
+  readonly homeowner_question?: HomeownerQuestionDto;
 }
 
 export async function getDispatchRequest(
@@ -349,9 +370,13 @@ export async function getDispatchRequest(
 ): Promise<DispatchRequestDto> {
   const found = await runtime.requests.loadServiceRequest(tx, readId(requestId, 'requestId'));
   if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
+  const attempts = await runtime.attempts.listAttempts(tx, found.id);
+  const question = lastQuestionOf(found, questionsOf(attempts));
   return Object.freeze({
     ...(await dispatchView(runtime, tx, found)),
     homeowner_contacts: await homeownerContacts(runtime, tx, found.id),
+    homeowner_wish: contactStanding(attempts).wish,
+    ...(question === undefined ? {} : { homeowner_question: question }),
   });
 }
 

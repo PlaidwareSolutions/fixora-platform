@@ -31,7 +31,7 @@ import {
   unconfirmedOf,
   waitingOf,
 } from '../lib/sync-center';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 
 /**
@@ -103,8 +103,8 @@ export interface SyncViewProps {
   readonly confirmRef?: Ref<HTMLDivElement> | undefined;
 }
 
-const when = (iso: string): string => whenUtc(iso);
-const whenMs = (ms: number): string => whenUtc(new Date(ms).toISOString());
+const when = (iso: string): string => whenHere(iso);
+const whenMs = (ms: number): string => whenHere(new Date(ms).toISOString());
 
 function JobLink({ subjectId, text }: { readonly subjectId: string; readonly text: string }) {
   const href = findingsPath(subjectId);

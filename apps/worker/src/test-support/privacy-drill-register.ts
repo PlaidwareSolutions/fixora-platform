@@ -301,7 +301,20 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'fulfillment.appointment_reschedules': leaves([id({ open: FULFILLMENT })]),
   'fulfillment.appointments': linked(REQUEST, FULFILLMENT),
   'fulfillment.assignments': linked(REQUEST, FULFILLMENT),
-  'fulfillment.dispatch_attempts': linked(REQUEST, FULFILLMENT, { actor_user_id: STAFF }),
+  // G-ID-009-4: a homeowner's answer to the question in the app names them; every other row names staff
+  'fulfillment.dispatch_attempts': leaves([id({ open: FULFILLMENT })], {
+    set: { mode: 'MANUAL', outcome_code: 'APP_QUESTION_KEEP_LOOKING', attempt_number: 2 },
+    // the question it answers, asked by staff
+    also: [
+      {
+        id: '{id:question}',
+        actor_user_id: '{id:staff_member}',
+        mode: 'MANUAL',
+        outcome_code: 'APP_QUESTION_ASKED',
+        attempt_number: 1,
+      },
+    ],
+  }),
   'fulfillment.eta_records': linked(REQUEST, FULFILLMENT),
   'fulfillment.fulfillment_decisions': linked(REQUEST, FULFILLMENT),
   'fulfillment.job_offers': linked(REQUEST, FULFILLMENT),

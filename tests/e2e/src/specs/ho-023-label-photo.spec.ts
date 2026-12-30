@@ -424,6 +424,34 @@ test('a late answer leaves the person in the field they are typing in, and is an
   await expect(model).toBeFocused();
 });
 
+test('a field tapped the moment the panel changes keeps the focus: the panel never takes it back', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  await reader(page, answer(READ));
+  await visit(page, step(at.propertyId));
+  // the quickest person there can be: in the field at once when the photo is on the page
+  await page.getByLabel('Model number (optional)').evaluate((field) => {
+    const box = document.querySelector('[data-testid="label-photo"]')?.parentElement;
+    if (box === null || box === undefined) throw new Error('no panel');
+    const lost: string[] = [];
+    Object.assign(window, { lost });
+    field.addEventListener('blur', () => lost.push('the field lost the focus'));
+    new MutationObserver((_, observer) => {
+      if (box.querySelector('[data-phase="reading"] img') === null) return;
+      observer.disconnect();
+      (field as HTMLElement).focus();
+    }).observe(box, { subtree: true, childList: true, attributes: true });
+  });
+  await take(page);
+  await expect(page.getByTestId('label-news')).toHaveText(
+    'Photo of the label: Check these numbers',
+  );
+  await expect(page.getByLabel('Model number (optional)')).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { lost: string[] }).lost)).toEqual([]);
+});
+
 test('each new state is told: the focus moves again for a good read and for an unreadable label', async ({
   page,
   signInAs,

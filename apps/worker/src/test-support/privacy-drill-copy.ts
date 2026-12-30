@@ -113,11 +113,12 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'engagement.reviews': IN,
   'engagement.suppressions': IN,
 
-  // the requests the person made and their appointments; nothing about offers, matching or dispatch
+  // the requests the person made and their appointments; of dispatch only the questions to the person
   'fulfillment.appointment_reschedules': out(OPEN),
   'fulfillment.appointments': IN,
   'fulfillment.assignments': out(OPEN),
-  'fulfillment.dispatch_attempts': out(OPEN),
+  // G-ID-009-4: only the questions asked in the app and the person's own answers
+  'fulfillment.dispatch_attempts': IN,
   'fulfillment.eta_records': out(OPEN),
   'fulfillment.fulfillment_decisions': out(OPEN),
   'fulfillment.job_offers': out(OPEN),

@@ -20,6 +20,7 @@ export function exception(overrides: Partial<DispatchException> = {}): DispatchE
     reason: 'NO_ELIGIBLE_CANDIDATE',
     version: 5,
     homeowner_contacts: [],
+    homeowner_wish: 'NOT_SAID',
     ...overrides,
   };
 }

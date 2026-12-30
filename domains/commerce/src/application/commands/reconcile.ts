@@ -11,6 +11,7 @@ import {
 } from '@fixora/platform-payments';
 
 import type {
+  CustomerReferenceIntent,
   Payment,
   ProviderCallIntent,
   ReconciliationItem,
@@ -41,6 +42,7 @@ import { precondition } from '../../domain/state-machines/common.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
+import { listMoneyItems } from './customer-items.js';
 import { paymentFactsNow } from '../queries/one-moment.js';
 import {
   applyFact,
@@ -123,7 +125,7 @@ import {
 import { returnedOf } from './given-back.js';
 import { isSignOfHeldPayout, tellOfHeldPayouts } from './held-payouts.js';
 import { type JobEnd, chargeTookNothing, jobEndOf, readReleaseStanding } from './hold-release.js';
-import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
+import { type CustomerReferenceRuntime, endSpareCustomerAsk, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -465,9 +467,9 @@ async function confirmFalseCharge(
       readByUserId,
     );
   }
-  const open = (
-    await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id)
-  ).filter((item) => item.status === 'OPEN');
+  const open = (await listMoneyItems(runtime, tx, payment.id)).filter(
+    (item) => item.status === 'OPEN',
+  );
   const decidedByStaff = open.some((item) => item.kind === KEPT_HOLD_ITEM);
   const { jobEnd } = input;
   const goesOn = jobEnd === 'RUNNING' || jobEnd === 'COMPLETED_FIRST';
@@ -573,7 +575,7 @@ async function itemsOfDoubt(
     payment.state === 'VOID_PENDING' ||
     PAYMENT_STATES_CHARGED.includes(payment.state) ||
     (await isEverSaidCharged(runtime, tx, payment));
-  const all = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const all = await listMoneyItems(runtime, tx, payment.id);
   return (own ? await itemsAbout(runtime, tx, requests, all) : all).filter(
     (item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM,
   );
@@ -649,7 +651,7 @@ async function openItemsOf(
   { actor, payment, intent }: ConfirmReadInput,
   butKeptHold = false,
 ): Promise<readonly [string, ...string[]]> {
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const items = await listMoneyItems(runtime, tx, payment.id);
   const open = items.filter(
     (item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM),
   );
@@ -1860,7 +1862,8 @@ export async function reconcilePaymentCommand(
  * answer or webhook, or handed to a person), or an unlinked item (a conflict or an unknown fact about
  * an intent already applied). It moves no money and no state of the payment: the item's one move,
  * `OPEN` to `RESOLVED` by that person, with a reason in the audit row. An item whose intent is still
- * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An
+ * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An older request
+ * for a customer record ends with its item, but not while it may still be answered (`ANSWER_EXPECTED`). An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
  * finding 2): the release call may still be on its way. So is an item about the last release of a
  * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one that shows another captured
@@ -1903,6 +1906,33 @@ async function isRecordSaidFailed(
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const refund = refunds.find((r) => r.id === intent.refundId);
   return refund !== undefined && isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent);
+}
+
+/**
+ * The payer has a customer reference already: nothing waits for this older request, so it ends with its item, but
+ * not while its answer may still come. `false`: the payer has none.
+ */
+async function endedAsSpare(
+  runtime: CustomerReferenceRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  payment: Payment,
+  ask: CustomerReferenceIntent,
+): Promise<boolean> {
+  const { payerUserId, provider, payeeOrganizationId } = ask;
+  const own = await runtime.profiles.loadProfileReference(
+    tx,
+    payerUserId,
+    provider,
+    payeeOrganizationId,
+  );
+  if (own === undefined) return false;
+  const recorded = own.providerCustomerReference;
+  const name = 'ResolveReconciliationItem';
+  if (!(await endSpareCustomerAsk(runtime, tx, actor, payment, ask, recorded, name))) {
+    throw notApplicable('ANSWER_EXPECTED');
+  }
+  return true;
 }
 
 export async function resolveReconciliationItemCommand(
@@ -1976,7 +2006,7 @@ export async function resolveReconciliationItemCommand(
         // would leave the payer held with nothing showing it
         const ask = await runtime.customerReferences.lockIntent(tx, linkedOperation);
         if (ask?.paymentId === paymentId) {
-          if (ask.resolution === null) {
+          if (ask.resolution === null && !(await endedAsSpare(runtime, tx, actor, payment, ask))) {
             if (!(await mayEndUntaken(runtime, tx, itemId, ask.operationId))) {
               throw notApplicable('INTENT_OPEN');
             }

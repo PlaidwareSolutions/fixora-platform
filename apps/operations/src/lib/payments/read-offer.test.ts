@@ -455,4 +455,14 @@ describe('a hold about which the provider’s words do not fit together (G-COM-0
   ])('%s', (_case, kind, expected) => {
     expect(offered(withItem(kind))).toBe(expected);
   });
+
+  it.each(['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_CALL_MISMATCH'])(
+    'an item about the customer record (%s) says nothing about the hold',
+    (kind) => {
+      const about = 'CUSTOMER_RECORD' as const;
+      expect(offered({ ...hold(asked), reconciliation_items: [item({ kind, about })] })).toBe(
+        'nothing',
+      );
+    },
+  );
 });
