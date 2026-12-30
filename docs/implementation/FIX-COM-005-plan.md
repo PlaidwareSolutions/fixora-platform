@@ -955,7 +955,7 @@ Tests: `pending-hold.integration.test.ts`, `calls.integration.test.ts`, `adapter
 
 With one named hold nothing changes: that one is asked about by its reference (PH-1 to PH-11). One exception for a first hold: when a hold was also reported that names no request of Fixora, one person's confirmation was refused already (EH-8), and nothing else was offered. The look at all holds serves it now too. If that hold is in the homeowner's list it stops the end (EH-3); if not, it is of somebody else.
 
-Tests: `pending-hold.integration.test.ts`, the two groups named G-COM-005-48. BROKEN
+Tests: `pending-hold.integration.test.ts`, the two groups named G-COM-005-48. **Broken by hand, one at a time, and restored: seven.** Tests caught six: the list is not offered for "pending"; the list is offered with one hold only; a report that names no request does not count; a new hold is not served; a report since the look is ignored; a look that nobody confirmed settles a hold. The seventh, an open request with any other answer is served as well, was not caught: such a request is open only until the regular check has taken in its answer, and no test could hold it in that state. That limit is older than this change.
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 
