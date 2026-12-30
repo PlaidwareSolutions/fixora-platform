@@ -45210,12 +45210,13 @@ components:
                   found: { type: string, enum: [SUCCEEDED, DECLINED, NOTHING] }
                   read_at: { type: string, format: date-time }
               not_taken:
-                description: 'G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged. Also a raise that the provider answered with pending: only a hold that is gone and was never charged proves something then.'
+                description: 'G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged. With every_hold (G-COM-005-15) the provider told of a hold and no single one can be asked about: the read shows whether every hold of the payer since the request is gone and was never charged. Also a raise that the provider answered with pending: only a hold that is gone and was never charged proves something then.'
                 type: [object, 'null']
-                required: [possible_from, read]
+                required: [possible_from, every_hold, read]
                 additionalProperties: false
                 properties:
                   possible_from: { type: string, format: date-time }
+                  every_hold: { type: boolean }
                   read:
                     type: [object, 'null']
                     required: [id, nothing_taken, hold_gone, read_at, read_by_user_id]
@@ -45224,12 +45225,12 @@ components:
                       id: { type: string, format: uuid }
                       nothing_taken: { type: boolean }
                       hold_gone:
-                        description: 'A raise only: the hold itself is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
+                        description: 'A raise, or every_hold: the hold itself, or every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
                         type: boolean
                       read_at: { type: string, format: date-time }
                       read_by_user_id: { type: string, format: uuid }
               not_taken_at:
-                description: 'When a second person confirmed that the request never arrived at the provider (G-COM-002-16), or that a refund took nothing of its own (G-COM-005-17, G-COM-005-13), or that a charge which was declined after an unanswered try did not charge the card (G-COM-005-12 d); null otherwise.'
+                description: 'When a second person confirmed that the request never arrived at the provider (G-COM-002-16), or that a refund took nothing of its own (G-COM-005-17, G-COM-005-13), or that every hold it can have made is gone (G-COM-005-15), or that a charge which was declined after an unanswered try did not charge the card (G-COM-005-12 d); null otherwise.'
                 type: [string, 'null']
                 format: date-time
               not_taken_by_user_id:

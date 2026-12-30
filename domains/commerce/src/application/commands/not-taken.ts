@@ -21,6 +21,7 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
+import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
 import {
   holdInDoubt,
   isHoldReportedCharged,
@@ -68,7 +69,10 @@ import type { CommerceRuntime } from './runtime.js';
  */
 export type NotTakenStanding = 'ASK' | 'TOO_EARLY' | 'NO';
 
-type StandingRecords = Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>;
+type StandingRecords = Pick<
+  CommerceRuntime,
+  'payments' | 'providerEvents' | 'reconciliation' | 'intents'
+>;
 
 /**
  * Whether the number of this request for a first hold had already carried another request for a hold, and nothing
@@ -204,11 +208,15 @@ export async function notTakenStanding(
   intent: ProviderCallIntent,
 ): Promise<NotTakenStanding> {
   if (intent.resolution === 'APPLIED' || intent.notTakenAt !== null) return 'NO';
-  if (!(await waitsForOutcome(runtime, tx, intent))) return 'NO';
+  const everyHold = await needsEveryHold(runtime, tx, intent);
+  if (!everyHold && !(await waitsForOutcome(runtime, tx, intent))) return 'NO';
   const { operationId } = intent;
   const call = await readPaymentCallStanding(tx, operationId);
   // never sent: it took nothing, and other rules end it
   if (call === undefined) return 'NO';
+  const mayArrive = async (): Promise<boolean> =>
+    call.answerExpected || isPaymentCallInRepeatWindow(tx, operationId);
+  if (everyHold) return (await mayArrive()) ? 'TOO_EARLY' : 'ASK';
   const others = [
     ...(await paidForOthers(runtime, tx, intent)),
     ...(await failedAfterAnswer(runtime, tx, intent)),
@@ -247,10 +255,7 @@ export async function notTakenStanding(
     (pending && own.state === 'PENDING') ||
     (own.providerReference !== null && others.includes(own.providerReference));
   if (!(await listOwnAnswers(tx, operationId)).every(saysNothingMoved)) return 'NO';
-  if (call.answerExpected || (await isPaymentCallInRepeatWindow(tx, operationId))) {
-    return 'TOO_EARLY';
-  }
-  return 'ASK';
+  return (await mayArrive()) ? 'TOO_EARLY' : 'ASK';
 }
 
 /** What the provider's record is read by, besides what every status read of the request is bound to. */
@@ -354,9 +359,13 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone'>,
+  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone' | 'shownHolds'>,
 ): Promise<boolean> {
   const { operationId } = intent;
+  // that a hold was told of is what the question was about: only what came since the read counts
+  if (intent.providerOperation === 'authorize' && read.holdGone) {
+    return isHoldNewsSince(runtime, tx, payment, intent, read);
+  }
   if ((await readUncomparedAnswer(tx, operationId))?.conflict === true) return true;
   if (intent.providerOperation === 'refund') {
     return isRefundSaidToHavePaid(runtime, tx, payment, intent, read);

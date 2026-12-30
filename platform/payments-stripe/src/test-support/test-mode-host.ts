@@ -166,6 +166,7 @@ const LOST_ANSWER_ONLY: ReadonlySet<PortMethod> = new Set([
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
+  'listHolds',
   'findCustomerReferences',
   'onboardPayee',
   'createOnboardingAddress',
@@ -186,6 +187,7 @@ const SPOILED_REFUSAL: ReadonlySet<PortMethod> = new Set([
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
+  'listHolds',
   'findCustomerReferences',
   'getPayeeStatus',
   'createPayout',
@@ -405,6 +407,25 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     ).id;
   const charge = (cents = CAPTURED, token?: string, fee = 0) => pay(cents, 'automatic', token, fee);
 
+  /** A hold of a customer who has no others: a list of every hold must not show those of other cases. */
+  const holdOf = async (owner: string) => {
+    const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: owner }, on);
+    const intent = await stripe.paymentIntents.create(
+      {
+        amount: HOLD,
+        currency: 'usd',
+        customer: owner,
+        payment_method: method.id,
+        allowed_payment_method_types: ['card'],
+        capture_method: 'manual',
+        confirm: true,
+        off_session: true,
+      },
+      on,
+    );
+    return intent.id;
+  };
+
   const available = async () => {
     const balance = await stripe.balance.retrieve({}, on);
     return balance.available.find(({ currency }) => currency === 'usd')?.amount ?? 0;
@@ -584,6 +605,14 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           await back();
         }
         return { capture: at(intent), refund: at(paid) };
+      }
+      case 'listHolds': {
+        const owner = (await stripe.customers.create({ metadata: {} }, on)).id;
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return { customer: at(owner) };
+        const gone = await holdOf(owner);
+        await stripe.paymentIntents.cancel(gone, {}, on);
+        if (outcome === 'SEVERAL') await holdOf(owner);
+        return { customer: at(owner), authorization: at(gone) };
       }
       case 'findCustomerReferences': {
         if (refused) return base;
