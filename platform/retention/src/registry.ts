@@ -892,6 +892,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'That a later look at the payment provider did not show such a recorded refund as paid: what it showed, who asked, and when. Ids, a code and instants only (no row deleted).',
   ),
   commerceRecord(
+    'commerce-found-refund-take-back',
+    'commerce.found_refund_take_backs',
+    'CONFIDENTIAL',
+    'That such a recorded refund failed at the payment provider afterwards and its record was taken back: who looked, who had recorded it, who confirmed, and when. Ids, a code and instants only (no row deleted).',
+  ),
+  commerceRecord(
     'commerce-refund-outside-record',
     'commerce.refund_outside_records',
     'CONFIDENTIAL',
@@ -902,6 +908,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce.refund_outside_decisions',
     'CONFIDENTIAL',
     'What became of a record of money given back another way: confirmed by a second staff member or withdrawn, who both are, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-fee-reading',
+    'commerce.refund_fee_readings',
+    'CONFIDENTIAL',
+    "What the payment provider showed of Fixora's fee beside its list of refunds: taken and returned. Ids, amounts and instants only (no row deleted).",
   ),
   Object.freeze({
     id: 'commerce-aggregate-operation',

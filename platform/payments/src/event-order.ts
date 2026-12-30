@@ -1,5 +1,5 @@
 /**
- * The order in which a report, an answer or a check became known (G-COM-005-39; migration `0192`): a number that
+ * The order in which a report, an answer or a check became known (G-COM-005-39; migration `0194`): a number that
  * one counter of the database gives out, so it does not follow a clock that is set back. A time still says when
  * something was, and how long ago; only this says what came first.
  *

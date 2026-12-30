@@ -17,6 +17,8 @@ export async function refundsNotPaidOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   intents: readonly ProviderCallIntent[],
+  /** Only for what another refund covers: such an alert may tell of a matter that is not about this one. */
+  { despiteConflict = false } = {},
 ): Promise<ReadonlyMap<string, NotPaid>> {
   const [paymentId] = intents.map((i) => i.paymentId);
   const found = new Map<string, NotPaid>();
@@ -27,7 +29,7 @@ export async function refundsNotPaidOf(
     if ((await readRefundRecord(runtime, tx, operationId)).mayStillBePaid) continue;
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
     const open = items.filter((item) => item.status === 'OPEN');
-    if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;
+    if (!despiteConflict && open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;
     found.set(refundId, open.length > 0 ? 'OWED' : 'CLOSED');
   }
   return found;
@@ -50,11 +52,18 @@ interface Line {
   readonly amount: bigint;
   /** Whether a try of it was declined and it was sent again, so it was owed for itself. */
   readonly isSentAgain: boolean;
-  readonly standing: 'UNPAID' | 'WITHDRAWN' | 'MOVED';
+  /** `TAKEN_OUT`: it counted as paid until it was taken back, and was never owed itself (G-COM-005-42). */
+  readonly standing: 'UNPAID' | 'WITHDRAWN' | 'MOVED' | 'TAKEN_OUT';
   readonly gives: bigint;
   /** What two people recorded as given back for it outside the provider, and since when (G-COM-005-40). */
   readonly outside: readonly { readonly at: Date; readonly amount: bigint }[];
 }
+
+const standingOf = (last: Refund, isUnpaid: boolean): Line['standing'] => {
+  if (last.isTakenOut === true) return 'TAKEN_OUT';
+  if (isUnpaid) return 'UNPAID';
+  return last.status === 'FAILED' ? 'WITHDRAWN' : 'MOVED';
+};
 
 function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly Line[] {
   const replaced = new Set(refunds.map((r) => r.replacesRefundId));
@@ -78,11 +87,7 @@ function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly 
           first.requestedAt,
         amount: last.amount.amountMinor,
         isSentAgain: declined.length > 0 || replaced.has(last.id),
-        standing: isUnpaid
-          ? ('UNPAID' as const)
-          : isMoved
-            ? ('MOVED' as const)
-            : ('WITHDRAWN' as const),
+        standing: standingOf(last, isUnpaid),
         gives: gives === null ? 0n : refundedAmount(gives).amountMinor,
         outside: (last.outside ?? []).flatMap((o) =>
           o.confirmedAt === null ? [] : [{ at: o.confirmedAt, amount: o.amount.amountMinor }],
@@ -109,28 +114,62 @@ function allocate(
   };
   // Whether nothing had been paid for it when another one was asked for at `at`. Two are never on their way at
   // once (`requireNoEarlierRequest`), so an earlier one that is not decided now had ended then
-  const wasOwed = ({ owedSince, last }: Line, at: Date): boolean => {
+  const wasOwed = ({ last }: Line, since: Date, at: Date): boolean => {
     const endedAt = last.failedAt ?? last.completedAt;
-    return owedSince < at && (endedAt === null || endedAt > at);
+    return since < at && (endedAt === null || endedAt > at);
+  };
+  // what one that was taken back covered while it counted. It is owed again since, whole: what was asked for in
+  // between was asked for beside it. One whose own record was taken back is owed since then too: nothing comes
+  // back to it, but what is left of a found one can go against it from there
+  let held: readonly { readonly until: Date; readonly of: Line; readonly amount: bigint }[] = lines
+    .filter(({ askedAt, owedSince }) => owedSince > askedAt)
+    .map((of) => ({ until: of.owedSince, of, amount: 0n }));
+  // what each found one gave beyond what was owed when it was recorded. It covers what is owed again after that: so it
+  // makes no difference which of two is settled first, the one that failed or the one that was made in its place
+  const free = new Map<Line, bigint>();
+  const giveBack = (at?: Date): void => {
+    for (;;) {
+      const [next] = held
+        .filter(({ until }) => at === undefined || until <= at)
+        .sort((a, b) => a.until.getTime() - b.until.getTime());
+      if (next === undefined) return;
+      const { until, of } = next;
+      held = held.filter((one) => one !== next);
+      left.set(of, (left.get(of) ?? 0n) + next.amount);
+      for (const [found, has] of free) {
+        const failedAt = found.last.failedAt;
+        // nobody asked Fixora for one that was found, so nobody can say that it was made beside this one, unless
+        // this one was asked for only after it
+        if (of.askedAt >= found.askedAt || (failedAt !== null && failedAt <= until)) continue;
+        if (!wasOwed(of, of.askedAt, until)) continue;
+        const amount = take(of, has);
+        free.set(found, has - amount);
+        if (failedAt !== null) held = [...held, { until: failedAt, of, amount }];
+      }
+    }
   };
   // in the order in which it happened: one that was asked for afterwards is for what was left then
   const outside = lines
     .filter((l) => l.standing !== 'MOVED')
     .flatMap((line) => line.outside.map((o) => ({ line, ...o })))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
-  const giveOutside = (until?: Date): void => {
+  /** Everything that happened until then, in the order in which it did. */
+  const settle = (until?: Date): void => {
     while (outside[0] !== undefined && (until === undefined || outside[0].at < until)) {
+      giveBack(outside[0].at);
       take(outside[0].line, outside[0].amount);
       outside.shift();
     }
+    giveBack(until);
   };
   for (const later of lines) {
-    giveOutside(later.askedAt);
+    settle(later.askedAt);
     let { gives, amount: place } = later;
     // one that was not paid either, or was withdrawn once it was given back, only passes the place on
-    const passesOn = later.standing !== 'MOVED';
+    const passesOn = later.standing === 'UNPAID' || later.standing === 'WITHDRAWN';
     for (const earlier of lines) {
-      if (earlier === later || !wasOwed(earlier, later.askedAt)) continue;
+      if (earlier === later || earlier.standing === 'TAKEN_OUT') continue;
+      if (!wasOwed(earlier, earlier.owedSince, later.askedAt)) continue;
       const isMoved = earlier.standing === 'MOVED';
       if (passesOn) {
         // that one was paid after all, so as much less is owed for the one that was to replace it. It replaced it
@@ -158,10 +197,16 @@ function allocate(
         }
         place -= whole;
       }
-      gives -= take(earlier, gives);
+      const amount = take(earlier, gives);
+      gives -= amount;
+      const until = later.last.failedAt;
+      if (later.standing === 'TAKEN_OUT' && until !== null) {
+        held = [...held, { until, of: earlier, amount }];
+      }
     }
+    if (later.last.isFound === true) free.set(later, gives);
   }
-  giveOutside();
+  settle();
   let rest = asking;
   for (const line of lines) if (line.standing === 'UNPAID') rest -= take(line, rest);
   return left;
@@ -183,6 +228,11 @@ function allocate(
  * A refund that failed after it was recorded as paid (G-COM-005-37) is owed since two people took the record back.
  * One that was asked for before that was asked for beside it, not in its place. What two people recorded as given
  * back for it outside the provider (G-COM-005-40) is owed no more from then on.
+ *
+ * One that Fixora never asked for and that was taken back (G-COM-005-42) gives nothing: exactly what it covered is
+ * owed again. What was asked for while it counted was asked for beside that, not in its place. But another one that
+ * Fixora never asked for may have been made by hand in the place of the one that failed, so what is left of it goes
+ * against that too, whichever of the two staff settled first. Otherwise the money could go back twice.
  *
  * A refund that was withdrawn keeps what went against it before, so that never moves to another one. With
  * `paidOnly`, only what was paid counts: not one that is still on its way, nor one that is owed instead.
