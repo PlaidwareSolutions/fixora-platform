@@ -774,7 +774,7 @@ const UNPLACED_REFUND_REPORT = `f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
 const FOUND_RECORDS = `SELECT r.refund_id, r.payment_id, r.provider_reference, c.operation_id, c.started_at,
     (SELECT max(k.created_at) FROM commerce.found_refund_looks l
        JOIN commerce.refund_checks k ON k.id = l.refund_check_id
-      WHERE l.refund_id = r.refund_id AND l.shown <> 'PAID') AS not_shown_paid_at,
+      WHERE l.refund_id = r.refund_id AND l.shown <> 'NOT_FAILED') AS not_shown_paid_at,
     EXISTS (SELECT 1 FROM commerce.found_refund_take_backs t
       WHERE t.refund_id = r.refund_id) AS is_taken_out
   FROM commerce.found_refund_records r
@@ -1606,7 +1606,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           operation,
           `INSERT INTO commerce.found_refund_looks
              (refund_check_id, payment_id, read_by_user_id, refund_id, shown)
-           VALUES ($1, $2, $3, $4, 'PAID') RETURNING refund_id`,
+           VALUES ($1, $2, $3, $4, 'NOT_FAILED') RETURNING refund_id`,
           [check.id, input.paymentId, input.readByUserId, refundId],
         );
       }
@@ -1737,7 +1737,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
                   AND f.subject = 'REFUND' AND f.outcome <> 'DECLINED'),
               (SELECT max(k.created_at) FROM commerce.found_refund_looks l
                  JOIN commerce.refund_checks k ON k.id = l.refund_check_id
-                WHERE l.refund_id = r.refund_id AND l.shown = 'PAID')) AS at) paid
+                WHERE l.refund_id = r.refund_id AND l.shown = 'NOT_FAILED')) AS at) paid
           WHERE r.payment_id = $1 AND paid.at IS NOT NULL
             AND NOT EXISTS (
               SELECT 1 FROM commerce.refund_checks c

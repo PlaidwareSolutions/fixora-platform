@@ -134,6 +134,11 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
     test('a refund that Fixora asked for failed after it was paid: the one made by hand before that was settled covers it', () => {
       const back = { ...A, takenBackAt: at(5) };
       expect(owed([back, second(4)], { a: 'OWED' })).toEqual({ a: 0 });
+      // nor does it leave the one that it was recorded for: only what is left of it goes against this one
+      expect(owed([back, B, second(4, 2_500)], both)).toEqual({ a: 4_500, b: 0 });
+      expect(owed([back, B, second(4, 3_000)], both)).toEqual({ a: 4_000, b: 0 });
+      const same = refund('b', 2, 4_500);
+      expect(owed([back, same, second(4)], both)).toEqual({ a: 4_500, b: 0 });
       // one made by hand before it was asked for does not
       expect(owed([{ ...back, requestedAt: at(5) }, second(4)], { a: 'OWED' })).toEqual({
         a: 4_500,

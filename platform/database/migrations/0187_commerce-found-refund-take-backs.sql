@@ -18,11 +18,11 @@ ALTER TABLE commerce.found_refund_looks
   ADD CONSTRAINT found_refund_looks_id_key UNIQUE (id),
   ADD CONSTRAINT found_refund_looks_named_key
     UNIQUE (id, refund_id, payment_id, read_by_user_id, shown);
--- PAID: one whose record was taken back is listed as paid once more
+-- NOT_FAILED: one whose record was taken back is listed as paid, or as on its way, once more
 ALTER TABLE commerce.found_refund_looks
   DROP CONSTRAINT found_refund_looks_shown_check,
   ADD CONSTRAINT found_refund_looks_shown_check
-    CHECK (shown IN ('FAILED', 'MISSING', 'OTHERWISE', 'PAID'));
+    CHECK (shown IN ('FAILED', 'MISSING', 'OTHERWISE', 'NOT_FAILED'));
 ALTER TABLE commerce.found_refund_records
   ADD CONSTRAINT found_refund_records_person_key UNIQUE (refund_id, confirmed_by_user_id);
 

@@ -304,7 +304,7 @@ export interface RecordedFoundRefund {
   readonly notShownPaidAt: Date | null;
 }
 
-/** One whose record was taken back, and of which the last word is that it was paid once more. */
+/** One whose record was taken back, and of which the last word is that it was paid once more, or is on its way. */
 export interface PaidOnceMore {
   readonly refundId: string;
   readonly providerReference: string;
@@ -431,7 +431,7 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
     readonly refundId: string;
     readonly shown: 'FAILED' | 'MISSING' | 'OTHERWISE';
   }[];
-  /** Those whose record was taken back since and that this list shows as paid once more. */
+  /** Those whose record was taken back since and that this list shows as paid, or on its way, once more. */
   readonly paidOnceMore: readonly string[];
 }
 

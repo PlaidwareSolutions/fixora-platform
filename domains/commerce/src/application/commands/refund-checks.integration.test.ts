@@ -1746,6 +1746,10 @@ describe('a second refund of a payment', () => {
         fake.scripts.listRefunds.script(succeed({ complete: false }));
         await ask(of, STAFF);
         expect(await close()).toMatchObject(kept);
+        // on its way is not failed either
+        await check(of, 'declined', [{ ...one, status: 'PENDING' }]);
+        expect(await close()).toMatchObject(kept);
+        expect(await refundOf(of.paymentId, refundId)).toMatchObject({ in_question: true });
         // the last word is that it failed after all
         await check(of, 'declined', [failedOne(one)]);
         await closeAlert(of.paymentId);

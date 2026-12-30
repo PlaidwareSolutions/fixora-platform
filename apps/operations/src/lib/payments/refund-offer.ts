@@ -227,7 +227,7 @@ export function refundInWords(
     return `refunded ${at(refund.completed_at)}${asked}`;
   }
   if (refund.taken_back === true && refund.in_question === true) {
-    return 'recorded, then taken back because it failed, and the provider called it paid once more since. Do not refund the customer again. Ask the provider for all refunds of this payment; if it is still shown as paid, tell the commerce lead';
+    return 'recorded, then taken back because it failed, and the provider called it paid once more, or on its way, since. Do not refund the customer again. Ask the provider for all refunds of this payment; if it is still shown as paid, tell the commerce lead';
   }
   if (refund.taken_back === true && refund.failed_at !== undefined) {
     return `not refunded: Fixora never asked for it, it failed at the provider, and its record was taken back ${at(refund.failed_at)}`;
