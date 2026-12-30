@@ -2610,7 +2610,14 @@ async function keepFalseChargeRead(
     tx,
     intent.paymentId,
   );
-  const open = items.find((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM);
+  // of a charge made as asked, an item that only says "declined" or "unknown" tells nobody that it was made
+  const made = isCaptureAttempt(intent) && read.finding === 'SUCCEEDED';
+  const open = items.find(
+    (item) =>
+      item.status === 'OPEN' &&
+      item.kind !== KEPT_HOLD_ITEM &&
+      (!made || AWAITS_PERSON.has(item.kind)),
+  );
   const kind = 'CONFIRMATION_REQUIRED';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
