@@ -905,6 +905,14 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
     ['401 authentication', error('authentication'), 'PROVIDER_REJECTED'],
     ['403 permission', error('permission'), 'PROVIDER_REJECTED'],
     ['409 a concurrent request under the key', error('conflict'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    // an answer that did not come from Stripe, whatever its status
+    ...[200, 400, 503].flatMap((status) =>
+      ['a word', 1, true, null].map((body): [string, Reply, string] => [
+        `${String(status)} with ${JSON.stringify(body)} for a body`,
+        { status, body },
+        'PROVIDER_OUTCOME_UNKNOWN',
+      ]),
+    ),
     ['idempotency_error', error('idempotency'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['500', error('server_error'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['a connection reset after the send', thrown('ECONNRESET'), 'PROVIDER_OUTCOME_UNKNOWN'],
