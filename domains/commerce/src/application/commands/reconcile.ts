@@ -281,8 +281,12 @@ async function confirmHoldGone(
   if (readBy === null && (await holdInDoubt(runtime, tx, intent)) !== undefined) {
     throw notApplicable('REPORT_DISAGREES');
   }
-  // another hold was reported that names no request: this one that is gone says nothing about it (G-COM-005-15)
-  if (await isStrayHoldReported(runtime, tx, payment, intent)) {
+  // another hold was reported that names no request: this one that is gone says nothing about it (G-COM-005-15).
+  // For a new hold in place of an earlier one no payment ends, and no look at every hold would settle it (EH-14)
+  if (
+    intent.providerOperation === 'authorize' &&
+    (await isStrayHoldReported(runtime, tx, payment, intent))
+  ) {
     throw notApplicable('REPORT_DISAGREES');
   }
   if (intent.resolution === null) {

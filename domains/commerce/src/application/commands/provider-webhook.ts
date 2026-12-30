@@ -448,7 +448,7 @@ export async function tellOfChargedHold(
   const goesOn = payment?.state !== 'AUTH_FAILED';
   // Fixora never charges a hold that another one counts in place of, so this is news also while the payment goes on
   const beside =
-    payment !== undefined && (await isHoldBeside(runtime, tx, payment, providerReference));
+    payment !== undefined && (await isHoldBeside(runtime, tx, payment, intent, providerReference));
   if (goesOn && !beside && (disputed || intent.resolution === 'APPLIED')) return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   return (
@@ -461,11 +461,15 @@ export async function tellOfChargedHold(
   );
 }
 
-/** Whether this recorded hold is not the one that counts: a new one took its place, or another one was charged. */
+/**
+ * Whether this hold is not the one that counts: a new one took its place, another one was charged, or the ended
+ * request for a new hold made it for another amount than asked, so it was never recorded (ADR-0023 RH-14).
+ */
 async function isHoldBeside(
   runtime: CommerceRuntime,
   tx: Transaction,
   payment: Payment,
+  intent: ProviderCallIntent,
   reference: string,
 ): Promise<boolean> {
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
@@ -474,7 +478,11 @@ async function isHoldBeside(
     .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
     .filter((a) => a.providerReference === reference)
     .at(-1);
-  if (row === undefined) return false;
+  if (row === undefined) {
+    return (
+      intent.providerOperation === 'replaceAuthorization' && intent.resolution === 'RECONCILIATION'
+    );
+  }
   const [charge] = await runtime.payments.listCaptures(tx, payment.id);
   return isHoldReplaced(authorizations, row.id, charge?.providerReference ?? null);
 }
@@ -496,7 +504,7 @@ async function mayMeetACharge(
   if (payment === undefined) return false;
   const { state } = payment;
   if (state === 'AUTH_FAILED' || state === 'AUTHORIZED' || state === 'CAPTURE_PENDING') return true;
-  return isHoldBeside(runtime, tx, payment, reference);
+  return isHoldBeside(runtime, tx, payment, intent, reference);
 }
 
 export async function recordProviderWebhook(

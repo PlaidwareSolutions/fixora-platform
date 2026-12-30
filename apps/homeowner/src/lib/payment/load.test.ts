@@ -140,6 +140,11 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
           if (operation !== 'getPaymentStatus') return api.call(operation as never, input as never);
           asked += 1;
           calls.push({ operation, params: input.params });
+          if (asked > 1 && typeof second === 'number') {
+            const code = second === 403 ? 'AUTH_FORBIDDEN' : 'INTERNAL_ERROR';
+            const failure = { kind: 'api', status: second, code, correlationId: C };
+            return Promise.resolve({ ok: false, failure });
+          }
           const raise = asked === 1 ? 'WAITING' : second;
           const data = statusBody({ state: 'AUTHORIZED', raise });
           return Promise.resolve({
@@ -165,6 +170,9 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     const again = reads(3, 'WAITING');
     expect(await raiseOf(again.api)).toBe('WAITING');
     expect(again.calls).toHaveLength(8);
+    // the second read failed: the first good one is shown; a refusal stands
+    expect(await raiseOf(reads(3, 503).api)).toBe('WAITING');
+    expect(await raiseOf(reads(3, 403).api)).toBe('no payment');
     const same = reads(2, null);
     expect(await raiseOf(same.api)).toBe('WAITING');
     expect(same.calls).toHaveLength(5);

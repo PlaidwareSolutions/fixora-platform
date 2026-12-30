@@ -799,6 +799,15 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         amount,
         operationId: null,
       });
+    const disputed = (reference: string, amount: Money = job.price) =>
+      report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID()}`,
+        dispute: { stage: 'OPENED', disputedReference: reference },
+        amount,
+        operationId: null,
+      });
     const requestOf = async (command: string, replaces = false) => {
       const found = (await staffView()).intents.find(
         (i) => i.command === command && (i.replaces_hold === true) === replaces,
@@ -1034,7 +1043,26 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           operationId: null,
         } as never);
         await look(old, gone(OLD));
+        // the page asks again instead of offering what is always refused
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: old,
+          shown: null,
+        });
         expect(await refusal(confirm(old))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      });
+
+      test('a dispute of the new hold does not stop two people from settling the earlier one', async () => {
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        await disputed(NEW, NEW_TOTAL);
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: old,
+          shown: 'GONE',
+        });
+        await confirm(old);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
         expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
       });
 
@@ -1115,6 +1143,21 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
       });
 
+      test('a dispute of the earlier hold gets an item at once, and the new one is not charged', async () => {
+        await disputed(OLD);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      });
+
+      test('the new hold was charged: a dispute of the earlier one gets an item, one of the charged one does not', async () => {
+        await chargeNew();
+        await disputed(NEW);
+        const before = await openItems();
+        expect(before).not.toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+        await disputed(OLD);
+        expect(await openItems()).toEqual([...before, 'PROVIDER_ANSWER_CONFLICT:OPEN'].sort());
+      });
+
       test('a word about the hold that was charged opens nothing', async () => {
         await chargeNew();
         await saidCharged(NEW, NEW_TOTAL);
@@ -1149,6 +1192,32 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         await askAndSend(made());
         expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
         expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+      });
+
+      test('a dispute of it that comes after it was confirmed as gone gets an item, and no charge is sent', async () => {
+        const request = await newRequest();
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        expect(await openItems()).toEqual([]);
+        await disputed(NEW, OTHER_TOTAL);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: request });
+        await appRejection(charge());
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('a hold that names no request of Fixora is somebody else’s: it does not stop the one person', async () => {
+        await report({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          providerReference: `pi_stray_${randomUUID()}`,
+          amount: job.price,
+          operationId: null,
+        });
+        const request = await newRequest();
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        expect(await openItems()).toEqual([]);
       });
 
       test('it is said to be charged and is gone: two people settle it', async () => {

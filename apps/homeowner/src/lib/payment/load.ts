@@ -1,4 +1,4 @@
-import { type ApiClient, classifyFailure } from '@fixora/api-client';
+import { type ApiClient, classifyFailure, isRetryable } from '@fixora/api-client';
 
 import { readRequest } from '../booking/request-view';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
@@ -123,7 +123,11 @@ export async function loadServicePayment(
   let now = await readCurrent(api, workOrderId, { correlationId, ...extra });
   // the provider answered between the two reads: once more, so "waiting" never stands beside the new hold
   if (now !== 'pending' && now.ok && now.data !== 'unreadable' && movedWhileWaiting(now.data)) {
-    now = await readCurrent(api, workOrderId, { correlationId, ...extra });
+    const again = await readCurrent(api, workOrderId, { correlationId, ...extra });
+    // a second read that failed takes nothing away: the first one is shown. A refusal or a sign-out stands
+    const failed =
+      again !== 'pending' && (again.ok ? again.data === 'unreadable' : isRetryable(again.failure));
+    if (!failed) now = again;
   }
   if (now === 'pending' || !now.ok) return now;
   if (now.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
