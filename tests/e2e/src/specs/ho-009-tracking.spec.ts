@@ -1038,7 +1038,7 @@ test('leaving a refusal takes the focus along, also while the other form is open
     await reasons.first().check();
     await page.getByTestId('cancel-send').click();
     await expect(page.getByTestId('action-refused')).toBeVisible();
-    await page.getByTestId('cancel-request-open').click();
+    await chooseCancel(page, 'request');
     await expect(heading).toBeFocused();
     await page.getByTestId('action-back').click();
     await expect(page.locator('#appointment-heading')).toBeFocused();
