@@ -1,6 +1,7 @@
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import {
+  type EventOrder,
   type ClosedCallRead,
   type PaymentProviderFact,
   isClosedCallReadReplaced,
@@ -308,7 +309,7 @@ async function confirmHoldGone(
       provider: payment.provider,
       intent,
       holdReference,
-      readAt: read.readAt,
+      readOrder: read.readOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -429,7 +430,7 @@ async function setReportsAside(
       operationIds: intents.map((i) => i.operationId),
       holdReferences,
       otherHolds: referencesOf(holds, hold),
-      since: read.readAt,
+      since: read.readOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -650,7 +651,7 @@ async function releaseReportedSince(
     providerReference: null,
   });
   return reports.some(
-    (report) => report.outcome === outcome && report.storedAt.getTime() >= read.readAt.getTime(),
+    (report) => report.outcome === outcome && report.storedOrder >= read.readOrder,
   );
 }
 
@@ -693,9 +694,9 @@ async function openItemsOf(
 const contradictsSince = (
   report: RequestReport,
   fact: Pick<PaymentProviderFact, 'providerReference' | 'amount'>,
-  readAt: Date,
+  readOrder: EventOrder,
 ): boolean =>
-  report.storedAt.getTime() >= readAt.getTime() &&
+  report.storedOrder >= readOrder &&
   (report.outcome === 'DECLINED' ||
     (report.outcome === 'CONFIRMED' &&
       (report.providerReference !== fact.providerReference ||
@@ -725,7 +726,7 @@ async function refundToConfirm(
     operationIds: [intent.operationId],
     providerReference: fact.providerReference,
   });
-  if (reports.some((report) => contradictsSince(report, fact, read.readAt))) {
+  if (reports.some((report) => contradictsSince(report, fact, read.readOrder))) {
     throw notApplicable('REPORT_DISAGREES');
   }
   if (!shown.confirmable || readByUserId === null) throw notApplicable('NOTHING_TO_CONFIRM');
@@ -768,7 +769,7 @@ async function confirmChargeRead(
   const saysOtherwise = reports.some(
     (report) =>
       !(report.providerReference !== null && others.includes(report.providerReference)) &&
-      contradictsSince(report, fact, read.readAt),
+      contradictsSince(report, fact, read.readOrder),
   );
   const toFree = payment.state === 'VOID_PENDING';
   if (
@@ -962,7 +963,7 @@ async function confirmOneOfSeveral(
   if (about === undefined || hold === undefined) throw notApplicable('NOTHING_TO_CONFIRM');
   const captures = await runtime.payments.listCaptures(tx, payment.id);
   const recorded = captures.map((charge) => charge.providerReference);
-  const since = about.readAt;
+  const since = about.readOrder;
   if (await isAnyReportedSince(runtime, tx, payment, intent, several, since, recorded)) {
     throw notApplicable('REPORT_DISAGREES');
   }
@@ -1039,7 +1040,14 @@ async function confirmHoldCharged(
     throw notApplicable('REPORT_DISAGREES');
   }
   const { provider } = payment;
-  if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt: read.readAt })) {
+  if (
+    await reportDisagreesWithRead(runtime, tx, {
+      provider,
+      intent,
+      fact,
+      readOrder: read.readOrder,
+    })
+  ) {
     throw notApplicable('REPORT_DISAGREES');
   }
   const [itemId, ...others] = await itemsToSettle(runtime, tx, intent, actor);
@@ -1193,7 +1201,7 @@ async function confirmRefundFailed(
     operationIds: [intent.operationId],
     providerReference,
   });
-  if (reports.some((r) => r.outcome !== 'DECLINED' && r.storedAt >= read.readAt)) {
+  if (reports.some((r) => r.outcome !== 'DECLINED' && r.storedOrder >= read.readOrder)) {
     throw notApplicable('REPORT_DISAGREES');
   }
   const check = await runtime.providerEvents.loadRefundCheckOfRead(tx, read.id);
@@ -1216,6 +1224,7 @@ async function confirmRefundFailed(
     completedAt: back.completedAt,
     takenBackAt: runtime.clock(),
     readAt: read.readAt,
+    readOrder: read.readOrder,
   });
   await handOver(runtime, tx, intent.command, back.transitions, personActor(actor));
   // what else was reported under this request, or shown in the provider's list, is not settled by this
@@ -1421,7 +1430,7 @@ async function confirmRead(
       provider: payment.provider,
       intent,
       fact,
-      readAt: read.readAt,
+      readOrder: read.readOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -1712,7 +1721,7 @@ async function confirmFoundRefund(
     await runtime.providerEvents.isRefundReported(tx, 'FAILED', {
       provider,
       providerReference,
-      since: found.startedAt,
+      since: found.startedOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -1814,7 +1823,7 @@ async function confirmFoundRefundFailed(
     await runtime.providerEvents.isRefundReported(tx, 'OTHERWISE', {
       provider: payment.provider,
       providerReference: look.providerReference,
-      since: look.startedAt,
+      since: look.startedOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -1829,7 +1838,7 @@ async function confirmFoundRefundFailed(
   const { openedItemIds } = await takeOutRefund(
     runtime,
     tx,
-    { paymentId, recordedAt: back.completedAt },
+    { paymentId, recordedOrder: look.recordedOrder },
     personActor(actor),
     async () => {
       const saved = await runtime.payments.savePayment(tx, back.change);

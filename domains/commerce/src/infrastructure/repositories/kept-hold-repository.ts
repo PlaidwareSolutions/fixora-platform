@@ -1,4 +1,5 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { countedOrNull, eventOrderSql } from '@fixora/platform-payments';
 
 import {
   CHARGED_FOR,
@@ -309,8 +310,8 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     await write(
       tx,
       `INSERT INTO commerce.false_charge_reviews
-         (provider_read_id, payment_id, operation_id, read_at, read_by_user_id, result)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
+         (provider_read_id, payment_id, operation_id, read_at, read_by_user_id, result, read_no)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [
         input.providerReadId,
         input.paymentId,
@@ -318,6 +319,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
         input.readAt,
         input.readByUserId,
         input.result,
+        countedOrNull(input.readOrder),
       ],
     );
   },
@@ -377,11 +379,14 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
         readonly provider_read_id: string;
         readonly operation_id: string;
         readonly read_at: Date;
+        readonly read_order: number;
       } & QueryRow
     >(
-      `SELECT provider_read_id, operation_id, read_at FROM commerce.false_charge_reviews
+      `SELECT provider_read_id, operation_id, read_at,
+              ${eventOrderSql('read_no', 'read_at')} AS read_order
+         FROM commerce.false_charge_reviews
         WHERE payment_id = $1 AND result = 'FALSE' AND confirmed_at IS NOT NULL
-        ORDER BY read_at, provider_read_id`,
+        ORDER BY read_order, provider_read_id`,
       [paymentId],
     );
     return Object.freeze(
@@ -390,6 +395,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
           providerReadId: row.provider_read_id,
           operationId: row.operation_id,
           readAt: row.read_at,
+          readOrder: row.read_order,
         }),
       ),
     );

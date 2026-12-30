@@ -1,6 +1,7 @@
 import { type Money, applyRate } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
+  type EventOrder,
   type PaymentCallStanding,
   type PaymentProviderFact,
   latestClosedCallRead,
@@ -267,7 +268,7 @@ export async function isOwnHoldSaidChargedByOther(
   tx: Transaction,
   intents: readonly ProviderCallIntent[],
   holds: readonly (string | null)[],
-  since: Date | null,
+  since: EventOrder | null,
   /** Only a hold that it names. */
   namedOnly = false,
 ): Promise<boolean> {
@@ -275,11 +276,11 @@ export async function isOwnHoldSaidChargedByOther(
     if (!(await isNumberOfOtherCharge(runtime, tx, intent))) continue;
     if ((await readPaymentCall(tx, intent.operationId))?.operation !== 'capture') continue;
     const said = (await listOwnAnswers(tx, intent.operationId)).some(
-      ({ state, providerReference, savedAt }) =>
+      ({ state, providerReference, savedOrder }) =>
         state === 'SUCCEEDED' &&
         (providerReference === null ? !namedOnly : holds.includes(providerReference)) &&
-        (since === null || savedAt >= since) &&
-        (intent.notTakenAt === null || savedAt >= intent.notTakenAt),
+        (since === null || savedOrder >= since) &&
+        (intent.notTakenOrder === null || savedOrder >= intent.notTakenOrder),
     );
     if (said) return true;
   }
@@ -563,7 +564,7 @@ export async function reportDisagreesWithRead(
     readonly provider: string;
     readonly intent: ProviderCallIntent;
     readonly fact: PaymentProviderFact;
-    readonly readAt: Date;
+    readonly readOrder: EventOrder;
   },
 ): Promise<boolean> {
   const { fact, intent } = input;
@@ -587,7 +588,7 @@ export async function reportDisagreesWithRead(
     providerReference: fact.providerReference,
   });
   return reports.some((report) => {
-    if (report.outcome === 'DECLINED') return report.storedAt.getTime() >= input.readAt.getTime();
+    if (report.outcome === 'DECLINED') return report.storedOrder >= input.readOrder;
     if (report.outcome !== 'CONFIRMED') return false;
     return (
       report.providerReference !== fact.providerReference ||
@@ -608,7 +609,7 @@ export async function holdReportedSince(
     readonly provider: string;
     readonly intent: ProviderCallIntent;
     readonly holdReference: string;
-    readonly readAt: Date;
+    readonly readOrder: EventOrder;
   },
 ): Promise<boolean> {
   const reports = await runtime.providerEvents.listRequestReports(tx, {
@@ -618,8 +619,7 @@ export async function holdReportedSince(
     providerReference: input.holdReference,
   });
   return reports.some(
-    (report) =>
-      report.outcome === 'CONFIRMED' && report.storedAt.getTime() >= input.readAt.getTime(),
+    (report) => report.outcome === 'CONFIRMED' && report.storedOrder >= input.readOrder,
   );
 }
 
@@ -656,7 +656,7 @@ export async function isHoldReportedCharged(
       operationIds: [intent.operationId],
       holdReferences: references,
       otherHolds: known.filter((reference) => !references.includes(reference)),
-      since: await reportsCountFrom(runtime, tx, payment.id, [intent], named),
+      since: (await reportsCountFrom(runtime, tx, payment.id, [intent], named))?.order ?? null,
     })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references });
   const distinct = [...new Set(holdReferences)];
   if (distinct.length < 2) return isReported(distinct);

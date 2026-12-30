@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import type { EventOrder } from '@fixora/platform-payments';
 
 import type { ProviderCallIntent } from '../../domain/aggregates/model.js';
 import type { CommerceEventActor } from '../ports/ports.js';
@@ -81,13 +82,13 @@ export async function closeRefundItem<T>(
 /**
  * Runs `takeBack`, which takes a refund out that Fixora never asked for (G-COM-005-42). What it covered is owed again:
  * each such refund gets an item that says so, unless it still has one, or a person had closed it as not owed before
- * that refund was recorded (`recordedAt`). An alert that two answers disagree is no such item: it often stands under
+ * that refund was recorded (`recordedOrder`). An alert that two answers disagree is no such item: it often stands under
  * the same request, because the list was asked for there. The caller holds the payment's lock.
  */
 export async function takeOutRefund<T>(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { paymentId, recordedAt }: { readonly paymentId: string; readonly recordedAt: Date },
+  { paymentId, recordedOrder }: { readonly paymentId: string; readonly recordedOrder: EventOrder },
   actor: CommerceEventActor,
   takeBack: () => Promise<T>,
 ): Promise<{ readonly done: T; readonly openedItemIds: readonly string[] }> {
@@ -104,7 +105,7 @@ export async function takeOutRefund<T>(
     );
     const wasClosedBefore =
       items.length > 0 &&
-      items.every(({ resolvedAt }) => resolvedAt !== null && resolvedAt < recordedAt);
+      items.every(({ closedOrder }) => closedOrder !== null && closedOrder < recordedOrder);
     if (wasClosedBefore || items.some((item) => item.status === 'OPEN')) continue;
     openedItemIds.push(await openOwedItem(runtime, tx, intent, actor));
   }

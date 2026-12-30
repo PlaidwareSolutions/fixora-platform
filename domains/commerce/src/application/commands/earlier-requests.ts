@@ -174,10 +174,17 @@ export async function requestInTheWay(
 export function isCheckByPerson(
   item: ReconciliationItem,
   call: PaymentCallStanding,
-  request: Pick<ProviderCallIntent, 'updatedAt'>,
+  request: Pick<ProviderCallIntent, 'updatedAt' | 'changedOrder'>,
 ): boolean {
   if (item.status !== 'RESOLVED' || item.updatedAt < call.answerPossibleUntil) return false;
-  return call.settledAfterLoss || item.updatedAt > request.updatedAt;
+  if (call.settledAfterLoss) return true;
+  // both: the clock knows when the closing's transaction began, the counter whether the clock was set back since
+  // (G-COM-005-39)
+  return (
+    item.updatedAt > request.updatedAt &&
+    item.closedOrder !== null &&
+    item.closedOrder > request.changedOrder
+  );
 }
 
 /**

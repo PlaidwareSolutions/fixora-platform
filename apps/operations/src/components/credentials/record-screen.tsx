@@ -30,15 +30,22 @@ export interface RecordBody<T> {
  */
 export function RecordScreen<T>({
   title,
+  name,
   lead,
   chip,
+  reference,
   noun,
   scope,
   valid,
   reading,
   children,
 }: {
+  /** The kind of record and its short code: the page's title until the record is read. */
   readonly title: string;
+  /** What the record is called, once it is read; `undefined` keeps `title`. */
+  readonly name: (data: T) => string | undefined;
+  /** The code behind that name. */
+  readonly reference: string;
   /** One sentence about the page. */
   readonly lead: string;
   /** The record's state in the head, once it is read. */
@@ -86,12 +93,15 @@ export function RecordScreen<T>({
           },
         };
   // actions wait for a failed re-read, a lost connection and a read in flight (D-3)
+  const named = valid && state.phase === 'ready' ? name(state.data) : undefined;
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;
 
   return (
     <>
       <PageHead
-        title={title}
+        title={named ?? title}
+        reference={named === undefined ? undefined : reference}
+        tab={title}
         lead={lead}
         state={state.phase === 'ready' ? chip?.(state.data) : undefined}
         back={{ href: '/ops/credentials', label: 'Back to the queue' }}
