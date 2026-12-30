@@ -483,6 +483,7 @@ describe('the mapping (SC-6)', () => {
       amount: null,
       occurred_at: AT,
       operation_id: null,
+      provider_account: ACCOUNT,
     });
     // the named first payout is enough by itself
     expect(

@@ -95,7 +95,7 @@ describe('readPaymentWebhook', () => {
     const accountOf = async (extra: Record<string, unknown>, subject: 'PAYOUT_PAID' | 'REFUND') => {
       const { named, payoutAccount } = await readPaymentWebhook(
         empty,
-        await verifiedPaymentWebhook(`evt_account_${JSON.stringify(extra).length}_${subject}`, {
+        await verifiedPaymentWebhook(`evt_account_${Object.keys(extra).join('_')}_${subject}`, {
           ...paymentWebhookData({
             subject,
             outcome: 'CONFIRMED',
