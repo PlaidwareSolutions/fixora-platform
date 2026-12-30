@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import { precondition } from '../../domain/state-machines/common.js';
 import {
   replacedRefunds,
   withdrawUnsentRefund,
@@ -60,7 +61,10 @@ export async function withdrawUnsentRefundCommand(
     const organizations = await organizationsOf(runtime, actor.userId);
     if (organizations.includes(read.payeeOrganizationId)) throw notParticipant();
     const known = await runtime.payments.listRefunds(tx, paymentId);
-    if (!known.some((r) => r.id === refundId)) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+    const own = known.find((r) => r.id === refundId);
+    if (own === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+    // Fixora never asked for it, so there is no request to send again or to withdraw
+    if (own.isFound) throw precondition('REFUND_NOT_REQUESTED');
     const { operationId } = await intentOfRefund(runtime, tx, paymentId, refundId);
     const intent = await runtime.intents.lockIntent(tx, operationId);
     const payment = await runtime.payments.lockPayment(tx, paymentId);

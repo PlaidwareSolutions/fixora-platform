@@ -584,6 +584,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-found-refund-take-back',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.found_refund_take_backs',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-refund-outside-record',
         'deferred',
         '@fixora/domain-commerce',
@@ -1632,6 +1639,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-found-refund',
         'commerce-found-refund-record',
         'commerce-found-refund-look',
+        'commerce-found-refund-take-back',
         'commerce-refund-outside-record',
         'commerce-refund-outside-decision',
         'commerce-refund-fee-reading',
