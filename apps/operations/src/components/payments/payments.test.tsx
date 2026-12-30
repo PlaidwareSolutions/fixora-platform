@@ -885,6 +885,16 @@ describe('a lost customer record or company account (section 4c)', () => {
     expect(reader).toContain('data-testid="not-your-action"');
   });
 
+  it('once the customer has a record, only closing is offered, with words of its own', () => {
+    const markup = paymentPage({
+      ...created,
+      reconciliation_items: [{ ...unclear, record_held: true }],
+    });
+    expect(actions(markup)).toEqual([`close-${ITEM_ID}`]);
+    expect(markup).toContain('Nothing waits for the older request');
+    expect(markup).not.toContain('Send it again first');
+  });
+
   it('another unclear item of a payment keeps its own way', () => {
     const asked = payment({
       state: 'CAPTURE_PENDING',
@@ -923,10 +933,10 @@ describe('a lost customer record or company account (section 4c)', () => {
     unreadable_events_total: 0,
     provider_record: null,
   });
-  const company = (kind: string, mayOnboard: boolean, mayClose: boolean) =>
+  const company = (kind: string, mayOnboard: boolean, mayClose: boolean, held = false) =>
     show((context) => (
       <CompanyItem
-        item={listed(kind)}
+        item={{ ...listed(kind), record_held: held }}
         companyId={COMPANY_ID}
         only
         context={context}
@@ -945,6 +955,14 @@ describe('a lost customer record or company account (section 4c)', () => {
     expect(actions(onboard)).toEqual([`look-${ITEM_ID}`]);
     expect(onboard).toContain('data-testid="not-your-action"');
     expect(actions(company('PROVIDER_OUTCOME_UNKNOWN', false, true))).toEqual([`close-${ITEM_ID}`]);
+  });
+
+  it('once the company has its account, only closing is offered, with words of its own', () => {
+    const markup = company('PROVIDER_OUTCOME_UNKNOWN', true, true, true);
+    expect(actions(markup)).toEqual([`close-${ITEM_ID}`]);
+    expect(markup).toContain('Nothing waits for the older request');
+    expect(markup).not.toContain('23 hours');
+    expect(markup).not.toContain('data-testid="not-your-action"');
   });
 
   it('two answers about a company are never looked for again, and go to the commerce lead', () => {

@@ -58,6 +58,7 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   seedJob,
   seedProfile,
@@ -722,6 +723,26 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect((await paymentOf(p.paymentId)).state).toBe('CAPTURED');
       expect(await capturesOf(p.paymentId)).toBe('1');
       expect(fake.scripts.capture.callCount).toBe(2);
+    });
+
+    test.each(['CONFIRMATION_REQUIRED', 'PROVIDER_OUTCOME_UNKNOWN'] as const)(
+      'an open item about the customer record (%s) does not hold the next try back, and stays open',
+      async (kind) => {
+        const p = await rejected();
+        await inTx((tx) => openCustomerItem(tx, p, fake.providers.provider, kind));
+        await retried(p.paymentId);
+        expect((await kindsOf(p.paymentId)).sort()).toEqual(
+          [`${kind}:OPEN`, 'PROVIDER_NOT_APPLIED:RESOLVED'].sort(),
+        );
+      },
+    );
+
+    test('a request for a customer record whose number had carried another request holds the next try back: that one may have been about money', async () => {
+      const p = await rejected();
+      await inTx((tx) =>
+        openCustomerItem(tx, p, fake.providers.provider, 'PROVIDER_CALL_MISMATCH'),
+      );
+      expect(await refused(p.paymentId)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
     });
 
     test('its alert cannot be closed while the payment waits, and the same person may try again and again', async () => {

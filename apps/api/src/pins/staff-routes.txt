@@ -9,6 +9,7 @@ approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
 approveTechnician
+askHomeowner
 assignOpsCase
 assignRole
 assignTechnician

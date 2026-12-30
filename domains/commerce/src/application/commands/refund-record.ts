@@ -35,15 +35,18 @@ export interface RefundRecord {
 }
 
 /**
- * The provider's names of the other refunds of the payment that are recorded as paid. One refund at the
- * provider is one refund here, so what is said under such a name is about that other one.
+ * The provider's names of the other refunds of the payment that are recorded as paid, and of those that were
+ * recorded from its list and taken back since (G-COM-005-42). One refund at the provider is one refund here, so what
+ * is said under such a name is about that other one.
  */
 export const recordedForOthers = (
   refunds: readonly Refund[],
   refundId: ProviderCallIntent['refundId'],
 ): readonly string[] =>
   refunds.flatMap((r) =>
-    r.id !== refundId && r.status === 'COMPLETED' && r.providerReference !== null
+    r.id !== refundId &&
+    (r.status === 'COMPLETED' || r.isTakenOut === true) &&
+    r.providerReference !== null
       ? [r.providerReference]
       : [],
   );

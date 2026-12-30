@@ -1,4 +1,4 @@
--- 0194_commerce-item-settlements.sql (FIX-COM-005 box 4; alerts about money that one person could close)
+-- 0196_commerce-item-settlements.sql (FIX-COM-005 box 4; alerts about money that one person could close)
 -- owner: commerce
 --
 -- An alert that says that money may be in the wrong place ends by the command that settles it, or outside

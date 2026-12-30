@@ -44,6 +44,7 @@ import {
 } from '../../contracts/application.js';
 import type { PayeeStatusWord } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { customerReferenceIntentRepository } from '../../infrastructure/repositories/customer-reference-repository.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { itemSettlementRepository } from '../../infrastructure/repositories/item-settlement-repository.js';
 import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
@@ -436,6 +437,42 @@ export async function seedPayeeReference(
     });
   }
   return id;
+}
+
+/**
+ * An open item about a customer record on a payment, as an older request for one leaves it (`endSpareAsk`,
+ * `openHeldItem`): the request has ended, and the payer has another record.
+ */
+export async function openCustomerItem(
+  tx: Transaction,
+  payment: { readonly paymentId: string; readonly job: Job },
+  provider: string,
+  kind:
+    | 'CONFIRMATION_REQUIRED'
+    | 'PROVIDER_OUTCOME_UNKNOWN'
+    | 'PROVIDER_CALL_MISMATCH' = 'CONFIRMATION_REQUIRED',
+): Promise<string> {
+  const { payerUserId, payeeOrganizationId } = payment.job;
+  const operationId = randomUUID();
+  const at = new Date('2026-11-27T09:00:00.000Z');
+  await customerReferenceIntentRepository.recordIntent(tx, {
+    operationId,
+    payerUserId,
+    provider,
+    payeeOrganizationId,
+    payeeProviderReferenceId: await seedPayeeReference(tx, payment.job, provider, null),
+    paymentId: payment.paymentId,
+    askedAt: at,
+  });
+  await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', at);
+  const item = await reconciliationRepository.createReconciliationItem(tx, {
+    kind,
+    paymentId: payment.paymentId,
+    difference: usd(0n),
+    detectedAt: at,
+  });
+  await reconciliationRepository.recordItemOperation(tx, item.id, operationId);
+  return item.id;
 }
 
 /**

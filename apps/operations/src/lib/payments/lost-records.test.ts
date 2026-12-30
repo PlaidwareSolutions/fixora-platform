@@ -6,12 +6,17 @@ import { describe, expect, it } from 'vitest';
 import { ITEM_ID, COMPANY_ID, item } from './fixtures';
 import {
   COMPANY_ITEM,
+  HELD_COMPANY_ITEM,
+  HELD_CUSTOMER_ITEM,
+  CONFLICT_CUSTOMER_ITEM,
   CUSTOMER_ITEM,
+  MISMATCH_CUSTOMER_ITEM,
   type LostSubject,
   RECOVERY_RESULT,
   type RecoveryResult,
   SPARE_CUSTOMER_ITEM,
   closingLostRecord,
+  companyItem,
   companyOf,
   customerRecordItem,
   isAboutCompany,
@@ -160,8 +165,30 @@ describe('which items are about a lost record (P-7)', () => {
     expect(customerRecordItem(unclear('CUSTOMER_RECORD'))).toBe(CUSTOMER_ITEM);
     // nothing about it is looked for again
     expect(isLostCustomerRecord(late('CUSTOMER_RECORD'))).toBe(false);
-    expect(SPARE_CUSTOMER_ITEM.before).toMatch(/can pay.*stored first/);
+    expect(SPARE_CUSTOMER_ITEM.before).toMatch(/has a record.*stored first/);
     expect(COMPANY_ITEM.CONFIRMATION_REQUIRED?.before).toMatch(/has its account.*stored first/);
+  });
+
+  it('two answers, or a number used twice, about a customer record: no word about a payout, a refund or sending again', () => {
+    const about = 'CUSTOMER_RECORD' as const;
+    const conflict = customerRecordItem(item({ kind: 'PROVIDER_ANSWER_CONFLICT', about }));
+    const mismatch = customerRecordItem(item({ kind: 'PROVIDER_CALL_MISMATCH', about }));
+    expect(conflict).toBe(CONFLICT_CUSTOMER_ITEM);
+    expect(mismatch).toBe(MISMATCH_CUSTOMER_ITEM);
+    for (const text of [conflict, mismatch]) {
+      expect(text?.before).toContain('tell the commerce lead');
+      expect([text?.label, text?.before].join(' ')).not.toMatch(/payout|refund|send it again/);
+    }
+  });
+
+  it('a second record or account: the words claim no more than the server knows, and say what to do if it is in use', () => {
+    for (const { before } of [SPARE_CUSTOMER_ITEM, HELD_CUSTOMER_ITEM]) {
+      expect(before).toContain('The customer has a record');
+      expect(before).not.toContain('can pay');
+    }
+    for (const text of [HELD_COMPANY_ITEM, COMPANY_ITEM.CONFIRMATION_REQUIRED]) {
+      expect(text?.before).toMatch(/did set up a second one, leave this item open/);
+    }
   });
 
   it('an API older than this screen leaves the field out, and nothing is guessed', () => {
@@ -187,6 +214,28 @@ describe('which items are about a lost record (P-7)', () => {
     expect(isLostCompanyAccount(listed('PROVIDER_OUTCOME_UNKNOWN'))).toBe(true);
     expect(isLostCompanyAccount(listed('PROVIDER_ANSWER_CONFLICT'))).toBe(false);
     expect(isLostCompanyAccount(listed('PROVIDER_OUTCOME_UNKNOWN', null))).toBe(false);
+  });
+
+  it('once Fixora holds the record, nothing is looked for or sent again, and the item can be closed at once', () => {
+    const customer = { ...unclear('CUSTOMER_RECORD'), record_held: true };
+    expect(isLostCustomerRecord(customer)).toBe(false);
+    expect(customerRecordItem(customer)).toBe(HELD_CUSTOMER_ITEM);
+    // the server says it of a customer record only
+    expect(customerRecordItem({ ...unclear('PAYMENT'), record_held: true })).toBeUndefined();
+    const company = { ...listed('PROVIDER_OUTCOME_UNKNOWN'), record_held: true };
+    expect(isLostCompanyAccount(company)).toBe(false);
+    expect(companyItem(company)).toBe(HELD_COMPANY_ITEM);
+    // another kind keeps its words; and so does an item of an API that leaves the field out
+    expect(companyItem({ ...company, kind: 'PROVIDER_ANSWER_CONFLICT' })).toBe(
+      COMPANY_ITEM.PROVIDER_ANSWER_CONFLICT,
+    );
+    expect(companyItem(listed('PROVIDER_OUTCOME_UNKNOWN'))).toBe(
+      COMPANY_ITEM.PROVIDER_OUTCOME_UNKNOWN,
+    );
+    for (const { before } of [HELD_CUSTOMER_ITEM, HELD_COMPANY_ITEM]) {
+      expect(before).toMatch(/keeps using it.*not sent again.*unused second one/);
+      expect(before).not.toMatch(/23 hours|Send it again/);
+    }
   });
 
   it('every kind the server opens for a lost record has words of its own for a company', () => {

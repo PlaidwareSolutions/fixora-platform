@@ -221,11 +221,17 @@ Each reason is chosen from the owner's approved list (`src/lib/reason-codes.ts`;
 
 While a request waits for a person, staff record each try to reach the customer (`recordHomeownerContact`:
 the way and what came of it, two closed lists, no field to type in) and close the request because the customer
-asked (`closeServiceRequestBeforeWork`, a power action). The close is switched on only while the last recorded
-talk is a wish to close (`src/lib/dispatch/contact.ts`, held to Fulfillment's source by
+asked (`closeServiceRequestBeforeWork`, a power action). The close is switched on only while the last thing the
+customer said is a wish to close (`src/lib/dispatch/contact.ts`, held to Fulfillment's source by
 `contact.contract.test.ts`); the server checks its own record again. Closing because the customer could not be
 reached is not offered: the owner has not approved how many tries and how much waiting that needs, and the
 screen says so. No number is in the code.
+
+Staff can also ask the customer in the app if Fixora should go on looking (`askHomeowner`, G-ID-009-4): one fixed
+question on the customer's page of the request, no text to type. It is off while a question waits for an answer.
+An answer counts as a talk with the customer; no answer counts as nothing. What the customer said last comes
+from the server (`homeowner_wish`), and a word this screen does not know is read as a missing one: the close
+and the question stay off.
 
 The takeover (`takeOverServiceRequest`) is a staff power action and cannot be undone: on
 `AUTH_RECENT_SIGN_IN_REQUIRED` the app raises the "sign in again to confirm it is you" notice and the gate
@@ -546,13 +552,13 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `create_company`, `invite_administrator`, `cancel_invitation`, `place_block`, `revise_skills`, `override_availability`,
 `start_verification`, `verify_credential`, `reject_credential`, `confirm_step`, `payment_readiness`, `approve`,
 `reject_technician`, `activate`, `suspend`, `background_check`, `clear_block`; `start_matching`,
-`generate_candidates`, `offer`, `take_over`, `record_contact`, `close_asked`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,
+`generate_candidates`, `offer`, `take_over`, `ask_customer`, `record_contact`, `close_asked`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`,
 `state_item_outside`, `confirm_item_outside`, `withdraw_item_outside`, `evaluate`, `release`, `retry`, `ask_release_again`,
 `ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
-`confirm_refund_paid`, `confirm_refund_failed`, `record_found_refund`, `propose_refund_given_back`, `confirm_refund_given_back`, `withdraw_refund_given_back`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
+`confirm_refund_paid`, `confirm_refund_failed`, `record_found_refund`, `take_back_found_refund`, `propose_refund_given_back`, `confirm_refund_given_back`, `withdraw_refund_given_back`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
 `free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
 `check_reported_charge`, `confirm_report_false`, `confirm_not_taken`,
 `look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's

@@ -591,6 +591,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-found-refund-take-back',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.found_refund_take_backs',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-refund-outside-record',
         'deferred',
         '@fixora/domain-commerce',
@@ -602,6 +609,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-commerce',
         'commerce.refund_outside_decisions',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-refund-fee-reading',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.refund_fee_readings',
         'CONFIDENTIAL',
       ],
       [
@@ -1633,8 +1647,10 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-found-refund',
         'commerce-found-refund-record',
         'commerce-found-refund-look',
+        'commerce-found-refund-take-back',
         'commerce-refund-outside-record',
         'commerce-refund-outside-decision',
+        'commerce-refund-fee-reading',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
       ...[

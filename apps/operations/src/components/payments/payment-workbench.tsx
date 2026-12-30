@@ -5,7 +5,11 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
-import { foundRefundsOf, listRequestApart } from '../../lib/payments/found-refund';
+import {
+  failedFoundRefundsOf,
+  foundRefundsOf,
+  listRequestApart,
+} from '../../lib/payments/found-refund';
 import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
 import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
@@ -40,6 +44,7 @@ import {
 import { newHoldItem } from '../../lib/payments/new-hold';
 import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
+  feeAtProviderInWords,
   isRefundJudged,
   isWithBank,
   outsideOffer,
@@ -63,7 +68,7 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
-import { FoundRefundActions } from './found-refunds';
+import { FoundRefundActions, TakeBackFoundRefundForm } from './found-refunds';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
 import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
@@ -117,6 +122,7 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
 }
 
 function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
+  const feeAtProvider = feeAtProviderInWords(payment, when);
   return (
     <section className="card" aria-labelledby="payment-title" data-section="payment">
       <h2 id="payment-title">The payment</h2>
@@ -193,6 +199,12 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             </ul>
           )}
         </dd>
+        {feeAtProvider === undefined ? null : (
+          <>
+            <dt>Fixora’s fee at the provider</dt>
+            <dd data-testid="provider-fee">{feeAtProvider}</dd>
+          </>
+        )}
         <dt>Disputes</dt>
         <dd data-testid="disputes">
           {payment.disputes.length === 0 ? (
@@ -340,6 +352,7 @@ export function PaymentBody({
     return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
   });
   const found = foundRefundsOf(payment);
+  const failedFound = failedFoundRefundsOf(payment);
   const listApart = listRequestApart(payment);
   // G-COM-005-40: the provider did not pay it, and staff may have given the money back another way
   const outside = payment.refunds.flatMap((refund) => {
@@ -361,6 +374,7 @@ export function PaymentBody({
   const reads =
     refundReads +
     found.length +
+    failedFound.length +
     count([toRead?.check === true, toRead?.confirm !== undefined, listApart !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const kept = isHoldKept(payment);
@@ -443,6 +457,16 @@ export function PaymentBody({
             offer={toRead}
           />
         ) : null}
+        {holds('ask')
+          ? failedFound.map((failed) => (
+              <TakeBackFoundRefundForm
+                key={`failed-found:${failed.look.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                failed={failed}
+              />
+            ))
+          : null}
         {holds('ask')
           ? found.map((one) => (
               <FoundRefundActions

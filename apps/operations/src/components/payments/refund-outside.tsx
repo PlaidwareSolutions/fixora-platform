@@ -48,7 +48,7 @@ interface OutsideProps {
 const REFERENCE_MAX_LENGTH = 100;
 
 /** Which ways are allowed, and who allows one, is an owner's rule that is still open. */
-const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';
+export const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';
 
 function ProposeForm({
   context,
