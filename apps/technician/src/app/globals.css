@@ -136,7 +136,7 @@ input {
   border-width: 4px;
 }
 .steps {
-  padding-left: 1.25rem;
+  padding-left: 1.75rem;
 }
 .steps li[aria-current='step'] {
   font-weight: 700;
@@ -341,6 +341,34 @@ fieldset {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* one column on a wide screen: the menu, the title, the cards and the footer start and end on the same
+   lines. The name and the menu each have their own row, so the menu starts where the cards do. */
+@media (min-width: 48rem) {
+  .has-dock header.shell,
+  .has-dock main,
+  .has-dock .shell-footer {
+    box-sizing: border-box;
+    max-width: 58rem;
+  }
+  .has-dock header.shell nav {
+    flex-basis: 100%;
+  }
+  /* before sign-in the pages keep the narrow column, and the name stands over it */
+  div:not(.has-dock) > header.shell {
+    box-sizing: border-box;
+    max-width: 42rem;
+  }
+}
+/* the parts of a company's one card: the answer about new work, then the steps, then the details */
+.profile .credential-status {
+  margin: 1rem 0;
+  padding: 0.75rem 0;
+  border-block: 1px solid var(--line);
+}
+.profile .credential-status h3 {
+  margin-top: 0;
 }
 
 /* FIX-TECH-019 (plan D-2 A9): nothing animates today; this guard keeps a later transition or
