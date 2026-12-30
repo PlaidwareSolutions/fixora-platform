@@ -111,8 +111,9 @@ export interface ResolveUnmatchedItemData {
  * `ResolveUnmatchedReconciliationItem` (plan D-8): a named staff member (the route: `payment.reconcile`,
  * two factors within 15 minutes) closes one open item of an unmatched report. An item of a payment, or
  * of another kind, is refused: those keep their own close, which checks the payment first. Here no
- * payment is known, so "not the payer" and "not of the company being paid" cannot be checked; the
- * audit row names the person. Closing says what a person found: it never settles the report, so a
+ * payment is known, so "not the payer" cannot be checked; the audit row names the person. A payout report
+ * says from whose account it came, so a member of that company is refused: closing its item lets a payout
+ * to that company go (G-COM-002-20, part 3). Every other report names no company. Closing says what a person found: it never settles the report, so a
  * dispute that a later capture joins still stops its payout (plan D-4).
  *
  * It also closes the item that lists the provider's unreadable events (G-COM-006-3). Its version moves with
@@ -148,8 +149,13 @@ export async function resolveUnmatchedItemCommand(
     const company =
       onboarding?.payeeOrganizationId ?? (await runtime.payeeStatuses.payeeOfItem(tx, item.id));
     if (!unmatched && company === undefined) throw refused('NOT_UNMATCHED');
-    if (company !== undefined && (await organizationsOf(runtime, actor.userId)).includes(company)) {
-      throw notParticipant();
+    const companies =
+      company === undefined
+        ? await runtime.reconciliation.companiesOfPayoutReport(tx, item.id)
+        : [company];
+    if (companies.length > 0) {
+      const own = await organizationsOf(runtime, actor.userId);
+      if (companies.some((one) => own.includes(one))) throw notParticipant();
     }
     requireExpectedVersion(item.version, input.expectedVersion);
     if (item.status !== 'OPEN') throw refused('RESOLVED');

@@ -153,6 +153,25 @@ export async function lockRequestsOfHeldReport(
   }
 }
 
+/**
+ * G-COM-002-20 part 3: the company whose provider account sent this payout report, when Fixora holds the
+ * account. A report that joins no call may turn out to be about any payout of that company, so its company
+ * is locked until the report is saved: a send that is being claimed waits, and then sees it.
+ */
+export async function lockCompanyOfHeldReport(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  provider: string,
+  fact: PaymentProviderFact,
+  account: string | null,
+): Promise<string | null> {
+  if (account === null || !isPayoutFactSubject(fact.subject)) return null;
+  const payee = await runtime.payeeReferences.loadPayeeByReference(tx, provider, account);
+  if (payee === undefined) return null;
+  if (fact.ask.kind === 'HELD') await runtime.payeeReferences.lockPayoutReports(tx, payee.id);
+  return payee.id;
+}
+
 const settled = (
   disposition: ProviderEventDisposition,
   itemId: string | null = null,
