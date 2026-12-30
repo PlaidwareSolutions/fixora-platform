@@ -84,7 +84,7 @@ import {
   holdsSaidCharged,
   isLastSignOfChargedHold,
   isOtherHoldSaidCharged,
-  isOtherCharge,
+  isChargeOfOther,
   readStandingOf,
   openItemsAboutHold,
   recordedChargeFor,
@@ -208,6 +208,22 @@ async function intentOf(
   return { intent, byRead: true };
 }
 
+/** The items about this request; refused to whoever closed one about its contradicting answers. */
+async function itemsNotJudgedBy(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: UserActor,
+): Promise<readonly ReconciliationItem[]> {
+  const about = await itemsAboutRequest(runtime, tx, intent);
+  if (
+    about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolvedByUserId === actor.userId)
+  ) {
+    throw notApplicable('SECOND_PERSON_NEEDED');
+  }
+  return about;
+}
+
 /**
  * The open items this person's confirmation settles, or one opened for it. Whoever judged a doubt about
  * this request does not also record its result.
@@ -218,12 +234,7 @@ async function itemsToSettle(
   intent: ProviderCallIntent,
   actor: UserActor,
 ): Promise<readonly [string, ...string[]]> {
-  const about = await itemsAboutRequest(runtime, tx, intent);
-  if (
-    about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolvedByUserId === actor.userId)
-  ) {
-    throw notApplicable('SECOND_PERSON_NEEDED');
-  }
+  const about = await itemsNotJudgedBy(runtime, tx, intent, actor);
   const [first, ...others] = about.filter((i) => i.status === 'OPEN').map((i) => i.id);
   if (first !== undefined) return [first, ...others];
   return [
@@ -614,19 +625,39 @@ async function releaseReportedSince(
   );
 }
 
-/** Every open item of the payment, or all but the one of a kept hold. The case always has one, from its read. */
+/**
+ * The open items that end when two people settled the hold of this request: every one of the payment, or all but
+ * that of a kept hold, and never one that is only about another hold, such as one that Fixora could not free
+ * (ADR-0023 RH-14). When every open one is about another hold, one is opened for this confirmation.
+ */
 async function openItemsOf(
   runtime: CommerceRuntime,
   tx: Transaction,
-  paymentId: string,
+  { actor, payment, intent }: ConfirmReadInput,
   butKeptHold = false,
 ): Promise<readonly [string, ...string[]]> {
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-  const [first, ...others] = items
-    .filter((item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM))
-    .map((item) => item.id);
-  if (first === undefined) throw notApplicable('RESOLVED');
-  return [first, ...others];
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const open = items.filter(
+    (item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM),
+  );
+  if (open.length === 0) throw notApplicable('RESOLVED');
+  const holds = await holdsOf(runtime, tx, payment);
+  const settledHold = holdOfRequest(holds, intent);
+  const own = await itemsAbout(runtime, tx, settledHold?.requests ?? [intent], open);
+  const kept = new Set<string>();
+  for (const hold of holds) {
+    if (hold === settledHold) continue;
+    for (const item of await openItemsAboutHold(runtime, tx, payment, hold)) {
+      if (!own.some(({ id }) => id === item.id)) kept.add(item.id);
+    }
+  }
+  const [first, ...others] = open.map(({ id }) => id).filter((id) => !kept.has(id));
+  if (first !== undefined) return [first, ...others];
+  return [
+    await openUnlinkedItem(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+      actor: personActor(actor),
+    }),
+  ];
 }
 
 /** Whether a report that came since the read began says something else than the read. */
@@ -774,7 +805,7 @@ async function freeOtherHolds(
  * CONFIRM by another person that a hold was charged (FIX-COM-005 box 4): a kept hold, as it was reported, or one
  * that Fixora asked to free, when the charge is of another amount or something contradicts it; and every charge
  * of another amount than asked, of a hold that Fixora never recorded, or on a payment that had ended
- * (G-COM-005-16). What the provider shows is recorded, whatever the amount, with no fee and so no payout: what
+ * (G-COM-005-16); and one made as asked whose fee fits no try (G-COM-005-21). What the provider shows is recorded, whatever the amount, with no fee and so no payout: what
  * the company is paid for it is a named owner's decision. Nobody is charged again, and what is owed back leaves
  * by a refund as any other. Every other hold of the payment is freed (`freeOtherHolds`). A report since the read that says
  * something else stops it. A dispute does not: it is kept with no payment until its charge is recorded, and
@@ -795,6 +826,7 @@ async function confirmHoldChargedByTwo(
   if ((await holdInDoubt(runtime, tx, intent)) === 'NUMBER_USED') {
     throw notApplicable('NOT_CONFIRMABLE');
   }
+  await itemsNotJudgedBy(runtime, tx, intent, actor);
   const job = await recordedChargeFor(runtime, tx, payment, input.jobEnd);
   const holds = await holdsOf(runtime, tx, payment);
   const charged = holdOfRequest(holds, intent);
@@ -814,7 +846,7 @@ async function confirmHoldChargedByTwo(
     fact.ask.kind === 'RECORDED' && (await isNumberOfOtherCharge(runtime, tx, intent))
       ? fact.ask.amount
       : undefined;
-  const items = await openItemsOf(runtime, tx, payment.id);
+  const items = await openItemsOf(runtime, tx, input);
   const confirmed = confirmReportedCharge(payment, {
     authorizations: await runtime.payments.listAuthorizations(tx, payment.id),
     captures: await runtime.payments.listCaptures(tx, payment.id),
@@ -827,8 +859,15 @@ async function confirmHoldChargedByTwo(
   });
   if (confirmed.outcome === 'ALREADY_APPLIED') throw notApplicable('RESOLVED');
   // a proposal, or a decided charge that took nothing, is over: this is the charge of the hold. That staff
-  // decided to free the hold stays on record, as when the exact charge is confirmed
-  if (payment.state !== 'VOID_PENDING') await endOpenDecision(runtime, tx, payment.id);
+  // decided to free the hold stays on record, as when the exact charge is confirmed, and so does a decided charge
+  // that was made as decided: only its fee is not known. One of another amount, or made by the other request that
+  // the number had carried, is not what staff decided
+  if (payment.state !== 'VOID_PENDING') {
+    const isOther =
+      read.ofHold === 'CHARGED' || (await isChargeOfOther(runtime, tx, intent, read.fact));
+    const carriedOut = isOther ? null : intent.keptHoldDecisionId;
+    await endOpenDecision(runtime, tx, payment.id, carriedOut);
+  }
   const saved = await runtime.payments.savePayment(tx, confirmed.change);
   const { capture } = await runtime.payments.recordCapture(
     tx,
@@ -962,7 +1001,7 @@ async function endPayment(
     readByUserId === null
       ? await itemsToSettle(runtime, tx, intent, actor)
       : // a payment that ends without a charge does not decide what is owed for work that was started
-        await openItemsOf(runtime, tx, payment.id, payment.state === 'CAPTURE_PENDING');
+        await openItemsOf(runtime, tx, input, payment.state === 'CAPTURE_PENDING');
   await runtime.payments.savePayment(tx, ended.change);
   await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
   return settled(
@@ -1156,13 +1195,7 @@ async function confirmRead(
   const byTwo = isCaptureAttempt(intent)
     ? await runtime.keptHolds.loadFalseChargeRead(tx, read.id)
     : undefined;
-  const shown = read.fact;
-  // G-COM-005-29: the number of the charge had carried another request, so this one was never sent. Whatever was
-  // charged, also exactly this amount, two people record it, without the fee that this request would have taken
-  const otherCharge =
-    isCaptureAttempt(intent) &&
-    (isOtherCharge(intent, shown) ||
-      (shown?.outcome === 'CONFIRMED' && (await isNumberOfOtherCharge(runtime, tx, intent))));
+  const otherCharge = await isChargeOfOther(runtime, tx, intent, read.fact);
   if (otherCharge && byTwo === undefined) throw notApplicable('REPORT_DISAGREES');
   if (byTwo !== undefined && (read.ofHold === 'CHARGED' || otherCharge)) {
     return confirmHoldChargedByTwo(runtime, tx, input, read);
@@ -1184,6 +1217,12 @@ async function confirmRead(
     return confirmHoldEnded(runtime, tx, input, read);
   }
   if (fact?.outcome !== 'CONFIRMED') throw notApplicable('NOTHING_TO_CONFIRM');
+  // nobody can say which fee the provider took, so nobody records a split. Two people record the charge itself
+  const feePolicy = await chargedFeeRule(runtime, tx, intent, read.platformFee);
+  if (feePolicy === undefined) {
+    if (byTwo === undefined) throw notApplicable('FEES_DIFFER');
+    return confirmHoldChargedByTwo(runtime, tx, input, read);
+  }
   let readBy: string | null = null;
   if (byTwo !== undefined) {
     // exactly what was asked, and something from before the read says otherwise: two people settle that
@@ -1200,9 +1239,6 @@ async function confirmRead(
   ) {
     throw notApplicable('REPORT_DISAGREES');
   }
-  // nobody can say which fee the provider took, so nobody records the split: a person keeps the item
-  const feePolicy = await chargedFeeRule(runtime, tx, intent, read.platformFee);
-  if (feePolicy === undefined) throw notApplicable('FEES_DIFFER');
   const [itemId, ...others] = await itemsToSettle(runtime, tx, intent, actor);
   const open = [itemId, ...others];
   const applied = await applyFact(runtime, tx, { ...intent, feePolicy }, fact, {

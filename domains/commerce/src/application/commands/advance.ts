@@ -84,6 +84,7 @@ import {
 } from './refund-checks.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import {
+  holdOfRequest,
   holdToReadOf,
   holdToCheckOf,
   openItemsAboutHold,
@@ -390,6 +391,10 @@ export async function openReconciliation(
     itemId = item.id;
     // FIX-COM-004 D-3, D-4: RECONCILIATION_EXCEPTION_CREATED in the item's transaction
     facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
+  } else if (options.providerEventId !== undefined) {
+    // G-COM-005-15: whoever loaded the page before this report has not seen it. The payment before its item
+    await runtime.payments.lockPayment(tx, intent.paymentId);
+    await runtime.reconciliation.reportJoinedItem(tx, itemId, options.providerEventId);
   }
   let resolvedNow = false;
   if (options.resolve) {
@@ -2638,11 +2643,21 @@ async function keepFalseChargeRead(
       actor,
     });
   }
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(
-    tx,
-    intent.paymentId,
+  // of a charge made as asked, an item that only says "declined" or "unknown" tells nobody that it was made, and
+  // neither does one about another hold of the payment (ADR-0023 RH-14)
+  const made = isCaptureAttempt(intent) && read.finding === 'SUCCEEDED';
+  const holds = payment === undefined || !made ? [] : await holdsOf(runtime, tx, payment);
+  const own = holds.length > 1 ? holdOfRequest(holds, intent) : undefined;
+  const items =
+    payment === undefined || own === undefined
+      ? await runtime.reconciliation.listReconciliationItemsForPayment(tx, intent.paymentId)
+      : await openItemsAboutHold(runtime, tx, payment, own);
+  const open = items.find(
+    (item) =>
+      item.status === 'OPEN' &&
+      item.kind !== KEPT_HOLD_ITEM &&
+      (!made || AWAITS_PERSON.has(item.kind)),
   );
-  const open = items.find((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM);
   const kind = 'CONFIRMATION_REQUIRED';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
