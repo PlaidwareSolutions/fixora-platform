@@ -15,7 +15,12 @@ import type {
   ReconciliationItem,
   Refund,
 } from '../../domain/aggregates/model.js';
-import { isCaptureAttempt, isHoldShownCharged, itemsAbout } from './capture-attempts.js';
+import {
+  isCaptureAttempt,
+  isHoldShownCharged,
+  isReplacedHoldRelease,
+  itemsAbout,
+} from './capture-attempts.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -239,10 +244,38 @@ export async function isHoldUnnamed(
 }
 
 /**
+ * Whether the other charge that the number of a charge had carried said that it charged this payment's own hold,
+ * or named none (G-COM-005-29). No record of the payment shows it, only the saved answer. Two people who saw at
+ * the provider that the hold was not charged set aside what was saved before: for the payment (`since`), or for
+ * this request (`notTakenAt`).
+ */
+export async function isOwnHoldSaidChargedByOther(
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  intents: readonly ProviderCallIntent[],
+  holds: readonly (string | null)[],
+  since: Date | null,
+): Promise<boolean> {
+  for (const intent of intents) {
+    if (!(await isNumberOfOtherCharge(runtime, tx, intent))) continue;
+    if ((await readPaymentCall(tx, intent.operationId))?.operation !== 'capture') continue;
+    const said = (await listOwnAnswers(tx, intent.operationId)).some(
+      ({ state, providerReference, savedAt }) =>
+        state === 'SUCCEEDED' &&
+        (providerReference === null || holds.includes(providerReference)) &&
+        (since === null || savedAt >= since) &&
+        (intent.notTakenAt === null || savedAt >= intent.notTakenAt),
+    );
+    if (said) return true;
+  }
+  return false;
+}
+
+/**
  * Whether the other request that the number of this charge had carried may have moved money that this payment
  * does not show (G-COM-005-29). It may have been about another homeowner's hold, and nothing here says whose, so
  * the item that tells of it stays open when this payment is settled. Settled with it is only one that took
- * nothing by its own single answer, or that charged this payment's own hold. For a hold request it never
+ * nothing by its own single answer, or that charged this payment's own hold when that charge is recorded. For a hold request it never
  * applies: there the hold itself, or the whole list under the number, was read.
  */
 async function mayOtherRequestStand(
@@ -259,6 +292,8 @@ async function mayOtherRequestStand(
   const tookNone = standing.ownAnswer === 'DECLINED' || standing.ownAnswer === 'NOT_APPLIED';
   if (standing.attempts === 1 && tookNone) return false;
   if (call.operation !== 'capture') return true;
+  // whatever it said it charged: the payment was settled as one that was not charged
+  if ((await runtime.payments.listCaptures(tx, payment.id)).length === 0) return true;
   const holds = (await runtime.payments.listAuthorizations(tx, payment.id)).map(
     (hold) => hold.providerReference,
   );
@@ -314,6 +349,9 @@ export async function providerReadStanding(
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
   if (intent.providerOperation === 'authorize') {
     if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
+  } else if (isReplacedHoldRelease(intent)) {
+    // the payment waits for nothing here, and no confirmed read would move it
+    return 'NO';
   } else if (intent.providerOperation === 'releaseAuthorization') {
     // one that is open goes the ordinary way: it is asked about, or sent again
     if (intent.resolution !== 'RECONCILIATION') return 'NO';
@@ -594,7 +632,10 @@ export async function namedHolds(
     ...(await listOwnAnswers(tx, intent.operationId)),
     ...(await runtime.providerEvents.listRequestReports(tx, {
       provider: payment.provider,
-      subject: 'AUTHORIZATION',
+      subject:
+        intent.providerOperation === 'replaceAuthorization'
+          ? 'AUTHORIZATION_REPLACEMENT'
+          : 'AUTHORIZATION',
       operationIds: [intent.operationId],
       providerReference: null,
     })),

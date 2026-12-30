@@ -147,6 +147,26 @@ const KINDS: readonly {
       hold(HELD, { subject: 'CAPTURE', status: 'PENDING', amount: null }),
     ],
   },
+  {
+    call: (operationId) => ({
+      operation: 'replaceAuthorization',
+      input: {
+        operationId,
+        replacedAuthorizationReference: 'pi_0',
+        customerReference: 'cus_1',
+        amount: HELD,
+      },
+    }),
+    scope: { customerReference: 'cus_1' },
+    asks: {
+      subject: 'AUTHORIZATION_REPLACEMENT',
+      customerReference: 'cus_1',
+      notBefore: expect.any(Date) as unknown,
+    },
+    proof: nothing({ nothingTaken: true }),
+    silent: [nothing()],
+    shown: [hold(HELD, { subject: 'AUTHORIZATION_REPLACEMENT' })],
+  },
 ];
 
 function kindAt(at: number): (typeof KINDS)[number] {

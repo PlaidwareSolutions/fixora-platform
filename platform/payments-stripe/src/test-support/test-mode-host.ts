@@ -139,6 +139,8 @@ const LASTING: Partial<Record<`${PortMethod}: ${PortOutcome}`, string>> = {
 const ALTERED: Partial<Record<`${PortMethod}: ${PortOutcome}`, (body: Obj) => unknown>> = {
   'authorize: PENDING': (body) => ({ ...body, status: 'processing' }),
   'authorize: OTHER_AMOUNT': (body) => ({ ...body, amount_capturable: OTHER }),
+  'replaceAuthorization: PENDING': (body) => ({ ...body, status: 'processing' }),
+  'replaceAuthorization: OTHER_AMOUNT': (body) => ({ ...body, amount_capturable: OTHER }),
   'capture: PENDING': (body) => ({ ...body, status: 'processing' }),
   'capture: OTHER_AMOUNT': (body) => ({ ...body, amount_received: OTHER }),
   'refund: OTHER_AMOUNT': (body) => ({ ...body, amount: OTHER }),
@@ -172,10 +174,12 @@ const LOST_ANSWER_ONLY: ReadonlySet<PortMethod> = new Set([
 /**
  * Calls whose own input can hold nothing that Stripe refuses with its request id. A company it does not
  * know and a wrong key are refused without one, which the adapter keeps as unclear (ADR-0021 SC-8,
- * amendment 2026-12-24): see `beyond`.
+ * amendment 2026-12-24): see `beyond`. A new hold in place of an earlier one is here too: what is wrong with
+ * its input shows when the earlier hold is read, before the new one is asked for.
  */
 const SPOILED_REFUSAL: ReadonlySet<PortMethod> = new Set([
   'createCustomerReference',
+  'replaceAuthorization',
   'getPaymentStatus',
   'listDisputes',
   'listRefunds',
@@ -224,7 +228,8 @@ async function closedPort(): Promise<number> {
 
 /**
  * The adapter's connection for one case. The stage applies to one request only: the first, or for a
- * call that changes something the first that carries its key (a refund reads the charge before).
+ * call that changes something the first that carries its key (a refund reads the charge before, and a new
+ * hold on the same card reads the earlier hold).
  */
 function wire(options: TestModeOptions, stage: Stage, otherKey?: string, keyed = false) {
   const keys: string[] = [];
@@ -290,8 +295,9 @@ function wire(options: TestModeOptions, stage: Stage, otherKey?: string, keyed =
 }
 
 /** The object a call makes, whose id only Stripe can say. */
-const MAKES: Partial<Record<PortMethod, 'authorization' | 'refund' | 'payout'>> = {
+const MAKES: Partial<Record<PortMethod, 'authorization' | 'replacement' | 'refund' | 'payout'>> = {
   authorize: 'authorization',
+  replaceAuthorization: 'replacement',
   refund: 'refund',
   createPayout: 'payout',
 };
@@ -376,6 +382,25 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
       )
     ).id;
   const hold = (cents = HOLD) => pay(cents, 'manual');
+  /**
+   * A payment that names a card Stripe refuses and was never confirmed, so it holds nothing. Such a card can
+   * hold no money first, and the adapter only reads the card from the earlier hold: the refusal of the new
+   * hold is Stripe's own.
+   */
+  const unheldOnRefusedCard = async () =>
+    (
+      await stripe.paymentIntents.create(
+        {
+          amount: HOLD,
+          currency: 'usd',
+          customer: await customer(),
+          payment_method: await card('pm_card_chargeCustomerFail'),
+          allowed_payment_method_types: ['card'],
+          capture_method: 'manual',
+        },
+        on,
+      )
+    ).id;
   const charge = (cents = CAPTURED, token?: string, fee = 0) => pay(cents, 'automatic', token, fee);
 
   /** A hold of a customer who has no others: a list of every hold must not show those of other cases. */
@@ -512,6 +537,10 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         };
       case 'adjustAuthorization':
         return { authorization: at(refused ? NO_SUCH.payment : await hold()) };
+      case 'replaceAuthorization': {
+        const earlier = await (outcome === 'DECLINED' ? unheldOnRefusedCard() : hold());
+        return { customer: at(await customer()), authorization: at(earlier) };
+      }
       case 'releaseAuthorization': {
         if (refused) return { authorization: at(NO_SUCH.payment) };
         if (outcome === 'DECLINED') return { authorization: at(await charge()) };
@@ -818,6 +847,7 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
       customer: at(NO_SUCH.customer),
       paymentMethod: 'pm_FixoraNoSuchCard',
       authorization: at(NO_SUCH.payment),
+      replacement: at(NO_SUCH.payment),
       capture: at(NO_SUCH.payment),
       refund: at('re_FixoraNoSuchRefund'),
       payout: at(NO_SUCH.payout),

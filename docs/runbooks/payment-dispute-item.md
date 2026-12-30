@@ -220,6 +220,10 @@ If the page says no, it says why in words. The codes below are the server's:
 
 The page offers no confirmation while a hold still stands, was charged or is disputed, or while the homeowner's list holds one that names no request of Fixora. For that last one there is no way out yet: tell the commerce lead (G-COM-005-15).
 
+**Why does one person no longer suffice?** The provider reported a hold since the request that names nothing that Fixora knows. It can be any homeowner's. Until somebody has seen this homeowner's whole list, nobody knows, so two people and 23 hours after the request are needed.
+
+**The payment has ended, and an item "conflicting answers" is open?** The provider told of another hold for the same request, or of a charge. The homeowner cannot enter a card meanwhile. Look at the hold at the provider. If it is still there, cancel it. When it is gone and was never charged, close the item, and a new card works. If it was charged or disputed, closing the item does not help: tell the commerce lead.
+
 **The payment has ended, and an item "outcome not known" is open?** A colleague had asked the provider at about the same time, and that later answer did not show the hold gone. Until the item is closed, the homeowner cannot enter a card. Look at the hold at the provider. If it is gone, close the item. If it is still there, cancel it there first.
 
 ## An item that names no payment (`UNMATCHED_...`)

@@ -451,6 +451,140 @@ export function confirmAuthorizationAdjustment(
   });
 }
 
+/**
+ * ADR-0023 RH-11: a second hold for the approved price that takes the place of the latest one. For a price
+ * above it, or, once the provider keeps that hold no longer (`lapsed`), for the same price again.
+ */
+function replacementHold(
+  payment: Payment,
+  input: AdjustmentInput,
+  lapsed: boolean,
+  operation: 'prepareAuthorizationReplacement' | 'confirmAuthorizationReplacement',
+): { readonly price: ApprovedPrice; readonly replaced: PaymentAuthorization } {
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  const replaced = currentHold(payment, input.authorizations, operation);
+  const price = requireApprovedPrice(
+    input.approvedPrice,
+    payment.currency,
+    operation,
+    'approvedPrice',
+  );
+  if (!lapsed && input.authorizations.some((a) => a.scopeVersionId === price.scopeVersionId)) {
+    throw precondition('SCOPE_VERSION_ALREADY_HELD');
+  }
+  const difference = compare(price.amount, replaced.amount);
+  if (difference < 0 || (difference === 0 && !lapsed)) throw amountRefused('HOLD_NOT_RAISED');
+  return { price, replaced };
+}
+
+/** The payer asks for a new hold. The payment stays `AUTHORIZED` on the one it has. */
+export function prepareAuthorizationReplacement(
+  payment: Payment,
+  input: AdjustmentInput & { readonly actor: unknown; readonly now: Date },
+): PaymentResult & { readonly hold: ApprovedPrice; readonly replaced: PaymentAuthorization } {
+  const operation = 'prepareAuthorizationReplacement';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requirePayer(payment, input.actor, operation);
+  assertInstant(input.now, operation, 'now');
+  const lapsed = isHoldLapsed(input.authorizations, input.now);
+  const { price, replaced } = replacementHold(payment, input, lapsed, operation);
+  return Object.freeze({ ...keep(payment), hold: price, replaced });
+}
+
+/**
+ * A confirmed provider fact on the new hold: the next numbered authorization row. The hold it replaces is
+ * answered as well, because it is freed now (RH-12): it must still be the latest one, and another object
+ * at the provider than the new one.
+ */
+export function confirmAuthorizationReplacement(
+  payment: Payment,
+  input: AdjustmentInput & {
+    /** The hold that the request named. */
+    readonly replacedAuthorizationId: string;
+    readonly fact: unknown;
+    readonly appliedAt: Date;
+    readonly askedUnder: string;
+    readonly confirmer?: unknown;
+  },
+):
+  | (PaymentResult & {
+      readonly authorization: NewPaymentAuthorization;
+      readonly replaced: PaymentAuthorization;
+    })
+  | AlreadyApplied {
+  const operation = 'confirmAuthorizationReplacement';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    const appliedAt = appliedTime(input.appliedAt, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_REPLACEMENT', {
+      confirmer: input.confirmer,
+      payment,
+      askedUnder: input.askedUnder,
+    });
+    assertOwnRows(input.authorizations, payment, operation, 'authorizations');
+    const asked = requireApprovedPrice(
+      input.approvedPrice,
+      payment.currency,
+      operation,
+      'approvedPrice',
+    );
+    requireRecordedAsk(fact, asked.amount);
+    if (heldAlready(input.authorizations, asked.scopeVersionId, fact, reportedAmount(fact))) {
+      return ALREADY_APPLIED;
+    }
+    // that the earlier hold had run out was asked before the request was made
+    const { price, replaced } = replacementHold(payment, input, true, operation);
+    if (replaced.id !== input.replacedAuthorizationId) throw precondition('HOLD_NOT_CURRENT');
+    if (
+      fact.providerReference === null ||
+      input.authorizations.some((a) => a.providerReference === fact.providerReference)
+    ) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
+    }
+    const held = requireFactAmount(fact, price.amount);
+    return Object.freeze({
+      ...keep(payment),
+      authorization: heldAuthorization(price.scopeVersionId, held, fact, appliedAt),
+      replaced,
+    });
+  });
+}
+
+/**
+ * The provider confirmed that this replaced hold, in full, takes nothing any more (RH-12). It is never the
+ * latest one, and the payment does not move: nothing is written but the answer to the request.
+ */
+export function confirmReplacedHoldRelease(
+  payment: Payment,
+  input: {
+    readonly authorizations: readonly PaymentAuthorization[];
+    readonly replacedAuthorizationId: string;
+    readonly fact: unknown;
+    readonly askedUnder: string;
+    readonly confirmer?: unknown;
+  },
+): void {
+  const operation = 'confirmReplacedHoldRelease';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  onProviderPath(() => {
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_RELEASE', {
+      confirmer: input.confirmer,
+      payment,
+      askedUnder: input.askedUnder,
+    });
+    const latest = currentHold(payment, input.authorizations, operation);
+    const replaced = input.authorizations.find((a) => a.id === input.replacedAuthorizationId);
+    if (replaced === undefined || replaced.id === latest.id) throw precondition('HOLD_NOT_CURRENT');
+    requireFactAmount(fact, replaced.amount);
+    if (fact.providerReference !== replaced.providerReference) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
+    }
+  });
+}
+
 // ReleaseAuthorization (G-COM-004-1 step 3; ADR-0023) --------------------------------------------
 
 /** What Fixora's own records say about the earlier requests of a payment whose hold is to be freed. */
@@ -728,12 +862,17 @@ export function requireRetryStillSafe(input: {
 export const UNCHARGED_BASES = Object.freeze(['HOLD_GONE', 'NEVER_SENT_AND_LAPSED'] as const);
 export type UnchargedBasis = (typeof UNCHARGED_BASES)[number];
 
-/** Whether the provider keeps the first hold no longer (`HOLD_VALIDITY_MS`; a raise does not extend it). */
-export const isHoldLapsed = (authorizations: readonly PaymentAuthorization[], now: Date): boolean =>
-  !(
-    now.getTime() - Math.min(...authorizations.map((a) => a.authorizedAt.getTime())) <
-    HOLD_VALIDITY_MS
-  );
+/**
+ * Whether the provider keeps the latest hold no longer (`HOLD_VALIDITY_MS`). A raise does not extend it, so it
+ * is as old as the first row with its reference; a hold that took the place of another starts anew.
+ */
+export function isHoldLapsed(authorizations: readonly PaymentAuthorization[], now: Date): boolean {
+  const reference = latestHold(authorizations)?.providerReference;
+  const since = authorizations
+    .filter((a) => a.providerReference === reference)
+    .map((a) => a.authorizedAt.getTime());
+  return !(now.getTime() - Math.min(...since) < HOLD_VALIDITY_MS);
+}
 
 /**
  * G-COM-005-14 (test money): the hold ended before it was charged, so the payment ends as after a hold

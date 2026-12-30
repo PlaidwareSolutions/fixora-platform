@@ -9,7 +9,13 @@ import {
   assertTransaction,
   isPaymentCallInLease,
 } from './calls.js';
-import type { HoldListAnswer, ProviderReference, StatusAnswer, StatusReadScope } from './ports.js';
+import {
+  type HoldListAnswer,
+  MONEY_OPERATION_SUBJECT,
+  type ProviderReference,
+  type StatusAnswer,
+  type StatusReadScope,
+} from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
 import { guarded, readBoundStatus } from './reads.js';
 import { type CallRow, amountsOf, sameMoney } from './record.js';
@@ -84,8 +90,13 @@ function proofOf(
     }
   | undefined {
   const { holdReference, heldAmount, ...byId } = scope;
-  if (row.operation === 'authorize' || row.operation === 'refund') {
-    const subject = row.operation === 'refund' ? ('REFUND' as const) : ('AUTHORIZATION' as const);
+  if (
+    row.operation === 'authorize' ||
+    row.operation === 'replaceAuthorization' ||
+    row.operation === 'refund'
+  ) {
+    const subject = MONEY_OPERATION_SUBJECT[row.operation] as
+      'AUTHORIZATION' | 'AUTHORIZATION_REPLACEMENT' | 'REFUND';
     const query = { operationId: row.operation_id, ...byId, notBefore: row.claimed_at };
     return {
       ask: (providers, context) => readBoundStatus(providers, subject, query, context),
@@ -193,10 +204,10 @@ export interface HoldsRead {
 }
 
 /**
- * Every hold that the provider keeps of one customer since this request for a first hold was made
+ * Every hold that the provider keeps of one customer since this request for a hold, a first or a new one, was made
  * (FIX-COM-005 box 4; G-COM-005-15), for a request about which more than one hold, or none that can be read, was
  * named. Nothing moves, and no fact comes of it: the owning domain judges the list. `undefined`: no such
- * call for a first hold is recorded, or it is still out.
+ * call for a hold is recorded, or it is still out.
  */
 export async function readHoldsSinceRequest(
   database: Database,
@@ -217,7 +228,10 @@ export async function readHoldsSinceRequest(
   }
   const begun = await database.transaction(async (tx) => {
     const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
-    if (row?.operation !== 'authorize' || (await isPaymentCallInLease(tx, operationId))) {
+    if (row?.operation !== 'authorize' && row?.operation !== 'replaceAuthorization') {
+      return undefined;
+    }
+    if (await isPaymentCallInLease(tx, operationId)) {
       return undefined;
     }
     return { row, startedAt: await databaseTime(tx, where) };

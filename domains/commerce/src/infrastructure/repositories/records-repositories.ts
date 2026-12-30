@@ -516,6 +516,7 @@ const toEvent = (row: EventRow): ProviderEvent =>
 const FACT_SUBJECTS: readonly string[] = Object.freeze([
   'AUTHORIZATION',
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_REPLACEMENT',
   'AUTHORIZATION_RELEASE',
   'CAPTURE',
   'REFUND',
@@ -730,7 +731,8 @@ const UNPLACED_REFUND_REPORT = `f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
                    (f.ask_operation_id, f.echoed_operation_id, s.restored_operation_id))`;
 
 /** `f`, `e` and `s`: a hold reported as anything but declined, of no request and no hold Fixora knows. */
-const UNPLACED_HOLD_REPORT = `f.subject IN ('AUTHORIZATION', 'AUTHORIZATION_ADJUSTMENT')
+const UNPLACED_HOLD_REPORT = `f.subject IN
+                ('AUTHORIZATION', 'AUTHORIZATION_ADJUSTMENT', 'AUTHORIZATION_REPLACEMENT')
               AND f.outcome <> 'DECLINED'
               AND NOT EXISTS (
                 SELECT 1 FROM commerce.provider_call_intents known
@@ -1365,7 +1367,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
              JOIN commerce.provider_call_intents i
                ON i.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
             WHERE e.provider = $1 AND e.provider_object_reference = $2
-              AND f.subject = 'AUTHORIZATION' AND i.command = 'AuthorizePayment'
+              AND f.subject IN ('AUTHORIZATION', 'AUTHORIZATION_REPLACEMENT')
+              AND i.provider_operation IN ('authorize', 'replaceAuthorization')
            UNION ALL
            -- only the homeowner's list ever named it (G-COM-005-15)
            SELECT r.operation_id, r.created_at, r.id

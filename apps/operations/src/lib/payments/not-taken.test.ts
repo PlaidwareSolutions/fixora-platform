@@ -50,6 +50,18 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     );
   });
 
+  it('a new hold that never arrived: the earlier one stays, and the customer can ask again', () => {
+    const words = notTakenWords(
+      intent({ command: 'AdjustAuthorization', replaces_hold: true }),
+      { possible_from: FROM, every_hold: false, read: read(true) },
+      (at) => at,
+    );
+    expect(words.what).toBe('make a new hold on the card of $300.00');
+    expect(words.found).toContain('no hold of this request on any card');
+    expect(words.effect).toContain('The earlier hold stays as it is');
+    expect(words.noProof).not.toContain('higher hold');
+  });
+
   it('a raise whose hold is gone: nothing is held or charged, and a card is entered again', () => {
     const words = notTakenWords(
       intent({ command: 'AdjustAuthorization' }),

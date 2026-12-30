@@ -1213,6 +1213,18 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`. When such a payment stays `DISPUTED`, the `payment_state` of `REFUND_COMPLETED` tells how much of the charge was refunded, by the rule it always had.
 - **Section 16.** `commerce.dispute_check_returns` (migration `0175`): what the provider's list of a check showed as given back by the bank, in all. Rows are never changed. A check that did not see every dispute ended has none.
 
+# Amendment 2026-12-29: news about the hold before the first charge (G-COM-005-24; sections 5, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- **No charge of a hold that was said to be charged.** `CapturePayment` refuses with `CHARGE_REPORTED` once a report, an answer, a read or a dispute said so, and the claim of the call asks again: such a call is not sent, and its request is closed with a person.
+- **The way out is the one of point 4a, also while the job goes on:** one person asks (`READ`, on the request of the hold), another confirms (`CONFIRM`). A charge is recorded as in the amendment above; otherwise the report is set aside, and:
+  - **the hold still stands:** the payment stays as it is. When its charge was already asked for, that charge is still owed, so an open item goes on saying it (`PROVIDER_CALL_NOT_SENT`, or `PROVIDER_NOT_APPLIED` when it was sent), until the charge is tried again (`RetryDeclinedCapture`). Once the hold is older than the provider keeps one, closing that item ends the payment, as for every charge that was never sent.
+  - **the hold is gone:** the payment ends at once (`AUTHORIZED` or `CAPTURE_PENDING` to `AUTH_FAILED`), and the homeowner can enter a card again. Not when the job has ended: what is owed then is a staff decision, as before.
+- **No raise either.** `AdjustAuthorization` refuses with `CHARGE_REPORTED` once something said that the hold was charged, and the claim of the call asks again: the raise is not sent, and its request is closed with a person.
+- **A dispute of the hold waits for the payment** while the hold can be charged, as a report does: a charge sees it, or was sent before it came.
+- **Section 8.** The payer and staff see `charge_in_doubt`: the card is held and something said that this hold was charged.
+
 # Amendment 2026-12-29: a further refund waits for a check of the earlier one (G-COM-005-13, G-COM-002-23, G-COM-002-29; sections 6, 7, 8, 15 and 16)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event or permission changes.
@@ -1292,6 +1304,23 @@ FAILED -> PAID
 - **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm` with the reason, the read and its result. `commerce.payout_outcome_reviews` keeps who read, who confirmed and the reference found paid; a read is confirmed once and no row is deleted.
 - **Still without a command** (register G-COM-005-19): a request sent more often than payouts are named for it, a payout that no reference names, a `RELEASED` or `PAID` payout that holds the reference of another provider payout than the one found paid (`PROVIDER_REFERENCE_MISMATCH`; the item stays open), one paid with another amount, and two that were paid.
 
+# Amendment 2026-12-29: a new hold for a new total, or for a hold that ran out (sections 5, 7, 8 and 16; ADR-0023 RH-11 to RH-15; G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer.
+
+- **Section 5: no state and no arrow is new.** The payment stays `AUTHORIZED`. The new hold is its next numbered hold, and a charge takes the newest one, as after a raise.
+- **Section 7: `AdjustAuthorization`** (the payer) now has two ways. The hold is raised where the account can do that. Otherwise, after a declined raise, and always with another card, a new hold is asked for and takes the place of the old one. The command accepts the reference of another card.
+- **Also for a hold that ran out.** A hold older than the provider keeps one (seven days) can be replaced for the same approved price. A younger one of the same price cannot (`SCOPE_VERSION_ALREADY_HELD`).
+- **The company's account (G-COM-002-7).** A new hold of the same total, once the earlier one ran out, needs an active account at the provider, as a first hold does, on any card; otherwise `COMMERCE_PAYEE_NOT_READY`. A higher total for approved extra work never waits for it, on any card.
+- **Refused** while an earlier request of the kind is open or unclear, once a charge was asked for, and once anything says that a hold of this payment was charged (`CHARGE_REPORTED`). The database holds the rule of one open replacement for each payment.
+- **Section 7, Command contract.** `ReleaseReplacedHold` (Internal): frees one replaced hold, whole and once. It has no route and no permission. It is recorded together with the new hold and sent by the regular check of the card holds. The payment does not move. When it is refused or unclear a person gets an item, and nothing waits for it.
+- **`CapturePayment`** is refused with `CHARGE_REPORTED` when anything says that a replaced hold was charged. The same is asked again just before the send.
+- **Declined.** Nothing changes: the old hold stays, the new total is not shown as held, and a person gets an item. The homeowner can come back at any time and enter another card.
+- **Unclear.** Nobody is charged and nothing further is asked for until it is settled. A person asks the provider; what it shows is confirmed as for a first hold. When it shows nothing, two people end the request after the 23 hours (G-COM-002-16), and it can be asked for again.
+- **`PreparePaymentEntry`** also serves a payment that waits for a new hold, not only one without any hold.
+- **Section 8: `GetPaymentStatus`** says besides `hold_raise` why a new hold is needed and that two holds may show for a short time (`hold_replacement`).
+- **Not decided, so not built: OD-COM-001-01.** Whether staff may charge the old total when no card holds the new one, and who then carries the difference.
+
 # Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** It extends the rule of the amendment for G-COM-005-16 to every charged payment that does not read `DISPUTED`. No state, arrow, event, permission or table changes.
@@ -1305,40 +1334,6 @@ FAILED -> PAID
 - **What does not change.** An ordinary payment that reads `DISPUTED` has no refund, and its payout rule is the same. Who bears a lost dispute is not decided (G-COM-005-6).
 - **The payout.** Once staff asked for a check of such a payment, its payout is refused with `DISPUTE_RECORDED` unless the latest check says that nothing was given back. Without a check, closing the item lets it go as before (G-COM-005-4). While no item about the dispute is open, one item (`SWEEP_ADVANCE_FAILED`) names the payout that waits; it cannot be closed (`PAYOUT_STUCK`) until a check lets the payout go.
 - **Section 8.** Staff see `dispute_return` for such a payment, and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer is told nothing of the dispute; while it leaves open what is owed, or gave money back, a refund that did not go through is shown without the words that Fixora still owes it.
-
-# Amendment 2026-12-29: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; sections 7 and 8)
-
-**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event, permission or table is new.
-
-- **When.** The request for a first hold is closed because its answer and a report disagree (`PROVIDER_ANSWER_CONFLICT`), or because its number had already carried another request (`PROVIDER_CALL_MISMATCH`), and the payment still waits (`AUTHORIZATION_PENDING`). The second also for a charge.
-- **Section 7: `READ`** asks about the hold itself when everything that was said about the request names exactly one hold. It sends nothing.
-- **Section 7: `CONFIRM`** ends the payment (`AUTHORIZATION_PENDING` to `AUTH_FAILED`) when that read showed the hold gone and never charged. The homeowner can enter a card again. A second person always confirms (`SECOND_PERSON_NEEDED`), and a report since the read refuses it (`REPORT_DISAGREES`).
-- **The hold was charged.** After a disagreement two people record it, as every reported charge. When the hold is that of the other request under the number, nobody records it (`NOT_CONFIRMABLE`).
-- **Nothing names a hold,** because the number had carried another request for one: `CONFIRM_NOT_TAKEN` applies with its rules. The read also searches all of this company's own account at the provider for the number, because the other request may have been for another homeowner. A hold found there, or a search without an answer, proves nothing to the good.
-- **A charge whose number had carried another request** is judged by the payment's own hold. Gone: the payment ends; one person confirms that, or two when something had said that it was charged. Charged, whatever the amount and also exactly the one asked: two people record it without a fee, because this request was never sent. Standing: it can be tried again when the other request's answer was lost, or it was declined or not taken.
-- **The other request.** After such a charge is settled, its item stays open unless that request took nothing by its one answer or charged this payment's own hold: it may have charged another homeowner's. The item stops neither a new try nor a new card, and a person closes it.
-- **Two holds are named, or a conflict names no hold, also beside a named one:** see the next amendment.
-- **Still without a command** (register G-COM-005-29): a number used for another kind of request; a valid hold of another homeowner; a charged hold of the other request; a hold that only the search finds; a charge whose number had carried a charge that succeeded on another hold, or a request for a hold, while its own hold is not gone. The last item stays (`REQUEST_STUCK`).
-- **Section 8.** No field is new: staff see the read in `provider_read` and `reported_charge`, or in `not_taken`. When no read can settle it, or a confirmation of what was shown is always refused, every field of `reported_charge` is null, and the page sends staff to the commerce lead.
-
-# Amendment 2026-12-29: every hold of a request is gone (G-COM-005-15; sections 7, 8 and 16)
-
-**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, not a separate answer.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event, permission or table is new.
-
-**The case.** The provider told of a hold for a first request, and no single one can be asked about: two different holds were named, one was told of without its name, or beside the one known hold another one was reported that names no request of Fixora. One hold that is gone says nothing about the other, so nobody could end the payment.
-
-- **When.** The payment waits (`AUTHORIZATION_PENDING`), the request was sent, and it is closed or its own answer was lost. A request whose number had carried another one is never served: that one may have been for another homeowner, whose holds this list does not show (G-COM-005-29).
-- **Section 7: `READ`** asks the provider for every hold of this homeowner at this company since the request, once the request can no longer arrive (23 hours, and the last possible answer). It sends nothing. The read counts only when all of this is true:
-  - the list was read to its end;
-  - it shows at least one hold of this request, and every hold that an answer or a report named;
-  - every hold of this request in it is cancelled, and nothing was ever received on it or reported as charged or disputed;
-  - every other hold in it names another request of Fixora. One that names none stops it, also when it is gone.
-- **Section 7: `CONFIRM_NOT_TAKEN`** by another person ends the payment (`AUTHORIZATION_PENDING` to `AUTH_FAILED`), and the homeowner can enter a card again. Refused as in the amendment of G-COM-002-16, and when anything was told of a hold since the read began (`REPORT_DISAGREES`).
-- **One person's `CONFIRM` of a wrong hold that is gone** (amendment of 2026-12-25) is refused (`REPORT_DISAGREES`) while a hold was reported since the request that names no request and no hold that Fixora knows. Two people then decide on the whole list.
-- **Section 8.** `not_taken.every_hold` says that the question is about every hold; `hold_gone` is true when the read proves it.
-- **Section 16.** `commerce.not_taken_reads.hold_gone` is also used for a first hold, with this meaning.
-- **A raise of a hold to another amount than asked** needs no command of its own: the earlier hold stays the recorded one, nothing is charged beside it, a person looks at the item and closes it, and the homeowner can ask for the raise again. A provider that holds more than the approved price may refuse to lower it; the raise then reads as not raised, and staff are told.
-- **Still without a command** (register G-COM-005-15): a hold in this homeowner's own list that names no request of Fixora. The payment waits, and the last item stays (`REQUEST_STUCK`).
 
 # Amendment 2026-12-29: the company's account must be active at the provider (G-COM-002-7; sections 7, 9, 11, 15 and 16)
 
@@ -1355,3 +1350,49 @@ It replaces "the payee is active exactly when it is recorded" (amendment 2026-12
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the new kind `PAYEE_NOT_READY`: one open item per company. It names no payment and no payout; the staff list names the company. Staff close it with a reason; a member of the company may not.
 - **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
 - **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.
+
+# Amendment 2026-12-29: a hold names what the payer saw (G-COM-005-33; sections 7, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- `AuthorizePayment` and `AdjustAuthorization` carry the approved scope version that the payer read with its price (`scope_version_id`). When another one stands, the answer is `VERSION_CONFLICT` and nothing is asked. The payment's own version does not tell, because approving extra work does not change the payment.
+- **The API.** `authorizePaymentV2` and `adjustAuthorizationV2` require it. The first versions are retired in place and hold nothing.
+- The amount is still read by the server and never sent. `CreatePayment` holds nothing and names no scope.
+
+# Amendment 2026-12-29: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; sections 7 and 8)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event, permission or table is new.
+
+- **When.** The request for a first hold is closed because its answer and a report disagree (`PROVIDER_ANSWER_CONFLICT`), or because its number had already carried another request (`PROVIDER_CALL_MISMATCH`), and the payment still waits (`AUTHORIZATION_PENDING`). The second also for a charge.
+- **Section 7: `READ`** asks about the hold itself when everything that was said about the request names exactly one hold. It sends nothing.
+- **Section 7: `CONFIRM`** ends the payment (`AUTHORIZATION_PENDING` to `AUTH_FAILED`) when that read showed the hold gone and never charged. The homeowner can enter a card again. A second person always confirms (`SECOND_PERSON_NEEDED`), and a report since the read refuses it (`REPORT_DISAGREES`).
+- **The hold was charged.** After a disagreement two people record it, as every reported charge. When the hold is that of the other request under the number, nobody records it (`NOT_CONFIRMABLE`).
+- **Nothing names a hold,** because the number had carried another request for one: `CONFIRM_NOT_TAKEN` applies with its rules. The read also searches all of this company's own account at the provider for the number, because the other request may have been for another homeowner. A hold found there, or a search without an answer, proves nothing to the good.
+- **A charge whose number had carried another request** is judged by the payment's own hold. Gone: the payment ends; one person confirms that, or two when something had said that it was charged, also the saved answer of the other request when it names this hold or none. Charged, whatever the amount and also exactly the one asked: two people record it without a fee, because this request was never sent. Standing: it can be tried again when the other request's answer was lost, or it was declined or not taken.
+- **The other request.** After such a charge is settled, its item stays open unless that request took nothing by its one answer, or charged this payment's own hold and that charge is recorded: it may have charged another homeowner's. The item stops neither a new try nor a new card, and a person closes it.
+- **Two holds are named, or a conflict names no hold, also beside a named one:** see the next amendment.
+- **Still without a command** (register G-COM-005-29): a number used for another kind of request; a valid hold of another homeowner; a charged hold of the other request; a hold that only the search finds; a charge whose number had carried a charge that succeeded on another hold, or a request for a hold, while its own hold is not gone. The last item stays (`REQUEST_STUCK`).
+- **Section 8.** No field is new: staff see the read in `provider_read` and `reported_charge`, or in `not_taken`. When no read can settle it, or a confirmation of what was shown is always refused, every field of `reported_charge` is null, and the page sends staff to the commerce lead.
+
+# Amendment 2026-12-29: every hold of a request is gone (G-COM-005-15; sections 7, 8 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, not a separate answer.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event or permission is new; one table is (section 16).
+
+**The case.** The provider told of a hold for a first request, and no single one can be asked about: two different holds were named, one was told of without its name, or beside the one known hold another one was reported that names no request of Fixora. One hold that is gone says nothing about the other, so nobody could end the payment.
+
+- **When.** The payment waits (`AUTHORIZATION_PENDING`), the request was sent, and it is closed or its own answer was lost. A request whose number had carried another one is never served: that one may have been for another homeowner, whose holds this list does not show (G-COM-005-29).
+- **Section 7: `READ`** asks the provider for every hold of this homeowner at this company since the request, once the request can no longer arrive (23 hours, and the last possible answer). It sends nothing. The read counts only when all of this is true:
+  - the list was read to its end;
+  - it shows at least one hold of this request, and every hold that an answer or a report named;
+  - every hold of this request in it is cancelled, and nothing was ever received on it or reported as charged or disputed;
+  - every other hold in it names another request of Fixora. One that names none stops it, also when it is gone.
+- **Section 7: `CONFIRM_NOT_TAKEN`** by another person ends the payment (`AUTHORIZATION_PENDING` to `AUTH_FAILED`), and the homeowner can enter a card again. Refused as in the amendment of G-COM-002-16, and when anything was told of a hold since the read began (`REPORT_DISAGREES`).
+- **One person's `CONFIRM` of a wrong hold that is gone** (amendment of 2026-12-25) is refused (`REPORT_DISAGREES`) while a hold was reported since the request that names no request and no hold that Fixora knows. Two people then decide on the whole list.
+- **After the payment ended** by one person or by two: when the provider tells of a hold of the request that was not seen gone, or of one without its name, the payment gets an open item (`PROVIDER_ANSWER_CONFLICT`) and no new card is held for the job, also not one that was asked for already. Closing that item after a look at the provider lets a new card through. A late repeat about a hold that was seen gone changes nothing.
+- **A hold that only the list showed** counts like a named one: a charge or a dispute of it refuses the confirmation, and after the end it opens the item and stops a new card for good.
+- **"It never arrived" for a hold request** (amendment of G-COM-002-16), a first one or a new one in place of an earlier one, needs the list as well when a hold was reported since the request that names nothing that Fixora knows: read to its end, with holds of other requests of Fixora only.
+- **A new hold in place of an earlier one (ADR-0023)** is not ended this way: the hold that counts stays. Its request is closed only by "it never arrived". In the list it counts as another request of Fixora.
+- **Section 8.** `not_taken.every_hold` says that the question is about every hold; `hold_gone` is true when the read proves it.
+- **Section 16.** `commerce.not_taken_reads.hold_gone` is also used for a first hold, with this meaning. New: `commerce.not_taken_read_holds`, the provider's references of the holds of the request that such a read showed. Append only, CONFIDENTIAL, kept like the read.
+- **A raise of a hold to another amount than asked** needs no command of its own: the earlier hold stays the recorded one, nothing is charged beside it, a person looks at the item and closes it, and the homeowner can ask for the raise again. A provider that holds more than the approved price may refuse to lower it; the raise then reads as not raised, and staff are told.
+- **Still without a command** (register G-COM-005-15): a hold in this homeowner's own list that names no request of Fixora. The payment waits, and the last item stays (`REQUEST_STUCK`).

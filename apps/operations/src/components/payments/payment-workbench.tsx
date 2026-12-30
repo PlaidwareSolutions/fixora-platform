@@ -25,6 +25,7 @@ import {
   callOffer,
   isUnsentRefund,
   canClose,
+  kindOf,
   requestsOf,
   canCheckDisputes,
   moneyOffer,
@@ -36,6 +37,7 @@ import {
   paymentScope,
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
+import { newHoldItem } from '../../lib/payments/new-hold';
 import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
   isOwedRefundItem,
@@ -87,7 +89,7 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
             ? CUSTOMER_ITEM.label
             : isOwedRefundItem(payment, item)
               ? OWED_REFUND_ITEM.label
-              : itemText(payment, item).label}{' '}
+              : (newHoldItem(payment, item) ?? itemText(payment, item)).label}{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -219,7 +221,7 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
         <ul className="plain-rows">
           {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
-              To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
+              To {COMMAND_LABEL[kindOf(intent)]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}.{' '}
               {isNumberUsed(payment, intent)
                 ? 'It was never sent: its number had already carried another request.'

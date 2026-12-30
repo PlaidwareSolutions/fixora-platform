@@ -187,6 +187,22 @@ export function requireExpectedVersion(current: number, expected: unknown): void
   }
 }
 
+/**
+ * G-COM-005-33: the approved scope version whose words and price the person had in front of them. Approving extra
+ * work does not change the payment, so its version does not tell. Another one than now stands: the read is out of
+ * date, nothing is asked, and the person looks again. The route always passes it.
+ */
+export function requireSeenScope(
+  payment: Pick<Payment, 'version'>,
+  approved: Pick<ApprovedPrice, 'scopeVersionId'>,
+  seen: unknown,
+): void {
+  if (seen === undefined) return;
+  if (readId(seen, 'scope_version_id') !== approved.scopeVersionId) {
+    throw new AppError(VERSION_CONFLICT, { details: { current_version: payment.version } });
+  }
+}
+
 /** The payment of a command, or the non-participant answer (an unknown id reveals nothing). */
 export async function loadPayment(
   runtime: CommerceRuntime,

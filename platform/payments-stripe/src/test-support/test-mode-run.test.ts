@@ -65,10 +65,10 @@ describe('the port suite in test mode', () => {
     expect(record.status).toBe('INCOMPLETE');
     expect(code).toBe(0);
     const { stripe = 0, line = 0, altered = 0, spoiled = 0, table = 0 } = record.passed;
-    expect(record.passed).toEqual({ stripe: 58, line: 28, altered: 27, spoiled: 10, table: 1 });
+    expect(record.passed).toEqual({ stripe: 61, line: 29, altered: 30, spoiled: 11, table: 1 });
     expect(stripe + line + altered + spoiled + table + record.notReached.length).toBe(record.cases);
-    // 57 answers and 4 failures of each of the 18 methods, and the table itself
-    expect(record.cases).toBe(130);
+    // 61 answers and 4 failures of each of the 19 methods, and the table itself
+    expect(record.cases).toBe(138);
   });
 
   test('prints no id, key, address or message', async () => {
@@ -113,6 +113,21 @@ describe('the port suite in test mode', () => {
     const made = (name: string) => record.results.find((one) => one.case === name)?.madeBy;
     expect(made('authorize: SUCCEEDED')).toBe('STRIPE');
     expect(made('authorize: DECLINED')).toBe('STRIPE');
+    // a new hold in place of an earlier one: the card is read first, then the hold is asked for
+    expect(made('replaceAuthorization: SUCCEEDED')).toBe('STRIPE');
+    expect(made('replaceAuthorization: DECLINED')).toBe('STRIPE');
+    expect(made('replaceAuthorization: PENDING')).toBe('ALTERED');
+    expect(made('replaceAuthorization: OTHER_AMOUNT')).toBe('ALTERED');
+    const asked = (outcome: string) =>
+      record.results.find((one) => one.case === `replaceAuthorization: ${outcome}`)?.stripe;
+    expect(asked('SUCCEEDED')).toEqual([
+      '200 payment_intent requires_capture',
+      '200 payment_intent requires_capture',
+    ]);
+    expect(asked('DECLINED')).toEqual([
+      '200 payment_intent requires_confirmation',
+      '402 card_error card_declined',
+    ]);
     expect(made('refund: PROVIDER_OUTCOME_UNKNOWN')).toBe('STRIPE');
     expect(made('getPayeeStatus: PROVIDER_OUTCOME_UNKNOWN')).toBe('LINE');
     for (const { case: name, madeBy } of record.results) {
@@ -143,7 +158,12 @@ describe('the port suite in test mode', () => {
     expect(spoiled).toHaveLength(10);
     for (const one of spoiled) {
       expect(one.case).toContain('PROVIDER_REJECTED');
-      expect(one.stripe).toEqual(['400 invalid_request_error parameter_unknown']);
+      const refused = '400 invalid_request_error parameter_unknown';
+      // the earlier hold is read untouched; only the request for the new one is spoiled
+      const readBefore = one.case.startsWith('replaceAuthorization')
+        ? ['200 payment_intent requires_capture']
+        : [];
+      expect(one.stripe).toEqual([...readBefore, refused]);
     }
   });
 

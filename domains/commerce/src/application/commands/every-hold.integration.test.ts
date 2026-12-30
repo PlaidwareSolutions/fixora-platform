@@ -110,6 +110,7 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
         paymentId: payment.id,
         expectedVersion: payment.version,
         paymentMethodReference: 'pm_test_1',
+        scopeVersionId: job.scopeVersionId,
       }),
     );
     return { job, id: payment.id, hold: newHold(), second: newHold(), ask: followUpOf(asked) };
@@ -124,28 +125,35 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
   async function report(
     of: Asked,
     over: {
-      readonly subject?: 'AUTHORIZATION' | 'CAPTURE';
+      readonly subject?: 'AUTHORIZATION' | 'CAPTURE' | 'DISPUTE';
       readonly reference?: string | null;
       readonly amount?: Money;
       /** The report names no request of Fixora. */
       readonly stray?: true;
     } = {},
+    first: (tx: Transaction) => Promise<unknown> = () => Promise.resolve(),
   ) {
     const eventId = `evt_${randomUUID().slice(0, 12)}`;
+    const reference = over.reference === undefined ? of.hold : over.reference;
     const verified = await verifiedPaymentWebhook(
       eventId,
       paymentWebhookData({
         subject: over.subject ?? 'AUTHORIZATION',
         outcome: 'CONFIRMED',
-        providerReference: over.reference === undefined ? of.hold : over.reference,
+        providerReference:
+          over.subject === 'DISPUTE' ? `dp_${randomUUID().slice(0, 12)}` : reference,
+        ...(over.subject === 'DISPUTE'
+          ? { dispute: { stage: 'OPENED' as const, disputedReference: reference } }
+          : {}),
         amount: over.amount ?? wrong(of),
         occurredAt: AT,
-        ...(over.stray === true || over.subject === 'CAPTURE'
+        ...(over.stray === true || (over.subject ?? 'AUTHORIZATION') !== 'AUTHORIZATION'
           ? {}
           : { operationId: of.ask.operationId }),
       }),
     );
     await inTx(async (tx) => {
+      await first(tx);
       await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
       const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
       await app.providerWebhooks.record(tx, delivery);
@@ -455,5 +463,241 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     const of = await wronglyHeld();
     await age(of);
     expect((await requestOf(of)).not_taken).toBeNull();
+  });
+
+  /** The next card of the homeowner: asked for, and sent. */
+  async function sendCard(job: Job) {
+    const next = await askHold(job);
+    fake.scripts.authorize.script(answer(next.hold, next.job.price));
+    const outcome = await app.providerCalls.advance(next.ask);
+    return { next, outcome };
+  }
+  async function cardWorks(of: Asked) {
+    const { next, outcome } = await sendCard(of.job);
+    expect(outcome).toMatchObject({ kind: 'APPLIED' });
+    expect((await paymentOf(next.id)).state).toBe('AUTHORIZED');
+  }
+  const cardRefused = async (of: Asked) => {
+    const sent = fake.scripts.authorize.callCount;
+    expect(await appRejection(askHold(of.job))).toMatchObject({
+      details: { precondition: expect.stringMatching(/^EARLIER_/) as unknown },
+    });
+    expect(fake.scripts.authorize.callCount).toBe(sent);
+  };
+  async function closeItems(of: Asked) {
+    for (const item of await openItems(of)) {
+      const { version } = item;
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId: of.id,
+          reconciliationItemId: item.id,
+          reason: 'looked at the provider',
+          expectedVersion: version,
+        }),
+      );
+    }
+  }
+  const lookAtOne = async (of: Asked) => {
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true as const,
+        subject: 'CAPTURE' as const,
+        status: 'DECLINED' as const,
+        providerReference: of.hold,
+        amount: null,
+        occurredAt: AT,
+      }),
+    );
+    await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
+      resolverUserId: STAFF,
+    });
+    return (await requestOf(of)).provider_read?.id;
+  };
+  /** Two people saw that every hold in the list is gone, and the payment ended. */
+  async function ended(of: Asked, holds: readonly HoldListItem[]): Promise<Asked> {
+    await age(of);
+    expect(await look(of, holds)).toMatchObject({ nothing_taken: true });
+    await confirm(of);
+    expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+    return of;
+  }
+
+  describe('something is told of a hold after the payment ended', () => {
+    const ENDS: readonly (readonly [string, () => Promise<Asked>])[] = [
+      [
+        'two holds, in the answer and in a report',
+        async () => {
+          const of = await twoHolds();
+          return ended(of, bothGone(of));
+        },
+      ],
+      [
+        'two holds, both in reports',
+        async () => {
+          const of = await twoReports();
+          return ended(of, bothGone(of));
+        },
+      ],
+      [
+        'a hold without a reference',
+        async () => {
+          const of = await withoutReference();
+          return ended(of, [shown(of, of.hold)]);
+        },
+      ],
+      [
+        'one hold, seen by one person',
+        async () => {
+          const of = await wronglyHeld();
+          await reconcile(of, 'CONFIRM', STAFF, await lookAtOne(of));
+          expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+          return of;
+        },
+      ],
+    ];
+
+    test.each(ENDS)(
+      '%s: another hold stops the next card until a person closed the item about it',
+      async (_name, end) => {
+        const of = await end();
+        await report(of, { reference: 'pi_third' });
+        expect(await openItems(of)).toMatchObject([{ kind: 'PROVIDER_ANSWER_CONFLICT' }]);
+        await cardRefused(of);
+        // the same news once more is the same item
+        await report(of, { reference: 'pi_third' });
+        expect(await openItems(of)).toHaveLength(1);
+        await closeItems(of);
+        await cardWorks(of);
+      },
+    );
+
+    test.each(ENDS)(
+      '%s: a card that was asked for before the report is not sent',
+      async (_name, end) => {
+        const of = await end();
+        const next = await askHold(of.job);
+        const sent = fake.scripts.authorize.callCount;
+        await report(of, { reference: 'pi_third' });
+        await app.providerCalls.advance(next.ask);
+        expect(fake.scripts.authorize.callCount).toBe(sent);
+        expect((await paymentOf(next.id)).state).not.toBe('AUTHORIZED');
+      },
+    );
+
+    test.each(ENDS)('%s: a hold without a reference stops it as well', async (_name, end) => {
+      const of = await end();
+      await report(of, { reference: null });
+      expect(await openItems(of)).toHaveLength(1);
+      await cardRefused(of);
+      await closeItems(of);
+      await cardWorks(of);
+    });
+
+    test.each(ENDS)(
+      '%s: a late repeat about a hold that was seen gone stops nothing',
+      async (_name, end) => {
+        const of = await end();
+        await report(of);
+        expect(await openItems(of)).toEqual([]);
+        await cardWorks(of);
+      },
+    );
+
+    test('a late repeat about the second one stops nothing either', async () => {
+      const of = await twoHolds();
+      await ended(of, bothGone(of));
+      await report(of, { reference: of.second });
+      expect(await openItems(of)).toEqual([]);
+      await cardWorks(of);
+    });
+  });
+
+  describe('a hold that only the list showed', () => {
+    const third = (of: Asked) => [...bothGone(of), shown(of, `${of.hold}_3`)];
+    const NEWS = [
+      ['a charge', 'CAPTURE'],
+      ['a dispute', 'DISPUTE'],
+    ] as const;
+
+    test.each(NEWS)(
+      '%s of it between the read and the confirmation: refused',
+      async (_name, subject) => {
+        const of = await twoHolds();
+        await age(of);
+        expect(await look(of, third(of))).toMatchObject({ nothing_taken: true });
+        await report(of, { reference: `${of.hold}_3`, subject });
+        expect(await refusal(of, () => confirm(of))).toBe('REPORT_DISAGREES');
+        // and the next list does not count either
+        expect(await look(of, third(of))).toMatchObject({ nothing_taken: false });
+      },
+    );
+
+    test.each(NEWS)(
+      '%s of it after the payment ended stops the next card',
+      async (_name, subject) => {
+        const of = await twoHolds();
+        await ended(of, third(of));
+        await report(of, { reference: `${of.hold}_3`, subject });
+        expect(await openItems(of)).toMatchObject([{ kind: 'PROVIDER_ANSWER_CONFLICT' }]);
+        await cardRefused(of);
+      },
+    );
+
+    test('a list that no longer shows it proves nothing', async () => {
+      const of = await twoHolds();
+      await age(of);
+      await look(of, third(of));
+      expect(await look(of, bothGone(of))).toMatchObject({ nothing_taken: false });
+    });
+  });
+
+  test('a report whose transaction began before the read and is saved after it counts', async () => {
+    const of = await twoHolds();
+    await age(of);
+    let save = (): void => undefined;
+    let begun = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (save = resolve));
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const late = report(of, { reference: 'pi_third' }, async (tx) => {
+      await tx.query('SELECT now()');
+      begun();
+      await gate;
+    });
+    await started;
+    expect(await look(of, bothGone(of))).toMatchObject({ nothing_taken: true });
+    save();
+    await late;
+    expect(await refusal(of, () => confirm(of))).toBe('REPORT_DISAGREES');
+  });
+
+  describe('the answer is lost, and only a hold that names no request was reported', () => {
+    const strayAfterLoss = async () => {
+      const of = await lostAnswer();
+      await report(of, { reference: of.second, stray: true });
+      await age(of);
+      // the question whether it ever arrived reads the provider's record once more
+      fake.scripts.getPaymentStatus.script(NOT_FOUND);
+      return of;
+    };
+
+    test('the list of the homeowner does not show it: the request never arrived', async () => {
+      const of = await strayAfterLoss();
+      expect(await look(of, [])).toMatchObject({ nothing_taken: true, hold_gone: false });
+      expect((await requestOf(of)).not_taken).toMatchObject({ every_hold: false });
+      await confirm(of);
+      await cardWorks(of);
+    });
+
+    test.each<readonly [string, (of: Asked) => readonly HoldListItem[] | object]>([
+      ['it is in the list', (of) => [shown(of, of.second, { operationId: null, gone: false })]],
+      ['the list shows a hold of the request', (of) => [shown(of, of.second)]],
+      ['the list was not read to its end', () => succeed({ complete: false as const })],
+      ['the provider does not answer', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'listHolds')],
+    ])('%s: that proves nothing', async (_name, holds) => {
+      const of = await strayAfterLoss();
+      expect(await look(of, holds(of))).toMatchObject({ nothing_taken: false });
+      expect(await refusal(of, () => confirm(of))).toBe('NOTHING_TO_CONFIRM');
+    });
   });
 });

@@ -41,8 +41,8 @@ type Records = Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconcilia
 const reportsOf = (
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
-  payment: Payment,
-  intent: ProviderCallIntent,
+  payment: Pick<Payment, 'provider'>,
+  intent: Pick<ProviderCallIntent, 'operationId'>,
 ) =>
   runtime.providerEvents.listRequestReports(tx, {
     provider: payment.provider,
@@ -177,59 +177,70 @@ export async function isListWithoutDoubt(
   return true;
 }
 
+type EndedRequest = Pick<
+  ProviderCallIntent,
+  'operationId' | 'paymentId' | 'providerOperation' | 'resolution' | 'notTakenAt'
+>;
+type EndRecords = Pick<CommerceRuntime, 'providerEvents' | 'intents' | 'payments'>;
+
 /**
- * What the provider told of a hold of an ended request since the read that ended its payment (G-COM-005-15):
- * `NONE`; `OPEN`, news that no person has dealt with; `CLOSED`, a person closed the item about it since. News is
- * a hold that the read did not show, whenever its report was saved, and any later one without its name. A repeat
- * about a hold that was seen gone is none: such a hold never comes back. `undefined` when no such read ended it.
+ * The holds of a first request that were seen gone when its payment ended, when that read was made, and what the
+ * provider reported about the request; `undefined` when no such read ended it. A raise, and a new hold in place
+ * of an earlier one, never end this way: the hold that counts stays, and only "it never arrived" closes them.
  */
-export async function holdNewsAfterTheEnd(
-  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents' | 'payments'>,
-  tx: Transaction,
-  request: Pick<
-    ProviderCallIntent,
-    'operationId' | 'paymentId' | 'providerOperation' | 'resolution' | 'notTakenAt'
-  >,
-  items: readonly ReconciliationItem[],
-): Promise<'NONE' | 'OPEN' | 'CLOSED' | undefined> {
-  if (request.providerOperation !== 'authorize' || request.resolution === 'APPLIED') {
+async function goneAtTheEnd(runtime: EndRecords, tx: Transaction, request: EndedRequest) {
+  if (request.providerOperation !== 'authorize' || request.resolution !== 'RECONCILIATION') {
     return undefined;
   }
   const payment = await runtime.payments.loadPayment(tx, request.paymentId);
   if (payment === undefined) return undefined;
-  const reports = (
-    await runtime.providerEvents.listRequestReports(tx, {
-      provider: payment.provider,
-      subject: 'AUTHORIZATION',
-      operationIds: [request.operationId],
-      providerReference: null,
-    })
-  ).filter((report) => report.outcome !== 'DECLINED');
-  const seen = new Set<string | null>();
-  let since: Date;
+  const reports = (await reportsOf(runtime, tx, payment, request)).filter(
+    (report) => report.outcome !== 'DECLINED',
+  );
   if (request.notTakenAt !== null) {
     const read = await runtime.intents.latestNotTakenCheck(tx, request.operationId);
     if (read?.holdGone !== true) return undefined;
-    since = read.startedAt;
-    for (const reference of read.shownHolds) seen.add(reference);
-  } else {
-    // one hold was read by its reference: the only one that anything had named by then, so an answer's, or
-    // else that of the first report
-    const read = await latestClosedCallRead(tx, request.operationId);
-    if (read?.finding !== 'DECLINED') return undefined;
-    since = read.readAt;
-    for (const { providerReference } of await listOwnAnswers(tx, request.operationId)) {
-      if (providerReference !== null) seen.add(providerReference);
-    }
-    if (seen.size === 0) {
-      const [first] = reports
-        .filter(({ providerReference }) => providerReference !== null)
-        .sort((a, b) => a.storedAt.getTime() - b.storedAt.getTime());
-      if (first !== undefined) seen.add(first.providerReference);
-    }
+    return { since: read.startedAt, seen: new Set(read.shownHolds), reports };
   }
-  const news = reports.filter(({ providerReference, storedAt }) =>
-    providerReference === null ? storedAt >= since : !seen.has(providerReference),
+  // one hold was read by its reference: the only one that anything had named by then, so an answer's, or else
+  // that of the first report
+  const read = await latestClosedCallRead(tx, request.operationId);
+  if (read?.finding !== 'DECLINED') return undefined;
+  const named = (list: readonly { readonly providerReference: string | null }[]): string[] =>
+    list.flatMap(({ providerReference }) =>
+      providerReference === null ? [] : [providerReference],
+    );
+  const answered = named(await listOwnAnswers(tx, request.operationId));
+  const seen = new Set(answered.length > 0 ? answered : named(reports).slice(0, 1));
+  return { since: read.readAt, seen, reports };
+}
+
+/** Whether this hold is one that was seen gone when the payment ended: it never comes back, so it is no news. */
+export const wasSeenGone = async (
+  runtime: EndRecords,
+  tx: Transaction,
+  request: EndedRequest,
+  providerReference: string | null,
+): Promise<boolean> =>
+  providerReference !== null &&
+  (await goneAtTheEnd(runtime, tx, request))?.seen.has(providerReference) === true;
+
+/**
+ * What the provider told of a hold of an ended request since the read that ended its payment (G-COM-005-15):
+ * `NONE`; `OPEN`, news that no person has dealt with; `CLOSED`, a person closed the item about it since. News is
+ * a hold that the read did not show, whenever its report was saved, and any later one without its name.
+ * `undefined` when no such read ended it.
+ */
+export async function holdNewsAfterTheEnd(
+  runtime: EndRecords,
+  tx: Transaction,
+  request: EndedRequest,
+  items: readonly ReconciliationItem[],
+): Promise<'NONE' | 'OPEN' | 'CLOSED' | undefined> {
+  const end = await goneAtTheEnd(runtime, tx, request);
+  if (end === undefined) return undefined;
+  const news = end.reports.filter(({ providerReference, storedAt }) =>
+    providerReference === null ? storedAt >= end.since : !end.seen.has(providerReference),
   );
   if (news.length === 0) return 'NONE';
   const last = Math.max(...news.map((report) => report.storedAt.getTime()));
@@ -249,7 +260,9 @@ async function isOfOtherRequest(
   { operationId }: HoldListItem,
 ): Promise<boolean> {
   if (operationId === null || !isUuid(operationId)) return false;
-  return (await runtime.intents.loadIntent(tx, operationId))?.providerOperation === 'authorize';
+  const other = (await runtime.intents.loadIntent(tx, operationId))?.providerOperation;
+  // a new hold in place of an earlier one is asked for under a number of its own
+  return other === 'authorize' || other === 'replaceAuthorization';
 }
 
 /**

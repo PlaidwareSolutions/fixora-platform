@@ -1142,7 +1142,7 @@ Two things were found this way and corrected: a report that named only the hold,
 - `kept-holds.integration`: the payer's own look at the options no longer answers a proposal with a refusal; it answers none. "read, confirmed, recorded once ..." also expects that the homeowner is told of that charge.
 - `UnfinishedWorkCharge.charged_for` can be null, and the company's list has one more outcome, `BEING_CHECKED`. Both are new in this change, so no client is older.
 
-**Not part of this change:** the checks before an ordinary first charge (G-COM-005-24) get a change of their own, which blocks live keys. A kept hold that was reported as charged is built: W-13 to W-15.
+The checks before an ordinary first charge (G-COM-005-24) are the last part of this file. A kept hold that was reported as charged is built: W-13 to W-15.
 
 The kept hold that was reported as charged, each rule broken by hand once (`kept-holds.integration`, "the kept hold of an ended job was reported as charged"):
 
@@ -1151,7 +1151,7 @@ The kept hold that was reported as charged, each rule broken by hand once (`kept
 | The same person may confirm a real charge | "never one person alone, nor the homeowner, nor a member of the paid company: neither reads nor confirms" |
 | A report since the read counts | "a report since the read of ...: read once more first" (two) |
 | The open decision ends | "reported after the second person confirmed ..."; "a proposal that waits is over ..." |
-| Only while the hold is kept; only when something was reported | "nobody asks this way while the job goes on, or without a report" |
+| Only while the hold is kept; only when something was reported | "nobody asks this way without a report" (while the job goes on: last part of this file) |
 | Not while a charge, or a raise of the hold, is unclear | "a charge whose answer is lost ..."; "a raise of the hold whose answer was lost: nobody asks yet" |
 | Never more than the hold | "only the read the second person saw, and never one that shows nothing or more than the hold" |
 | A confirmed charge is no confirmed "not charged" | "the database itself: never the same person twice, and one recorded charge for each payment" |
@@ -1189,7 +1189,7 @@ Why a cell waits, and what a mark means:
 
 **One person is enough in one case.** A read shows a charge, a newer read of the same request shows that hold gone, and nothing else ever said that it was charged: then one person's confirmation ends the payment. The newest record of the provider answers the older one, and no report or answer speaks against it. A charge that was shown under another request of the hold, a report, an answer or a dispute still asks for two people.
 
-Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees, when the provider's record names no fee that fits one of them (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports. The checks before an ordinary first charge get a change of their own, which blocks live keys (G-COM-005-24).
+Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees, when the provider's record names no fee that fits one of them (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports, and the hold is not charged until two people settled it (G-COM-005-24, last part of this file).
 
 **Open, each blocks live keys** (register G-COM-004-1, checklist Z-100): the approved words and the legal side of the charge for unfinished work; a message to the homeowner; how the company is paid for it; the support line that takes an objection. **Only the provider's sandbox can show:** that a charge below the hold frees the rest; the answer to a release of a charged hold; a refund of a charge that carried no Fixora fee; what a read shows for a cancelled hold.
 
@@ -1237,6 +1237,23 @@ Tier HIGH, test money only; recommended option under the part-owner's standing i
 | F-4 | The adapter reads the fee from the charge itself, and reads none when the balance transaction lists its fees and does not name exactly this one | The fee on the payment intent: a later try that failed may have changed it |
 
 **Tests:** `closed-charge.integration` "two tries that carried different fees" (seven), `kept-holds.integration` "tries for different amounts asked for the same fee ...", `calls.integration` "the platform fee of the charge is kept with the read ...", `answers.test`, `adapter.test`. **Open, blocks live keys:** the sandbox proof that the provider names the fee this way (G-COM-005-11).
+
+## News before the first charge (G-COM-005-24, 2026-12-29)
+
+Tier HIGH, test money only. Recommended option taken under the part-owner's standing instruction, looked at again before live keys.
+
+**What was wrong.** The card is held and the work goes on. Something says that this hold was charged already: a report that names only the hold, or a dispute. The first ordinary charge was asked for and sent all the same, because only a second try, and the charge of a kept hold, looked for such news. The provider would most likely refuse it, but Fixora relied on that. Nobody could check the report either, and the homeowner still read "Nothing has been charged".
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| N-1 | Every charge asks, at the button and again when the call is claimed, whether anything said that this hold was charged. The payment is locked first, as a report and a dispute lock it: the news is seen, or it comes after the send | Asking only at the button: the news can come in between |
+| N-2 | A charge that is stopped this way is closed as not sent and stays with a person | Sending it later by itself |
+| N-3 | The way out is the one of a kept hold, also while the job goes on: one person asks the provider, another confirms. Charged: recorded, with what was authorized as the measure (O-1 to O-4). Still on the card: the report is set aside, and the card can be charged. A charge that was already asked for stays owed, and an open item goes on saying so. Gone: the report is set aside and the payment ends, unless the job has ended: staff then decide | A way of its own, with other rules. Closing every item: nobody would be told that the charge is owed, and once the hold ran out nothing could end the payment |
+| N-4 | The homeowner reads that a person at Fixora is checking the payment, and that no charge is recorded. A new total is not offered to be held meanwhile; the command refuses it, and a raise that was already asked for is not sent | Saying nothing: "Nothing has been charged" may be untrue |
+
+A dispute is never set aside: when the provider does not show a charge, the payment waits. Until two people settled it the company's payout waits as well, because no charge is recorded.
+
+**Tests:** `kept-holds.integration`, "news that the hold was charged, while the job goes on"; in the browser `ho-013-payment-states.spec`.
 
 ## A second refund only after a check at the provider (2026-12-29, its own pull request)
 
@@ -1355,15 +1372,15 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | # | Decision | Why |
 | --- | --- | --- |
 | HD-1 | The hold itself is read, by its reference, when everything that was ever said about the request names exactly one hold | The hold's own record is newer than both words. With two holds, one that is gone says nothing about the other |
-| HD-2 | For a **hold** in doubt: one person reads, and always another one confirms exactly that read. For a **charge** whose number was used: two people for every charge that is shown, for an end after something had said that it was charged, and for "not charged" (`CONFIRM_NOT_TAKEN`). When its hold is gone and nothing ever spoke of a charge, one person confirms, as for every other charge | Which word is right is a judgement. A hold that is simply gone is none |
+| HD-2 | For a **hold** in doubt: one person reads, and always another one confirms exactly that read. For a **charge** whose number was used: two people for every charge that is shown, for an end after something had said that it was charged, and for "not charged" (`CONFIRM_NOT_TAKEN`). The saved answer of the other request counts as such a word when it succeeded and names this payment's own hold, or none. When its hold is gone and nothing ever spoke of a charge, one person confirms, as for every other charge | Which word is right is a judgement. A hold that is simply gone is none |
 | HD-3 | Only a hold shown as cancelled and never charged ends the payment. Standing, not found or no answer: nothing to confirm | The homeowner must not have two holds |
 | HD-4 | A hold that a disagreement was about, shown as charged, is recorded by two people as every reported charge | It is this payment's own hold |
 | HD-5 | A charged hold of the **other** request under the number is never recorded here (`NOT_CONFIRMABLE`) | Nobody knows whose card it was |
 | HD-6 | Nothing names a hold: the rules NT-1 to NT-10 apply, and the read also searches all of this company's own account at the provider for the number (not other accounts). A hold found there, or a search without an answer, is no proof | The other request may have been for another homeowner, whose list Fixora would not see |
 | HD-7 | A charge whose number was used is judged by the payment's own hold. Gone: the payment ends. Charged, **with whatever amount, also exactly the one asked, and whatever fee is named**: two people record what was charged, without a fee. Standing: it can be tried again only when the other request's answer was lost, or that request was declined or not taken | Fixora knows the hold and whose it is. This request was never sent, so its fee was never taken |
 | HD-8 | Fixora never cancels the hold itself | It may belong to somebody else |
-| HD-9 | When a charge whose number was used is settled, its item stays **open** unless the other request took nothing by its one answer, or charged this payment's own hold. It does not stop a new try or a new card, and a person closes it by hand after looking at the other request | That request may have charged another homeowner's hold, and nothing else would tell of it. The safe option |
-| HD-10 | Where the server would always refuse, staff are offered nothing (all of `reported_charge` is null) and the page sends them to the commerce lead | A button that never works hides that somebody must decide |
+| HD-9 | When a charge whose number was used is settled, its item stays **open** unless the other request took nothing by its one answer, or charged this payment's own hold and that charge is recorded. The decided charge of a kept hold and a report that two people set aside leave it open too. It does not stop a new try or a new card, and a person closes it by hand after looking at the other request | That request may have charged another homeowner's hold, and nothing else would tell of it. The safe option |
+| HD-10 | Where the server would always refuse, also when a charge of the hold was disputed and the read shows none, staff are offered nothing (all of `reported_charge` is null) and the page sends them to the commerce lead | A button that never works hides that somebody must decide |
 
 **Without a command, by case.** Each keeps its last item (`REQUEST_STUCK`), and no new card is taken:
 
@@ -1381,7 +1398,7 @@ Tests: HD = `hold-in-doubt.integration.test.ts`; the page in `read-offer.test.ts
 
 # Box 4: every hold of a request is gone (G-COM-005-15; 2026-12-29)
 
-Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction; looked at again before live keys.** The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. No migration, state, event, permission or route is new; the staff view has one new field.
+Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction; looked at again before live keys.** The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. One table is new (`commerce.not_taken_read_holds`); no state, event, permission or route is. The staff view has one new field.
 
 **The cases.** Two different holds were named for one request. Or one was told of without its name. Or beside the one known hold another one was reported that names nothing that Fixora knows.
 
@@ -1396,6 +1413,13 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | EH-7 | A request whose number had carried another one is never served | That one may have been for another homeowner, whose list this is not |
 | EH-8 | One person's end of a wrong hold is refused while a stray hold is reported; two people then decide on the list | The payment could end beside a hold that still stands |
 | EH-9 | The existing tables and command (`CONFIRM_NOT_TAKEN`, `hold_gone`) are used | The two people and the append-only record are held by the database there already |
+| EH-10 | News after the end opens an item, and closing that one lets a new card through. The item that the confirmation closed does not count | The confirmation looked at older news. Without an item the homeowner would be stuck and nobody told |
+| EH-11 | After the end a hold is news by its name, not by the time of its report. The same for the confirmation: every named hold must have been in the list | A report's time is the start of its transaction, which can be before the read. A late repeat must not stop a card |
+| EH-12 | The references of the request's holds in the list are kept with the read, gone or not | A charge or a dispute may name a hold that nothing else named |
+| EH-13 | A lost answer and a reported hold that names nothing: "it never arrived" also needs the homeowner's list, with holds of other requests of Fixora only | The hold may be this request's. Somebody else's must not stop the homeowner for good |
+| EH-14 | None of this ends a request for a new hold in place of an earlier one; EH-13 applies to it | The hold that counts stays, so no payment ends |
+
+**Known limits.** A report that names no request, or tells of a hold without its name, is found by its time only. When its transaction began before the read and is saved after it, the confirmation does not see it. A reported hold that names nothing, told of after the payment ended, does not stop the next card: it can be anybody's, and staff have the item for it. Both are in the register.
 
 **Without a command:** a hold in this homeowner's own list that names no request of Fixora (EH-3). The last item stays, and no new card is taken. It blocks live keys (register G-COM-005-15), as does the sandbox proof of the list.
 
