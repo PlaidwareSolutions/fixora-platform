@@ -298,6 +298,8 @@ export interface DisputeReport {
   /** `null` on a row written before the stage was kept (migration 0149). */
   readonly stage: ProviderDisputeStage | null;
   readonly providerReference: string | null;
+  /** The amount the report names; `null` when it named none. */
+  readonly amount: Money | null;
   /** The provider's own time. */
   readonly occurredAt: Date;
   /** Applied to a dispute, or kept as a report about one; not refused, waiting or given up. */
@@ -322,6 +324,11 @@ export interface DisputeCheck {
    * (G-COM-005-16), or no dispute at all of an ordinary payment (G-COM-005-34); `null` otherwise.
    */
   readonly returned: Money | null;
+  /**
+   * The most the bank can have given back in all, when the provider's list lacks a dispute that Fixora knows
+   * (G-COM-005-34 (b)); `null` otherwise, and when the reports do not name the amounts.
+   */
+  readonly most: Money | null;
 }
 
 export interface NewDisputeCheck extends DisputeCheck {
@@ -1346,6 +1353,11 @@ export interface ProviderEventRepository {
    */
   hasCheckOfPossibleLoss(tx: Transaction, paymentId: string): Promise<boolean>;
   /**
+   * Whether any check of the payment showed something that the reports do not bound (G-COM-005-34 (b)): every
+   * finding but `NOT_READ` and a `MISSING_DISPUTE` whose amounts were all reported.
+   */
+  hasCheckBeyondReports(tx: Transaction, paymentId: string): Promise<boolean>;
+  /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.
    */
@@ -1478,6 +1490,13 @@ export interface CustomerReferenceIntentRepository {
     tx: Transaction,
     input: NewCustomerReferenceIntent,
   ): Promise<CustomerReferenceIntent>;
+  /** Lets one transaction at a time look for, and record, an ask of a payer, provider and payee. */
+  lockAsks(
+    tx: Transaction,
+    payerUserId: string,
+    provider: string,
+    payeeOrganizationId: string,
+  ): Promise<void>;
   /** The open ask of a payer, provider and payee, if any. */
   loadOpenIntent(
     tx: Transaction,

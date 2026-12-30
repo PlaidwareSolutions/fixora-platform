@@ -158,7 +158,7 @@ const POSSIBLE_LOSS = `EXISTS (
                LEFT JOIN commerce.dispute_check_returns lr ON lr.check_id = l.id
               WHERE l.payment_id = $1
                 AND (l.finding IN ('LOST', 'OPEN', 'UNKNOWN_DISPUTE')
-                  OR (l.finding = 'MISSING_DISPUTE' AND lr.check_id IS NULL)))`;
+                  OR (l.finding = 'MISSING_DISPUTE' AND COALESCE(lr.amount_minor, 1) > 0)))`;
 
 export function createReconciliationRepository(): ReconciliationRepository {
   const loadById = async (tx: Transaction, id: string): Promise<ReconciliationItem | undefined> => {
@@ -1913,10 +1913,13 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly confirmed: boolean;
           readonly item_open: boolean;
           readonly received_at: Date;
+          readonly currency: string | null;
+          readonly amount_minor: string | null;
         } & QueryRow
       >(
         `SELECT e.id, f.dispute_stage AS stage, e.provider_object_reference AS provider_reference,
                 e.occurred_at, e.created_at AS received_at,
+                a.currency, a.amount_minor::text AS amount_minor,
                 CASE
                   WHEN f.disposition IN ('APPLIED', 'ALREADY_APPLIED') THEN true
                   WHEN f.disposition <> 'KEPT' THEN false
@@ -1933,6 +1936,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
            JOIN commerce.provider_events e ON e.id = held.id
            JOIN commerce.provider_event_facts f
              ON f.provider_event_id = e.id AND f.subject = 'DISPUTE'
+           LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = e.id
            LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
           ORDER BY e.occurred_at, e.id`,
         [paymentId],
@@ -1943,6 +1947,10 @@ export function createProviderEventRepository(): ProviderEventRepository {
             id: row.id,
             stage: row.stage,
             providerReference: row.provider_reference,
+            amount:
+              row.amount_minor === null || row.currency === null
+                ? null
+                : amountOf(row.amount_minor, row.currency),
             occurredAt: row.occurred_at,
             recorded: row.recorded,
             confirmed: row.confirmed,
@@ -1983,13 +1991,15 @@ export function createProviderEventRepository(): ProviderEventRepository {
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
         [input.paymentId, input.askedByUserId, input.finding, input.startedAt, input.knownReports],
       );
-      if (input.returned === null) return;
+      // of a list that lacks a known dispute the row holds the most that can have been given back
+      const kept = input.returned ?? input.most;
+      if (kept === null) return;
       await insertOne(
         tx,
         operation,
         `INSERT INTO commerce.dispute_check_returns (check_id, currency, amount_minor)
          VALUES ($1, $2, $3) RETURNING check_id`,
-        [id, input.returned.currency, input.returned.amountMinor],
+        [id, kept.currency, kept.amountMinor],
       );
     },
 
@@ -2011,23 +2021,25 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `SELECT k.finding, k.started_at, k.known_reports, r.currency, r.amount_minor::text AS amount_minor
            FROM commerce.dispute_checks k
            LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id
-                AND NOT (k.finding = 'MISSING_DISPUTE' AND ${POSSIBLE_LOSS})
+                AND NOT (k.finding = 'MISSING_DISPUTE' AND r.amount_minor = 0 AND ${POSSIBLE_LOSS})
           WHERE k.payment_id = $1
           ORDER BY k.started_at DESC, k.id DESC LIMIT 1`,
         [paymentId],
       );
       const row = rows[0];
-      return row === undefined
-        ? null
-        : Object.freeze({
-            finding: row.finding,
-            startedAt: row.started_at,
-            knownReports: row.known_reports,
-            returned:
-              row.amount_minor === null || row.currency === null
-                ? null
-                : amountOf(row.amount_minor, row.currency),
-          });
+      if (row === undefined) return null;
+      const kept =
+        row.amount_minor === null || row.currency === null
+          ? null
+          : amountOf(row.amount_minor, row.currency);
+      const isMost = row.finding === 'MISSING_DISPUTE' && kept !== null && kept.amountMinor > 0n;
+      return Object.freeze({
+        finding: row.finding,
+        startedAt: row.started_at,
+        knownReports: row.known_reports,
+        returned: isMost ? null : kept,
+        most: isMost ? kept : null,
+      });
     },
 
     async hasCheckOfPossibleLoss(tx: Transaction, paymentId) {
@@ -2036,6 +2048,21 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT ${POSSIBLE_LOSS} AS found`,
+        [paymentId],
+      );
+      return rows[0]?.found === true;
+    },
+
+    async hasCheckBeyondReports(tx: Transaction, paymentId) {
+      const operation = 'hasCheckBeyondReports';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.dispute_checks l
+             LEFT JOIN commerce.dispute_check_returns lr ON lr.check_id = l.id
+            WHERE l.payment_id = $1 AND l.finding <> 'NOT_READ'
+              AND (l.finding <> 'MISSING_DISPUTE' OR lr.check_id IS NULL)) AS found`,
         [paymentId],
       );
       return rows[0]?.found === true;

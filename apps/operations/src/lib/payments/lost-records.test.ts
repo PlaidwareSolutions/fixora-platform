@@ -6,11 +6,14 @@ import { describe, expect, it } from 'vitest';
 import { ITEM_ID, COMPANY_ID, item } from './fixtures';
 import {
   COMPANY_ITEM,
+  CUSTOMER_ITEM,
   type LostSubject,
   RECOVERY_RESULT,
   type RecoveryResult,
+  SPARE_CUSTOMER_ITEM,
   closingLostRecord,
   companyOf,
+  customerRecordItem,
   isAboutCompany,
   isLostCompanyAccount,
   isLostCustomerRecord,
@@ -149,6 +152,18 @@ describe('which items are about a lost record (P-7)', () => {
     ).toBe(false);
   });
 
+  it('a spare customer record has its own words, and the same kind about a payment keeps its own', () => {
+    const late = (about: 'CUSTOMER_RECORD' | 'PAYMENT') =>
+      item({ kind: 'CONFIRMATION_REQUIRED', about });
+    expect(customerRecordItem(late('CUSTOMER_RECORD'))).toBe(SPARE_CUSTOMER_ITEM);
+    expect(customerRecordItem(late('PAYMENT'))).toBeUndefined();
+    expect(customerRecordItem(unclear('CUSTOMER_RECORD'))).toBe(CUSTOMER_ITEM);
+    // nothing about it is looked for again
+    expect(isLostCustomerRecord(late('CUSTOMER_RECORD'))).toBe(false);
+    expect(SPARE_CUSTOMER_ITEM.before).toMatch(/can pay.*stored first/);
+    expect(COMPANY_ITEM.CONFIRMATION_REQUIRED?.before).toMatch(/has its account.*stored first/);
+  });
+
   it('an API older than this screen leaves the field out, and nothing is guessed', () => {
     const older: Partial<ReturnType<typeof item>> = unclear('CUSTOMER_RECORD');
     Reflect.deleteProperty(older, 'about');
@@ -188,8 +203,10 @@ describe('which items are about a lost record (P-7)', () => {
       ...held.slice(from, held.indexOf('] as const', from)).matchAll(/'([A-Z_]+)'/g),
     ].map((m) => m[1] ?? '');
     expect(kinds).toHaveLength(3);
+    const spare = /const SPARE_KIND = '([A-Z_]+)'/.exec(held)?.[1] ?? '';
+    expect(spare).toBe('CONFIRMATION_REQUIRED');
     // and the item about an account that is not active, which no lost answer opens (G-COM-002-7)
-    expect(Object.keys(COMPANY_ITEM).sort()).toEqual([...kinds, 'PAYEE_NOT_READY'].sort());
+    expect(Object.keys(COMPANY_ITEM).sort()).toEqual([...kinds, spare, 'PAYEE_NOT_READY'].sort());
     for (const text of Object.values(COMPANY_ITEM)) expect(text.before).not.toMatch(/payout/);
     // G-COM-002-7: the item names no customer, so it asks nobody to tell one
     expect(COMPANY_ITEM.PAYEE_NOT_READY?.before).not.toMatch(/tell them/);

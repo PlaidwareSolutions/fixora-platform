@@ -22,7 +22,13 @@ import {
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import type { PayeeCompanyPort } from '../ports/ports.js';
-import { type HeldKind, conflictWasClosed, heldItemOf, openHeldItem } from './held-asks.js';
+import {
+  type HeldKind,
+  conflictWasClosed,
+  endSpareAsk,
+  heldItemOf,
+  openHeldItem,
+} from './held-asks.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommerceRuntime,
@@ -194,6 +200,14 @@ export async function recordSetupPerson(
   });
 }
 
+const alreadyOnboarded = (): AppError => new AppError(COMMERCE_PAYEE_ALREADY_ONBOARDED);
+
+interface Asked {
+  readonly intent: PayeeOnboardingIntent;
+  /** The company has its account already, and this older ask is still open: it is ended, never sent. */
+  readonly spare: boolean;
+}
+
 /**
  * The open ask of the company at this provider, recorded now if none is open, committed before any
  * call (ADR-0019 PC-4). A company whose reference is recorded is refused before anything is written.
@@ -205,7 +219,11 @@ async function openAsk(
   provider: string,
   payeeOrganizationId: string,
   reason: string,
-): Promise<PayeeOnboardingIntent> {
+): Promise<Asked> {
+  // One request for this company at a time, before anything is read. One that waited later, with its reads done,
+  // could go on after another request had created the account and resolved its ask: the unique key of open asks
+  // does not stop that, and a second account would be created at the provider.
+  await runtime.payeeReferences.lockPayeePeople(tx, { payeeOrganizationId, provider });
   // The open ask is read BEFORE the recorded reference (as `PreparePaymentEntry`): each statement
   // reads its own snapshot, and a concurrent request records the reference and resolves the ask in
   // one commit. Read the other way round, a request could miss both and create a second account.
@@ -214,19 +232,22 @@ async function openAsk(
     payeeOrganizationId,
     provider,
   );
-  if (open !== undefined) {
-    // a person already has this ask (P15-D2): nothing is sent; only the call's own late answer is
-    // recorded meanwhile
-    if ((await heldItemOf(runtime, tx, open.operationId)) !== undefined) throw held();
-    await recordSetupPerson(runtime, tx, actor, open);
-    return open;
-  }
   const recorded = await runtime.payeeReferences.loadPayeeReference(
     tx,
     payeeOrganizationId,
     provider,
   );
-  if (recorded !== undefined) throw new AppError(COMMERCE_PAYEE_ALREADY_ONBOARDED);
+  if (recorded !== undefined) {
+    if (open === undefined) throw alreadyOnboarded();
+    return { intent: open, spare: true };
+  }
+  if (open !== undefined) {
+    // a person already has this ask (P15-D2): nothing is sent; only the call's own late answer is
+    // recorded meanwhile
+    if ((await heldItemOf(runtime, tx, open.operationId)) !== undefined) throw held();
+    await recordSetupPerson(runtime, tx, actor, open);
+    return { intent: open, spare: false };
+  }
   // the last ask's own late rejection closed it while a person has its item: no new ask until then
   const last = await runtime.onboardingIntents.loadLastOnboardingIntent(
     tx,
@@ -251,7 +272,38 @@ async function openAsk(
     reason,
     resolution: null,
   });
-  return intent;
+  return { intent, spare: false };
+}
+
+/** Ends the ask when the company has another account than `answered`, and says whether it has. */
+async function endIfSpare(
+  runtime: PayeeOnboardingRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  operationId: string,
+  answered?: string,
+): Promise<boolean> {
+  const intent = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
+  if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
+  const { payeeOrganizationId, provider } = intent;
+  const own = await runtime.payeeReferences.loadPayeeReference(tx, payeeOrganizationId, provider);
+  if (own === undefined || own.providerPayeeReference === answered) return false;
+  const ask = { operationId, paymentId: null, resolution: intent.resolution };
+  await endSpareAsk(runtime, tx, ask, own.providerPayeeReference, NAME, async (resolution) => {
+    await runtime.onboardingIntents.resolveOnboardingIntent(
+      tx,
+      operationId,
+      resolution,
+      runtime.clock(),
+    );
+    await auditOnboarding(runtime, tx, {
+      actor,
+      action: 'payee.onboarding.close',
+      intent,
+      resolution,
+    });
+  });
+  return true;
 }
 
 /** Writes the answered reference once, under the ask's lock, and resolves the ask. */
@@ -370,19 +422,23 @@ export async function startPayeeOnboardingCommand(
     const providers = requireProviders(runtime);
     const database: Database = requireDatabase(runtime);
     await requireOutsider(runtime, actor, payeeOrganizationId);
-    const ask = (): Promise<PayeeOnboardingIntent> =>
+    const ask = (): Promise<Asked> =>
       database.transaction((tx) =>
         openAsk(runtime, tx, actor, providers.provider, payeeOrganizationId, reason),
       );
-    let intent: PayeeOnboardingIntent;
+    let asked: Asked;
     try {
-      intent = await ask();
+      asked = await ask();
     } catch (error) {
-      // two first requests raced to record the open ask; the loser takes the winner's ask
+      // another request recorded the open ask without the lock (an older version): this one takes that ask
       if (!isAppError(error) || error.code !== COMMERCE_WRITE_CONFLICT.code) throw error;
-      intent = await ask();
+      asked = await ask();
     }
-    const { operationId } = intent;
+    const { operationId } = asked.intent;
+    if (asked.spare) {
+      await database.transaction((tx) => endIfSpare(runtime, tx, actor, operationId));
+      throw alreadyOnboarded();
+    }
     const outcome: CallOutcome = await callPaymentProvider(
       database,
       providers,
@@ -409,9 +465,15 @@ export async function startPayeeOnboardingCommand(
     }
     const { result } = outcome;
     if (result.status === 'SUCCEEDED' && !outcome.conflict) {
-      await database.transaction((tx) =>
-        recordReference(runtime, tx, actor, operationId, result.providerReference),
-      );
+      const { providerReference } = result;
+      // an older version of the server may have recorded another account meanwhile: nobody gets the setup
+      // address of this one
+      const spare = await database.transaction(async (tx) => {
+        if (await endIfSpare(runtime, tx, actor, operationId, providerReference)) return true;
+        await recordReference(runtime, tx, actor, operationId, providerReference);
+        return false;
+      });
+      if (spare) throw alreadyOnboarded();
       const answer =
         result.operation === 'onboardPayee'
           ? (result.answer as PayeeOnboardingAnswer | null)

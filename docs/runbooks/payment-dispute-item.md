@@ -22,7 +22,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 ## A refund that waits for the dispute
 
-While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first. **When Fixora could not record the dispute, closing its item is not enough** (G-COM-005-34): the check below must show how it ended.
+While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. It is not sent either when the person who asked for it then closes the item or asks for the check: another person asks for the refund, or sends it again. Look at the provider first. **When Fixora could not record the dispute, closing its item is not enough** (G-COM-005-34): the check below must show how it ended.
 
 **If the dispute is real, do not refund while it is open:** the bank may give the same money back. Once it has ended, the check of the disputes says what the bank gave back, and Fixora lets only the rest be refunded. Until then it refuses "Send again what the provider did not take" (`SEND_AGAIN`) too (`DISPUTE_REPORTED`), and afterwards to whoever closed an item of the dispute or asked for the check (`SECOND_PERSON_NEEDED`). `READ` only asks the provider and never sends a refund. Fixora has no way yet to give up a refund that was tried (G-COM-002-29). Tell the commerce lead.
 
@@ -104,7 +104,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 | `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | One was closed without a winner | Ask the commerce lead |
 | `UNKNOWN_DISPUTE` | The provider shows a dispute that Fixora was never told about | Look at it at the provider. Wait for its report, then check again. If no report comes, tell the commerce lead |
-| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead. When the provider shows no dispute at all and the payment does not read `DISPUTED`, and no report or earlier check said that the bank took the money, this counts as "the bank gave nothing back" for a refund, but not when two people recorded the charge |
+| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead. When the provider shows no dispute at all and the payment does not read `DISPUTED`, and no report or earlier check said that the bank took the money, this counts as "the bank gave nothing back" for a refund, but not when two people recorded the charge. Otherwise the page may say how much stays aside for the reported dispute: **another person** can then refund the rest of the charge, not more. An earlier refund that is larger than that rest is not sent: withdraw it, or, when it was tried, let a second person confirm after 23 hours that it never arrived. The payout waits |
 | `NOT_READ` | The provider did not answer, or its list changed while it was read | Check again |
 
 **No answer appears?** The read was interrupted. Ask again. Use a new `Idempotency-Key` every time: a repeated key reads nothing.

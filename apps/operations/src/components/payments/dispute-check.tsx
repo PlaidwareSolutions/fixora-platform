@@ -41,12 +41,14 @@ export function DisputeCheckResult({
   check,
   byBank = null,
   recorded = false,
+  aside = null,
 }: {
   readonly check: DisputeCheck;
   readonly byBank?: StaffPaymentResponse['dispute_return'];
   readonly recorded?: boolean;
+  readonly aside?: StaffPaymentResponse['dispute_left_aside'];
 }) {
-  const { found, next } = disputeCheckText(check, byBank, recorded);
+  const { found, next } = disputeCheckText(check, byBank, recorded, aside !== null);
   return (
     <p data-testid="dispute-check">
       Checked at the provider {when(check.checked_at)}. {found} <strong>{next}</strong>

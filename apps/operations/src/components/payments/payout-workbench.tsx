@@ -47,6 +47,7 @@ import {
   KEPT_UNTIL_SIGN_OUT,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NeedsAnotherPerson,
   PaymentCommand,
   type PaymentContext,
   ReasonField,
@@ -96,9 +97,12 @@ function UnmatchedDispute() {
         ask the commerce lead first. You can still send the payout.
       </p>
       <p>
-        <Link href="/ops/payments">Look at the open items</Link>. The list starts with the oldest
-        and may not show every item, and the item of a dispute can take a day to appear. If you do
-        not find it there, look for the dispute at the payment provider.
+        <Link className="in-text" href="/ops/payments">
+          Look at the open items
+        </Link>
+        . The list starts with the oldest and may not show every item, and the item of a dispute can
+        take a day to appear. If you do not find it there, look for the dispute at the payment
+        provider.
       </p>
     </div>
   );
@@ -351,6 +355,9 @@ function SettleForm({
       {confirm === undefined ? null : (
         <p data-testid="provider-found">{found ?? ANSWER_UNREADABLE}</p>
       )}
+      {undecided && confirm !== undefined ? (
+        <NeedsAnotherPerson who="Whoever asked the provider" />
+      ) : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
@@ -391,25 +398,22 @@ function StuckNote({
 
 /**
  * A request whose reports contradict each other, or that nobody can explain (G-COM-005-19): what is known,
- * and the step that the server offers. The person who asked does not see the confirmation: the server
- * would refuse it from them.
+ * and the step that the server offers. The confirmation is offered to everybody who holds its key; the
+ * server refuses whoever asked (D-9).
  */
 function Undecided({
   context,
   payout,
   request,
-  userId,
   mayAsk,
   mayConfirm,
 }: FormProps & {
   readonly request: ReleaseRequest;
-  readonly userId: string | undefined;
   readonly mayAsk: boolean;
   readonly mayConfirm: boolean;
 }) {
   const read = request.provider_read;
   const found = request.outcome_step === 'CONFIRM_FOUND' && read !== null;
-  const askedByMe = found && read.read_by_user_id === userId;
   const versioned = `${request.operation_id}:${String(payout.version)}`;
   // never recorded as sent: no report settled it, so none contradicts another one
   const unclear = payout.state === 'RELEASE_PENDING' && request === latestRelease(payout);
@@ -427,13 +431,7 @@ function Undecided({
             ? `Asked at ${when(read.read_at)}, the provider’s records did not settle it. You can ask again later. If it stays so, tell the commerce lead.`
             : `What it showed at ${when(read.read_at)} can no longer be confirmed here. Ask again.`}
       </p>
-      {askedByMe ? (
-        <p data-testid="needs-second-person">
-          {releaseInWords(request, 'read')} You asked, so somebody else must confirm this. Give
-          another staff member the address of this page.
-        </p>
-      ) : null}
-      {found && !askedByMe && mayConfirm ? (
+      {found && mayConfirm ? (
         <SettleForm
           key={`confirm:${versioned}:${read.id}`}
           context={context}
@@ -604,13 +602,9 @@ export function PayoutBody({
     ...(confirm === undefined ? [] : (['confirm'] as const)),
     ...(undecided.length > 0 ? (['ask', 'confirm'] as const) : []),
   ];
-  // OD-COM-002-06: the server refuses each of these from whoever helped to set up the company's account
+  // OD-COM-002-06: the server refuses each of these from whoever helped to set up the company's account. The page
+  // says so to everybody and keeps the button (D-9)
   const sends = sameAgain || (!again && (action === 'release' || action === 'retry' || startNew));
-  const setUpByMe =
-    sends &&
-    holds('release') &&
-    userId !== undefined &&
-    (payout.set_up_by_user_ids ?? []).includes(userId);
   const versioned = String(payout.version);
   return (
     <Bench facts={<Record payout={payout} />}>
@@ -677,14 +671,12 @@ export function PayoutBody({
         {allowed.length === 0 && !waiting && !handedOver ? (
           <p data-testid="no-action">There is nothing to do on this payout now.</p>
         ) : null}
-        {setUpByMe ? (
-          <p data-testid="set-up-by-you">
-            This payout waits for another staff member. You helped to set up this company’s bank
-            account with the payment provider, and nobody may both do that and send money to it.
-            Give a colleague who may send payouts the address of this page. If nobody else can, tell
-            the commerce lead: a second person needs the right to send payouts. The payout is not
-            lost.
-          </p>
+        {sends && holds('release') && (payout.set_up_by_user_ids ?? []).length > 0 ? (
+          <NeedsAnotherPerson
+            who="Whoever helped to set up this company’s bank account with the payment provider"
+            act="send money to it"
+            more="If nobody else can send payouts, tell the commerce lead: a second person needs that right. The payout is not lost."
+          />
         ) : null}
         {again && asker !== undefined && holds('release') ? (
           <AskAgainForm
@@ -695,7 +687,7 @@ export function PayoutBody({
             held={held}
           />
         ) : null}
-        {sameAgain && holds('release') && !setUpByMe ? (
+        {sameAgain && holds('release') ? (
           <SendSameForm
             key={`same:${versioned}:${request.resolved_at ?? ''}`}
             context={context}
@@ -709,7 +701,6 @@ export function PayoutBody({
             context={context}
             payout={payout}
             request={one}
-            userId={userId}
             mayAsk={holds('ask')}
             mayConfirm={holds('confirm')}
           />
@@ -737,7 +728,6 @@ export function PayoutBody({
         ) : null}
         {(action === 'release' || action === 'retry') &&
         !again &&
-        !setUpByMe &&
         asker !== undefined &&
         holds(action) ? (
           <ReleaseForm
@@ -748,7 +738,7 @@ export function PayoutBody({
             kind={action}
           />
         ) : null}
-        {startNew && !again && !setUpByMe && asker !== undefined && holds('start') ? (
+        {startNew && !again && asker !== undefined && holds('start') ? (
           <ReleaseForm
             key={`start:${versioned}`}
             context={context}
