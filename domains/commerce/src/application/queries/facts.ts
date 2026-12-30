@@ -37,6 +37,7 @@ import { holdInDoubt, isNumberOfOtherCharge } from '../commands/provider-record.
 import { isPaidSince, isRefundListAsked, listRequestOf } from '../commands/refund-checks.js';
 import {
   foundRefundsInQuestion,
+  paidOnceMore,
   isRefundInQuestion,
   showsRecordedFailed,
 } from '../commands/refund-failed.js';
@@ -70,7 +71,10 @@ export async function readPaymentFacts(
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const inQuestion = new Set(await foundRefundsInQuestion(runtime, tx, payment));
+  const inQuestion = new Set([
+    ...(await foundRefundsInQuestion(runtime, tx, payment)),
+    ...(await paidOnceMore(runtime, tx, payment, refunds)),
+  ]);
   for (const refund of refunds) {
     const intent = intents.find((i) => i.refundId === refund.id);
     if (intent !== undefined && (await isRefundInQuestion(runtime, tx, payment, refund, intent))) {
@@ -382,6 +386,7 @@ export async function readStaffPaymentFacts(
     ...facts,
     refundListToAsk,
     foundRefunds: await runtime.providerEvents.listFoundRefunds(tx, facts.payment.id),
+    failedFoundRefunds: await runtime.providerEvents.listFailedFoundLooks(tx, facts.payment.id),
     platformFeeReading:
       (await runtime.providerEvents.latestPlatformFee(tx, facts.payment.id)) ?? null,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),

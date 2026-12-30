@@ -341,6 +341,51 @@ test('a refund that Fixora never asked for: found by a look at the list, refused
     'RECORD_FOUND_REFUND',
   ]);
   expect(bodies.map((b) => b.provider_read_id)).toEqual([undefined, named, named]);
+
+  // it fails at the provider afterwards, and the newest look shows that
+  const look = {
+    id: operationId(77),
+    operation_id: operationId(1),
+    refund_id: ps.payment(1).refunds[0]?.id ?? '',
+    read_at: '2026-12-21T10:00:00.000Z',
+    read_by_user_id: OTHER_STAFF_ID,
+    recorded_by_user_id: ME_ID,
+  };
+  ps.payment(1).failed_found_refunds = [look];
+  // the same look shows another one: it waits for the one that failed
+  const second = operationId(78);
+  ps.payment(1).found_refunds = [
+    {
+      id: second,
+      operation_id: operationId(1),
+      amount: usd(4000),
+      read_at: look.read_at,
+      read_by_user_id: OTHER_STAFF_ID,
+    },
+  ];
+  await page.reload();
+  await expect(page.getByTestId(`found-refund-later-${second}`)).toContainText(
+    'First take back the record of the one that failed',
+  );
+  await expect(page.locator(`[data-action="found-refund-${second}"]`)).toHaveCount(0);
+  const failed = page.locator('[data-action^="failed-found-refund-"]');
+  await expect(failed).toContainText('Take back the record of a refund that failed: $50.00');
+  await failed.getByLabel('Reason (required)').fill(REASON);
+  await failed.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(failed).toContainText('the one who recorded the refund must confirm it');
+  await axe(page);
+  await failed.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
+    'you recorded the refund that failed since',
+  );
+  ps.payment(1).failed_found_refunds = [{ ...look, recorded_by_user_id: OTHER_STAFF_ID }];
+  await failed.getByRole('button', { name: 'Review and confirm' }).click();
+  await failed.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(page.getByText('The record of $50.00 is taken back.')).toBeVisible();
+  await expect(page.getByText('its record was taken back').first()).toBeVisible();
+  await expect(page.locator(`[data-action="found-refund-${second}"]`)).toContainText('$40.00');
+  expect(ps.payment(1).refunds.map((r) => r.taken_back)).toEqual([true]);
   expect(ps.violations).toEqual([]);
 });
 

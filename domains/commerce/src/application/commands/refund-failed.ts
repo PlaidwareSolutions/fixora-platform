@@ -21,7 +21,8 @@ import type { CommerceRuntime } from './runtime.js';
  *   the same checks as any other, and a report that it was paid after all reaches a person.
  *
  * One that Fixora never asked for (`recordFoundRefund`) has no request, so the provider's whole list of refunds
- * answers for it (`foundRefundsSaidFailed`), and nothing takes the record back.
+ * answers for it (`foundRefundsSaidFailed`). When that shows it as failed, somebody else than whoever looked and whoever
+ * recorded it takes the record back (G-COM-005-42). It then has failed for good, and none of these rules is about it.
  */
 type Records = Pick<CommerceRuntime, 'providerEvents'>;
 type OfPayment = Pick<Payment, 'provider'>;
@@ -124,6 +125,20 @@ export async function lastAlertsOfFoundRefunds(
     if (alert !== undefined && others.length === 0) last.add(alert.id);
   }
   return last;
+}
+
+ * Those whose record was taken back because they had failed, and that the provider calls paid since (G-COM-005-42).
+ * Until a whole list shows them as not paid once more, nobody can say that this money is still there.
+ */
+export async function paidOnceMore(
+  runtime: Records,
+  tx: Transaction,
+  payment: Pick<Payment, 'id'>,
+  refunds: readonly Refund[],
+): Promise<ReadonlySet<string>> {
+  if (!refunds.some((r) => r.isTakenOut)) return new Set();
+  const paid = await runtime.providerEvents.listPaidOnceMore(tx, payment.id);
+  return new Set(paid.map((one) => one.refundId));
 }
 
 /** Those that are said to have failed, or a person has not yet closed the alert that told of it. */

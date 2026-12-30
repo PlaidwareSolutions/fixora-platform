@@ -217,6 +217,13 @@ export interface Refund {
   readonly completedAt: Date | null;
   /** When two people last took its completion back (G-COM-005-37); left out when they never did. */
   readonly takenBackAt?: Date;
+  /** Two people recorded it from the provider's list: Fixora never asked for it. Left out for every other one. */
+  readonly isFound?: true;
+  /**
+   * It was recorded from the provider's list, and taken back since (G-COM-005-42): `FAILED` for good, with no
+   * request that could be sent again. Left out for every other one.
+   */
+  readonly isTakenOut?: true;
   /** Money of it that was given back another way (G-COM-005-40), oldest first; left out when there is none. */
   readonly outside?: readonly RefundOutsideRecord[];
   /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
@@ -333,6 +340,34 @@ export interface RecordedFoundRefund {
   readonly notShownPaidAt: Date | null;
 }
 
+/** One whose record was taken back, and of which the last word is that it was paid once more, or is on its way. */
+export interface PaidOnceMore {
+  readonly refundId: string;
+  readonly providerReference: string;
+}
+
+/** The newest look at the provider's list shows a refund recorded that way as failed (migration `0193`). */
+export interface FailedFoundLook {
+  readonly id: string;
+  readonly refundId: string;
+  /** The request that was asked about when the list was read. */
+  readonly operationId: string;
+  readonly providerReference: string;
+  readonly readByUserId: string;
+  /** Who confirmed the record that is to be taken back. */
+  readonly recordedByUserId: string;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+}
+
+/** Somebody else than whoever looked or recorded it took such a record back. */
+export interface FoundRefundTakeBack {
+  readonly look: FailedFoundLook;
+  readonly confirmedByUserId: string;
+  readonly completedAt: Date;
+  readonly takenBackAt: Date;
+}
+
 /** Two people recorded a refund that Fixora never asked for: one asked the provider, another one confirmed it. */
 export interface FoundRefundRecord {
   readonly refundId: string;
@@ -439,6 +474,8 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
     readonly refundId: string;
     readonly shown: 'FAILED' | 'MISSING' | 'OTHERWISE';
   }[];
+  /** Those whose record was taken back since and that this list shows as paid, or on its way, once more. */
+  readonly paidOnceMore: readonly string[];
   /** What the provider said about Fixora's fee beside the list; `null`: it did not say it. */
   readonly platformFee: { readonly taken: Money; readonly returned: Money } | null;
 }
@@ -599,6 +636,13 @@ export interface PaymentRepository {
     paymentId: string,
     expectedVersion: number,
     input: FoundRefundRecord,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** G-COM-005-42: such a refund failed afterwards and is `FAILED` for good. The database refuses a wrong person. */
+  takeBackFoundRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: FoundRefundTakeBack,
   ): Promise<UnderVersion<'refund', Refund>>;
   /** G-COM-005-40: one person writes down that money was given back outside the provider. It counts for nothing yet. */
   recordRefundOutside(
@@ -940,8 +984,10 @@ export interface ReconciliationRepository {
    * `UNMATCHED_REFUND` item that was closed after a refund of this payment was asked for. That one
    * names no payment, and held every one with a refund that took nothing.
    * Whoever confirmed what the provider shows of a refund of the payment counts as well: that it was paid,
-   * that it took nothing, or that one recorded as paid had failed (G-COM-005-23). Whoever only asked the
-   * provider does not: the read decides nothing until another person confirms it.
+   * that it took nothing, or that one recorded as paid had failed (G-COM-005-23). The same for one that Fixora
+   * never asked for: whoever recorded it, and whoever took that record back (G-COM-005-42); its item can stand
+   * under any request of the payment. Whoever only asked the provider does not: the read decides nothing until
+   * another person confirms it.
    */
   closedRefundItem(
     tx: Transaction,
@@ -1401,7 +1447,19 @@ export interface ProviderEventRepository {
   listRefundChecks(tx: Transaction, paymentId: string): Promise<readonly RefundCheck[]>;
   /** What the newest check of this payment found that no request of Fixora is known for and nobody recorded. */
   listFoundRefunds(tx: Transaction, paymentId: string): Promise<readonly FoundRefund[]>;
-  /** The refunds of this payment that were recorded from what the provider showed (`FoundRefund`). */
+  /** Those that are recorded as paid and that the newest check of this payment showed as failed. */
+  listFailedFoundLooks(tx: Transaction, paymentId: string): Promise<readonly FailedFoundLook[]>;
+  /**
+   * Whether the newest list that was read to its end shows as failed a refund that is still recorded that way. A
+   * newer look that proved nothing does not change that, as for `listFoundRefunds`.
+   */
+  isFoundRefundShownFailed(tx: Transaction, paymentId: string): Promise<boolean>;
+  /**
+   * Those whose record was taken back and that a report, or a look at the whole list, called paid since, while no
+   * whole list that was asked for after that shows them otherwise. A report of one that is still on its way counts.
+   */
+  listPaidOnceMore(tx: Transaction, paymentId: string): Promise<readonly PaidOnceMore[]>;
+  /** The refunds of this payment that were recorded from what the provider showed and that nobody took back. */
   listFoundRefundRecords(
     tx: Transaction,
     paymentId: string,
@@ -1410,15 +1468,19 @@ export interface ProviderEventRepository {
   findFoundRefundOfReference(
     tx: Transaction,
     input: { readonly provider: string; readonly providerReference: string },
-  ): Promise<Pick<RecordedFoundRefund, 'paymentId' | 'operationId'> | undefined>;
+  ): Promise<
+    | (Pick<RecordedFoundRefund, 'paymentId' | 'operationId'> & { readonly isTakenOut: boolean })
+    | undefined
+  >;
   /** Whether any payment of this provider has a refund of this name, whatever became of it. */
   isProviderRefundKnown(
     tx: Transaction,
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<boolean>;
-  /** Whether a report, stored since, says that this provider refund was not paid. */
-  isRefundReportedFailed(
+  /** Whether a report, stored since, says that this provider refund was not paid, or says anything else. */
+  isRefundReported(
     tx: Transaction,
+    as: 'FAILED' | 'OTHERWISE',
     input: { readonly provider: string; readonly providerReference: string; readonly since: Date },
   ): Promise<boolean>;
   /** The newest check of this payment that brought Fixora's fee; `undefined` when none did. */
