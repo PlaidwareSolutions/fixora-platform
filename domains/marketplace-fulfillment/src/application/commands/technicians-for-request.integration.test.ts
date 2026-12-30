@@ -153,6 +153,23 @@ describe('ListTechniciansForRequest', () => {
     }
   });
 
+  test('G-FUL-002-3: a reader of the household, or who made the request, can choose nobody; their homes and companies are read once for the page', async () => {
+    const requestId = await waiting();
+    const { propertyId, requesterUserId } = await world.loadRequest(requestId);
+    const neighbour = randomUUID();
+    world.parties.homesOf.set(neighbour, [propertyId]);
+    const ids = Array.from({ length: 3 }, () => world.technician().technicianId);
+    const app = appWith(named(ids));
+    const read = async (userId: string) =>
+      (await list(app, { userId, requestId })).technicians.map((t) => t.eligible_now);
+    expect(await read(neighbour)).toEqual(['NO', 'NO', 'NO']);
+    expect(await read(requesterUserId)).toEqual(['NO', 'NO', 'NO']);
+    world.parties.asked.length = 0;
+    expect(await read(STAFF)).toEqual(['YES', 'YES', 'YES']);
+    const times = (fact: string) => world.parties.asked.filter((asked) => asked === fact).length;
+    expect([times('propertyIdsOfUser'), times('organizationIdsOfUser')]).toEqual([1, 1]);
+  });
+
   test('a slow check does not cost the page: when the time is up, that technician and the rest are not known', async () => {
     const requestId = await waiting();
     const ids: string[] = Array.from({ length: 4 }, () => world.technician().technicianId);
