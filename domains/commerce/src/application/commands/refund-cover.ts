@@ -52,6 +52,8 @@ interface Line {
   readonly isSentAgain: boolean;
   readonly standing: 'UNPAID' | 'WITHDRAWN' | 'MOVED';
   readonly gives: bigint;
+  /** What two people recorded as given back for it outside the provider, and since when (G-COM-005-40). */
+  readonly outside: readonly { readonly at: Date; readonly amount: bigint }[];
 }
 
 function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly Line[] {
@@ -82,6 +84,9 @@ function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly 
             ? ('MOVED' as const)
             : ('WITHDRAWN' as const),
         gives: gives === null ? 0n : refundedAmount(gives).amountMinor,
+        outside: (last.outside ?? []).flatMap((o) =>
+          o.confirmedAt === null ? [] : [{ at: o.confirmedAt, amount: o.amount.amountMinor }],
+        ),
       };
     })
     .sort((a, b) => a.askedAt.getTime() - b.askedAt.getTime());
@@ -108,7 +113,19 @@ function allocate(
     const endedAt = last.failedAt ?? last.completedAt;
     return owedSince < at && (endedAt === null || endedAt > at);
   };
+  // in the order in which it happened: one that was asked for afterwards is for what was left then
+  const outside = lines
+    .filter((l) => l.standing !== 'MOVED')
+    .flatMap((line) => line.outside.map((o) => ({ line, ...o })))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  const giveOutside = (until?: Date): void => {
+    while (outside[0] !== undefined && (until === undefined || outside[0].at < until)) {
+      take(outside[0].line, outside[0].amount);
+      outside.shift();
+    }
+  };
   for (const later of lines) {
+    giveOutside(later.askedAt);
     let { gives, amount: place } = later;
     // one that was not paid either, or was withdrawn once it was given back, only passes the place on
     const passesOn = later.standing !== 'MOVED';
@@ -144,6 +161,7 @@ function allocate(
       gives -= take(earlier, gives);
     }
   }
+  giveOutside();
   let rest = asking;
   for (const line of lines) if (line.standing === 'UNPAID') rest -= take(line, rest);
   return left;
@@ -163,7 +181,8 @@ function allocate(
  * - or it was asked for in place of an earlier one that turned out to be paid after all.
  *
  * A refund that failed after it was recorded as paid (G-COM-005-37) is owed since two people took the record back.
- * One that was asked for before that was asked for beside it, not in its place.
+ * One that was asked for before that was asked for beside it, not in its place. What two people recorded as given
+ * back for it outside the provider (G-COM-005-40) is owed no more from then on.
  *
  * A refund that was withdrawn keeps what went against it before, so that never moves to another one. With
  * `paidOnly`, only what was paid counts: not one that is still on its way, nor one that is owed instead.

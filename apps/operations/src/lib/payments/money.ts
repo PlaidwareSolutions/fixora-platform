@@ -82,6 +82,12 @@ export function isSomeLeft(charged: unknown, taken: readonly unknown[]): boolean
   return compare(sum(all.currency, known), all) < 0;
 }
 
+/** Whether this amount is no more than the limit the server sent; one that cannot be read is left to the server. */
+export function isWithin(amount: Money, limit: unknown): boolean {
+  const most = readAmount(limit);
+  return most?.currency !== amount.currency || compare(amount, most) <= 0;
+}
+
 /** A typed refund amount: exact, positive and in the payment's currency, or undefined. */
 export function readTypedAmount(text: string, currency: string): Money | undefined {
   try {

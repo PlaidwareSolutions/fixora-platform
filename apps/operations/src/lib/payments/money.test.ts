@@ -7,6 +7,7 @@ import {
   formatAmount,
   isLessThan,
   isNoAmount,
+  isWithin,
   readTypedAmount,
 } from './money';
 
@@ -45,6 +46,21 @@ describe('the money the payment screens show and send (FIX-OPSW-008 D-7)', () =>
     expect(isLessThan(higher, higher)).toBe(false);
     expect(isLessThan({ amount_minor: 100, currency: 'EUR' }, higher)).toBe(false);
     expect(isLessThan(null, higher)).toBe(false);
+  });
+
+  it('compares with the limit the server sent; one it cannot read is left to the server', () => {
+    const typed = (text: string) => {
+      const amount = readTypedAmount(text, 'USD');
+      if (amount === undefined) throw new Error(text);
+      return amount;
+    };
+    const limit = { amount_minor: 5000, currency: 'USD' };
+    expect(['49.99', '50.00', '50.01'].map((t) => isWithin(typed(t), limit))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(isWithin(typed('50.01'), undefined)).toBe(true);
   });
 
   it('reads a typed amount exactly and sends it in the smallest unit', () => {
