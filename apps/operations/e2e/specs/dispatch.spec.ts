@@ -1492,3 +1492,56 @@ test('a try that never reached the server: it stays chosen, and is sent again un
   expect(new Set(keys).size).toBe(1);
   noViolations(ds);
 });
+
+for (const [id, answer] of [
+  ['record-contact', 'done'],
+  ['record-contact', 'lost'],
+  ['close-asked', 'refused'],
+] as const) {
+  test(`${id}: a person who went on to another field before the answer (${answer}) is not moved`, async ({
+    page,
+  }) => {
+    if (answer !== 'done') expectConsoleErrors(REFUSED_STATUS);
+    const ds = new DispatchStub();
+    ds.serviceRequests = [serviceRequest(1, { contacts: askedToClose() })];
+    ds.tied = answer === 'refused';
+    const { stubs } = await enter(page, ds, workbench(1));
+    await page.setViewportSize({ width: 1280, height: 500 });
+    stubs.handler = (request) => {
+      const made = ds.handler(request);
+      if (request.method !== 'POST') return made;
+      return answer === 'lost'
+        ? {
+            status: 500,
+            body: { error: { code: 'INTERNAL_UNEXPECTED', message: 'x' } },
+            delayMs: 300,
+          }
+        : made === undefined
+          ? made
+          : { ...made, delayMs: 700 };
+    };
+    if (id === 'record-contact') {
+      await panel(page, id).getByLabel('How you tried').selectOption('PHONE');
+      await panel(page, id).getByLabel('What came of it').selectOption('NOT_REACHED');
+    }
+    await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+    await panel(page, id)
+      .getByRole('button', { name: /^Confirm: / })
+      .press('Enter');
+    const other = page.getByLabel('Technician reference');
+    await other.fill('0000');
+    const top = () => other.evaluate((el) => el.getBoundingClientRect().top);
+    // the browser has brought the field into view by now
+    await page.waitForTimeout(100);
+    const before = await top();
+    if (answer === 'refused') await expect(refusal(page)).toBeVisible();
+    else await decided(page, answer === 'done' ? 'Recorded: Phone call' : 'shows this try');
+    if (answer !== 'refused')
+      await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(2);
+    await page.waitForTimeout(300);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+    await expect(other).toBeFocused();
+    await expect(other).toHaveValue('0000');
+    noViolations(ds);
+  });
+}
