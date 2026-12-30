@@ -34,6 +34,8 @@ async function enter(page: Page): Promise<PaymentStub> {
   stubs.handler = ps.handler;
   await page.goto(`/ops/payments/${paymentId(1)}`);
   await signInWithEmailCode(page);
+  // a reload before the sign-in is answered would end it
+  await expect(page.getByTestId('payment-state')).toBeVisible();
   return ps;
 }
 
