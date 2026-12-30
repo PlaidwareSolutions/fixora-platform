@@ -394,7 +394,8 @@ export function ManualActionsSection({
                   <p data-testid="action-state">{ACTION_STATE_TEXT[a.state]}</p>
                   {a.outcome_code === null ? null : (
                     <p>
-                      Outcome: <Coded code={a.outcome_code} /> {outcomeNextStep(a.outcome_code)}
+                      Outcome: <Coded code={a.outcome_code} />{' '}
+                      {outcomeNextStep(a.action_kind, a.outcome_code)}
                     </p>
                   )}
                   <p className="row-note">

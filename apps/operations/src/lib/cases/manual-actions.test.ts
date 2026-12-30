@@ -302,17 +302,34 @@ describe('the recorded input (FIX-OPS-006 D-2, D-8)', () => {
   });
 });
 
-describe('a refusal because somebody behind the action has a tie to the record (G-OPS-006-4)', () => {
-  it('says to ask another staff member; every other outcome is said by its code alone', () => {
-    for (const code of [
-      'FULFILLMENT_ACTOR_NOT_PERMITTED',
-      'SERVICE_ACTOR_NOT_PERMITTED',
-      'SUPPLY_SELF_APPROVAL_REFUSED',
-    ]) {
-      expect(outcomeNextStep(code), code).toContain('Ask another staff member');
+describe('the next step after a refused action (G-OPS-006-4)', () => {
+  it('somebody behind it has a tie to the record: ask another staff member', () => {
+    for (const [kind, code] of [
+      ['DISPATCH_ASSIGN', 'FULFILLMENT_ACTOR_NOT_PERMITTED'],
+      ['WORK_ORDER_STAFF_CLOSE', 'SERVICE_ACTOR_NOT_PERMITTED'],
+      ['CREDENTIAL_VERIFY', 'SUPPLY_SELF_APPROVAL_REFUSED'],
+    ] as const) {
+      expect(outcomeNextStep(kind, code), code).toMatch(/Ask another staff member/);
+      expect(outcomeNextStep(kind, code), code).not.toContain('assignment has ended');
     }
+  });
+
+  it('a path to go on with the work after the assignment ended: the staff close is the way out', () => {
+    const text = outcomeNextStep('REJECTION_PATH_CONFIRM', 'SERVICE_ACTOR_NOT_PERMITTED');
+    expect(text).toMatch(/^If the technician’s assignment has ended, nobody can confirm/);
+    expect(text).toContain('“Close the work order (assignment ended)”');
+    expect(text).toContain('Ask another staff member');
+  });
+
+  it('a company that could not be read: propose it again later, not another person', () => {
+    const text = outcomeNextStep('CREDENTIAL_REJECT', 'SUPPLY_DECIDER_SCOPE_UNKNOWN');
+    expect(text).toContain('Propose it again later');
+    expect(text).not.toContain('another staff member');
+  });
+
+  it('every other outcome is said by its code alone', () => {
     for (const code of [null, 'APPLIED', 'VERSION_CONFLICT']) {
-      expect(outcomeNextStep(code), String(code)).toBeUndefined();
+      expect(outcomeNextStep('REJECTION_PATH_CONFIRM', code), String(code)).toBeUndefined();
     }
   });
 });

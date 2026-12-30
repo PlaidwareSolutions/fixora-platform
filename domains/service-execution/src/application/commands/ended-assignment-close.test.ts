@@ -83,6 +83,8 @@ interface Stage {
   reasons: ServiceCloseReasons | null | 'fail';
   /** OD-SVC-003-04 option D: the properties the actor may access (Customer & Identity). */
   access: readonly string[] | 'fail' | 'absent' | 'not-a-list';
+  /** The companies the actor is a member of (Customer & Identity). */
+  companies: readonly string[] | 'fail' | 'not-a-list';
 }
 
 function stage(overrides: Partial<Stage> = {}): Stage {
@@ -106,6 +108,7 @@ function stage(overrides: Partial<Stage> = {}): Stage {
     colleague: false,
     reasons: REASONS,
     access: [OTHER_PROPERTY],
+    companies: [OTHER_PROPERTY],
     ...overrides,
   };
 }
@@ -178,6 +181,13 @@ function runtimeOf(s: Stage) {
               return answer(
                 'access',
                 s.access === 'not-a-list' ? ({ propertyIds: [] } as never) : s.access,
+              );
+            },
+            organizationIdsOfUser: (userId: string) => {
+              log.push(`companies ${userId}`);
+              return answer(
+                'companies',
+                s.companies === 'not-a-list' ? ({ organizationIds: [] } as never) : s.companies,
               );
             },
           },
@@ -258,7 +268,16 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     expect(log).not.toContain('WRONG techniciansOfUser');
     // OD-SVC-003-04 option D: the household test reads the ACTOR's property access
     expect(log).toContain(`access ${STAFF}`);
-    for (const read of ['owner', 'request', 'access', 'colleague', 'assignment', 'reasons']) {
+    expect(log).toContain(`companies ${STAFF}`);
+    for (const read of [
+      'owner',
+      'request',
+      'access',
+      'colleague',
+      'companies',
+      'assignment',
+      'reasons',
+    ]) {
       expect(log.indexOf(read), read).toBeGreaterThanOrEqual(0);
       expect(log.indexOf(read), read).toBeLessThan(firstWrite);
     }
@@ -354,6 +373,36 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     [
       "a holder of a technician row at the technician's contractor (Supply's affiliation test)",
       stage({ colleague: true }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      "a member of the technician's company without a technician row (OD-SVC-003-04, 2026-12-30)",
+      stage({ companies: [CONTRACTOR] }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      'Customer & Identity unreachable (companies)',
+      stage({ companies: 'fail' }),
+      {},
+      'SERVICE_PORT_UNAVAILABLE',
+    ],
+    [
+      'a companies answer that is not a list',
+      stage({ companies: 'not-a-list' }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      'a known company tie, while the homes and the technician row cannot be read',
+      stage({ companies: [CONTRACTOR], access: 'fail', colleague: 'fail' }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      "the request's creator, while Supply is unreachable",
+      stage({ creator: STAFF, owner: 'fail' }),
       {},
       'SERVICE_ACTOR_NOT_PERMITTED',
     ],

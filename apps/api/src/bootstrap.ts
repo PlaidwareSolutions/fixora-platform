@@ -633,8 +633,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       technicians: createServiceTechnicianAdapter(fulfillmentSupply),
       // C-10: the trade of a job, for a minimum price of one trade (Supply, on the decision pool)
       trades: createServiceTradeAdapter(fulfillmentSupply),
-      // OD-SVC-003-04 option D: the staff close refuses the request's household (Customer &
-      // Identity's property access, on the decision pool)
+      // OD-SVC-003-04 option D: who has a tie to the job by home or company (Customer &
+      // Identity, on the decision pool)
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       // OD-SVC-003-03 option D (founder round 25): the provisional closed list of close reasons
       closeReasons: PROVISIONAL_CLOSE_REASONS,

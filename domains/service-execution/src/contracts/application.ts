@@ -312,8 +312,9 @@ export interface ServiceApplicationDeps {
    */
   readonly closeReasons?: ServiceCloseReasonsPort;
   /**
-   * Customer & Identity's property access (OD-SVC-003-04 option D): the staff close refuses the
-   * request's household. Absent: every staff close is `SERVICE_PORT_UNAVAILABLE`.
+   * Customer & Identity's property access (OD-SVC-003-04 option D): the staff close and the
+   * confirmed path refuse the request's household and the members of the technician's company.
+   * Absent: both are `SERVICE_PORT_UNAVAILABLE`.
    */
   readonly propertyAccess?: ServicePropertyAccessPort;
   /** Composed only where the environment sets the storage section (FIX-DATA-004). */

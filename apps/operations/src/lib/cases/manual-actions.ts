@@ -252,7 +252,16 @@ const NOT_INDEPENDENT: ReadonlySet<string> = new Set([
 ]);
 
 /** The next step after a refusal; `undefined` when the code says enough. */
-export const outcomeNextStep = (code: string | null): string | undefined =>
-  code !== null && NOT_INDEPENDENT.has(code)
-    ? 'Whoever proposes, authorizes or executes an action may have no connection to the job or to the company. Ask another staff member to propose it again, and others to authorize and execute it.'
-    : undefined;
+export function outcomeNextStep(kind: string, code: string | null): string | undefined {
+  if (code === 'SUPPLY_DECIDER_SCOPE_UNKNOWN') {
+    return 'Fixora could not read which company everybody behind the action belongs to, so it refused. Propose it again later.';
+  }
+  if (code === null || !NOT_INDEPENDENT.has(code)) return undefined;
+  const others =
+    'Whoever proposes, authorizes or executes an action may have no connection to the job or to the company. Ask another staff member to propose it again, and others to authorize and execute it.';
+  // the same code when the recorded path is to go on with the work and the assignment has ended: no
+  // staff member can confirm that one, and the action does not say which of the two it was
+  return kind === 'REJECTION_PATH_CONFIRM'
+    ? `If the technician’s assignment has ended, nobody can confirm that the work goes on: propose “${kindEntry('WORK_ORDER_STAFF_CLOSE')?.label ?? ''}” instead. Otherwise: ${others}`
+    : others;
+}

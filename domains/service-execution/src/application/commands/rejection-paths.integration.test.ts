@@ -166,7 +166,10 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
     ]);
     const neighbour = op();
     world.propertyAccess.set(neighbour, [s.party.propertyId]);
-    const tied = [s.party.technicianUserId, s.party.homeownerUserId, colleague, neighbour];
+    // the owner or office staff of the technician's company: a member without a technician row
+    const office = op();
+    world.memberships.set(office, [s.party.contractorId]);
+    const tied = [s.party.technicianUserId, s.party.homeownerUserId, colleague, neighbour, office];
     for (const id of tied) {
       expect(await codeOf(confirm(s, id)), id).toBe('SERVICE_ACTOR_NOT_PERMITTED');
       expect(await codeOf(confirm(s, STAFF, [op(), id])), id).toBe('SERVICE_ACTOR_NOT_PERMITTED');
@@ -178,8 +181,17 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
       expect(await codeOf(confirm(s, STAFF, [s.party.homeownerUserId]))).toBe(
         'SERVICE_ACTOR_NOT_PERMITTED',
       );
+      // and when another fact about the same person could not be read
+      expect(await codeOf(confirm(s, office))).toBe('SERVICE_ACTOR_NOT_PERMITTED');
     } finally {
       world.failPropertyAccess = false;
+    }
+    world.failMemberships = true;
+    try {
+      expect(await codeOf(confirm(s))).toBe('SERVICE_PORT_UNAVAILABLE');
+      expect(await codeOf(confirm(s, neighbour))).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    } finally {
+      world.failMemberships = false;
     }
     expect(mine(await listed(), [s])).toHaveLength(1);
     const done = await confirm(s, STAFF, [op(), op()]);

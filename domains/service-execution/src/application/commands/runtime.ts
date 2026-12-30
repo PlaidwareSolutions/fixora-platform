@@ -106,7 +106,7 @@ export interface ServiceRuntime {
   readonly acceptPlaceholderValues: boolean;
   /** G-SVC-006-1: tells staff that a placeholder is in the way of a minimum price. */
   readonly minimumPriceAlert: MinimumPriceAlertPort | undefined;
-  /** OD-SVC-003-04 option D: Customer & Identity's property access; absent, the staff close refuses. */
+  /** OD-SVC-003-04 option D: Customer & Identity's homes and companies of a person; absent, refused. */
   readonly propertyAccess: ServicePropertyAccessPort | undefined;
   readonly store: EvidenceStore | undefined;
   readonly evidenceLimits: EvidenceLimits | null;

@@ -69,13 +69,13 @@ export interface CloseAfterAssignmentEndedCommandInput {
  * user who may access the request's property through Customer & Identity (an owner or member of the
  * household holding it, `getPropertyAccess`); (d) a holder of a technician row of any status at the
  * contractor of that row (Supply's `isTechnicianOfContractor`, review MAJOR-1: never the
- * working-rows read, which omits every status but ACTIVE and SUSPENDED). Contractor organization
- * membership without a technician row is not stated by any port of this domain (a recorded limit of
- * OD-SVC-003-04). A failed read is the retryable port error, never a pass.
+ * working-rows read, which omits every status but ACTIVE and SUSPENDED); (f) an active member of that
+ * contractor's organization, with or without a technician row (OD-SVC-003-04, note of 2026-12-30). A
+ * failed read is the retryable port error, never a pass.
  *
  * Asked about everybody behind the command: who gives it, and who proposed and approved it when it came
- * from an approved manual action (G-OPS-006-4). A tie of one of them counts, also when a fact about
- * another could not be read.
+ * from an approved manual action (G-OPS-006-4). A known tie counts, also when another
+ * fact, about the same person or another, could not be read.
  */
 export async function requireIndependentOfJob(
   runtime: ServiceRuntime,
@@ -87,10 +87,17 @@ export async function requireIndependentOfJob(
     actor.userId,
     ...alsoDecidedBy.map((id) => readId(id, 'also_decided_by')),
   ]);
+  await everyCheck(
+    [...people].map((userId) => () => requireOneIndependent(runtime, userId, workOrder)),
+  );
+}
+
+/** Makes every check: a tie one of them finds counts, also when another could not read its fact. */
+async function everyCheck(checks: readonly (() => Promise<void>)[]): Promise<void> {
   let unread: AppError | undefined;
-  for (const userId of people) {
+  for (const check of checks) {
     try {
-      await requireOneIndependent(runtime, userId, workOrder);
+      await check();
     } catch (error) {
       if (!(isAppError(error) && error.code === SERVICE_PORT_UNAVAILABLE.code)) throw error;
       unread ??= error;
@@ -99,34 +106,54 @@ export async function requireIndependentOfJob(
   if (unread !== undefined) throw unread;
 }
 
+/** The answer of another domain; a read that fails or is not composed is unavailable, never a pass. */
+async function readOf(ask: (() => Promise<unknown>) | undefined): Promise<unknown> {
+  if (ask === undefined) throw portUnavailable();
+  try {
+    return await ask();
+  } catch {
+    throw portUnavailable();
+  }
+}
+
+/** Refuses when `id` is on the list, and when the answer is no list (fail closed). */
+function requireNotOnList(answer: unknown, id: string): void {
+  if (!Array.isArray(answer) || answer.includes(id)) throw notParticipant();
+}
+
 async function requireOneIndependent(
   runtime: ServiceRuntime,
   userId: string,
   workOrder: WorkOrder,
 ): Promise<void> {
-  const owner = await requireIndependentOf(runtime, userId, workOrder);
-  const parties = await requestParties(runtime, workOrder.serviceRequestId);
-  if (parties === null || parties.requesterUserId === userId) throw notParticipant();
-  // (e) the request's household, refused like a stranger; a failed read is never a pass
-  if (runtime.propertyAccess === undefined) throw portUnavailable();
-  let accessible: unknown;
-  try {
-    accessible = await runtime.propertyAccess.propertyIdsOfUser(userId);
-  } catch {
-    throw portUnavailable();
-  }
-  if (!Array.isArray(accessible) || accessible.includes(parties.propertyId)) {
-    throw notParticipant();
-  }
-  if (runtime.technicians === undefined) throw portUnavailable();
-  let colleague: unknown;
-  try {
-    colleague = await runtime.technicians.isTechnicianOfContractor(owner.contractorId, userId);
-  } catch {
-    throw portUnavailable();
-  }
-  // anything but a plain `false` is no proof of independence (fail closed)
-  if (colleague !== false) throw notParticipant();
+  const { technicians, propertyAccess: people } = runtime;
+  const company = async (): Promise<void> => {
+    const { contractorId } = await requireIndependentOf(runtime, userId, workOrder);
+    await everyCheck([
+      async () => {
+        const colleague = await readOf(
+          technicians && (() => technicians.isTechnicianOfContractor(contractorId, userId)),
+        );
+        // anything but a plain `false` is no proof of independence (fail closed)
+        if (colleague !== false) throw notParticipant();
+      },
+      async () => {
+        requireNotOnList(
+          await readOf(people && (() => people.organizationIdsOfUser(userId))),
+          contractorId,
+        );
+      },
+    ]);
+  };
+  const household = async (): Promise<void> => {
+    const parties = await requestParties(runtime, workOrder.serviceRequestId);
+    if (parties === null || parties.requesterUserId === userId) throw notParticipant();
+    requireNotOnList(
+      await readOf(people && (() => people.propertyIdsOfUser(userId))),
+      parties.propertyId,
+    );
+  };
+  await everyCheck([company, household]);
 }
 
 /** D-4, D-R1: the close reasons (the provisional list); a failed read is unavailable, never "no list". */
