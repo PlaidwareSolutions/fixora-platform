@@ -2576,7 +2576,7 @@ describe('a second refund of a payment', () => {
     expect(new Set(refusedWith)).toEqual(
       new Set(['VERSION_CONFLICT', 'COMMERCE_PRECONDITION_NOT_MET']),
     );
-  });
+  }, 120_000); // a payment of its own for each read of the command
 
   test('a check is kept as it was made', async () => {
     const of = await plainNo('declined');
