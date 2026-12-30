@@ -166,9 +166,10 @@ Nothing went wrong technically. The owners have not decided a rule, so no button
 | --- | --- |
 | `PAY_WAITS_CHARGE_DIFFERS` | What the company gets of a charge that two people recorded from the provider |
 | `PAY_WAITS_DISPUTE_LOST` | Who bears it when the bank decided for the customer |
+| `PAY_WAITS_DISPUTE_UNSETTLED` | Whether the company is paid when the bank's inquiry ended without a decision. It does **not** say that the customer won. Check the disputes at the provider first: the reports may not agree, or the dispute may still be open |
 | `PAY_WAITS_REFUND_PAID` | How much of a refund comes out of the company's pay |
 
-Tell the commerce lead that the payment waits for that rule. **Never pay the company outside Fixora:** it could be paid twice. The item cannot be closed (`PAYOUT_STUCK`) while its reason holds. If the reason is gone, for example because a check shows that the dispute was won after all, close it. If another reason holds as well, a new item follows by itself.
+Tell the commerce lead that the payment waits for that rule. **Never pay the company outside Fixora:** it could be paid twice. The item cannot be closed (`PAYOUT_STUCK`) while its reason holds. If the reason is gone, for example because a check shows that the dispute was won after all, close it. A charge recorded for a job that ended can be closed once the customer has all of it back. If another reason holds as well, a new item follows by itself.
 
 ## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
 

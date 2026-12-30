@@ -968,6 +968,9 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
         charge_difference: null,
         unfinished_work_charge: { amount: wire(usd(700n)), charged_for: null },
       });
+      // no amount and no list says that somebody has to look at it: the item does
+      await app.jobs.tellOfUndecidedPay();
+      expect(await itemsOf(of.id)).toContain('PAY_WAITS_CHARGE_DIFFERS:OPEN');
       const report_ = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
       expect(report_.pay_waiting).toEqual([]);
       expect(report_.unfinished_jobs).toHaveLength(1);
@@ -1012,7 +1015,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
     }
     const TOLD = 'PAY_WAITS_CHARGE_DIFFERS:OPEN';
 
-    test("FIX-COM-005 box 4: another amount was charged than agreed: staff have one item as long as the company's list says that its pay waits", async () => {
+    test("FIX-COM-005 box 4: another amount was charged than agreed: staff have one item as long as the company's list says that its pay waits, and after the job ended until all of it was given back", async () => {
       const of = await ended();
       await chargeReported(of);
       expect(await toldOfPay(of)).toEqual([]);
@@ -1026,7 +1029,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       await refund(of, usd(700n), 'PAID');
       expect(await toldOfPay(of)).toEqual([TOLD]);
 
-      // the job ends without completed work: the charge is owed back whole, so nothing is left to share
+      // the job ends without completed work: no list says that this pay waits, so the item stays
       const view = world.scopes.get(of.job.workOrderId);
       if (view === undefined) throw new Error('no scope');
       world.scopes.set(of.job.workOrderId, {
@@ -1037,6 +1040,12 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       await app.jobs.releaseHolds({ now: world.now });
       const report = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
       expect(report.pay_waiting).toEqual([]);
+      expect(await refused(of, () => closeAll(of, 'PAY_WAITS'))).toEqual(
+        notApplicable('PAYOUT_STUCK'),
+      );
+      // until the homeowner has all of the charge back
+      await refund(of, of.job.price, 'PAID');
+      expect((await paymentOf(of.id)).state).toBe('REFUNDED');
       await closeAll(of, 'PAY_WAITS');
       expect(await toldOfPay(of)).toEqual(['PAY_WAITS_CHARGE_DIFFERS:RESOLVED']);
     });

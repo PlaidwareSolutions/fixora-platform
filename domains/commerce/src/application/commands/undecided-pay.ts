@@ -4,6 +4,7 @@ import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 
 import type { Payment, Payout, ReconciliationItem } from '../../domain/aggregates/model.js';
+import { disputeStands } from '../../domain/state-machines/dispute-result.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { isWriteConflict } from './advance.js';
@@ -25,19 +26,23 @@ const PAYOUTS_READ = 50;
 const OPERATION = 'EvaluatePayoutEligibility';
 const ACTOR = RECONCILE_PAYMENTS_ACTOR;
 
-/** The rule for the pay of a charge that two people recorded, as the company's list has it (`payWaitingOf`). */
+/**
+ * Whether nobody decided the pay of a charge that two people recorded: as the company's list has it
+ * (`payWaitingOf`), and besides for a job that ended.
+ */
 async function isRecordedPayWaiting(
   runtime: PayoutRuntime,
   tx: Transaction,
   payment: Payment,
   job: 'APPROVED_PRICE' | 'OTHER_PAYMENT' | 'ENDED',
 ): Promise<boolean> {
-  // the job ended without completed work: the whole charge is owed back, and nothing is left to share
-  if (job === 'ENDED') return false;
   if (job === 'APPROVED_PRICE') return true;
-  // beside another payment that was charged: the pay goes the ordinary way with that one
-  const others = await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId);
-  if (others.some((o) => !o.besideLive && PAYMENT_STATES_CHARGED.includes(o.state))) return false;
+  if (job === 'OTHER_PAYMENT') {
+    // beside another payment that was charged: the pay goes the ordinary way with that one
+    const others = await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId);
+    if (others.some((o) => !o.besideLive && PAYMENT_STATES_CHARGED.includes(o.state))) return false;
+  }
+  // for a job that ended nobody decided what the company gets, and no other item or list says that it waits
   return !(await isGivenBack(runtime, tx, payment));
 }
 
@@ -69,12 +74,29 @@ async function undecidedPayOf(
   const causes: UndecidedPayKind[] = [];
   const byBank = await disputeReturnOf(runtime, tx, payment);
   if (byBank !== null && !isZero(byBank)) causes.push('PAY_WAITS_DISPUTE_LOST');
+  else if (await isDisputeUnsettled(runtime, tx, payment)) {
+    causes.push('PAY_WAITS_DISPUTE_UNSETTLED');
+  }
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const failed = await refundsSaidFailed(runtime, tx, payment, refunds);
   if (refunds.some((r) => r.status === 'COMPLETED' && !failed.has(r.id))) {
     causes.push('PAY_WAITS_REFUND_PAID');
   }
   return { causes, payout };
+}
+
+/** Whether a dispute refuses the payout and no item about one is open: that item would tell of it. */
+async function isDisputeUnsettled(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
+  if (payment.state !== 'DISPUTED') return false;
+  const reports = await runtime.providerEvents.listDisputeReports(tx, payment.id);
+  if (reports.some((report) => report.itemOpen)) return false;
+  const disputes = await runtime.payments.listDisputes(tx, payment.id);
+  const check = await runtime.providerEvents.latestDisputeCheck(tx, payment.id);
+  return !disputeStands(payment, disputes, reports, check);
 }
 
 /** The completion is on record, or two people charged the work of a job that ended before it. */

@@ -398,6 +398,7 @@ describe('an item', () => {
     for (const code of [
       'PAY_WAITS_CHARGE_DIFFERS',
       'PAY_WAITS_DISPUTE_LOST',
+      'PAY_WAITS_DISPUTE_UNSETTLED',
       'PAY_WAITS_REFUND_PAID',
     ]) {
       const { label, before } = itemKind(code);
@@ -406,6 +407,9 @@ describe('an item', () => {
       expect(before).toContain('Tell the commerce lead');
       expect(before).toContain('Never pay the company outside Fixora');
     }
+    expect(itemKind('PAY_WAITS_DISPUTE_UNSETTLED').before).toMatch(
+      /^This does not say that the customer won/,
+    );
   });
 
   it('the five kinds of the dispute runbook are treated as about a dispute', () => {

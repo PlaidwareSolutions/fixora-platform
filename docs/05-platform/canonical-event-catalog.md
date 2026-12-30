@@ -615,8 +615,8 @@ Recorded with ADR-0021, amendment "an event that cannot be read reaches a person
 
 - Version 2 gains the kind `UNREADABLE_PROVIDER_EVENT`, with a null `payment_id`: the payment provider sent authentic events that Fixora cannot read. The event names none of them. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.
 
-# Amendment 2026-12-30: FIX-COM-005 box 4 (`RECONCILIATION_EXCEPTION_CREATED` version 2, three more kinds)
+# Amendment 2026-12-30: FIX-COM-005 box 4 (`RECONCILIATION_EXCEPTION_CREATED` version 2, four more kinds)
 
 Recorded with the Commerce amendment of the same date. The text above is unchanged; this amendment adds to it.
 
-- Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_DISPUTE_LOST` and `PAY_WAITS_REFUND_PAID`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.
+- Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED` and `PAY_WAITS_REFUND_PAID`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.

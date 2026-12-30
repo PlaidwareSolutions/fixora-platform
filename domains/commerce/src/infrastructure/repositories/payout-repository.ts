@@ -382,7 +382,7 @@ export function createPayoutRepository(): PayoutRepository {
               OR EXISTS (SELECT 1 FROM commerce.disputes d WHERE d.payment_id = o.payment_id))
            UNION
            SELECT r.payment_id FROM commerce.false_charge_reviews r
-            WHERE r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL AND r.job <> 'ENDED'
+            WHERE r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
               AND NOT EXISTS (
                 SELECT 1 FROM commerce.platform_fees p WHERE p.payment_id = r.payment_id)) w
           WHERE ($3::uuid IS NULL OR w.payment_id > $3::uuid)

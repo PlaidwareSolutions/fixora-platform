@@ -6,18 +6,23 @@ import type { ReconciliationKind } from './advance.js';
  * which rule is missing. It decides nothing: it invents no share, pays nothing and gives nothing back.
  *
  * - `PAY_WAITS_CHARGE_DIFFERS` (G-COM-005-16): two people took the charge into the record from the provider's, so
- *   Fixora never set its fee and the company's share. The condition of the company's own list of pay that waits.
+ *   Fixora never set its fee and the company's share. The condition of the company's own list of pay that waits;
+ *   and a charge recorded for a job that ended, until the homeowner has all of it back.
  * - `PAY_WAITS_DISPUTE_LOST` (G-COM-005-6): the bank decided for the homeowner. Who bears that is not decided.
+ * - `PAY_WAITS_DISPUTE_UNSETTLED` (G-COM-005-6): the payout is refused for a dispute that was not lost for certain:
+ *   an inquiry that ended without a decision, reports that do not agree, or a dispute that is still open. Only a
+ *   win lets the payout go, so nothing else would show it once the items of the dispute are closed.
  * - `PAY_WAITS_REFUND_PAID` (OD-W6-06): money was given back before the company was paid. What that takes from the
  *   company's share is not decided.
  *
- * The last two only when the work is on record as completed, or two people charged the work of an unfinished job.
+ * All but the first only when the work is on record as completed, or two people charged the work of an unfinished job.
  * Without either the question is another one: whether the company gets anything for a job that ended before its
- * work was completed. A payment never raises both.
+ * work was completed. That is another item.
  */
 export const UNDECIDED_PAY_KINDS = Object.freeze([
   'PAY_WAITS_CHARGE_DIFFERS',
   'PAY_WAITS_DISPUTE_LOST',
+  'PAY_WAITS_DISPUTE_UNSETTLED',
   'PAY_WAITS_REFUND_PAID',
 ] as const satisfies readonly ReconciliationKind[]);
 export type UndecidedPayKind = (typeof UNDECIDED_PAY_KINDS)[number];

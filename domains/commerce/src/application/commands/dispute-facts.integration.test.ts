@@ -2093,6 +2093,51 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           expect(await told(paymentId)).toEqual([]);
         });
 
+        test('an inquiry of the bank ended without a decision: the payout stays refused, and one item says so, never that it was lost', async () => {
+          const { job, reference, paymentId, report } = await charged();
+          await workDone(job);
+          await report('OPENED');
+          await report('CLOSED_OTHER', 1);
+          expect(await told(paymentId)).toEqual([]);
+          await closeDisputes(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_UNSETTLED:OPEN']);
+          await stays(paymentId);
+          // the provider's own list says the same: only a win lets the payout go
+          await checkList(paymentId, [[reference, 'OTHER', job.price.amountMinor]]);
+          await closeDisputes(paymentId, 'DISPUTE_CLOSED');
+          await stays(paymentId);
+          expect(await checkList(paymentId, [[reference, 'WON', job.price.amountMinor]])).toBe(
+            'ALL_WON',
+          );
+          await closeTold(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_UNSETTLED:RESOLVED']);
+        });
+
+        test.each([
+          ['is still open', []],
+          ['was won, and a report dated after it does not agree', ['CLOSED_WON', 'UPDATED']],
+        ] as const)(
+          'the items are closed and the dispute %s: the payout is refused, so one item stays',
+          async (_name, after) => {
+            const { job, paymentId, report } = await charged();
+            await workDone(job);
+            await report('OPENED');
+            for (const [i, stage] of after.entries()) await report(stage, i + 1);
+            await closeDisputes(paymentId);
+            expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_UNSETTLED:OPEN']);
+            await stays(paymentId);
+            // the bank decides for the homeowner after all: the first item stays the only one until it is closed
+            if (after.length > 0) return;
+            await report('CLOSED_LOST', 5);
+            await closeDisputes(paymentId, 'DISPUTE_CLOSED');
+            await closeTold(paymentId);
+            expect((await kindsTold(paymentId)).sort()).toEqual([
+              'PAY_WAITS_DISPUTE_LOST:OPEN',
+              'PAY_WAITS_DISPUTE_UNSETTLED:RESOLVED',
+            ]);
+          },
+        );
+
         test('both hold: the lost dispute is told alone, and the refund follows once a check shows that nothing was lost', async () => {
           const { job, reference, paymentId, report } = await charged();
           await workDone(job);

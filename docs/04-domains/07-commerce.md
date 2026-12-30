@@ -1565,11 +1565,12 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 **Status: in force for test money only.** Recommended option taken under the part-owner's standing instruction. It decides no rule: it invents no share, pays nothing and gives nothing back.
 
 - **When.** A company's pay waits, nothing failed, and only a rule that no owner has made could move it. One open item for each payment says which:
-  - `PAY_WAITS_CHARGE_DIFFERS` (G-COM-005-16): two people recorded the charge, so it has no fee and no payout. The condition is that of the company's own list `pay_waiting`.
+  - `PAY_WAITS_CHARGE_DIFFERS` (G-COM-005-16): two people recorded the charge, so it has no fee and no payout. The condition is that of the company's own list `pay_waiting`. Besides, a charge recorded for a job that ended, until the homeowner has all of it back: no list says that this pay waits.
   - `PAY_WAITS_DISPUTE_LOST` (G-COM-005-6): a payout waits, and the bank decided for the homeowner.
+  - `PAY_WAITS_DISPUTE_UNSETTLED` (G-COM-005-6): a payout is refused for a dispute that was neither won nor lost for certain, and its items are closed: an inquiry that ended without a decision, reports that do not agree, or a dispute that is still open. Only a win lets the payout go, as before.
   - `PAY_WAITS_REFUND_PAID` (OD-W6-06): a payout waits, and a refund was paid, a part or the whole charge.
-- **Only for work that is owed.** The last two need the completion of the work on record, or a charge for the work of an unfinished job that two people decided. Without either the open question is whether the company gets anything at all for that job (G-COM-002-27), and these items say nothing.
-- **One item.** When two causes hold, a lost dispute is told before a refund. The other one follows once the first item is closed. A payout that a dispute check holds back keeps the item it has (`SWEEP_ADVANCE_FAILED`, G-COM-005-34).
+- **Only for work that is owed.** All but the first need the completion of the work on record, or a charge for the work of an unfinished job that two people decided. Without either the open question is whether the company gets anything at all for that job (G-COM-002-27), and these items say nothing.
+- **One item.** When two causes hold, a dispute is told before a refund. The other one follows once the first item is closed. A payout that a dispute check holds back keeps the item it has (`SWEEP_ADVANCE_FAILED`, G-COM-005-34).
 - **Section 7: `ResolveReconciliationItem`** refuses such an item (`PAYOUT_STUCK`) while its cause holds. Fixora never closes it. Once the cause is gone, a person closes it like any other. It stops no refund and no second try of one.
 - **Section 14.** `ReconcilePayments` looks for such pay after the payouts were evaluated. It asks no provider. A payment that nobody could be told of makes the run `partial` and counts as a failure of the check.
-- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the three kinds, with the payment's id.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the four kinds, with the payment's id.

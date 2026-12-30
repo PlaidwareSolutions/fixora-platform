@@ -97,7 +97,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 - Where nobody can know, or a person must first agree a rule, three things must hold: the money stays blocked; the alert stays in sight and cannot be closed while nothing moves the payment; and the way out is owed before live keys.
 - The lost customer record and the lost contractor account are not named by the requirement and are not money, so the box does not need them. Their commands exist all the same.
 
-**Every kind that exists** (`RECONCILIATION_KINDS`, 26 since 2026-12-30), read from the code. "Close" is `ResolveReconciliationItem`.
+**Every kind that exists** (`RECONCILIATION_KINDS`, 27 since 2026-12-30), read from the code. "Close" is `ResolveReconciliationItem`.
 
 | Kind | What happened | The command that ends it | Proof |
 | --- | --- | --- | --- |
@@ -136,7 +136,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | `UNMATCHED_AUTHORIZATION`, `_CAPTURE`, `_REFUND`, `_DISPUTE`, `_PAYOUT` | A report that matches no payment | `ResolveUnmatchedReconciliationItem` | UI "lists the item with neither a payment nor a payout, closes it once with an audit row, and moves nothing else" |
 | `PAYEE_NOT_READY` | The provider does not say that a company's account is active, so a payment or a payout was stopped (G-COM-002-7) | None moves money: only the provider's own later answer opens the way. Staff close the item with `ResolveUnmatchedReconciliationItem`; the next stop opens a new one | `payee-status.integration` "the list names the company; staff close it, its own members may not; the next stop opens another" |
 | `UNREADABLE_PROVIDER_EVENT` | A genuine report of the provider that Fixora cannot read (G-COM-006-3) | A person looks it up at the provider and closes with `ResolveUnmatchedReconciliationItem`; nothing is concluded from it | `unreadable-events.integration` "staff close it with a reason; an old event stays known and a new one opens a new item" |
-| `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_REFUND_PAID` | A company's pay waits because an owner's rule is missing (G-COM-005-16, G-COM-005-6, OD-W6-06) | None yet: the rule comes first. The item cannot be closed while its cause holds (`PAYOUT_STUCK`) | EC and DF "FIX-COM-005 box 4" (last part of this file) |
+| `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED`, `PAY_WAITS_REFUND_PAID` | A company's pay waits because an owner's rule is missing (G-COM-005-16, G-COM-005-6, OD-W6-06) | None yet: the rule comes first. The item cannot be closed while its cause holds (`PAYOUT_STUCK`) | EC and DF "FIX-COM-005 box 4" (last part of this file) |
 | `WORK_ORDER_NOT_CHARGEABLE` | The job ended before the hold was sent | Close: nothing was held | `commands.integration` "FIX-COM-004 review MAJOR-1: a cancelled work order is never charged (G-COM-004-1 a)" |
 
 A refund request is no alert: a person asks for it, and it is audited (PF "a refund request").
@@ -925,19 +925,20 @@ Tier HIGH, test money only. No migration. **Before:** a company's pay could wait
 
 | # | Rule | Held by | Proven in |
 | --- | --- | --- | --- |
-| PW-1 | A charge that two people recorded: one item exactly as long as the company's list says that its pay waits. Not for a job that ended without completed work: that charge is owed back whole | `isRecordedPayWaiting` | EC "another amount was charged than agreed ...", "a charge beside another payment ...", "two earlier payments of one job ..." |
+| PW-1 | A charge that two people recorded: one item as long as the company's list says that its pay waits. For a job that ended, until the homeowner has all of it back: neither the staff page nor any list says that this charge needs somebody | `isRecordedPayWaiting` | EC "another amount was charged than agreed ...", "a charge beside another payment ...", "two earlier payments of one job ..." |
 | PW-2 | A lost dispute, once no item about a dispute is open. A won one tells nobody | `disputeReturnOf` | DF "the bank decided for the homeowner ...", "the bank decided for Fixora ..." |
+| PW-9 | A dispute that refuses the payout and was neither won nor lost for certain, once its items are closed: an inquiry that ended without a decision (the provider's `warning_closed`), reports that do not agree, or one that is still open. The refusal is meant to last: only a win lets the payout go (`disputeStands`), and it is not loosened | `isDisputeUnsettled` | DF "an inquiry of the bank ended without a decision ...", "the items are closed and the dispute ..." |
 | PW-3 | A refund that was paid, a part or all of it. One that was only asked for, declined, or reported as failed since is none | `undecidedPayOf` | DF "a refund was paid before the company was ...", "a refund that was only asked for ...", "the only refund is reported as failed ..." |
-| PW-4 | PW-2 and PW-3 only when the work is owed: the completion is on record, or two people charged the work of an unfinished job. The dividing line to the charge of a job that ended (G-COM-002-27), so no payment has both | `isWorkOwed` | DF "nobody said that the work is completed ..." |
-| PW-5 | One item for each payment, also with two workers. The lost dispute goes before the refund, and the refund follows once the first item is closed | `tell` | DF "both hold ...", "two workers look at the same moment ..." |
+| PW-4 | PW-2, PW-3 and PW-9 only when the work is owed: the completion is on record, or two people charged the work of an unfinished job. Without either, the charge of a job that ended is another item (G-COM-002-27) | `isWorkOwed` | DF "nobody said that the work is completed ..." |
+| PW-5 | One item for each payment, also with two workers. A dispute goes before the refund, and the refund follows once the first item is closed | `tell` | DF "both hold ...", "two workers look at the same moment ..." |
 | PW-6 | A payout that a dispute check holds back keeps its own item and gets no second one | `heldPayouts` | DF "a dispute check holds the payout back ..." |
 | PW-7 | The item cannot be closed while its cause holds, and Fixora never closes it. It stops no refund | `isSignOfUndecidedPay`, `readRefundStanding` | DF and EC, the same tests |
 | PW-8 | The database picks the payments that can have a cause and have no such item, 100 at a time to the end, so pay that waits only for its review period costs nothing. One that fails keeps no other from being told, and makes the run `partial` | `createTellOfUndecidedPay` | DF "a run that is stopped goes on from there ..."; the worker's "pay that waits for a rule ..." |
 
-**Broken by hand, one at a time, each caught and restored (11).** The item can be closed; the completion is not asked for; a declined refund is not sent again beside the item; a held payout gets a second item; the charge of an ended job counts; another charged payment is ignored; a charge that was given back whole still counts; a second item beside the first; a won dispute counts; a refund that was only asked for counts; one that was reported as failed since counts.
+**Broken by hand, one at a time, each caught and restored (13).** The item can be closed; the completion is not asked for; a declined refund is not sent again beside the item; a held payout gets a second item; the charge of an ended job does not count; an unsettled dispute is not told; it is told while its own item is open; another charged payment is ignored; a charge that was given back whole still counts; a second item beside the first; a won dispute counts; a refund that was only asked for counts; one that was reported as failed since counts.
 
-**Deployment.** The worker that knows the three kinds must run before anything publishes them.
+**Deployment.** The worker that knows the four kinds must run before anything publishes them.
 
-**For the lead:** the staff words of the three items and one sentence of a refusal wait for approval. **What this does not settle:** an inquiry of the bank that ended in another way than won or lost also refuses the payout, and only a check of the disputes can settle it; no item tells of it.
+**For the lead:** the staff words of the four items and one sentence of a refusal wait for approval. **Question for an owner, with counsel (G-COM-005-6):** the bank's inquiry ended without a decision and no money was taken. May the company then be paid as after a win? Until that is answered the payout stays refused. **One case left:** two people recorded a charge for unfinished work that others had decided before, only its fee is not known, and all of it was given back. Its item can then be closed, although a refund's part in the company's pay is not decided (OD-W6-06).
 
 EC = `ended-charge.integration.test.ts`, DF = `dispute-facts.integration.test.ts`.
