@@ -446,6 +446,7 @@ export async function keepTestClosedCallRead(
     rows[0]?.now ?? null,
     showed,
     showed === null ? null : 're_shown',
+    null,
   ]);
 }
 

@@ -6,7 +6,7 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook } from '@fixora/platform-payments';
+import { latestClosedCallRead, readPaymentWebhook } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -317,21 +317,9 @@ describe('a hold, a charge or a release that the provider answered with "pending
     later();
     return outcome;
   }
-  const latestRead = async (of: Asked) =>
-    (
-      await rows<{
-        read_id: string;
-        finding: string;
-        showed: string | null;
-        hold_shown: string | null;
-      }>(
-        `SELECT read_id::text AS read_id, finding, showed, hold_shown FROM platform.payment_closed_call_reads
-          WHERE operation_id = $1 ORDER BY started_at DESC, id DESC LIMIT 1`,
-        [of.ask.operationId],
-      )
-    )[0];
+  const latestRead = (of: Asked) => inTx((tx) => latestClosedCallRead(tx, of.ask.operationId));
   const confirm = async (of: Asked, actor = OTHER_STAFF) =>
-    decide(of, 'CONFIRM', actor, (await latestRead(of))?.read_id);
+    decide(of, 'CONFIRM', actor, (await latestRead(of))?.id);
 
   async function report(data: Omit<Parameters<typeof paymentWebhookData>[0], 'occurredAt'>) {
     const verified = await verifiedPaymentWebhook(
@@ -395,8 +383,8 @@ describe('a hold, a charge or a release that the provider answered with "pending
       // kept as a value of its own: "succeeded" would say that the hold was charged
       expect(await latestRead(of)).toMatchObject({
         finding: 'NOTHING',
-        showed: 'HELD',
-        hold_shown: 'MADE',
+        ofHold: 'HELD',
+        holdShown: 'MADE',
       });
       expect(await stateOf(of.id)).toBe(waiting);
       const both = await Promise.allSettled([confirm(of), confirm(of, STAFF)]);
@@ -520,7 +508,7 @@ describe('a hold, a charge or a release that the provider answered with "pending
       expect(await look(of, shows(of))).toMatchObject({
         reconciliationKind: 'CONFIRMATION_REQUIRED',
       });
-      expect(await latestRead(of)).toMatchObject({ finding: 'DECLINED', hold_shown: kept });
+      expect(await latestRead(of)).toMatchObject({ finding: 'DECLINED', holdShown: kept });
       const request = (await paymentOf(of.id)).intents.find(
         (i) => i.operation_id === of.ask.operationId,
       );
@@ -559,10 +547,7 @@ describe('a hold, a charge or a release that the provider answered with "pending
     });
 
     // whatever became of the one hold then says nothing about the other
-    test.each([
-      ['CONFIRMED', 'made'],
-      ['DECLINED', 'not made'],
-    ] as const)(
+    test.each(['CONFIRMED', 'DECLINED'] as const)(
       'another hold is reported as %s for this request: the read of this one settles nothing',
       async (outcome) => {
         const of = await pending(operation);
@@ -597,7 +582,7 @@ describe('a hold, a charge or a release that the provider answered with "pending
       async (_name, shows) => {
         const of = await pending(operation);
         await look(of, (shows as (one: Asked) => readonly unknown[])(of));
-        expect(await latestRead(of)).toMatchObject({ finding: 'NOTHING', hold_shown: null });
+        expect(await latestRead(of)).toMatchObject({ finding: 'NOTHING', holdShown: null });
         expect(await refusalOf(confirm(of))).toMatchObject({ reason: 'NOTHING_TO_CONFIRM' });
         expect(await refusalOf(decide(of, 'SEND_AGAIN', STAFF))).toBeDefined();
         expect(await stateOf(of.id)).toBe(waiting);
@@ -608,7 +593,7 @@ describe('a hold, a charge or a release that the provider answered with "pending
     test('it was charged, which Fixora never asked for: two people record that, never "held"', async () => {
       const of = await pending(operation);
       await look(of, charged(of));
-      expect(await latestRead(of)).toMatchObject({ showed: 'CHARGED', hold_shown: null });
+      expect(await latestRead(of)).toMatchObject({ ofHold: 'CHARGED', holdShown: null });
       expect(await refusalOf(confirm(of, STAFF))).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
       await confirm(of);
       const after = await paymentOf(of.id);
@@ -668,7 +653,7 @@ describe('a hold, a charge or a release that the provider answered with "pending
     test.each(ALL)('%s: a newer read takes its place', async (operation) => {
       const of = await pending(operation);
       await look(of, cancelled(of));
-      const first = (await latestRead(of))?.read_id;
+      const first = (await latestRead(of))?.id;
       await look(
         of,
         [succeed({ found: false as const }), succeed({ found: false as const })].slice(
@@ -688,7 +673,7 @@ describe('a hold, a charge or a release that the provider answered with "pending
       expect(await look(of, charged(of))).toMatchObject({
         reconciliationKind: 'CONFIRMATION_REQUIRED',
       });
-      expect((await latestRead(of))?.hold_shown).toBeNull();
+      expect((await latestRead(of))?.holdShown).toBeNull();
       await confirm(of);
       const after = await paymentOf(of.id);
       expect(after.state).toBe('CAPTURED');
@@ -702,7 +687,7 @@ describe('a hold, a charge or a release that the provider answered with "pending
     test('its hold still stands: the charge may still come, and no second one goes out', async () => {
       const of = await pending('capture');
       await look(of, [stands(of.amount)]);
-      expect(await latestRead(of)).toMatchObject({ finding: 'NOTHING', hold_shown: null });
+      expect(await latestRead(of)).toMatchObject({ finding: 'NOTHING', holdShown: null });
       expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
       expect(await refusalOf(decide(of, 'SEND_AGAIN', STAFF))).toBeDefined();
       expect(await stateOf(of.id)).toBe('CAPTURE_PENDING');
