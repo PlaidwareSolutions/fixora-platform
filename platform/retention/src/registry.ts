@@ -877,7 +877,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce-found-refund-record',
     'commerce.found_refund_records',
     'CONFIDENTIAL',
-    'Which refund two staff members recorded from what the payment provider showed: who asked, who confirmed, and when. Ids and instants only (no row deleted).',
+    'Which refund two staff members recorded from what the payment provider showed: who asked, who confirmed, the provider reference, and when (no row deleted).',
   ),
   commerceRecord(
     'commerce-found-refund-look',

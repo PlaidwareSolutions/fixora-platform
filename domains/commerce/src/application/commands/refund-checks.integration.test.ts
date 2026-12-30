@@ -1198,6 +1198,70 @@ describe('a second refund of a payment', () => {
       ]);
     });
 
+    test('recorded while somebody else was still being shown the list: that list says nothing about it', async () => {
+      const of = await plainNo('declined');
+      const one = byHand();
+      const slow = await slowCheck(of, STAFF);
+      await check(of, 'declined', [one]);
+      await record(of.paymentId);
+      await slow([]);
+      expect(await inQuestion(of.paymentId)).toEqual([]);
+      // asked after it was recorded, the same answer does
+      await check(of, 'declined', []);
+      expect(await inQuestion(of.paymentId)).toHaveLength(1);
+    });
+
+    test('the last two alerts are closed at the same moment: one of them stays', async () => {
+      const { of, one } = await settledByHand();
+      const other = byHand(usd(1_000n));
+      const later = await askRefund(of.paymentId, OTHER_STAFF, 1_000);
+      fake.scripts.refund.script(answer('DECLINED', later.reference, null));
+      await app.providerCalls.advance(later.ask);
+      await check(later, 'declined', [one, other]);
+      await record(of.paymentId);
+      await check(later, 'declined', [one, other]);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      // each under the request that was asked about when it was found
+      await reportByHand(one, 'DECLINED');
+      await reportByHand(other, 'DECLINED');
+      const alerts = (await paymentOf(of.paymentId)).reconciliation_items.filter(
+        (item) => item.status === 'OPEN',
+      );
+      expect(alerts.map((item) => item.kind)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT',
+        'PROVIDER_ANSWER_CONFLICT',
+      ]);
+      const close = (item: (typeof alerts)[number]) =>
+        inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: of.paymentId,
+            reconciliationItemId: item.id,
+            reason: 'looked at it',
+            expectedVersion: item.version,
+          }),
+        );
+      const waiting = async () =>
+        (
+          await inTx((tx) =>
+            tx.query<{ n: number }>(
+              `SELECT count(*)::int AS n FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+            ),
+          )
+        ).rows[0]?.n ?? 0;
+      // both have come as far as the payment before either goes on
+      const both = await inTx(async (tx) => {
+        await runtimeFor(db(), world, fake.providers).payments.lockPayment(tx, of.paymentId);
+        const closing = Promise.allSettled(alerts.map(close));
+        await expect.poll(waiting, { timeout: 20_000 }).toBe(2);
+        return { closing };
+      });
+      const ended = await both.closing;
+      expect(ended.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+    });
+
     test('the same refund of the provider is recorded on one payment only', async () => {
       const one = byHand();
       const [first, second] = [await plainNo('declined'), await plainNo('declined')];

@@ -53,6 +53,8 @@ CREATE TABLE commerce.found_refund_records (
     FOREIGN KEY (found_refund_id, payment_id, read_by_user_id, provider_reference)
     REFERENCES commerce.found_refunds (id, payment_id, read_by_user_id, provider_reference),
   CONSTRAINT found_refund_records_provider_refund_key UNIQUE (provider, provider_reference),
+  -- what a later look names
+  CONSTRAINT found_refund_records_payment_key UNIQUE (refund_id, payment_id),
   CONSTRAINT found_refund_records_refund_fkey FOREIGN KEY (refund_id, payment_id)
     REFERENCES commerce.refunds (id, payment_id)
 );
@@ -62,12 +64,14 @@ CREATE TABLE commerce.found_refund_looks (
   refund_check_id bigint NOT NULL,
   payment_id uuid NOT NULL,
   read_by_user_id uuid NOT NULL,
-  refund_id uuid NOT NULL REFERENCES commerce.found_refund_records (refund_id),
+  refund_id uuid NOT NULL,
   -- FAILED: listed as failed or cancelled. MISSING: not listed. OTHERWISE: listed as pending, or with another amount
   shown text NOT NULL CONSTRAINT found_refund_looks_shown_check
     CHECK (shown IN ('FAILED', 'MISSING', 'OTHERWISE')),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT found_refund_looks_pkey PRIMARY KEY (refund_id, refund_check_id),
+  CONSTRAINT found_refund_looks_record_fkey FOREIGN KEY (refund_id, payment_id)
+    REFERENCES commerce.found_refund_records (refund_id, payment_id),
   CONSTRAINT found_refund_looks_check_fkey FOREIGN KEY (refund_check_id, payment_id, read_by_user_id)
     REFERENCES commerce.refund_checks (id, payment_id, read_by_user_id)
 );
