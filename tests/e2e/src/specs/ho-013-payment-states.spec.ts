@@ -902,7 +902,7 @@ test('step 4: later changes come from the server (adjusted, captured, refunded),
   stub.payment = { ...authorized, version: 4, holds: [12500, 18550] };
   await reread();
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$185.50');
-  await expect(page.getByTestId('payment-holds')).toContainText('the newest hold');
+  await expect(page.getByTestId('payment-holds')).toContainText('the hold was raised');
   await expect(page.getByTestId('payment-earlier-hold')).toHaveText('$125.00');
   stub.payment = { ...authorized, state: 'CAPTURED', version: 5, holds: [18550], capture: 18550 };
   await reread();
