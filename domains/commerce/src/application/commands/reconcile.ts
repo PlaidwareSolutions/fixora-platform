@@ -63,6 +63,7 @@ import {
   holdInDoubt,
   holdReadForGone,
   holdReportedSince,
+  isMadeHoldContradicted,
   isHoldReportedCharged,
   isNumberOfOtherCharge,
   isShownDoneOnly,
@@ -93,14 +94,7 @@ import {
   recordedChargeFor,
   waitsForWrongHold,
 } from './false-charge.js';
-import {
-  type PaymentHold,
-  holdSubjectOf,
-  holdsOf,
-  makesHold,
-  referencesOf,
-  releaseSaidCharged,
-} from './holds.js';
+import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
@@ -368,17 +362,16 @@ async function confirmHoldMade(
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
   const fact = read.holdMade;
-  if (fact === null) throw notApplicable('NOTHING_TO_CONFIRM');
+  const holdReference = fact?.providerReference ?? null;
+  if (fact === null || holdReference === null) throw notApplicable('NOTHING_TO_CONFIRM');
   if (await isHoldReportedCharged(runtime, tx, intent)) throw notApplicable('CHARGE_REPORTED');
-  // one that agrees would have been applied, so whatever a report says, it was not this
-  const reports = await runtime.providerEvents.listRequestReports(tx, {
-    provider: payment.provider,
-    subject: holdSubjectOf(intent),
-    operationIds: [intent.operationId],
-    providerReference: fact.providerReference,
-  });
   if (
-    reports.length > 0 ||
+    (await isMadeHoldContradicted(runtime, tx, {
+      provider: payment.provider,
+      intent,
+      holdReference,
+      readAt: read.readAt,
+    })) ||
     (intent.providerOperation === 'authorize' &&
       (await isStrayHoldReported(runtime, tx, payment, intent)))
   ) {
@@ -1312,6 +1305,12 @@ async function confirmPendingFailed(
         });
   const closed = about.map((i) => i.id).filter((id) => id !== kept && !aboutOthers.has(id));
   for (const id of closed) await closeItem(runtime, tx, id, actor.userId);
+  // nor one about the other refunds of the payment
+  if (await isRefundListInDoubt(runtime, tx, payment)) {
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: personActor(actor),
+    });
+  }
   const after = await loadPayment(runtime, tx, payment.id);
   await auditPayment(runtime, tx, {
     actor,

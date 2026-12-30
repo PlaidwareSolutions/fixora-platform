@@ -364,6 +364,16 @@ describe('a hold, a charge or a release that the provider answered with "pending
       amount: of.amount,
     } as never);
 
+  /** A report that names only the hold: somebody acted at the provider by hand, or the request's key is missing. */
+  const keyless = (of: Asked, what: 'made' | 'cancelled' | 'failed') =>
+    report({
+      subject: 'AUTHORIZATION',
+      outcome: what === 'failed' ? 'DECLINED' : 'CONFIRMED',
+      providerReference: of.hold,
+      // somebody cancelled it: the report names no amount, so that no rule applies it
+      amount: what === 'made' ? of.amount : null,
+    });
+
   const HOLDS = ['authorize', 'replaceAuthorization'] as const;
   const ALL = [...HOLDS, 'capture', 'releaseAuthorization'] as const;
 
@@ -534,6 +544,17 @@ describe('a hold, a charge or a release that the provider answered with "pending
       }
     });
 
+    test('"not held" was confirmed, and a report that names only the hold tells of it: the payment gets one item', async () => {
+      const of = await pending(operation);
+      await look(of, unfinished(of));
+      await confirm(of);
+      await keyless(of, 'made');
+      expect(await openItems(of.id)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      await keyless(of, 'made');
+      expect(await openItems(of.id)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      expect((await paymentOf(of.id)).authorizations).toHaveLength(of.earlier === null ? 0 : 1);
+    });
+
     test('"not held" was confirmed, and the hold is reported all the same: a person is told', async () => {
       const of = await pending(operation);
       await look(of, unfinished(of));
@@ -562,6 +583,23 @@ describe('a hold, a charge or a release that the provider answered with "pending
         expect((await openItems(of.id)).length).toBeGreaterThan(0);
       },
     );
+
+    test('another hold was named for this request before anybody looked: this one is not asked about', async () => {
+      const of = await pending(operation);
+      await report({
+        subject: SUBJECT[operation],
+        outcome: 'CONFIRMED',
+        providerReference: `pi_${randomUUID().slice(0, 12)}`,
+        amount: null,
+        operationId: of.ask.operationId,
+      });
+      const before = (await paymentOf(of.id)).authorizations.length;
+      const reads = fake.scripts.getPaymentStatus.callCount;
+      await look(of, []).catch(() => undefined);
+      expect(fake.scripts.getPaymentStatus.callCount).toBe(reads);
+      expect(await refusalOf(confirm(of))).toBeDefined();
+      expect((await paymentOf(of.id)).authorizations).toHaveLength(before);
+    });
 
     test.each([
       ['another amount', () => [stands(usd(1n))]],
@@ -647,6 +685,62 @@ describe('a hold, a charge or a release that the provider answered with "pending
         await tell(of);
         expect(await refusalOf(confirm(of))).toMatchObject({ reason: 'CHARGE_REPORTED' });
         expect(await stateOf(of.id)).toBe(before);
+      },
+    );
+
+    test.each([
+      ['authorize', 'made', 'cancelled', 'REFUSED'],
+      ['authorize', 'made', 'failed', 'REFUSED'],
+      // a first hold is found by its name, so the report itself records it
+      ['authorize', 'made', 'made', 'REFUSED'],
+      ['authorize', 'not held', 'cancelled', 'CONFIRMED'],
+      ['authorize', 'not held', 'failed', 'REFUSED'],
+      ['authorize', 'not held', 'made', 'REFUSED'],
+      ['replaceAuthorization', 'made', 'cancelled', 'REFUSED'],
+      ['replaceAuthorization', 'made', 'failed', 'REFUSED'],
+      ['replaceAuthorization', 'made', 'made', 'CONFIRMED'],
+      ['replaceAuthorization', 'not held', 'cancelled', 'CONFIRMED'],
+      ['replaceAuthorization', 'not held', 'failed', 'CONFIRMED'],
+      ['replaceAuthorization', 'not held', 'made', 'REFUSED'],
+    ] as const)(
+      '%s, seen as %s, and a report that names only the hold says %s: %s',
+      async (operation, seen, said, ends) => {
+        const of = await pending(operation);
+        await look(of, seen === 'made' ? [stands(of.amount)] : unfinished(of));
+        await keyless(of, said);
+        const before = await paymentOf(of.id);
+        if (ends === 'CONFIRMED') {
+          await confirm(of);
+          const holds = (of.earlier === null ? 0 : 1) + (seen === 'made' ? 1 : 0);
+          expect((await paymentOf(of.id)).authorizations).toHaveLength(holds);
+          return;
+        }
+        const why = await refusalOf(confirm(of));
+        if (operation === 'replaceAuthorization' || (seen === 'made' && said === 'cancelled')) {
+          expect(why).toEqual({ reason: 'REPORT_DISAGREES' });
+        }
+        const after = await paymentOf(of.id);
+        expect(after).toMatchObject({ state: before.state, version: before.version });
+        expect(after.authorizations).toHaveLength(before.authorizations.length);
+        // the earlier, good hold is not freed
+        await checkHolds();
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+        if (operation !== 'replaceAuthorization') return;
+        // a new look knows more than the report
+        await look(of, said === 'made' ? [stands(of.amount)] : cancelled(of));
+        await confirm(of);
+        expect((await paymentOf(of.id)).authorizations).toHaveLength(said === 'made' ? 2 : 1);
+      },
+    );
+
+    test.each(['cancelled', 'failed'] as const)(
+      'a new hold that a report without its request called %s before the look: the look is newer, and a person confirms it',
+      async (said) => {
+        const of = await pending('replaceAuthorization');
+        await keyless(of, said);
+        await look(of, [stands(of.amount)]);
+        await confirm(of);
+        expect((await paymentOf(of.id)).authorizations).toHaveLength(2);
       },
     );
 
@@ -777,6 +871,25 @@ describe('a hold, a charge or a release that the provider answered with "pending
       expect(await refusalOf(confirm(of))).toBeDefined();
       expect((await paymentOf(of.id)).replaced_hold_releases.map((r) => r.freed)).toEqual([false]);
     });
+
+    test.each([
+      ['a charge', 'BEFORE', chargeReported],
+      ['a charge', 'AFTER', chargeReported],
+      ['a dispute', 'BEFORE', disputeReported],
+      ['a dispute', 'AFTER', disputeReported],
+    ] as const)(
+      '%s of it is reported %s the look: nobody confirms that it is freed',
+      async (_news, when, tell) => {
+        const of = await pending('freeReplaced');
+        if (when === 'BEFORE') await tell(of);
+        await look(of, cancelled(of));
+        if (when === 'AFTER') await tell(of);
+        expect(await refusalOf(confirm(of))).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect((await paymentOf(of.id)).replaced_hold_releases.map((r) => r.freed)).toEqual([
+          false,
+        ]);
+      },
+    );
 
     test('charged: it is never freed, and the charge of the payment waits for people', async () => {
       const of = await pending('freeReplaced');
