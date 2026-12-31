@@ -33,7 +33,8 @@ import { closeUnmatchedItem } from './unmatched-items.js';
  * two steps by two people.
  *
  * - `STATE`: one person says, in fixed words and with a reason, what was found and done at the provider.
- * - `CONFIRM`: ANOTHER person confirms that statement, and the item is closed. Refused when anything about the case
+ * - `CONFIRM`: ANOTHER person confirms that statement, and the item is closed. That person may name the finding on the
+ *   screen, and another one than was stated is refused (`FINDING_NOT_AS_SEEN`). Refused when anything about the case
  *   changed since (`STATEMENT_VOID`: news, a new finding, or whoever stated it is no longer staff), and for a person
  *   who asked for the money the alert is about or recorded what became of it (`OWN_ACT`). So at least one of the two
  *   had no part in it; the first one may have, because that person often knows best what happened.
@@ -51,7 +52,7 @@ export interface SettleItemOutsideInput {
   readonly actor: unknown;
   readonly reconciliationItemId: unknown;
   readonly action: unknown;
-  /** STATE only. */
+  /** STATE: what was found. CONFIRM: what this person has on the screen, compared when it is sent. */
   readonly finding?: unknown;
   /** CONFIRM and WITHDRAW: the statement that this person has in front of them. */
   readonly statementId?: unknown;
@@ -173,11 +174,19 @@ const stateStep =
   };
 
 const confirmStep =
-  (runtime: CommerceRuntime, { actor }: Request, statementId: string): SettlementStep =>
+  (
+    runtime: CommerceRuntime,
+    { actor }: Request,
+    statementId: string,
+    seen: ItemFinding | undefined,
+  ): SettlementStep =>
   async (tx, { item, evidence, operationId }: AlertCase) => {
     const statement = await waitingFor(runtime, tx, item.id);
     if (statement?.id !== statementId) throw notApplicable('STATEMENT_REPLACED');
     if (statement.statedByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
+    if (seen !== undefined && seen !== statement.finding) {
+      throw notApplicable('FINDING_NOT_AS_SEEN');
+    }
     if (!(await isStanding(runtime, tx, statement, evidence))) {
       throw notApplicable('STATEMENT_VOID');
     }
@@ -224,9 +233,10 @@ export async function settleItemOutsideCommand(
     const action = SETTLEMENT_ACTIONS.find((known) => known === input.action);
     if (action === undefined) throw requestInvalid(['action']);
     const finding = ITEM_FINDINGS.find((known) => known === input.finding);
-    if (action === 'STATE' ? finding === undefined : input.finding !== undefined) {
-      throw requestInvalid(['finding']);
-    }
+    const isMissing = action === 'STATE' && input.finding === undefined;
+    const isUnasked = action === 'WITHDRAW' && input.finding !== undefined;
+    const isUnknown = input.finding !== undefined && finding === undefined;
+    if (isMissing || isUnasked || isUnknown) throw requestInvalid(['finding']);
     if (action === 'STATE' && input.statementId !== undefined)
       throw requestInvalid(['statement_id']);
     const request: Request = { actor, itemId, reason: reasonText(input.reason) };
@@ -239,11 +249,11 @@ export async function settleItemOutsideCommand(
       await withdraw(runtime, tx, request, item, readId(input.statementId, 'statement_id'));
     } else {
       const step =
-        finding === undefined
-          ? confirmStep(runtime, request, readId(input.statementId, 'statement_id'))
-          : stateStep(runtime, request, finding, (one) => {
+        action === 'STATE' && finding !== undefined
+          ? stateStep(runtime, request, finding, (one) => {
               waits.statement = one;
-            });
+            })
+          : confirmStep(runtime, request, readId(input.statementId, 'statement_id'), finding);
       const closing = { ...request, expectedVersion: input.expectedVersion, step };
       after =
         item.paymentId === null

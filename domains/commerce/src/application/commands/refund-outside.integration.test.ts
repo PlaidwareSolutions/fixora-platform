@@ -358,7 +358,12 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     );
   };
   const recordsOf = async (of: Asked) => (await refundOf(of))?.outside_records ?? [];
-  const confirmOutside = async (of: Asked, actor = OTHER_STAFF, recordId?: string) => {
+  const confirmOutside = async (
+    of: Asked,
+    actor = OTHER_STAFF,
+    recordId?: string,
+    more: { readonly amount?: unknown } = {},
+  ) => {
     later();
     const { version } = await paymentOf(of.paymentId);
     const id = recordId ?? (await recordsOf(of)).at(-1)?.id;
@@ -370,6 +375,7 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
         recordId: id,
         expectedVersion: version,
         reason: 'seen in the bank account',
+        ...more,
       }),
     );
   };
@@ -584,6 +590,44 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(await refused(confirmOutside(of))).toEqual({ precondition: 'OUTSIDE_RECORD_REPLACED' });
     expect((await recordsOf(of)).map((r) => r.standing)).toEqual(['REPLACED', 'CONFIRMED']);
     expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(1_000) });
+  });
+
+  test('the second person names the amount on the screen: another one is refused and the record still waits', async () => {
+    const of = await declined();
+    await propose(of, 4_000);
+    const seen = (amount: unknown, actor = OTHER_STAFF) =>
+      confirmOutside(of, actor, undefined, { amount });
+    for (const other of [wire(3_999), wire(5_000)]) {
+      expect(await refused(seen(other))).toEqual({ precondition: 'AMOUNT_NOT_AS_SEEN' });
+    }
+    for (const unreadable of [
+      null,
+      4_000,
+      '40.00',
+      { currency: 'USD' },
+      { ...wire(4_000), currency: 'EUR' },
+    ]) {
+      expect(await appRejection(seen(unreadable))).toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: ['amount'] },
+      });
+    }
+    expect(await refused(seen(wire(3_999), STAFF))).toEqual({
+      precondition: 'SECOND_PERSON_NEEDED',
+    });
+    const [waiting] = await recordsOf(of);
+    expect(waiting).toMatchObject({ standing: 'WAITING', amount: wire(4_000) });
+    expect(await refundOf(of)).toMatchObject({ not_paid: 'OWED' });
+    // written down again with another amount: the id is judged first
+    await propose(of, 3_000);
+    expect(
+      await refused(confirmOutside(of, OTHER_STAFF, waiting?.id, { amount: wire(4_000) })),
+    ).toEqual({ precondition: 'OUTSIDE_RECORD_REPLACED' });
+    expect(await refused(seen(wire(4_000)))).toEqual({ precondition: 'AMOUNT_NOT_AS_SEEN' });
+    await seen(wire(3_000));
+    expect((await recordsOf(of)).map((r) => r.standing)).toEqual(['REPLACED', 'CONFIRMED']);
+    expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(2_000) });
+    expect(await refused(seen(wire(3_000)))).toEqual({ precondition: 'OUTSIDE_RECORD_REPLACED' });
   });
 
   const WAITS = { precondition: 'OUTSIDE_RECORD_WAITING' };

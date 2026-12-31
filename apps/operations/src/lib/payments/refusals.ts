@@ -454,6 +454,11 @@ const BY_DETAIL: Readonly<
         'That proposal is not open any more',
         `Somebody confirmed it or took it back. ${NOTHING}`,
       ),
+      AMOUNT_NOT_AS_SEEN: entry(
+        'refetch',
+        'The amount is not the one you saw',
+        `Your page showed another amount than the one a colleague wrote down. ${READ_AGAIN} ${NOTHING}`,
+      ),
       PROVIDER_REFERENCE_MISMATCH: entry(
         'refetch',
         'The provider’s answer is about another payout or refund',
@@ -589,6 +594,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'That statement does not wait any more',
         `It was taken back, replaced or confirmed since. Read the page again. ${NOTHING}`,
+      ),
+      FINDING_NOT_AS_SEEN: entry(
+        'refetch',
+        'The statement is not the one you saw',
+        `Your page showed another finding than the one your colleague stated. Read the page again and check the statement before you confirm it. ${NOTHING}`,
       ),
       STATEMENT_VOID: entry(
         'refetch',

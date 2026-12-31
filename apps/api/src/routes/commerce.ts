@@ -896,11 +896,12 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_REFUND_NOT_FOUND'),
       ],
       handle: async (request) => {
-        const body = readBody(request.body, ['expected_version', 'reason']);
+        const body = readBody(request.body, ['expected_version', 'amount', 'reason']);
         const result = await commands.confirmRefundOutside(transactionOf(request), {
           ...onPayment(request),
           refundId: request.params.refundId,
           recordId: request.params.recordId,
+          ...(body.amount === undefined ? {} : { amount: body.amount }),
           reason: body.reason,
         });
         return ok(result.data);
@@ -1003,10 +1004,16 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       versioned: true,
       errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
       handle: async (request) => {
-        const body = readBody(request.body, ['expected_version', 'decision_id', 'reason']);
+        const body = readBody(request.body, [
+          'expected_version',
+          'decision_id',
+          'amount',
+          'reason',
+        ]);
         const result = await commands.confirmKeptHoldCharge(transactionOf(request), {
           ...onPayment(request),
           decisionId: body.decision_id,
+          ...(body.amount === undefined ? {} : { amount: body.amount }),
           reason: body.reason,
           onePersonAllowed,
         });

@@ -127,6 +127,7 @@ describe('payment refusals (D-8)', () => {
   it('the refusals of the two people who end an alert outside Fixora are read from the command', () => {
     expect([...new Set(outside)].sort()).toEqual([
       'ALREADY_STATED',
+      'FINDING_NOT_AS_SEEN',
       'NOT_YOUR_STATEMENT',
       'OWN_ACT',
       'SECOND_PERSON_NEEDED',

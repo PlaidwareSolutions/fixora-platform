@@ -263,10 +263,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'startPayoutAgain',
     'reconcilePayout',
     'freeKeptHold',
-    'confirmKeptHoldCharge',
     'withdrawKeptHoldCharge',
-    // the second person confirms the amount on record
-    'confirmRefundOutside',
     'withdrawRefundOutside',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
@@ -275,6 +272,15 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       expect(Object.keys((request?.properties as object | undefined) ?? {})).not.toContain(
         'amount',
       );
+    },
+  );
+
+  test.each(['confirmKeptHoldCharge', 'confirmRefundOutside'])(
+    '%s: the second person may name the amount on the screen, and the stored one is what counts',
+    (id) => {
+      const request = requestSchema(operation(id));
+      expect(Object.keys(request?.properties as object)).toContain('amount');
+      expect(request?.required).not.toContain('amount');
     },
   );
 });
@@ -397,6 +403,19 @@ describe('FIX-COM-005 box 4: the staff decisions about a kept hold', () => {
     await run('confirmKeptHoldCharge', { decision_id: paymentId });
     await run('getKeptHoldOptions');
     expect(asked.map(({ input }) => input.onePersonAllowed)).toEqual([allowed, allowed]);
+  });
+
+  test('the amount on the screen of the second person is handed on as it came, and only when it came', async () => {
+    const { asked, run } = setUp();
+    const amount = { amount_minor: 1_000, currency: 'USD' };
+    for (const body of [{}, { amount }, { amount: null }]) {
+      await run('confirmKeptHoldCharge', { decision_id: paymentId, ...body });
+    }
+    expect(asked.map(({ input }) => ('amount' in input ? input.amount : 'not sent'))).toEqual([
+      'not sent',
+      amount,
+      null,
+    ]);
   });
 
   test.each(['freeKeptHold', 'proposeKeptHoldCharge', 'confirmKeptHoldCharge'])(

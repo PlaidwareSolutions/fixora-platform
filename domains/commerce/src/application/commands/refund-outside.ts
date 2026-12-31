@@ -18,8 +18,10 @@ import { dealtWithRefusedDispute, returnedOf } from './given-back.js';
 import {
   type PaymentCommandData,
   type PaymentCommandInput,
+  amountSeen,
   closeOwedRefundItems,
   decidePolicy,
+  requireAmountAsSeen,
   respond,
   wireAmount,
 } from './payment-commands.js';
@@ -76,13 +78,16 @@ export interface ProposeRefundOutsideInput extends PaymentCommandInput {
   readonly reason: unknown;
 }
 
-export interface ConfirmRefundOutsideInput extends PaymentCommandInput {
+export interface WithdrawRefundOutsideInput extends PaymentCommandInput {
   readonly refundId: unknown;
   readonly recordId: unknown;
   readonly reason: unknown;
 }
 
-export type WithdrawRefundOutsideInput = ConfirmRefundOutsideInput;
+export interface ConfirmRefundOutsideInput extends WithdrawRefundOutsideInput {
+  /** What this person had on the screen, as a wire amount. Compared when it is sent. */
+  readonly amount?: unknown;
+}
 
 const DAY_MS = 86_400_000;
 const MAX_REFERENCE_LENGTH = 100;
@@ -263,11 +268,13 @@ export async function confirmRefundOutsideCommand(
   const recordId = readId(input.recordId, 'record_id');
   return observed(runtime, name, paymentId, async () => {
     const reason = reasonText(input.reason);
+    const seen = amountSeen(input.amount);
     const asked = await openStep(runtime, tx, actor, paymentId, refundId, input.expectedVersion);
     const { payment, intent, refund } = asked;
     const record = outsideWaiting(refund);
     if (record?.id !== recordId) throw precondition('OUTSIDE_RECORD_REPLACED');
     if (record.proposedByUserId === actor.userId) throw precondition('SECOND_PERSON_NEEDED');
+    requireAmountAsSeen(seen, record.amount);
     await requireOwed(runtime, tx, asked, record.amount, actor, record.proposedByUserId);
     // one made by hand that covered this refund can cover another one from here on (G-COM-005-47)
     const covered = await coverOwedRefunds(runtime, tx, paymentId, actor.userId, async () => {

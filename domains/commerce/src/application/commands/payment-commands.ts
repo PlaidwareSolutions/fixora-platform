@@ -659,6 +659,18 @@ export function wireAmount(value: unknown, field: string): Money {
   }
 }
 
+/** The amount that a second person had on the screen; `undefined` when the request does not say it. */
+export const amountSeen = (value: unknown): Money | undefined =>
+  value === undefined ? undefined : wireAmount(value, 'amount');
+
+/** That person confirms the stored amount, so another one on the screen is refused. Never what is charged. */
+export function requireAmountAsSeen(seen: Money | undefined, stored: Money): void {
+  if (seen === undefined) return;
+  if (seen.amountMinor !== stored.amountMinor || seen.currency !== stored.currency) {
+    throw precondition('AMOUNT_NOT_AS_SEEN');
+  }
+}
+
 /**
  * `RefundPayment` (FIX-COM-003 D-9; OD-W6-06 placeholder: a staff person only, audited, with a
  * reason, nothing automatic): refused with no active `commerce.refund` version. The refund row is
