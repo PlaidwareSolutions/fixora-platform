@@ -102,6 +102,7 @@ describe('commerce-check-report-arrival', () => {
     readonly operation?: string;
     readonly provider?: string;
     readonly state?: string;
+    readonly settledBy?: 'ANSWER' | 'READ';
     readonly alreadyEnded?: boolean;
   }
   /** A provider call that began, and was answered, so many minutes ago. */
@@ -111,6 +112,7 @@ describe('commerce-check-report-arrival', () => {
     operation = 'capture',
     provider = 'stripe',
     state = 'SUCCEEDED',
+    settledBy = 'ANSWER',
     alreadyEnded,
   }: CallShape): Promise<void> => {
     const settled = ['SUCCEEDED', 'DECLINED', 'PENDING'].includes(state);
@@ -128,7 +130,7 @@ describe('commerce-check-report-arrival', () => {
         settled ? `acct_needle/${randomUUID()}` : null,
         settled ? new Date() : null,
         settled ? new Date(Date.now() - answered * 60_000) : null,
-        settled ? 'ANSWER' : null,
+        settled ? settledBy : null,
         began,
         alreadyEnded ?? null,
       ],
@@ -186,6 +188,22 @@ describe('commerce-check-report-arrival', () => {
       expect(await open()).toEqual([]);
     },
   );
+
+  test.each<[string, CallShape]>([
+    ['a refund that is still pending', { began: 90, operation: 'refund', state: 'PENDING' }],
+    ['a payout that is still pending', { began: 90, operation: 'createPayout', state: 'PENDING' }],
+    ['a charge whose answer was lost and then read', { began: 90, settledBy: 'READ' }],
+  ])('%s is waited for', async (_name, shape) => {
+    await call(shape);
+    await run();
+    expect(await open()).toEqual(missing);
+  });
+
+  test('the wait counts from the answer, not from the start of the call', async () => {
+    await call({ began: 90, answered: 10 });
+    await run();
+    expect(await open()).toEqual([]);
+  });
 
   test('two workers at once still make one record', async () => {
     await call({ began: WAIT + 1 });

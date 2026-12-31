@@ -23,7 +23,7 @@ import type { PaymentWebhookComposition } from '../routes/payments-webhook.js';
  *
  * - A report without a valid signature is counted and nothing else: anybody can send one, so it opens no
  *   record and causes no statement.
- * - A correctly signed report that Fixora refuses opens one record on the list of failed jobs at once: only
+ * - A correctly signed report that is refused because of its content opens one record on the list of failed jobs at once: only
  *   the holder of the webhook secret can send it. Every further one renews its last time. The worker closes
  *   it (`payment-report-arrival.ts` there), so an accepted report costs nothing here.
  * - The record is written beside the answer and never waited for. Nothing of the request is in the count,
