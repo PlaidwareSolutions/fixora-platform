@@ -37,6 +37,7 @@ describe('FIX-HO-013 source scans', () => {
         'app/service/[requestId]/payment/page.tsx',
         // FIX-HO-022: the prices of a scope change, shown on the change page by this lane's elements
         'components/payment/change-price.tsx',
+        'components/payment/payment-ask.tsx',
         'components/payment/payment-entry.tsx',
         'components/payment/payment-link.tsx',
         'components/payment/payment-screen.tsx',
