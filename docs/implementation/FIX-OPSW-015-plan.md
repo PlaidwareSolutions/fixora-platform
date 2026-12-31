@@ -279,4 +279,6 @@ Journeys 2, 3 and 5 end with their entries in the audit history: each step, in o
 
 - **The lists are test data.** The complaint categories and the claim outcomes are undecided (OD-W6-15, OD-W6-16). The test puts a list of its own in use through the real two-person routes and retires it at the end. It proposes nothing.
 - **Not shown here:** that the person who opened a claim may not decide it. That is a rule of Production only (founder round 25), and this stack is not Production. `claim-commands.test.ts`, `claim-commands.integration.test.ts` and `risk-claim-routes.integration.test.ts` hold it.
+- **Not shown here either:** the step "communications" of the complaint and claim journey (section 7): nothing in these tests looks at what the household or the technician is told.
+- **The payout hold is what the screen says.** The page works it out from the claim's state. The journey does not prove that the server holds a payout.
 - **What it does not settle.** It is not the run against Staging, so item 3 stays open and no box is ticked. One browser only (G-MGMT-001-3); the second follows in a change of its own.

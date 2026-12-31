@@ -258,6 +258,21 @@ test.describe('the Operations journeys on the real API', () => {
       }
       versions.push(made.policy_version_id);
     };
+    const retire = async (id: string): Promise<void> => {
+      const now = data<{ version: number }>(
+        await api(second, 'GET', `/manage/policy-versions/${id}`),
+        200,
+        'getPolicyVersion',
+      );
+      data(
+        await api(second, 'POST', `/manage/policy-versions/${id}/retire`, {
+          expected_version: now.version,
+          reason: 'End of the journey',
+        }),
+        200,
+        'retirePolicyVersion',
+      );
+    };
     try {
       await listInUse('trust-risk.complaint-categories', {
         categoryCodes: ['UNPROFESSIONAL_CONDUCT'],
@@ -353,20 +368,13 @@ test.describe('the Operations journeys on the real API', () => {
       await one.context().close();
       await two.context().close();
     } finally {
+      // each list by itself, and noted beside the test's own error instead of in its place
       for (const id of versions) {
-        const now = data<{ version: number; state: string }>(
-          await api(second, 'GET', `/manage/policy-versions/${id}`),
-          200,
-          'getPolicyVersion',
+        const failure = await retire(id).then(
+          () => undefined,
+          (error: unknown) => String(error),
         );
-        data(
-          await api(second, 'POST', `/manage/policy-versions/${id}/retire`, {
-            expected_version: now.version,
-            reason: 'End of the journey',
-          }),
-          200,
-          'retirePolicyVersion',
-        );
+        expect.soft(failure, `the list ${id} is retired`).toBeUndefined();
       }
     }
   });
