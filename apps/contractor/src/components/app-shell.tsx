@@ -6,10 +6,12 @@ import { type ReactNode, useEffect, useRef } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { NAV_ICON, currentEntry } from '../lib/nav-icons';
+import { unreadBadge } from '../lib/notifications';
 import { ROLE_LABEL, navFor } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { MainMenu } from './main-menu';
+import { useUnread } from '../lib/use-unread';
+import { MainMenu, UnreadBadge } from './main-menu';
 
 /**
  * The app frame (FIX-CON-001 D-8): a skip link, the header with the role-aware navigation and the
@@ -39,6 +41,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const section = pathname === ROUTES.members ? `${ROUTES.team}/members` : pathname;
   const signedIn = status === 'signed_in' || status === 'session_expired';
   const entries = view.phase === 'ready' ? navFor(view.role) : [];
+  const unread = useUnread(
+    entries.some(({ href }) => href === ROUTES.notifications),
+    pathname,
+  );
+  const said = unreadBadge(unread)?.words;
   return (
     <div className={signedIn ? 'workspace' : undefined}>
       <a className="skip" href="#main">
@@ -48,15 +55,21 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <Link href={signedIn ? ROUTES.dashboard : ROUTES.entry} className="brand">
           Fixora for contractors
         </Link>
-        <MainMenu path={pathname}>
+        <MainMenu path={pathname} unread={unread}>
           <ul>
             {entries.map((entry) => (
               <li key={entry.href} data-icon={NAV_ICON[entry.href]}>
                 <Link
                   href={entry.href}
                   aria-current={currentEntry(section, entry.href, ROUTES.dashboard)}
+                  aria-label={
+                    entry.href === ROUTES.notifications && said !== undefined
+                      ? `${entry.label}, ${said}`
+                      : undefined
+                  }
                 >
                   {entry.label}
+                  {entry.href === ROUTES.notifications ? <UnreadBadge count={unread} /> : null}
                 </Link>
               </li>
             ))}

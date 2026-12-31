@@ -2,6 +2,18 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { unreadBadge } from '../lib/notifications';
+
+/** The number beside a name; the name read out (`aria-label`) says it in words. Nothing at zero. */
+export function UnreadBadge({ count }: { readonly count: number | undefined }) {
+  const badge = unreadBadge(count);
+  return badge === undefined ? null : (
+    <span className="badge" aria-hidden="true">
+      {/* the space: what is seen must be part of the name read out */} {badge.shown}
+    </span>
+  );
+}
+
 /**
  * The Main navigation: always open on a wide window; on a narrow one it opens from a "Menu" button
  * (`workspace.css`), so every entry is inside the window. Escape closes it and gives the focus back;
@@ -9,15 +21,19 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
  */
 export function MainMenu({
   path,
+  unread,
   children,
 }: {
   readonly path: string | null;
+  /** The unread notices, which the closed menu would hide. */
+  readonly unread: number | undefined;
   readonly children: ReactNode;
 }) {
   const [menu, setMenu] = useState({ path, open: false });
   // another page: closed, and still closed when the person comes back to this one
   if (menu.path !== path) setMenu({ path, open: false });
   const open = menu.open && menu.path === path;
+  const said = unreadBadge(unread)?.words;
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -37,6 +53,9 @@ export function MainMenu({
         ref={button}
         type="button"
         className="menu-button secondary"
+        aria-label={
+          said === undefined ? undefined : `Menu, ${said} notification${unread === 1 ? '' : 's'}`
+        }
         aria-expanded={open}
         aria-controls="main-menu"
         onClick={() => {
@@ -44,6 +63,7 @@ export function MainMenu({
         }}
       >
         Menu
+        <UnreadBadge count={unread} />
       </button>
       <nav aria-label="Main" id="main-menu" data-open={open}>
         {children}
