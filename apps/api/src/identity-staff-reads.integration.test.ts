@@ -65,6 +65,15 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
       "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = $2 RETURNING id",
       [userId, roleKey],
     );
+  /** No verifier is composed yet (OD-ID-008-01), so the row takes the state the verifier would give. */
+  const verifyAddress = async (userId: string) => {
+    expect(
+      await a().admin.rows(
+        "UPDATE identity.contact_addresses SET state = 'VERIFIED', verified_at = now(), version = version + 1 WHERE user_id = $1 AND state = 'UNVERIFIED' RETURNING id",
+        [userId],
+      ),
+    ).toHaveLength(1);
+  };
   const snapshot = async () => rowCounts(a().admin);
   const auditCount = async () => (await snapshot()).audit;
 
@@ -175,6 +184,14 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
     expect(read.status).toBe(200);
     expect(read.data).toMatchObject({ user_id: person.userId, status: 'ACTIVE' });
     expect(JSON.stringify(read.body)).not.toContain(address);
+    // G-ID-009-6
+    const notYet = await send(adminA.principal, run[2]);
+    expect([notYet.status, notYet.data.users]).toEqual([200, []]);
+    const shown = await send(adminA.principal, run[3]);
+    expect(shown.data.contact_addresses).toEqual([
+      { channel: 'email', address, state: 'UNVERIFIED', verified_at: null },
+    ]);
+    await verifyAddress(person.userId);
     const found = await send(adminA.principal, run[2]);
     expect(found.status).toBe(200);
     expect((found.data.users as { user_id: string }[]).map((user) => user.user_id)).toEqual([
@@ -187,7 +204,9 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
     expect(revealed.status).toBe(200);
     expect(revealed.data).toEqual({
       user_id: person.userId,
-      contact_addresses: [{ channel: 'email', address, state: 'UNVERIFIED', verified_at: null }],
+      contact_addresses: [
+        { channel: 'email', address, state: 'VERIFIED', verified_at: expect.any(String) as string },
+      ],
     });
     expect(await auditCount()).toBe(before + 1);
     const [entry] = await a().admin.rows<{

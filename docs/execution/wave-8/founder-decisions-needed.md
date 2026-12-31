@@ -682,6 +682,11 @@ Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes
 - **Open, G-ID-009-4-P2-1 (engineering).** Staff are not told when nobody can answer the question, because the person who made the request no longer has the home. The plan says what it needs ("Part 2, as built").
 - **Placeholder (fails closed).** No contact detail is shown on a request, and staff record a try only when one was made.
 
+### G-ID-009-6 The staff email lookup (engineering; Identity; raised 2026-12-31)
+
+- **Area.** Which stored addresses `FindUsersByEmail` reads.
+- **State.** Closed by the change that adds this entry: verified addresses only, in Management and in the Operations search, which share the query. No verifier is composed yet (OD-ID-008-01), so until then the lookup by email answers nobody.
+
 ### OD-ID-009-03 How often the owner reviews the staff accounts (owner value; raised by founder round 33, OD-ID-009-02 point 3)
 
 - **Question.** At what interval does the owner read the staff account and role-assignment list (`docs/runbooks/staff-script.md`, "Owner review of staff accounts")?

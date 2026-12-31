@@ -700,6 +700,14 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(results(await search(admin, randomUUID()))).toEqual([]);
 
     // an email: only with user.find-by-email (platform_admin holds it, ops_agent does not)
+    // (G-ID-009-6)
+    expect(results(await search(admin, address))).toEqual([]);
+    expect(
+      await a().admin.rows(
+        "UPDATE identity.contact_addresses SET state = 'VERIFIED', verified_at = now(), version = version + 1 WHERE user_id = $1 AND state = 'UNVERIFIED' RETURNING id",
+        [nobodyId],
+      ),
+    ).toHaveLength(1);
     const byEmail = await search(admin, address);
     expect(byEmail.status).toBe(200);
     expect(byEmail.data.key).toBe('email');
@@ -724,13 +732,14 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     }
     expect((await search(nobody, opened.id)).status).toBe(403);
 
-    // D-6: one audit row per accepted admin search (three), the key kind and counts only
-    expect(await auditCount(adminId)).toBe(auditBefore + 3);
+    // D-6: one audit row per accepted admin search (four), the key kind and counts only
+    expect(await auditCount(adminId)).toBe(auditBefore + 4);
     const rows = await a().admin.rows<{ after_summary: Record<string, unknown> }>(
-      "SELECT after_summary FROM platform.audit_events WHERE actor_id = $1 AND action = 'operations.search.performed' ORDER BY occurred_at DESC LIMIT 3",
+      "SELECT after_summary FROM platform.audit_events WHERE actor_id = $1 AND action = 'operations.search.performed' ORDER BY occurred_at DESC LIMIT 4",
       [adminId],
     );
     expect(rows.map((r) => r.after_summary.key_kind).sort()).toEqual([
+      'email',
       'email',
       'identifier',
       'identifier',

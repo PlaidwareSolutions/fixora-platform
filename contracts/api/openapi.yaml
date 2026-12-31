@@ -7310,7 +7310,7 @@ paths:
     post:
       operationId: findUsersByEmail
       summary: 'Find users by email (staff)'
-      description: 'FindUsersByEmail (FIX-ID-009 D-7; OD-W8-06 A, the named permission): the users whose stored email address equals the text exactly (no case folding), at most 50, as user summaries without any address. A POST so the address is never in a URL or a request log line; not idempotent. One audit row (identity.user.find_by_email) naming the count, never the address. Staff route: two factors and the staff session. Permission user.find-by-email (platform_admin only).'
+      description: 'FindUsersByEmail (FIX-ID-009 D-7; OD-W8-06 A, the named permission): the users whose verified stored email address equals the text exactly (no case folding; G-ID-009-6), at most 50, as user summaries without any address. A POST so the address is never in a URL or a request log line; not idempotent. One audit row (identity.user.find_by_email) naming the count, never the address. Staff route: two factors and the staff session. Permission user.find-by-email (platform_admin only).'
       security:
         - bearerAuth: []
       requestBody:

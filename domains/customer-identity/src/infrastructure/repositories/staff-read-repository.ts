@@ -62,8 +62,9 @@ export const SELECT_STAFF_USERS_BY_ID_SQL = `SELECT ${USER_COLUMNS} FROM identit
 export const SELECT_ACTIVE_ASSIGNMENTS_OF_SQL = `SELECT ${ASSIGNMENT_COLUMNS} FROM identity.role_assignments ra JOIN identity.roles r ON r.id = ra.role_id WHERE ra.user_id = ANY($1::uuid[]) AND ra.revoked_at IS NULL ORDER BY ra.user_id, ra.assigned_at, ra.id`;
 export const LIST_ASSIGNMENTS_SQL = `SELECT ${ASSIGNMENT_COLUMNS} FROM identity.role_assignments ra JOIN identity.roles r ON r.id = ra.role_id WHERE ($1::uuid IS NULL OR ra.user_id = $1) AND ($2::text IS NULL OR r.key = $2) AND ($3::boolean OR ra.revoked_at IS NULL) AND ($4::uuid IS NULL OR ra.id > $4) ORDER BY ra.id LIMIT $5`;
 // the address is a bound comparison only; the statement returns user ids, never an address
+// (G-ID-009-6)
 export const FIND_USER_IDS_BY_EMAIL_SQL =
-  "SELECT DISTINCT user_id FROM identity.contact_addresses WHERE channel = 'email' AND address = $1 ORDER BY user_id LIMIT $2";
+  "SELECT DISTINCT user_id FROM identity.contact_addresses WHERE channel = 'email' AND address = $1 AND state = 'VERIFIED' ORDER BY user_id LIMIT $2";
 
 function toUser(row: UserRow): StaffUserRow {
   return Object.freeze({
