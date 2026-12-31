@@ -1,8 +1,12 @@
 'use client';
 
-import type { MarkNotificationReadResponse } from '@fixora/api-client';
+import type {
+  ClientState,
+  MarkNotificationReadResponse,
+  NotificationListResponse,
+} from '@fixora/api-client';
 import Link from 'next/link';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { minuteText } from '../lib/dates';
@@ -12,12 +16,14 @@ import {
   isAboutCompany,
   pageFor,
   noticesChanged,
+  noticesWanted,
   withRead,
 } from '../lib/notifications';
 import { type OrgView, offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { useCommand, useLoad } from '../lib/use-server';
+import { type LoadState, useCommand, useLoad } from '../lib/use-server';
+import { useShownUnread } from '../lib/use-unread';
 import { CommandFailure } from './command-failure';
 import { OrganizationView } from './organization-view';
 import { Empty, PageHead, RefusedPage, focusOnMount } from './page';
@@ -37,8 +43,13 @@ export const NOTIFICATION_WORDS = Object.freeze({
   notCompany:
     'This is not about the company you see in this app. It reached you because you use the same account.',
   marked: 'Marked as read.',
+  readAgain: 'The list below was read again.',
+  old: 'We could not read your notifications again, so the list below may be out of date.',
+  maybeNewer: 'There may be newer notifications. Press the button above to see them.',
+  olderUnread: 'You have unread notifications that are older than these.',
+  contact: 'Contact Fixora',
   conflict:
-    'This notice had changed in the meantime, so nothing was saved. You may have read it in another window or app. The list below is up to date.',
+    'This notice had changed in the meantime, so nothing was saved. You may have read it in another window or app.',
 });
 
 export function NoticeCard({
@@ -63,11 +74,27 @@ export function NoticeCard({
   const unread = notice.read_at === null;
   const company = isAboutCompany(notice, organizationId);
   const page = pageFor(notice, organizationId);
+  // read in another window while the focus was on the button: the button goes, the focus stays here
+  const heading = useRef<HTMLHeadingElement>(null);
+  const lost = useRef(false);
+  const button = useCallback((element: HTMLButtonElement | null) => {
+    if (element === null) return undefined;
+    return () => {
+      lost.current = document.activeElement === element;
+    };
+  }, []);
+  useEffect(() => {
+    if (unread || !lost.current) return;
+    lost.current = false;
+    if (!marked) heading.current?.focus();
+  }, [unread, marked]);
   return (
     <li className="card notice" data-testid="notification" data-read={!unread}>
       <article aria-labelledby={id}>
         <div className="notice-top">
-          <h2 id={id}>{title}</h2>
+          <h2 id={id} tabIndex={-1} ref={heading}>
+            {title}
+          </h2>
           {unread ? (
             <span className="chip" data-tone="good">
               Unread
@@ -75,7 +102,7 @@ export function NoticeCard({
           ) : null}
         </div>
         <p className="notice-text">{notice.body}</p>
-        <p className="help">
+        <p className="help" id={`${id}-sent`}>
           Sent{' '}
           <time dateTime={notice.delivered_at}>{minuteText(Date.parse(notice.delivered_at))}</time>
         </p>
@@ -91,13 +118,20 @@ export function NoticeCard({
               <button
                 type="button"
                 className="secondary"
+                ref={button}
                 aria-label={`Mark as read: ${title}`}
+                aria-describedby={`${id}-sent`}
                 aria-disabled={busy ? true : undefined}
                 onClick={onMarkRead}
               >
                 Mark as read
               </button>
             ) : null}
+            {page === undefined ? null : (
+              <Link href={ROUTES.support} className="action-link">
+                {NOTIFICATION_WORDS.contact}
+              </Link>
+            )}
           </div>
         ) : null}
         {/* it takes the place of the button that had the focus */}
@@ -112,77 +146,168 @@ export function NoticeCard({
   );
 }
 
-/** One page of the list and, once asked for, the older one under it. */
-function NoticePage({
-  after,
-  card,
-}: {
-  readonly after: string | null;
+/** What the server answered for one page of the list. */
+type Page = NotificationListResponse;
+interface Shown {
+  /** The listed notice with what was marked here since. */
+  readonly now: (notice: Notice) => Notice;
   readonly card: (notice: Notice) => ReactNode;
+}
+
+/** The notices of one page and, once asked for, the older ones under them. */
+function NoticeList({
+  page,
+  name,
+  unread,
+  older,
+  onOlder,
+  now,
+  card,
+}: Shown & {
+  readonly page: Page;
+  readonly name: string;
+  /** The unread ones on this page and older, as far as it is known. */
+  readonly unread: number | undefined;
+  readonly older: boolean;
+  readonly onOlder: () => void;
 }) {
-  const { api } = useServices();
-  const [older, setOlder] = useState(false);
-  const { result, retry } = useLoad(
-    (correlationId) =>
-      api.call('listNotifications', { query: after === null ? {} : { after }, correlationId }),
-    `notifications:${after ?? 'newest'}`,
-  );
-  if (result.phase === 'loading') return <StateView state="loading" />;
-  if (result.phase === 'error') {
-    return (
-      <StateView
-        state={result.state}
-        reference={result.failure.correlationId}
-        onRetry={retry}
-        alwaysRetry
-      />
-    );
-  }
-  const { notifications, next_after: next } = result.data;
-  if (notifications.length === 0 && after === null) {
-    return (
-      <Empty icon="bell" title={NOTIFICATION_WORDS.emptyTitle}>
-        <p>{NOTIFICATION_WORDS.empty}</p>
-      </Empty>
-    );
-  }
+  const shown = page.notifications.map(now);
+  const left =
+    unread === undefined
+      ? undefined
+      : unread - shown.filter((notice) => notice.read_at === null).length;
+  const next = page.next_after;
   return (
     <>
-      <ul className="notices" aria-label={after === null ? 'Notifications' : 'Older notifications'}>
-        {notifications.map(card)}
+      <ul className="notices" aria-label={name}>
+        {shown.map(card)}
       </ul>
       {next === null ? null : older ? (
         // it takes the place of the button that had the focus
         <div tabIndex={-1} ref={focusOnMount}>
-          <NoticePage after={next} card={card} />
+          <OlderNotices after={next} unread={left} now={now} card={card} />
         </div>
       ) : (
-        <p className="actions">
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              setOlder(true);
-            }}
-          >
-            Show older notifications
-          </button>
-        </p>
+        <>
+          {left !== undefined && left > 0 ? (
+            <p className="help" id="older-unread">
+              {NOTIFICATION_WORDS.olderUnread}
+            </p>
+          ) : null}
+          <p className="actions">
+            <button
+              type="button"
+              className="secondary"
+              aria-describedby={left !== undefined && left > 0 ? 'older-unread' : undefined}
+              onClick={onOlder}
+            >
+              Show older notifications
+            </button>
+          </p>
+        </>
       )}
     </>
   );
 }
 
+function OlderNotices({
+  after,
+  unread,
+  now,
+  card,
+}: Shown & { readonly after: string; readonly unread: number | undefined }) {
+  const { api } = useServices();
+  const [older, setOlder] = useState(false);
+  const { result, retry } = useLoad(
+    (correlationId) => api.call('listNotifications', { query: { after }, correlationId }),
+    `notifications:${after}`,
+  );
+  if (result.phase === 'loading') return <StateView state="loading" />;
+  if (result.phase === 'error') return <ReadFailure result={result} onRetry={retry} />;
+  return (
+    <NoticeList
+      page={result.data}
+      name="Older notifications"
+      unread={unread}
+      older={older}
+      onOlder={() => {
+        setOlder(true);
+      }}
+      now={now}
+      card={card}
+    />
+  );
+}
+
+function ReadFailure({
+  result,
+  onRetry,
+}: {
+  readonly result: Extract<LoadState<Page>, { readonly phase: 'error' }>;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <StateView
+      state={result.state}
+      reference={result.failure.correlationId}
+      onRetry={onRetry}
+      alwaysRetry
+    />
+  );
+}
+
+/** Answers after which nothing read earlier may stay on the page. */
+const REFUSED: ReadonlySet<ClientState> = new Set([
+  'forbidden',
+  'account_restricted',
+  'not_registered',
+]);
+
 function Notifications({ organizationId }: { readonly organizationId: string }) {
   const { api } = useServices();
-  // another number: the whole list is read again from its newest page
-  const [reading, setReading] = useState(0);
-  const again = () => {
-    setReading((value) => value + 1);
-  };
+  const { result, retry } = useLoad(
+    (correlationId) => api.call('listNotifications', { query: {}, correlationId }),
+    'notifications:newest',
+  );
+  // the last answer stays on the page while it is read again, so nothing moves and no focus is lost
+  const [kept, setKept] = useState<Page>();
+  if (result.phase === 'success' && result.data !== kept) setKept(result.data);
+  if (result.phase === 'error' && REFUSED.has(result.state) && kept !== undefined) {
+    setKept(undefined);
+  }
+  const [older, setOlder] = useState(false);
+  const [maybeNewer, setMaybeNewer] = useState(false);
   const [read, setRead] = useState<ReadonlyMap<string, ReadState>>(new Map());
   const [pressed, setPressed] = useState<string>();
   const sending = useRef(false);
+  const menuNumber = useShownUnread();
+  // the number of before a press stays until the server gave the next one: it no longer fits the list
+  const [outdated, setOutdated] = useState<number>();
+  const unread = menuNumber === outdated ? undefined : menuNumber;
+
+  /** From the newest notice on: the older pages belong to the list as it was. */
+  const again = useCallback(() => {
+    setOlder(false);
+    setMaybeNewer(false);
+    setOutdated(undefined);
+    retry();
+  }, [retry]);
+  useEffect(() => noticesWanted.subscribe(again), [again]);
+  // the menu reads its number again at the same moments, and the list has to fit it
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'visible' || sending.current) return;
+      if (older) setMaybeNewer(true);
+      else retry();
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('online', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('online', back);
+    };
+  }, [older, retry]);
+
   const command = useCommand<MarkNotificationReadResponse>(again);
   const failed = command.outcome?.ok === false && !command.pending ? command.outcome : undefined;
 
@@ -205,10 +330,27 @@ function Notifications({ organizationId }: { readonly organizationId: string }) 
     if (outcome.ok) {
       const { id, read_at, version } = outcome.data.notification;
       setRead((known) => new Map(known).set(id, { read_at, version }));
+      setOutdated(menuNumber);
     }
     // also after a refusal: the number may be the one thing that is out of date
     noticesChanged.tell();
   };
+
+  const now = (notice: Notice) => withRead(notice, read.get(notice.id));
+  const card = (notice: Notice) => (
+    <NoticeCard
+      key={notice.id}
+      notice={notice}
+      organizationId={organizationId}
+      marked={pressed === notice.id && command.outcome?.ok === true}
+      busy={command.pending}
+      onMarkRead={() => void markRead(notice)}
+    >
+      {pressed === notice.id && failed?.state !== 'conflict' ? (
+        <CommandFailure failed={failed} />
+      ) : null}
+    </NoticeCard>
+  );
 
   return (
     <>
@@ -224,6 +366,9 @@ function Notifications({ organizationId }: { readonly organizationId: string }) 
           Check for new ones
         </button>
       </PageHead>
+      <p role="status" className="help" data-testid="notifications-newer">
+        {maybeNewer ? NOTIFICATION_WORDS.maybeNewer : ''}
+      </p>
       {failed?.state === 'conflict' ? (
         <p
           key={failed.intent.idempotencyKey}
@@ -233,29 +378,36 @@ function Notifications({ organizationId }: { readonly organizationId: string }) 
           data-testid="notification-conflict"
         >
           {NOTIFICATION_WORDS.conflict}
+          {result.phase === 'success' ? ` ${NOTIFICATION_WORDS.readAgain}` : null}
         </p>
       ) : null}
-      <NoticePage
-        key={reading}
-        after={null}
-        card={(listed) => {
-          const notice = withRead(listed, read.get(listed.id));
-          return (
-            <NoticeCard
-              key={notice.id}
-              notice={notice}
-              organizationId={organizationId}
-              marked={pressed === notice.id && command.outcome?.ok === true}
-              busy={command.pending}
-              onMarkRead={() => void markRead(notice)}
-            >
-              {pressed === notice.id && failed?.state !== 'conflict' ? (
-                <CommandFailure failed={failed} />
-              ) : null}
-            </NoticeCard>
-          );
-        }}
-      />
+      {result.phase === 'error' ? (
+        <>
+          {kept === undefined ? null : <p className="caution">{NOTIFICATION_WORDS.old}</p>}
+          <ReadFailure result={result} onRetry={again} />
+        </>
+      ) : null}
+      {kept === undefined ? (
+        result.phase === 'loading' ? (
+          <StateView state="loading" />
+        ) : null
+      ) : kept.notifications.length === 0 ? (
+        <Empty icon="bell" title={NOTIFICATION_WORDS.emptyTitle}>
+          <p>{NOTIFICATION_WORDS.empty}</p>
+        </Empty>
+      ) : (
+        <NoticeList
+          page={kept}
+          name="Notifications"
+          unread={unread}
+          older={older}
+          onOlder={() => {
+            setOlder(true);
+          }}
+          now={now}
+          card={card}
+        />
+      )}
     </>
   );
 }

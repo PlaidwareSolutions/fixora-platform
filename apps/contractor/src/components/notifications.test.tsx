@@ -32,11 +32,12 @@ const card = (over: Partial<Notice> = {}, marked = false, busy = false) =>
 const READ = { read_at: '2026-12-30T11:00:00.000Z' };
 
 describe('a notice in the Contractor app (FIX-CON-013 step d)', () => {
-  it('about the company: unread in words, one way on to the payouts page, and can be marked as read', () => {
+  it('about the company: unread in words, the way on to the payouts page and to support, and can be marked as read', () => {
     const markup = card();
     expect(markup).toContain('>Unread<');
-    expect(markup.match(/href="[^"]*"/g)).toEqual(['href="/payouts"']);
+    expect(markup.match(/href="[^"]*"/g)).toEqual(['href="/payouts"', 'href="/support"']);
     expect(markup).toContain('aria-label="Mark as read: Payment setup"');
+    expect(markup).toContain(`aria-describedby="notice-${NOTICE.id}-sent"`);
     expect(markup).not.toContain(NOTIFICATION_WORDS.notCompany);
   });
 
@@ -93,7 +94,7 @@ describe('a notice in the Contractor app (FIX-CON-013 step d)', () => {
 describe('the unread number in the menu', () => {
   const menu = (unread: number | undefined) =>
     renderToStaticMarkup(
-      <MainMenu path="/dashboard" unread={unread}>
+      <MainMenu opened="/dashboard" unread={unread}>
         {null}
       </MainMenu>,
     );

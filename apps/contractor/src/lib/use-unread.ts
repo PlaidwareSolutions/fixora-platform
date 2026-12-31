@@ -1,10 +1,14 @@
 'use client';
 
 import { createCorrelation } from '@fixora/api-client';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 
 import { useServices } from './app-context';
 import { noticesChanged } from './notifications';
+
+/** The number the menu shows, for the page that lists the notices. */
+export const UnreadContext = createContext<number | undefined>(undefined);
+export const useShownUnread = (): number | undefined => useContext(UnreadContext);
 
 /**
  * The server's unread count for the menu: read on every page, on return to the tab or the network, and

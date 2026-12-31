@@ -193,6 +193,10 @@ test("AC: a phone: the closed menu counts the unread notices; the company's noti
   expect(seen.reads).toEqual([{ id: id(1), version: 3, key: expect.stringMatching(/\S/) }]);
   await checkAccessibility();
 
+  await expect(cards(page).first().getByRole('link', { name: 'Contact Fixora' })).toHaveAttribute(
+    'href',
+    '/support',
+  );
   await cards(page).first().getByRole('link', { name: 'Open your payment setup' }).click();
   await expect(page).toHaveURL(/\/payouts$/);
 });
@@ -301,6 +305,7 @@ test('AC: it was read in another app meanwhile: nothing is claimed, and the list
   await page.goto('/notifications');
   await markButton(page, 1).click();
   await expect(page.getByTestId('notification-conflict')).toBeFocused();
+  await expect(page.getByTestId('notification-conflict')).toContainText('was read again.');
   await expect(cards(page).first()).toHaveAttribute('data-read', 'true');
   await expect(page.getByText('Marked as read.')).toHaveCount(0);
   expect(seen.reads).toHaveLength(1);
@@ -348,4 +353,133 @@ test('AC: a technician of the company has no entry and no number, is refused the
   await expect(page.locator('main [data-state="forbidden"]')).toBeVisible();
   await expect(cards(page)).toHaveCount(0);
   expect([seen.lists, seen.counts]).toEqual([0, 0]);
+});
+
+/** What the browser says when the person comes back to the tab. */
+const back = (page: Page) =>
+  page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+const newer = (page: Page) => page.getByTestId('notifications-newer');
+
+test('AC: back at the tab, the number and the list are read again together; the old list stays until the answer is there', async ({
+  page,
+}) => {
+  const listed: Notice[] = [];
+  let held: Promise<void> = Promise.resolve();
+  let release = (): void => undefined;
+  await open(page, {
+    unread: () => listed.length,
+    onList: async (route) => {
+      await held;
+      await answer(route, 200, list(listed));
+    },
+  });
+  await page.goto('/notifications');
+  await expect(page.getByRole('heading', { name: 'No notifications yet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Check for new ones' }).focus();
+  held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  listed.push(setup(1));
+  await back(page);
+  await expect(page.getByRole('button', { name: 'Menu, 1 unread notification' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No notifications yet' })).toBeVisible();
+  await expect(page.locator('main [data-state="loading"]')).toHaveCount(0);
+  release();
+  await expect(cards(page)).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'No notifications yet' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check for new ones' })).toBeFocused();
+});
+
+test('AC: read in another window: back here the number is gone, the notice is read, and the focus stays on it', async ({
+  page,
+}) => {
+  let read = false;
+  await open(page, {
+    unread: () => (read ? 0 : 1),
+    onList: (route) =>
+      answer(route, 200, list([read ? setup(1, { read_at: READ_AT, version: 4 }) : setup(1)])),
+  });
+  await page.goto('/notifications');
+  await markButton(page, 1).focus();
+  read = true;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect(cards(page)).toHaveAttribute('data-read', 'true');
+  await expect(page.getByRole('heading', { name: 'Payment setup 1' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
+  await expect(page.getByText('Marked as read.')).toHaveCount(0);
+});
+
+test('AC: with older notices open, coming back leaves the list and says that there may be newer ones', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const seen = await open(page, {
+    unread: () => 2,
+    onList: (route, after) =>
+      after === null
+        ? answer(route, 200, list([setup(1)], id(1)))
+        : answer(route, 200, list([setup(2)])),
+  });
+  await page.goto('/notifications');
+  const more = page.getByRole('button', { name: 'Show older notifications' });
+  await expect(more).toHaveAccessibleDescription(
+    'You have unread notifications that are older than these.',
+  );
+  await checkAccessibility();
+  await more.click();
+  await expect(cards(page)).toHaveCount(2);
+  expect(seen.lists).toBe(2);
+  await back(page);
+  await expect(newer(page)).toContainText('There may be newer notifications.');
+  await expect(cards(page)).toHaveCount(2);
+  expect(seen.lists).toBe(2);
+  await page.getByRole('button', { name: 'Check for new ones' }).click();
+  await expect(cards(page)).toHaveCount(1);
+  await expect(newer(page)).toBeEmpty();
+  expect(seen.lists).toBe(3);
+});
+
+test('AC: the menu entry pressed on the page itself closes the menu and reads the list again', async ({
+  page,
+}) => {
+  const listed: Notice[] = [];
+  await open(page, {
+    unread: () => listed.length,
+    onList: (route) => answer(route, 200, list(listed)),
+  });
+  await page.goto('/notifications');
+  await expect(page.getByRole('heading', { name: 'No notifications yet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  listed.push(setup(1));
+  const main = page.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Notifications' }).click();
+  await expect(main).toBeHidden();
+  await expect(cards(page)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Menu, 1 unread notification' })).toBeVisible();
+  await expect(page.locator('main')).toBeFocused();
+});
+
+test('AC: the list could not be read again: it stays, the page says that it may be out of date, and claims no newer one', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const seen = await open(page, {
+    onList: (route) =>
+      seen.reads.length === 0
+        ? answer(route, 200, list([setup(1)]))
+        : answer(route, 503, failure('DATABASE_UNAVAILABLE')),
+    onRead: (route) => answer(route, 409, failure('VERSION_CONFLICT')),
+  });
+  await page.goto('/notifications');
+  await markButton(page, 1).click();
+  await expect(page.getByTestId('notification-conflict')).toBeFocused();
+  await expect(page.getByText('so the list below may be out of date.')).toBeVisible();
+  await expect(page.getByTestId('notification-conflict')).not.toContainText('was read again');
+  await expect(cards(page)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await checkAccessibility();
 });

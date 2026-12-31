@@ -46,16 +46,22 @@ export function unreadBadge(
   return { shown, words: `${shown} unread` };
 }
 
-/** Told when a notice was marked as read, so the menu reads its count again. It carries no data. */
-const listeners = new Set<() => void>();
-export const noticesChanged = Object.freeze({
-  subscribe(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  },
-  tell(): void {
-    for (const listener of [...listeners]) listener();
-  },
-});
+/** A word between the menu and the page. It carries no data: each side asks the server again. */
+function createSignal() {
+  const listeners = new Set<() => void>();
+  return Object.freeze({
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    tell(): void {
+      for (const listener of [...listeners]) listener();
+    },
+  });
+}
+/** From the page: a notice was marked as read, so the menu reads its number again. */
+export const noticesChanged = createSignal();
+/** From the menu: its entry was pressed on the page itself, so the page reads its list again. */
+export const noticesWanted = createSignal();

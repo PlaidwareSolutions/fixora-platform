@@ -2,15 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { NAV_ICON, currentEntry } from '../lib/nav-icons';
-import { unreadBadge } from '../lib/notifications';
+import { noticesChanged, noticesWanted, unreadBadge } from '../lib/notifications';
 import { ROLE_LABEL, navFor } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { useUnread } from '../lib/use-unread';
+import { UnreadContext, useUnread } from '../lib/use-unread';
 import { MainMenu, UnreadBadge } from './main-menu';
 
 /**
@@ -45,6 +45,17 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     entries.some(({ href }) => href === ROUTES.notifications),
     pathname,
   );
+  // an entry pressed on its own page: nothing opens, so the menu closes, the focus goes to the page as
+  // after a navigation, and the notifications are read again
+  const [presses, setPresses] = useState(0);
+  const pressed = (href: string) => {
+    if (href !== pathname) return;
+    setPresses((value) => value + 1);
+    main.current?.focus({ preventScroll: true });
+    if (href !== ROUTES.notifications) return;
+    noticesWanted.tell();
+    noticesChanged.tell();
+  };
   const said = unreadBadge(unread)?.words;
   return (
     <div className={signedIn ? 'workspace' : undefined}>
@@ -55,12 +66,15 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <Link href={signedIn ? ROUTES.dashboard : ROUTES.entry} className="brand">
           Fixora for contractors
         </Link>
-        <MainMenu path={pathname} unread={unread}>
+        <MainMenu opened={`${pathname}#${String(presses)}`} unread={unread}>
           <ul>
             {entries.map((entry) => (
               <li key={entry.href} data-icon={NAV_ICON[entry.href]}>
                 <Link
                   href={entry.href}
+                  onClick={() => {
+                    pressed(entry.href);
+                  }}
                   aria-current={currentEntry(section, entry.href, ROUTES.dashboard)}
                   aria-label={
                     entry.href === ROUTES.notifications && said !== undefined
@@ -96,7 +110,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         </MainMenu>
       </header>
       <main id="main" ref={main} tabIndex={-1}>
-        {children}
+        <UnreadContext value={unread}>{children}</UnreadContext>
       </main>
     </div>
   );

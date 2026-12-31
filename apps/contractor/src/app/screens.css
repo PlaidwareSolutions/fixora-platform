@@ -395,7 +395,6 @@ legend:has(~ .choice) {
     --problem: #ffb4a3;
   }
 }
-/* something to know before going on: a bar in the wait tint; the words carry it */
 /* what Fixora told the person, one card for each notice (FIX-CON-013) */
 .notices {
   margin: 0;
@@ -440,6 +439,7 @@ main .notice .actions {
   line-height: 1.25rem;
   text-align: center;
 }
+/* something to know before going on: a bar in the wait tint; the words carry it */
 .caution {
   margin: 0.75rem 0;
   padding: 0.75rem 1rem;

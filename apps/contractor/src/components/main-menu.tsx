@@ -17,22 +17,23 @@ export function UnreadBadge({ count }: { readonly count: number | undefined }) {
 /**
  * The Main navigation: always open on a wide window; on a narrow one it opens from a "Menu" button
  * (`workspace.css`), so every entry is inside the window. Escape closes it and gives the focus back;
- * opening another page closes it.
+ * opening a page closes it, also the one that is open already.
  */
 export function MainMenu({
-  path,
+  opened,
   unread,
   children,
 }: {
-  readonly path: string | null;
+  /** Which opening of which page this is: another one closes the menu. */
+  readonly opened: string;
   /** The unread notices, which the closed menu would hide. */
   readonly unread: number | undefined;
   readonly children: ReactNode;
 }) {
-  const [menu, setMenu] = useState({ path, open: false });
+  const [menu, setMenu] = useState({ opened, open: false });
   // another page: closed, and still closed when the person comes back to this one
-  if (menu.path !== path) setMenu({ path, open: false });
-  const open = menu.open && menu.path === path;
+  if (menu.opened !== opened) setMenu({ opened, open: false });
+  const open = menu.open && menu.opened === opened;
   const said = unreadBadge(unread)?.words;
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -59,7 +60,7 @@ export function MainMenu({
         aria-expanded={open}
         aria-controls="main-menu"
         onClick={() => {
-          setMenu({ path, open: !open });
+          setMenu({ opened, open: !open });
         }}
       >
         Menu
