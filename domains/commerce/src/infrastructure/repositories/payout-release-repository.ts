@@ -23,7 +23,7 @@ import {
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
 import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
-import { amountOf, assertTransaction, insertOne, write } from './sql.js';
+import { REQUESTS_NAMED, amountOf, assertTransaction, insertOne, write } from './sql.js';
 
 /**
  * FIX-COM-002 Part 3 (plan P3-D4, P3-D7; migration `0117`): the payee's provider reference and the
@@ -343,6 +343,7 @@ function assertNewIntent(input: NewPayoutReleaseIntent, operation: string): void
 const RELEASED: PayoutState = 'RELEASED';
 const RELEASE_PENDING: PayoutState = 'RELEASE_PENDING';
 const FAILED: PayoutState = 'FAILED';
+const PAID: PayoutState = 'PAID';
 
 export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentRepository {
   const load = async (tx: Transaction, id: string): Promise<PayoutReleaseIntent | undefined> => {
@@ -567,6 +568,72 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
           ORDER BY p.state_changed_at DESC, r.operation_id
           LIMIT $1`,
         [input.limit, FAILED],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
+    async listReleasesOfUnappliedReports(tx: Transaction, input) {
+      const operation = 'listReleasesOfUnappliedReports';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isDate(input.reportedBefore), operation, 'reportedBefore', 'a valid Date');
+      assertThat(input.after === null || isUuid(input.after), operation, 'after', 'a uuid or null');
+      assertThat(
+        Array.isArray(input.alsoOperationIds) && input.alsoOperationIds.every((id) => isUuid(id)),
+        operation,
+        'alsoOperationIds',
+        'a list of uuids',
+      );
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      const { rows } = await tx.query<IntentRow>(
+        `WITH said AS MATERIALIZED (
+             SELECT e.provider, e.provider_object_reference AS reference, n.operation_id,
+                    f.recorded_at < $1 AND f.disposition NOT IN ('APPLIED', 'ALREADY_APPLIED')
+                      AND (s.outcome IS NULL OR s.outcome NOT IN ('APPLIED', 'ALREADY_APPLIED')) AS waits
+               FROM commerce.provider_event_facts f
+               JOIN commerce.provider_events e ON e.id = f.provider_event_id
+               LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = f.provider_event_id
+              CROSS JOIN LATERAL ${REQUESTS_NAMED('f')} AS n (operation_id)
+              WHERE f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')),
+           about AS (
+             SELECT operation_id FROM said WHERE waits
+             UNION
+             SELECT known.operation_id FROM said known
+               JOIN said late ON late.waits AND late.provider = known.provider
+                AND late.reference = known.reference
+             UNION
+             SELECT o.operation_id FROM commerce.reconciliation_item_operations o
+               JOIN commerce.reconciliation_items i ON i.id = o.reconciliation_item_id
+              WHERE i.status = 'RESOLVED' AND i.payout_id IS NOT NULL
+                AND i.kind IN ('PROVIDER_ANSWER_CONFLICT', 'PROVIDER_OUTCOME_UNKNOWN')
+                AND NOT EXISTS (SELECT 1 FROM commerce.item_settlements t
+                  WHERE t.reconciliation_item_id = i.id AND t.status = 'CONFIRMED')
+             UNION
+             SELECT unnest($5::uuid[]))
+         SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r
+           JOIN commerce.payouts p ON p.id = r.payout_id
+          WHERE p.state = ANY ($4::text[]) AND r.resolution IS NOT NULL
+            AND ($2::uuid IS NULL OR r.operation_id > $2::uuid)
+            AND EXISTS (SELECT 1 FROM about WHERE about.operation_id = r.operation_id)
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.reconciliation_item_operations o
+                JOIN commerce.reconciliation_items i ON i.id = o.reconciliation_item_id
+               WHERE i.status = 'OPEN' AND (o.operation_id = r.operation_id
+                  OR (i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.payout_id = r.payout_id)))
+          ORDER BY r.operation_id
+          LIMIT $3`,
+        [
+          input.reportedBefore,
+          input.after,
+          input.limit,
+          [FAILED, RELEASED, PAID],
+          input.alsoOperationIds,
+        ],
       );
       return Object.freeze(rows.map(toIntent));
     },

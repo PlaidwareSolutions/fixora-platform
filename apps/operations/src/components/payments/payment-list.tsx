@@ -219,7 +219,11 @@ function ReportCompany({ report }: { readonly report: UnreadableReport }) {
     </>
   ) : (
     <>
-      , of <Link href={companyHref(companyId)}>company {shortRef(companyId)}</Link>.
+      , of{' '}
+      <Link className="in-text" href={companyHref(companyId)}>
+        company {shortRef(companyId)}
+      </Link>
+      .
     </>
   );
 }
@@ -375,8 +379,10 @@ function UnmatchedItem({
       {companyId === undefined ? null : (
         <p>
           It came from the account of{' '}
-          <Link href={companyHref(companyId)}>company {shortRef(companyId)}</Link>. A member of that
-          company cannot close this item.
+          <Link className="in-text" href={companyHref(companyId)}>
+            company {shortRef(companyId)}
+          </Link>
+          . A member of that company cannot close this item.
         </p>
       )}
       <CloseUnmatchedForm context={context} item={item} />
@@ -490,7 +496,7 @@ function Cases({ cases }: { readonly cases: ReturnType<typeof usePaymentCases> }
           <ul className="plain-rows" data-testid="payment-cases">
             {state.data.cases.map((c) => (
               <li key={c.id}>
-                <Link href={`/ops/cases/${encodeURIComponent(c.id)}`}>
+                <Link className="in-text" href={`/ops/cases/${encodeURIComponent(c.id)}`}>
                   Open case {shortRef(c.id)}
                 </Link>
                 : {caseStateLabel(c.state)}, opened {when(c.opened_at)}.{' '}

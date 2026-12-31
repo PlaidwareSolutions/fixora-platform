@@ -63,6 +63,7 @@ describe('the entry points', () => {
       'redeliveryDeadline',
       'requestEventRedelivery',
       'resolveJobFailure',
+      'resolveQuietJobFailure', // G-PROD-006-5
       'restartParkedEvent', // G-PROD-006-2
       'retryParked',
       'settleRedispatch',

@@ -6,7 +6,6 @@ import {
   type PaymentFactSubject,
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
-  findCallOfAnswer,
   isPaymentCallInLease,
   readPaymentCall,
   resolvePaymentCall,
@@ -33,8 +32,13 @@ import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, handDisputeToPerson, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { openItemForRelease } from './payout-advance.js';
-import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
+import {
+  applyPayoutFact,
+  isPayoutFactSubject,
+  lockPayoutRelease,
+  lockRequestsOfReport,
+  tellOfEveryPayout,
+} from './payout-facts.js';
 import {
   type Settled,
   contradictsRecordedAnswer,
@@ -477,7 +481,7 @@ async function decide(
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
     }
     const itemId =
-      (await itemOfKnownPayout(runtime, payouts, tx, kept, fact)) ??
+      (await itemOfKnownPayout(payouts, tx, kept, fact)) ??
       // told when it was received, or now that the hold is known
       kept.fact.reconciliationItemId ??
       (await tellOfKnownPayment(runtime, tx, fact, kept.event, RUN));
@@ -489,6 +493,10 @@ async function decide(
   const intent = await runtime.intents.lockIntent(tx, ask.operationId);
   if (intent === undefined) {
     // FIX-COM-002 Part 7: a payout fact joins the release's recorded call, not a payment intent
+    if (payouts !== undefined) {
+      const { event, fact: stored } = kept;
+      await lockRequestsOfReport(payouts, tx, event.provider, fact, stored.namedRequest);
+    }
     const release =
       payouts !== undefined && isPayoutFactSubject(fact.subject)
         ? await lockPayoutRelease(payouts, tx, ask.operationId)
@@ -502,6 +510,14 @@ async function decide(
       providerEventId: kept.event.id,
       actor: RUN.actor,
       contradicts: () => contradictsRecordedAnswer(tx, fact),
+    });
+    await tellOfEveryPayout(payouts, tx, {
+      provider: kept.event.provider,
+      fact,
+      namedRequest: kept.fact.namedRequest,
+      providerEventId: kept.event.id,
+      actor: RUN.actor,
+      applied: release.payout,
     });
     return write(OUTCOME_OF[applied.disposition], { itemId: applied.itemId });
   }
@@ -527,39 +543,26 @@ async function decide(
 
 /**
  * G-COM-002-20: a payout report that names no request, about a provider payout that a request's own
- * answer or another report named, or whose own data names one. It moves nothing (PC-7); a person gets one conflict item that names
- * the payout, instead of one that names nothing. `undefined`: no request is known for it.
+ * answer or another report named, or whose own data names one. It moves nothing (PC-7); a person gets a conflict item
+ * that names the payout, instead of one that names nothing. When it is named for two payouts, each gets one, and the
+ * report keeps the first. `undefined`: no request is known for it.
  */
 async function itemOfKnownPayout(
-  runtime: CommerceRuntime,
   payouts: PayoutRuntime | undefined,
   tx: Transaction,
   kept: SweepFact,
   fact: PaymentProviderFact,
 ): Promise<string | undefined> {
-  const { provider, providerObjectReference: providerReference } = kept.event;
-  if (payouts === undefined || providerReference === null || !isPayoutFactSubject(fact.subject)) {
-    return undefined;
-  }
-  const operationId =
-    (await runtime.providerEvents.findPayoutRequestOfReference(tx, {
-      provider,
-      providerReference,
-    })) ?? (await findCallOfAnswer(tx, { provider, operation: 'createPayout', providerReference }));
-  if (operationId === undefined) return undefined;
-  const release = await lockPayoutRelease(payouts, tx, operationId);
-  if (release === undefined) return undefined;
-  const kind = 'PROVIDER_ANSWER_CONFLICT';
-  const { reconciliation } = runtime;
-  const open = await reconciliation.findOpenItemOfOperation(tx, operationId, kind);
-  if (open !== undefined && (await reconciliation.reportJoinedItem(tx, open, kept.event.id))) {
-    return open;
-  }
-  return openItemForRelease(payouts, tx, release, kind, {
-    actor: RUN.actor,
+  // the join below is by the provider's payout: a report that names none is told of otherwise
+  if (payouts === undefined || kept.event.providerObjectReference === null) return undefined;
+  const [first] = await tellOfEveryPayout(payouts, tx, {
+    provider: kept.event.provider,
     fact,
+    namedRequest: kept.fact.namedRequest,
     providerEventId: kept.event.id,
+    actor: RUN.actor,
   });
+  return first;
 }
 
 /** G-COM-005-2: a dispute kept with no payment that names the charge it disputes. */

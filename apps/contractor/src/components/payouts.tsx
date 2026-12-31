@@ -177,7 +177,10 @@ export function UnfinishedJobs({ report }: { readonly report: PayoutReport }) {
       <p>{UNFINISHED_NOTE}</p>
       <p className="help">
         If you expected pay for one of these jobs,{' '}
-        <Link href={ROUTES.support}>contact Fixora support</Link> and give the work order.
+        <Link className="in-text" href={ROUTES.support}>
+          contact Fixora support
+        </Link>{' '}
+        and give the work order.
       </p>
       <ul className="rows">
         {report.unfinishedJobs.map((job) => (

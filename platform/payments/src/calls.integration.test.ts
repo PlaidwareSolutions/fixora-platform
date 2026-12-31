@@ -28,6 +28,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
   findCallOfAnswer,
+  listCallsOfAnswer,
+  listCallsSharingAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,
@@ -64,6 +66,7 @@ import {
   readPayoutByList,
   readStuckPayout,
 } from './silent-payouts.js';
+import { registerPaymentProviders } from './providers.js';
 import { observeProviderFact, rejoinPaymentFact } from './reads.js';
 import { recordAmount } from './record.js';
 import { INSERT_CLOSED_CALL_READ_SQL, LIST_UNCOMPARED_ANSWERS_SQL } from './sql.js';
@@ -262,6 +265,44 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       { role: 'ASKED', amount_minor: '12550', currency: 'USD' },
     ]);
     expect(fake.sentOperationIds('capture')).toEqual([call.input.operationId]);
+  });
+
+  // G-PROD-006-5: so a report of the call, which is numbered when it is accepted, always comes after its claim
+  test('the number of a claim is committed when the provider is asked, and a retry keeps it', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'),
+      answer('ch_no', 12_550n),
+    );
+    const call = capture();
+    const number = async () =>
+      (
+        await adm().rows<{ claimed: string | null }>(
+          'SELECT claimed_no::text AS claimed FROM platform.payment_provider_calls WHERE operation_id = $1',
+          [call.input.operationId],
+        )
+      )[0]?.claimed ?? null;
+    const seen: (string | null)[] = [];
+    const providers = registerPaymentProviders({
+      gateway: Object.freeze({
+        ...fake.gateway,
+        capture: async (...asked: Parameters<typeof fake.gateway.capture>) => {
+          // another connection, while the request is on its way
+          seen.push(await number());
+          return fake.gateway.capture(...asked);
+        },
+      }),
+      payouts: fake.payouts,
+    });
+    await callPaymentProvider(db(), providers, call, CONTEXT);
+    await callPaymentProvider(db(), providers, call, CONTEXT);
+    expect(seen).toHaveLength(2);
+    expect(Number(seen[0])).toBeGreaterThan(0);
+    expect(seen[1]).toBe(seen[0]);
+    const [later] = await adm().rows<{ no: string }>(
+      "SELECT nextval('platform.event_order_seq')::text AS no",
+    );
+    expect(Number(later?.no)).toBeGreaterThan(Number(seen[0]));
   });
 
   // FIX-COM-006 box 10 (ADR-0019 PC-2): the record keeps what Fixora asked for, whatever comes back.
@@ -2407,6 +2448,44 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await find({ providerReference: `${c.reference}x` })).toBeUndefined();
       await expect(find({ operation: 'getPayoutStatus' })).rejects.toThrow(TypeError);
       await expect(findCallOfAnswer(db() as never, {} as never)).rejects.toThrow(TypeError);
+    });
+
+    test('G-COM-005-56: every call whose own answer named one provider object, and the calls that share one', async () => {
+      const one = await contradicted();
+      const other = await contradicted();
+      const operation = one.call.operation as 'authorize';
+      const list = () =>
+        inTx((tx) =>
+          listCallsOfAnswer(tx, {
+            provider: one.fake.providers.provider,
+            operation,
+            providerReference: one.reference,
+          }),
+        );
+      const sharing = async () =>
+        (await inTx((tx) => listCallsSharingAnswer(tx, operation))).filter((id) =>
+          [one.operationId, other.operationId].includes(id),
+        );
+      expect([await list(), await sharing()]).toEqual([[], []]);
+      await inTx((tx) => completeWithConflict(tx, one.dispatched));
+      await inTx((tx) => completeWithConflict(tx, other.dispatched));
+      expect([await list(), await sharing()]).toEqual([[one.operationId], []]);
+      await inTx(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(
+          'UPDATE platform.payment_call_answers SET provider_reference = $1 WHERE operation_id = $2',
+          [one.reference, other.operationId],
+        );
+      });
+      expect(await list()).toEqual([one.operationId, other.operationId]);
+      expect((await sharing()).sort()).toEqual([one.operationId, other.operationId].sort());
+      expect(await inTx((tx) => listCallsSharingAnswer(tx, 'refund'))).not.toContain(
+        one.operationId,
+      );
+      for (const call of [listCallsOfAnswer, listCallsSharingAnswer]) {
+        await expect(call(db() as never, { operation } as never)).rejects.toThrow(TypeError);
+        await expect(inTx((tx) => call(tx, 'getPayoutStatus' as never))).rejects.toThrow(TypeError);
+      }
     });
 
     test('a completion that rolls back keeps no answer; an unknown outcome is no answer', async () => {

@@ -297,6 +297,24 @@ export const itemSettlementRepository: ItemSettlementRepository =
       return rows.flatMap((row) => (row.user_id === null ? [] : [row.user_id]));
     },
 
+    async lastSettledOf(tx: Transaction, operationId) {
+      assertId(tx, 'lastSettledOf', operationId);
+      const { rows } = await tx.query<{ readonly last: number | null } & QueryRow>(
+        `SELECT max(${eventOrderSql('i.closed_no', 'i.updated_at')}) AS last
+           FROM commerce.reconciliation_item_operations o
+           JOIN commerce.reconciliation_items i ON i.id = o.reconciliation_item_id
+           JOIN commerce.item_settlements s ON s.reconciliation_item_id = i.id
+          WHERE i.status = 'RESOLVED' AND s.status = 'CONFIRMED'
+            AND (o.operation_id = $1
+              OR (i.kind = 'PROVIDER_ANSWER_CONFLICT' AND o.operation_id IN (
+                SELECT other.operation_id FROM commerce.payout_release_intents r
+                  JOIN commerce.payout_release_intents other ON other.payout_id = r.payout_id
+                 WHERE r.operation_id = $1)))`,
+        [operationId],
+      );
+      return rows[0]?.last ?? null;
+    },
+
     async latestRefundReport(tx: Transaction, operationId) {
       assertId(tx, 'latestRefundReport', operationId);
       const { rows } = await tx.query<{ readonly last: number | null } & QueryRow>(

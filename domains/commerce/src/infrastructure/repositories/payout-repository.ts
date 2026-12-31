@@ -225,6 +225,21 @@ export function createPayoutRepository(): PayoutRepository {
       return row === undefined ? undefined : toPayout(row);
     },
 
+    async loadPayoutOfReference(tx: Transaction, provider, providerReference) {
+      const operation = 'loadPayoutOfReference';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(isProviderReference(providerReference), operation, 'providerReference', 'a ref');
+      const row = (
+        await tx.query<PayoutRow>(
+          `SELECT ${PAYOUT_COLUMNS} FROM commerce.payouts
+             WHERE provider = $1 AND provider_payout_reference = $2`,
+          [provider, providerReference],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toPayout(row);
+    },
+
     async savePayout(tx: Transaction, next) {
       const operation = 'savePayout';
       assertTransaction(tx, operation);
