@@ -2,13 +2,17 @@ import { money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import type { PayeeOnboardingIntentRepository, SweepFact } from '../../domain/aggregates/model.js';
+import type {
+  PayeeOnboardingIntentRepository,
+  PayeeReferenceRepository,
+  SweepFact,
+} from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import type { ReconciliationKind } from './advance.js';
 import { mayEndUntaken } from './held-asks.js';
-import { auditOnboarding } from './payee-onboarding.js';
+import { auditOnboarding, endIfSpare } from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -120,14 +124,17 @@ export interface ResolveUnmatchedItemData {
  * every event added, so it closes only on the list the person read.
  *
  * It also closes the item of a company's onboarding request that has ended, or that the provider never
- * took, which then ends too (G-COM-002-11 (b)): that item
+ * took, which then ends too (G-COM-002-11 (b)), or of one beside an account that the company has already: that item
  * names no payment either, and while it is open the company cannot be onboarded again. Here the company
  * is known, so its own members are refused. The same holds for the item about a company's account at the
  * provider (G-COM-002-7): closing it changes no answer of the provider, and the next payment or payout it
  * stops opens one again.
  */
 export async function resolveUnmatchedItemCommand(
-  runtime: CommerceRuntime & { readonly onboardingIntents: PayeeOnboardingIntentRepository },
+  runtime: CommerceRuntime & {
+    readonly onboardingIntents: PayeeOnboardingIntentRepository;
+    readonly payeeReferences: PayeeReferenceRepository;
+  },
   tx: Transaction,
   input: ResolveUnmatchedItemInput,
 ): Promise<CommandResult<ResolveUnmatchedItemData>> {
@@ -160,24 +167,28 @@ export async function resolveUnmatchedItemCommand(
     requireExpectedVersion(item.version, input.expectedVersion);
     if (item.status !== 'OPEN') throw refused('RESOLVED');
     if (onboarding?.resolution === null) {
-      // the company would stay refused with nothing showing it
-      if (!(await mayEndUntaken(runtime, tx, item.id, onboarding.operationId))) {
-        throw refused('INTENT_OPEN');
+      const { operationId: asked } = onboarding;
+      // the company has its account under another request: nothing waits for this one, and it ends with its item
+      const spare = await endIfSpare(runtime, tx, actor, asked);
+      if (spare === 'LEFT') throw refused('ANSWER_EXPECTED');
+      if (spare === 'NO') {
+        // the company would stay refused with nothing showing it
+        if (!(await mayEndUntaken(runtime, tx, item.id, asked))) throw refused('INTENT_OPEN');
+        // the provider never made the account: the request ends with its item
+        const resolution = 'NOT_APPLIED';
+        await runtime.onboardingIntents.resolveOnboardingIntent(
+          tx,
+          asked,
+          resolution,
+          runtime.clock(),
+        );
+        await auditOnboarding(runtime, tx, {
+          actor,
+          action: 'payee.onboarding.close',
+          intent: onboarding,
+          resolution,
+        });
       }
-      // the provider never made the account: the request ends with its item
-      const resolution = 'NOT_APPLIED';
-      await runtime.onboardingIntents.resolveOnboardingIntent(
-        tx,
-        onboarding.operationId,
-        resolution,
-        runtime.clock(),
-      );
-      await auditOnboarding(runtime, tx, {
-        actor,
-        action: 'payee.onboarding.close',
-        intent: onboarding,
-        resolution,
-      });
     }
     const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
       id: item.id,

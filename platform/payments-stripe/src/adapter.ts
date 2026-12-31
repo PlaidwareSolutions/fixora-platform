@@ -1,6 +1,6 @@
 import type { Money } from '@fixora/money';
-import { isMoney } from '@fixora/money';
-import type { ProviderCallContext } from '@fixora/platform-adapters';
+import { compare, isMoney } from '@fixora/money';
+import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
 import type {
   AdjustAuthorizationInput,
   AuthorizeInput,
@@ -32,6 +32,7 @@ import type {
   RefundInput,
   HoldListAnswer,
   HoldListItem,
+  PlatformFeeStanding,
   RefundListAnswer,
   RefundListItem,
   ReleaseAuthorizationAnswer,
@@ -80,8 +81,9 @@ import {
  * **Port shape.** The port requires `payeeReference` on `createCustomerReference` (SC-3 item 1,
  * G-COM-002-1) and `platformFee` on `capture` (SC-3 item 3, P2-D3); the adapter still refuses a
  * malformed one before any send. A capture's answer carries Stripe's card fee (`processingFee`),
- * which the port reads. A refund's answer carries no `platformFeeReturned` yet: Stripe reports the
- * returned share on the platform's application fee, not on the refund (a follow-up read). The port
+ * which the port reads. A refund's answer carries no `platformFeeReturned`: Stripe reports the
+ * returned share on the platform's application fee, not on the refund, so `listRefunds` reads it there
+ * (G-COM-005-41). The port
  * carries SC-7's read inputs on a status read by operation id (P2-D3): the connected account it is
  * made on (`accountReference`), the time the call was claimed (`notBefore`; a list is narrowed to
  * objects created from five minutes before it) and, for a refund, the payment it refunds
@@ -756,6 +758,39 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     return fee > 0;
   }
 
+  /**
+   * What Stripe keeps of Fixora's fee on this charge (G-COM-005-41): `amount` and `amount_refunded` of the
+   * platform's own application fee, so it is read on the platform's account. It stands beside the list of
+   * refunds: when it cannot be read, or is not one fee of this charge, the list counts all the same.
+   */
+  async function feeStandingOf(
+    charge: string,
+    operation: string,
+    context: ProviderCallContext,
+  ): Promise<PlatformFeeStanding | null> {
+    const read = await attempt(
+      operation,
+      context,
+      () =>
+        stripe.applicationFees.list({ charge, limit: 2 }, { timeout: STRIPE_FOLLOW_UP_TIMEOUT_MS }),
+      () => null,
+    ).catch((error: unknown) => {
+      // a body that is no object, or a caller that stopped waiting: the list was read all the same
+      if (isProviderFailure(error)) return null;
+      throw error;
+    });
+    if (read?.ok !== true) return null;
+    const { data, has_more: hasMore } = read.value;
+    if (!Array.isArray(data) || hasMore !== false || data.length !== 1) return null;
+    const fee: unknown = data[0];
+    if (!isRecord(fee) || (isRecord(fee.charge) ? fee.charge.id : fee.charge) !== charge)
+      return null;
+    const taken = fromStripeAmount(fee.amount, fee.currency);
+    const returned = fromStripeAmount(fee.amount_refunded, fee.currency);
+    if (taken === null || returned === null || compare(returned, taken) > 0) return null;
+    return Object.freeze({ taken, returned });
+  }
+
   const gateway: PaymentGateway = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
     raisesHolds: raisesEnabled,
@@ -978,6 +1013,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (!sent.ok) return sent.answer;
       const intent = sent.value;
       const reference = referenceOf(hold.account, intent, PAYMENT_INTENT, operation);
+      // an answer about another hold says nothing of this charge: the outcome stays unknown, and a person looks
+      if (reference !== composite(hold.account, hold.objectId)) {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
       const at = answeredAt(intent, clock);
       if (intent.status === 'processing') return moneyAnswer('PENDING', reference, null, at);
       if (intent.status !== 'succeeded') throw failure('PROVIDER_INVALID_RESPONSE', operation);
@@ -1102,7 +1141,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           if (holds.length > 1 || hold === undefined) {
             throw failure('PROVIDER_INVALID_RESPONSE', operation);
           }
-          return intentRead(subject, hold, account);
+          return intentRead(subject, hold, account, true);
         }
         // Search is eventually consistent: `found: false` is never proof of absence (PC-5)
         const found = await send(operation, context, () =>
@@ -1193,21 +1232,34 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const operation = 'listRefunds';
       const charge = parseComposite(input.captureReference, CHARGE_OR_INTENT);
       if (charge === null) throw failure('PROVIDER_REJECTED', operation);
+      // the fee is kept under the charge's id, which a payment's refunds name
+      const charges = new Set<unknown>(charge.kind === 'ch' ? [charge.objectId] : []);
       const refunds = await wholeListOf(
         operation,
         charge.account,
         ofCharge(charge),
         context,
         (query, stripeAccount) => stripe.refunds.list(query, { stripeAccount }),
-        (refund): RefundListItem => ({
-          providerReference: referenceOf(charge.account, refund, REFUND, operation),
-          status: refundStatus(refund, operation),
-          amount: positive(fromStripeAmount(refund.amount, refund.currency), operation),
-        }),
+        (refund): RefundListItem => {
+          charges.add(refund.charge);
+          return {
+            providerReference: referenceOf(charge.account, refund, REFUND, operation),
+            status: refundStatus(refund, operation),
+            amount: positive(fromStripeAmount(refund.amount, refund.currency), operation),
+          };
+        },
       );
-      return refunds === null
-        ? Object.freeze({ complete: false })
-        : Object.freeze({ complete: true, refunds });
+      if (refunds === null) return Object.freeze({ complete: false });
+      const [charged, ...others] = charges;
+      const platformFee =
+        refunds.length === 0 || typeof charged !== 'string' || others.length > 0
+          ? null
+          : await feeStandingOf(charged, operation, context);
+      return Object.freeze({
+        complete: true,
+        refunds,
+        ...(platformFee === null ? {} : { platformFee }),
+      });
     },
 
     /**
@@ -1314,7 +1366,13 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     return Object.freeze(first.items);
   }
 
-  function intentRead(subject: PaymentFactSubject, intent: Obj, account: string): StatusAnswer {
+  function intentRead(
+    subject: PaymentFactSubject,
+    intent: Obj,
+    account: string,
+    /** From the customer's own list, which lags behind nothing; a search may be behind. */
+    fromList = false,
+  ): StatusAnswer {
     const operation = 'getPaymentStatus';
     const reference = referenceOf(account, intent, PAYMENT_INTENT, operation);
     const at = answeredAt(intent, () => createdAt(intent, operation));
@@ -1346,6 +1404,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       });
     }
     if (subject === 'CAPTURE') {
+      const named = isRecord(intent.metadata) ? intent.metadata[ADJUSTMENT_METADATA_KEY] : null;
+      const raise = typeof named === 'string' && UUID.test(named) ? named : null;
       switch (intent.status) {
         case 'succeeded':
           return Object.freeze({
@@ -1366,6 +1426,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
             found: false,
             holdStands: true as const,
             heldAmount: positive(fromStripeAmount(intent.amount_capturable, currency), operation),
+            // the raise that the hold names, when one succeeded (G-HO-013-H5-2)
+            ...(raise === null ? {} : { raisedBy: raise }),
           });
         default:
           // never held: no capture to report, and that is not proof (PC-5)
@@ -1395,8 +1457,12 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return read('DECLINED', null);
       case 'canceled':
         // a hold that lapsed or was released is cancelled too: whether one was ever held cannot be
-        // read from it (G-COM-006-1), so this is no proof of a decline
-        return Object.freeze({ found: false });
+        // read from it (G-COM-006-1), so this is no proof of a decline. That nothing is held or charged now
+        // is certain, when the customer's own list shows it (G-COM-005-46)
+        return Object.freeze({
+          found: false,
+          ...(fromList && intent.amount_received === 0 ? { holdGone: reference } : {}),
+        });
       default:
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
     }
@@ -1485,6 +1551,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
 
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
+    onboardsPayees: onboarding !== null,
 
     async onboardPayee(
       input: OnboardPayeeInput,

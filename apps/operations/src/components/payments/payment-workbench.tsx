@@ -5,7 +5,11 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
-import { foundRefundsOf, listRequestApart } from '../../lib/payments/found-refund';
+import {
+  failedFoundRefundsOf,
+  foundRefundsOf,
+  listRequestApart,
+} from '../../lib/payments/found-refund';
 import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
 import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
@@ -15,6 +19,7 @@ import {
   PAYOUT_STATE,
   disputeText,
   itemText,
+  pendingInWords,
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
@@ -38,8 +43,14 @@ import {
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
 import { newHoldItem } from '../../lib/payments/new-hold';
-import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
+  isBeyondReading,
+  isNumberUsed,
+  readOffer,
+  replacedReleaseOffers,
+} from '../../lib/payments/read-offer';
+import {
+  feeAtProviderInWords,
   isRefundJudged,
   isWithBank,
   outsideOffer,
@@ -63,7 +74,7 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
-import { FoundRefundActions } from './found-refunds';
+import { FoundRefundActions, TakeBackFoundRefundForm } from './found-refunds';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
 import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
@@ -117,6 +128,7 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
 }
 
 function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
+  const feeAtProvider = feeAtProviderInWords(payment, when);
   return (
     <section className="card" aria-labelledby="payment-title" data-section="payment">
       <h2 id="payment-title">The payment</h2>
@@ -193,6 +205,12 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             </ul>
           )}
         </dd>
+        {feeAtProvider === undefined ? null : (
+          <>
+            <dt>Fixora’s fee at the provider</dt>
+            <dd data-testid="provider-fee">{feeAtProvider}</dd>
+          </>
+        )}
         <dt>Disputes</dt>
         <dd data-testid="disputes">
           {payment.disputes.length === 0 ? (
@@ -236,6 +254,12 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
               {isNumberUsed(payment, intent)
                 ? 'It was never sent: its number had already carried another request.'
                 : requestInWords(intent.resolution, intent.provider_answer)}
+              {pendingInWords(intent, when) === undefined ? null : (
+                <span data-testid={`pending-${intent.operation_id}`}>
+                  {' '}
+                  {pendingInWords(intent, when)}
+                </span>
+              )}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -317,6 +341,7 @@ export function PaymentBody({
   const moneyAction = held !== undefined ? 'refund' : moneyOffer(payment);
   // a charge that may have been made after all, or a hold of another amount than asked
   const toRead = readOffer(payment);
+  const toFree = replacedReleaseOffers(payment);
   // a read that shows the charge as made, or its hold as gone, is confirmed first: no card is charged beside it
   const notMade = toRead?.confirm === undefined ? chargeNotMade(payment) : undefined;
   const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
@@ -340,6 +365,7 @@ export function PaymentBody({
     return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
   });
   const found = foundRefundsOf(payment);
+  const failedFound = failedFoundRefundsOf(payment);
   const listApart = listRequestApart(payment);
   // G-COM-005-40: the provider did not pay it, and staff may have given the money back another way
   const outside = payment.refunds.flatMap((refund) => {
@@ -356,11 +382,14 @@ export function PaymentBody({
       offer.list,
       offer.confirm !== undefined,
       offer.failed !== undefined,
+      offer.notPaid !== undefined,
     ]),
   );
   const reads =
     refundReads +
     found.length +
+    toFree.length +
+    failedFound.length +
     count([toRead?.check === true, toRead?.confirm !== undefined, listApart !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const kept = isHoldKept(payment);
@@ -443,6 +472,26 @@ export function PaymentBody({
             offer={toRead}
           />
         ) : null}
+        {holds('ask')
+          ? toFree.map((offer) => (
+              <ReadActions
+                key={`freed:${offer.request.operation_id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                offer={offer}
+              />
+            ))
+          : null}
+        {holds('ask')
+          ? failedFound.map((failed) => (
+              <TakeBackFoundRefundForm
+                key={`failed-found:${failed.look.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                failed={failed}
+              />
+            ))
+          : null}
         {holds('ask')
           ? found.map((one) => (
               <FoundRefundActions

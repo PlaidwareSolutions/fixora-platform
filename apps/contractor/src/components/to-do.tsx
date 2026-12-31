@@ -3,6 +3,7 @@
 import type {
   ContractorAgreementResponse,
   ContractorCredentialsResponse,
+  OwnPayeeSetupResponse,
   SupplyServiceZonesResponse,
   TechniciansResponse,
 } from '@fixora/api-client';
@@ -87,7 +88,11 @@ export function ToDoList({ contractorId }: { readonly contractorId: string }) {
     (correlationId) => api.call('listTechnicians', { params, query: {}, correlationId }),
     `to-do-technicians:${contractorId}`,
   );
-  const reads = [agreement, credentials, zones, technicians];
+  const paymentSetup = useLoad<OwnPayeeSetupResponse>(
+    (correlationId) => api.call('getOwnPayeeSetup', { params, correlationId }),
+    `to-do-payment-setup:${contractorId}`,
+  );
+  const reads = [agreement, credentials, zones, technicians, paymentSetup];
   const phase = reads.some(({ result }) => result.phase === 'loading')
     ? 'loading'
     : reads.some(({ result }) => result.phase === 'error')
@@ -98,6 +103,8 @@ export function ToDoList({ contractorId }: { readonly contractorId: string }) {
     credentials:
       credentials.result.phase === 'success' ? credentials.result.data.credentials : undefined,
     zones: zones.result.phase === 'success' ? zones.result.data.zones : undefined,
+    paymentStep:
+      paymentSetup.result.phase === 'success' ? paymentSetup.result.data.next_step : undefined,
     technicians:
       technicians.result.phase === 'success' ? technicians.result.data.technicians : undefined,
     moreTechnicians:

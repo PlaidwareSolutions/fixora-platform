@@ -9,6 +9,7 @@ approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
 approveTechnician
+askHomeowner
 assignOpsCase
 assignRole
 assignTechnician
@@ -99,6 +100,7 @@ getOverrideHistory
 getPartner
 getPartnerEntitlements
 getPartnerEntitlementsV2
+getPayeeSetup
 getPaymentAsStaff
 getPayoutAsStaff
 getPolicyDecision

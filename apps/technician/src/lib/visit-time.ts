@@ -23,7 +23,7 @@ import type { JobWindow } from './jobs';
  * technician's own availability, where the whole window fits, not before the device's now, stepped
  * every `START_STEP_MINUTES`. Overlap with other appointments, eligibility, freshness and the policy
  * stay the server's, and its answer is final. Times are shown in the job's zone as the server states
- * it (`zoned-time.ts`), else in UTC with the label.
+ * it (`zoned-time.ts`), else in the zone of this device, named.
  */
 export const VISIT_TIME_OPERATIONS = Object.freeze(['scheduleAppointment'] as const);
 

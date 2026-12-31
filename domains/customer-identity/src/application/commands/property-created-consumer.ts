@@ -13,8 +13,8 @@ import { grantPropertyAccessAsSystem } from './property-access.js';
  * `PROPERTY_ACCESS_GRANTED`. The payload is read through the registered schema, which the runner
  * validated before this handler runs (ADR-0011 E1); its type comes from `@fixora/event-types`,
  * never from a Home Intelligence package. A well-formed event is never refused: a household whose
- * members have all left gets a grant no member can use (P-a, "inert"). An active grant that already
- * exists (a privileged user granted first) is `skipped` with no new event. An unknown household is
+ * members have all left gets a grant no member can use (P-a, "inert"). A system grant respects an
+ * earlier decision on the same home: where one is recorded, it is `skipped` with no new event. An unknown household is
  * `IDENTITY_HOUSEHOLD_NOT_FOUND`: retried, then recorded as a failure.
  */
 

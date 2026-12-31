@@ -37,10 +37,12 @@ import {
   holdReadForGone,
   providerReadStanding,
   reportDisagreesWithRead,
+  pendingHoldReference,
   wrongHoldReference,
 } from './provider-record.js';
 import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import type { CommerceRuntime } from './runtime.js';
+import { severalHoldsOf, severalHoldsStanding, unsettledHoldsOf } from './several-holds.js';
 
 /**
  * A report that the hold of an ended payment was charged, and that is false (FIX-COM-005 box 4). Such a
@@ -98,7 +100,8 @@ export async function isSaidChargedWhileFreed(
 
 /**
  * Whether the payment waits for this request for a card hold, which made a hold that Fixora never recorded: the
- * first one, or one in place of an earlier one for another amount than asked (ADR-0023 RH-14).
+ * first one, or one in place of an earlier one for another amount than asked (ADR-0023 RH-14), or that was
+ * answered with "pending" (G-COM-005-44).
  */
 export async function waitsForWrongHold(
   runtime: CommerceRuntime,
@@ -109,7 +112,8 @@ export async function waitsForWrongHold(
   if (intent.providerOperation === 'authorize') return payment.state === 'AUTHORIZATION_PENDING';
   return (
     intent.providerOperation === 'replaceAuthorization' &&
-    (await wrongHoldReference(runtime, tx, intent)) !== undefined
+    ((await wrongHoldReference(runtime, tx, intent)) !== undefined ||
+      (await pendingHoldReference(runtime, tx, intent)) !== undefined)
   );
 }
 
@@ -137,17 +141,24 @@ export async function readNeedsTwo(
     if (payment.state !== 'CAPTURE_PENDING') return false;
     if (read.finding === 'DECLINED') return isEverSaidCharged(runtime, tx, payment);
     if (read.ofHold === 'CHARGED') return true;
-    const { fact, readAt } = read;
+    const { fact, readOrder } = read;
     if (fact === null) return false;
     const { provider } = payment;
     if (isOtherCharge(intent, fact)) return true;
     // its number had carried another request, so this one was never sent: whatever was charged, it was not by it
     if (await isNumberOfOtherCharge(runtime, tx, intent)) return fact.outcome === 'CONFIRMED';
-    if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt })) return true;
+    if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readOrder }))
+      return true;
     return (
       fact.outcome === 'CONFIRMED' &&
       (await chargedFeeRule(runtime, tx, intent, read.platformFee)) === undefined
     );
+  }
+  // one of several holds of one request: whatever it shows, two people settle each (RH-16). A second charge beside
+  // a recorded one is not taken into the record
+  if ((await severalHoldsOf(runtime, tx, payment, intent)).length > 0) {
+    if (read.ofHold === 'CHARGED') return !PAYMENT_STATES_CHARGED.includes(payment.state);
+    return read.finding === 'DECLINED';
   }
   if (!(await waitsForWrongHold(runtime, tx, payment, intent))) return false;
   if (read.ofHold === 'CHARGED') return true;
@@ -232,15 +243,17 @@ async function releaseReadNeedsTwo(
       !(await readReleaseStanding(runtime, tx, payment)).chargeRuledOut
     );
   }
-  const { fact, readAt } = read;
+  const { fact, readOrder } = read;
   if (fact === null) return false;
+  // it was answered with "pending", so nothing but this read says that the hold was charged (G-COM-005-44)
+  if (release.resolution === null) return true;
   return (
     (await listOwnAnswers(tx, release.operationId)).some((own) => own.state === 'SUCCEEDED') ||
     reportDisagreesWithRead(runtime, tx, {
       provider: payment.provider,
       intent: release,
       fact,
-      readAt,
+      readOrder,
     })
   );
 }
@@ -469,9 +482,12 @@ export async function isDisputedChargeDenied(
   payment: Payment,
   intent: ProviderCallIntent,
   result: 'CHARGED' | 'FALSE',
+  /** The hold that the read was about, when the request made more than one. */
+  of: string | null = null,
 ): Promise<boolean> {
   if (result !== 'FALSE') return false;
-  const reference = holdOfRequest(await holdsOf(runtime, tx, payment), intent)?.reference ?? null;
+  const reference =
+    of ?? holdOfRequest(await holdsOf(runtime, tx, payment), intent)?.reference ?? null;
   return (
     reference !== null &&
     runtime.providerEvents.isDisputedCharge(tx, {
@@ -483,17 +499,22 @@ export async function isDisputedChargeDenied(
 
 /**
  * The hold that a person may ask about for this request for a card hold: the wrong or doubtful hold of a payment
- * that waits, or the one hold that it made and that was said to be charged. When it made two, "gone" would say
- * nothing about the other, so nobody can ask.
+ * that waits, or the one hold that it made and that was said to be charged. When it made two, the next one that
+ * nobody settled (`several-holds.ts`).
  */
 export async function holdToReadOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<string | undefined> {
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if ((await severalHoldsOf(runtime, tx, payment, intent)).length > 0) {
+    return (await unsettledHoldsOf(runtime, tx, payment, intent))[0]?.reference ?? undefined;
+  }
   const wrong = await holdReadForGone(runtime, tx, intent);
   if (wrong !== undefined || !makesHold(intent)) return wrong;
-  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  const pending = await pendingHoldReference(runtime, tx, intent);
+  if (pending !== undefined) return pending;
   return (await holdToCheckOf(runtime, tx, payment, intent))?.reference ?? undefined;
 }
 
@@ -503,9 +524,12 @@ export async function readStandingOf(
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if ((await severalHoldsOf(runtime, tx, payment, intent)).length > 0) {
+    return severalHoldsStanding(runtime, tx, payment, intent);
+  }
   const standing = await providerReadStanding(runtime, tx, intent);
   if (standing !== 'NO' || !makesHold(intent)) return standing;
-  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   const hold = await holdToCheckOf(runtime, tx, payment, intent);
   if (hold === undefined) return 'NO';
   if (hold.reference === null) return 'NO';

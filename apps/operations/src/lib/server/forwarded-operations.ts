@@ -64,6 +64,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'assignTechnician',
   'takeOverServiceRequest',
   // G-FUL-002-1, Q7a: a try to reach the customer, and the close they asked for
+  'askHomeowner',
   'recordHomeownerContact',
   'closeServiceRequestBeforeWork',
   // FIX-OPSW-006 Part 2: the dispatch case link (Operations staff route)
@@ -154,10 +155,12 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'repeatPayoutRelease',
   'startPayoutAgain',
   'reconcilePayout',
-  // the lost customer record and the lost company account, and a new setup address for a company; the last two
-  // answers carry a one-time address and are never cached or logged
+  'getPayeeSetup',
+  // the lost customer record and the lost company account, the start of a company's setup and a new setup address
+  // for it; the last three answers carry a one-time address and are never cached or logged
   'recoverCustomerRecord',
   'recoverPayeeAccount',
+  'startPayeeOnboarding',
   'renewPayeeOnboardingAddress',
 ] as const satisfies readonly OperationId[]);
 

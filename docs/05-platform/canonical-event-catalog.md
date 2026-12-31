@@ -249,6 +249,7 @@ Use IDs/object references.
 | `TECHNICIAN_ARRIVED` | `marketplace-fulfillment` | v1 | Business fact |
 | `MANUAL_DISPATCH_REQUIRED` | `marketplace-fulfillment` | v1 | Business fact |
 | `REQUEST_CLOSED_BEFORE_WORK` | `marketplace-fulfillment` | v1 | Business fact |
+| `HOMEOWNER_QUESTION_ASKED` | `marketplace-fulfillment` | v1 | Business fact |
 | `WORK_ORDER_CREATED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_ACCEPTED` | `service-execution` | v1 | Business fact |
 | `TECHNICIAN_FINDING_RECORDED` | `service-execution` | v1 | Business fact |
@@ -614,3 +615,23 @@ Recorded with ADR-0021, amendment "a company is charged for and paid out only wh
 Recorded with ADR-0021, amendment "an event that cannot be read reaches a person". The text above is unchanged; this amendment adds to it.
 
 - Version 2 gains the kind `UNREADABLE_PROVIDER_EVENT`, with a null `payment_id`: the payment provider sent authentic events that Fixora cannot read. The event names none of them. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.
+
+# Amendment 2026-12-30: G-COM-002-27 (`RECONCILIATION_EXCEPTION_CREATED` version 2, one more kind)
+
+Recorded with the Commerce amendment "a charge for a job that ended before its work was completed". The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kind `CHARGED_JOB_ENDED`. It names its payment. `CONFIDENTIAL`, as before. The change only adds a value.
+- **Only `fixora-worker` publishes it.** A worker that validates events must know the kind before one that publishes it runs beside it: stop every older `fixora-worker` first, and do not roll the worker back below this change while such an event is on its way.
+- **What an older worker does with it:** it refuses the event before any consumer runs and keeps a job failure (`event-router`, `EVENT_CONTRACT_VIOLATION`). It does not try again by itself. The event stays in the outbox and is delivered again by hand (`docs/runbooks/event-redelivery.md`; `docs/implementation/G-COM-004-9-plan.md` section 6). Only the timeline entry waits for that: the item is in Commerce's own table, and staff see it at once.
+
+# Amendment 2026-12-30: G-ID-009-4, part 2 (`HOMEOWNER_QUESTION_ASKED` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03); plan `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`. The one change to the tables above is this row beside the other events of Marketplace Fulfillment.
+
+- `HOMEOWNER_QUESTION_ASKED` (owner `marketplace-fulfillment`) is registered at version 1: the service request and the instant; `INTERNAL`. Staff asked the homeowner in the app if Fixora should go on looking. It carries no words of the question, no person, no way of contact and no address. The worker that consumes it is released before the API that publishes it.
+
+# Amendment 2026-12-30: FIX-COM-005 box 4 (`RECONCILIATION_EXCEPTION_CREATED` version 2, six more kinds)
+
+Recorded with the Commerce amendment of the same date. The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_UNFINISHED_JOB`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED`, `PAY_WAITS_REFUND_PAID` and `PAY_WAITS_REFUND_UNCLEAR`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed; the last one: for a refund that may have been paid, and no other item tells of it. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.

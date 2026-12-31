@@ -503,6 +503,49 @@ describe('FIX-PROD-005 plan section 17: requests, jobs and problem reports in th
     ]);
   });
 
+  test('G-ID-009-4: the questions Fixora asked in the app are in the copy with their answers, and nobody who asked', async () => {
+    const attempts = 'fulfillment.dispatch_attempts';
+    const row = (attempt_number: number, outcome_code: string, actor_user_id: string) =>
+      [
+        me,
+        attempts,
+        {
+          id: randomUUID(),
+          mode: 'MANUAL',
+          attempt_number,
+          outcome_code,
+          actor_user_id,
+          attempted_at: AT,
+        },
+      ] as const;
+    await plantAll([
+      row(1, 'APP_QUESTION_ASKED', staffId),
+      row(2, 'APP_QUESTION_KEEP_LOOKING', me.userId),
+      row(3, 'HOMEOWNER_PHONE_NOT_REACHED', staffId),
+      row(4, 'APP_QUESTION_ASKED', staffId),
+    ]);
+    const answered = {
+      question: 'KEEP_LOOKING_FOR_A_TECHNICIAN',
+      asked_at: AT,
+      answer: 'KEEP_LOOKING',
+      answered_at: AT,
+    };
+    const waiting = { ...answered, answer: null, answered_at: null };
+    const open = await copyOf(me);
+    expect(open.section.service_requests).toMatchObject([
+      { questions_from_fixora: [answered, waiting] },
+    ]);
+    // no staff id, no code of a try to reach them, not even that there was one
+    expect(open.text).not.toContain(staffId);
+    expect(open.text).not.toMatch(/HOMEOWNER_PHONE|NOT_REACHED/);
+    expect((await copyOf(partner)).text).not.toContain('KEEP_LOOKING');
+    // after the home is closed to them only their own word is left
+    await changed("UPDATE identity.users SET status = 'CLOSED' WHERE id = $1", me.userId);
+    expect((await copyOf(me)).section.service_requests).toMatchObject([
+      { questions_from_fixora: [answered] },
+    ]);
+  });
+
   test('another member of the same household gets none of it', async () => {
     const { section } = await copyOf(partner);
     expect(section).toMatchObject({ service_requests: [], jobs: [], problem_reports: [] });

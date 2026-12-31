@@ -54,6 +54,51 @@ const PRICE_FILES: readonly string[] = [
 ];
 /** FIX-TECH-013: the earnings screen's files, which may name the earnings read (never an amount). */
 const EARNINGS_FILES: readonly string[] = ['lib/earnings.ts', 'components/earnings.tsx'];
+/**
+ * Every place the app makes a date or reads a text as one, by file: from now, from milliseconds, or from
+ * an instant the server or this device wrote. None is a typed text: that is read by `instantOfLocal`.
+ */
+const DATES_OF: Readonly<Record<string, readonly string[]>> = {
+  'components/findings.tsx': ['new Date().toISOString()'],
+  'components/parts.tsx': ['new Date().toISOString()'],
+  'components/sync-center.tsx': ['new Date(ms).toISOString()'],
+  'components/tasks.tsx': ['new Date().toISOString()'],
+  // two instants, the second one made by the shared rule
+  'components/typed-time-note.tsx': ['Date.parse(iso)', "Date.parse(instantOfLocal(text) ?? '')"],
+  'components/visit-time.tsx': [
+    'new Date(at).toISOString()',
+    'new Date(starts[0] ?? 0).toISOString()',
+  ],
+  // both made by the shared rule just before
+  'lib/appointment-actions.ts': ['Date.parse(end)', 'Date.parse(start)'],
+  'lib/availability.ts': ['Date.parse(end)', 'Date.parse(start)'],
+  'lib/brief.ts': ['Date.parse(expires)'],
+  'lib/evidence.ts': ['new Date(expires)', 'Date.parse(value)'],
+  'lib/findings.ts': ['Date.parse(value)'],
+  'lib/offers.ts': ['Date.parse(offer.expiresAt)', 'Date.parse(expiresAt)'],
+  'lib/offline-queue.ts': [
+    'new Date(now()).toISOString()',
+    'Date.parse(value)',
+    'Date.parse(a.created_at)',
+    'Date.parse(b.created_at)',
+  ],
+  'lib/offline-replay.ts': ['Date.parse(operation.created_at)'],
+  'lib/parts.ts': ['Date.parse(value)'],
+  'lib/scope.ts': ['Date.parse(value)'],
+  'lib/scope-change.ts': ['Date.parse(value)'],
+  'lib/tasks.ts': ['Date.parse(value)'],
+  'lib/time.ts': ['new Date(ms).toISOString()'],
+  'lib/visit-time.ts': [
+    'new Date(start).toISOString()',
+    'new Date(end).toISOString()',
+    'new Date(startMs).toISOString()',
+    'new Date(startMs + arrivalMinutes * 60_000).toISOString()',
+    'Date.parse(iso)',
+    'Date.parse(String(payload.ends_at))',
+    'Date.parse(String(payload.starts_at))',
+  ],
+};
+
 const code = (file: string): string =>
   readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -387,15 +432,37 @@ describe('FIX-TECH-001 source scans', () => {
     }
   });
 
-  it('FIX-TECH-020: the only zone used is the one the server states; never the device zone, never a literal zone', () => {
-    // every zone-aware format lives in the one module, which takes the zone from a server field
+  it('FIX-TECH-020: a zone is the one the server states or, named, that of the device; one module formats, never a literal zone', () => {
+    // dated note 2026-12-30: the device's zone is read by the shared `ownZone` and in the one module only
+    const importsOwnZone = files
+      .map((f) => relative(SRC, f).split(sep).join('/'))
+      .filter((name) => /\bownZone\b/.test(code(join(SRC, name))));
+    expect(importsOwnZone).toEqual(['lib/zoned-time.ts']);
+    // every zone-aware format lives in that module, and a typed time is read by the shared rule alone
     for (const name of files.map((f) => relative(SRC, f).split(sep).join('/'))) {
       const text = code(join(SRC, name));
       expect(text, name).not.toMatch(/resolvedOptions\(\)\.timeZone|getTimezoneOffset|toLocale/);
       expect(text, name).not.toMatch(/['"](America|Europe|Asia|Pacific|US)\/[A-Za-z_]+['"]/);
+      if (name !== 'lib/zoned-time.ts') {
+        expect(text, name).not.toMatch(
+          /Intl\.DateTimeFormat|\.get(Hours|Minutes|Date|Day|Month|FullYear)\(|to(Time|Date)String/,
+        );
+        // the shared texts would leave out whose zone it is; a day is read in a named zone
+        expect(text, name).not.toMatch(/\b(whenText|clockText|utcText)\b/);
+        for (const use of text.matchAll(/\bdayText\(([^)]*)\)/g)) {
+          expect(use[1], use[0]).toMatch(/, 'UTC'$/);
+        }
+        // a date is made, or a text read as one, only where the list above says so, and every entry is used
+        const own = DATES_OF[name] ?? [];
+        for (const use of own) expect(text, name).toContain(use);
+        expect(
+          own.reduce((left, use) => left.replaceAll(use, ''), text),
+          name,
+        ).not.toMatch(/new Date\b|\bDate\.parse\b/);
+      }
     }
     const zoned = code(join(SRC, 'lib/zoned-time.ts'));
-    // `timeZone:` is only ever set to the server-stated zone id (or UTC)
+    // `timeZone:` is only ever set to the id of a named zone
     for (const use of zoned.matchAll(/timeZone:\s*([^,}\n]+)/g)) {
       expect(use[1]?.trim(), use[0]).toMatch(/^(zone\.id|stated|zoneId|id)$/);
     }

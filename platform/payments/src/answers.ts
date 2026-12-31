@@ -1,4 +1,4 @@
-import { type Money, isMoney } from '@fixora/money';
+import { type Money, compare, isMoney } from '@fixora/money';
 import { PROVIDER_INVALID_RESPONSE, providerFailure } from '@fixora/platform-adapters';
 import type { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
@@ -20,6 +20,7 @@ import {
   type PaymentFactSubject,
   type HoldListAnswer,
   type HoldListItem,
+  type PlatformFeeStanding,
   type PayoutListAnswer,
   type PayoutListItem,
   type RefundListAnswer,
@@ -41,6 +42,7 @@ import {
 export const PROVIDER_REFERENCE_PATTERN = /^[\x21-\x7e]{1,255}$/;
 const CLIENT_TOKEN_PATTERN = /^[\x21-\x7e]{1,2048}$/;
 const MAX_URL_LENGTH = 2048;
+const OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MONEY_STATUSES: readonly MoneyCallStatus[] = Object.freeze([
   'SUCCEEDED',
   'DECLINED',
@@ -229,7 +231,13 @@ export function readStatusAnswer(
       found: false,
       ...(answer.holdStands === true ? { holdStands: true as const } : {}),
       ...(answer.holdStands === true && heldAmount !== null ? { heldAmount } : {}),
+      ...(answer.holdStands === true &&
+      typeof answer.raisedBy === 'string' &&
+      OPERATION_ID.test(answer.raisedBy)
+        ? { raisedBy: answer.raisedBy }
+        : {}),
       ...(answer.nothingTaken === true ? { nothingTaken: true as const } : {}),
+      ...(isProviderReference(answer.holdGone) ? { holdGone: answer.holdGone } : {}),
     });
   }
   if (answer.found !== true) return invalid();
@@ -292,6 +300,17 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
   return Object.freeze({ complete: true, disputes: Object.freeze(disputes) });
 }
 
+/** The fee beside a list of refunds: never more returned than taken, in one currency. */
+function feeStanding(value: unknown): PlatformFeeStanding | null {
+  if (value === undefined || value === null) return null;
+  const { taken, returned } = record(value);
+  if (!isMoney(taken) || !isMoney(returned) || taken.currency !== returned.currency) {
+    return invalid();
+  }
+  if (returned.amountMinor < 0n || compare(returned, taken) > 0) return invalid();
+  return Object.freeze({ taken, returned });
+}
+
 /** A refund list; one that names a refund twice, or one without an amount, is unusable. */
 export function readRefundListAnswer(value: unknown): RefundListAnswer {
   const answer = record(value);
@@ -309,7 +328,12 @@ export function readRefundListAnswer(value: unknown): RefundListAnswer {
     });
   });
   if (new Set(refunds.map((r) => r.providerReference)).size !== refunds.length) return invalid();
-  return Object.freeze({ complete: true, refunds: Object.freeze(refunds) });
+  const platformFee = feeStanding(answer.platformFee);
+  return Object.freeze({
+    complete: true,
+    refunds: Object.freeze(refunds),
+    ...(platformFee === null ? {} : { platformFee }),
+  });
 }
 
 /** A payout list; one that names a payout twice is unusable. */

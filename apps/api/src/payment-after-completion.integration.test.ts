@@ -826,6 +826,30 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
         ),
       );
       expect((await payoutsOf(id))[0]?.state).toBe('NOT_ELIGIBLE');
+
+      // G-COM-002-27: the regular check tells a person, once the job was taken back long enough ago
+      const check = () =>
+        runWithContext({ correlation_id: randomUUID() }, async () => {
+          const commerce = a().commerce;
+          if (commerce === undefined) throw new Error('commerce is not composed');
+          await commerce.application.jobs.releaseHolds();
+        });
+      await check();
+      expect(await itemsOf(id)).toEqual([]);
+      await runWithContext({ correlation_id: randomUUID() }, () =>
+        a().database.transaction(async (tx) => {
+          await tx.query('SET LOCAL session_replication_role = replica');
+          await tx.query(
+            "UPDATE fulfillment.assignments SET assigned_at = assigned_at - interval '1 hour', ended_at = ended_at - interval '1 hour' WHERE id = $1",
+            [job.assignmentId],
+          );
+        }),
+      );
+      await check();
+      await check();
+      expect(await itemsOf(id)).toEqual([{ kind: 'CHARGED_JOB_ENDED' }]);
+      expect(await rowOf(id)).toMatchObject({ state: 'CAPTURED' });
+      expect((await payoutsOf(id))[0]?.state).toBe('NOT_ELIGIBLE');
     }, 60_000);
 
     test('both pressed at once, again and again: a charge is sent once or not at all, and whoever pressed is told which', async () => {

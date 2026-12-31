@@ -17,7 +17,7 @@ import { UNPROVEN_PAYMENT_CASES, type UnprovenCase } from './unproven-cases.js';
  *   account's status and take only `ACTIVE`.
  * - `payouts`: `withheld` refuses every payout, and every read of one, before any send.
  * - `holdRaises`: `withheld` until Stripe has switched incremental authorization on for the accounts that
- *   charge (G-HO-013-H5-2). Until then no hold asks for it, because Stripe would refuse the hold, and every
+ *   charge (G-HO-013-H5-2), and R0 to R6 of that entry are shown and the way out is built. Until then no hold asks for it, because Stripe would refuse the hold, and every
  *   raise is refused before any send. Switch it only while no hold is being asked for: the same request
  *   must never be sent twice with other parameters.
  */

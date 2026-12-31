@@ -22,6 +22,8 @@ const technician = (status: Technician['status']): Technician => ({
   id: 't1',
   contractor_id: 'o1',
   status,
+  created_at: '2026-10-28T00:00:00.000Z',
+  profile_started_at: '2026-10-30T00:00:00.000Z',
   status_changed_at: '2026-11-01T00:00:00.000Z',
   version: 1,
   service_profile_approved: true,
@@ -136,5 +138,19 @@ describe('the to-do list of the dashboard', () => {
     expect(item).toMatchObject({ key: 'technicians', href: '/technicians' });
     expect(item?.note).toContain('Only the first ones were checked here.');
     expect(keys({ ...settled, technicians: undefined, moreTechnicians: true })).toEqual([]);
+  });
+
+  it('names the payment setup only where the server offers the company a step (FIX-CON-013)', () => {
+    for (const [paymentStep, title] of [
+      ['START', 'Set up how your company is paid'],
+      ['ADDRESS', 'Check your payment setup'],
+    ] as const) {
+      const [item, ...rest] = toDosOf({ ...settled, paymentStep });
+      expect(rest).toEqual([]);
+      expect(item).toMatchObject({ key: 'payment-setup', href: '/payouts', title });
+    }
+    for (const paymentStep of [null, undefined]) {
+      expect(keys({ ...settled, paymentStep })).toEqual([]);
+    }
   });
 });

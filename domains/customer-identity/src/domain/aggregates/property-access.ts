@@ -29,11 +29,20 @@ export interface PropertyAccessGrant {
 export interface NewPropertyAccessGrant {
   readonly propertyId: string;
   readonly grantee: Grantee;
+  /**
+   * A system grant respects an earlier decision on the same home (FIX-ID-004 D9): when any grant of
+   * the property to the household is recorded, nothing is granted. Judged
+   * under the lock every grant of that home to that household takes. For a household grantee only.
+   */
+  readonly onlyIfNeverDecided?: boolean;
 }
 
-/** `already-active`: an active grant of that property to that grantee existed; its id. */
+/**
+ * `already-active`: an active grant of that property to that grantee existed; its id.
+ * `already-decided`: with `onlyIfNeverDecided`, a grant was recorded before; its id.
+ */
 export interface GrantOutcome {
-  readonly outcome: 'granted' | 'already-active';
+  readonly outcome: 'granted' | 'already-active' | 'already-decided';
   readonly id: string;
 }
 
@@ -44,8 +53,8 @@ export interface PropertyAccessRepository {
   grantAccess(tx: Transaction, input: NewPropertyAccessGrant): Promise<GrantOutcome>;
   revokeAccess(tx: Transaction, grantId: string): Promise<RevokeOutcome>;
   loadGrant(tx: Transaction, grantId: string): Promise<PropertyAccessGrant | undefined>;
-  /** The id of the active grant of a property to a grantee, `undefined` when none (FIX-ID-004 D9). */
-  findActiveGrant(
+  /** The grant that stands for a property and a grantee: the active one, or else the latest (FIX-ID-004 D9). */
+  findLatestGrant(
     tx: Transaction,
     propertyId: string,
     grantee: Grantee,

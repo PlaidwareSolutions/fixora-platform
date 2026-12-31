@@ -172,6 +172,8 @@ describe('the port suite in test mode', { timeout: 14_000 }, () => {
       ['as expected', '400 invalid_request_error -'],
       ['as expected', '200 refund succeeded'],
       ['as expected', '200 refund succeeded'],
+      ['as expected', '200 list'],
+      ['as expected', '200 list'],
     ]);
     // one that goes another way fails the run, also when every case of the suite passes
     const standIn = stripeStandIn();

@@ -126,10 +126,21 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      confirmation to a colleague. Afterwards check the list again before a further refund. If the server refuses it
      because it is more than was charged, or the whole charge at once, leave the item open and tell the commerce
      lead. If the provider reports later that such a refund failed, the payment gets an item again and no further
-     refund goes out. Look at the refund at the provider. When it is paid there after all, check the list again; if it
-     really failed, tell the commerce lead: nothing in the app takes the record back yet. Do not pay it again by hand:
-     the failed one goes on counting, so the payment stays held all the same.
+     refund goes out. Check the list again. When it shows the refund as paid, close the item. When it shows it as
+     failed, the page offers "Take back the record of a refund that failed": **another** person than the one who
+     checked and the one who recorded it confirms that. No money moves. What the refund stood in for is owed again and
+     has an item. Close the alert and check the list once more. **The provider can refuse every later refund of that
+     charge** (seen in the test account on 2026-12-30, live not proven). Then do not ask again and again: give the
+     money back another way that the commerce lead approved, and write it down at the refund that is owed ("Write
+     down that Fixora gave the money back another way"); **another** person confirms it (G-COM-005-40). Until the
+     record is taken back, do neither: the failed one goes on counting, and the payment stays held all the same. If
+     the refund is only missing from the list, that proves nothing: tell the commerce lead. The same if the provider
+     shows it as paid once more after its record was taken back: nothing in the app ends that.
      Do not make refunds by hand at the provider: they skip the checks of Fixora.
+   - **The customer got both**, a refund made by hand that is recorded, and money another way (G-COM-005-47): check
+     the list again first. Then a person other than the one who checked writes the payment down at the refund that
+     did not go through, and another one confirms it. Do this only if you are sure that these are two payments. The
+     refund made by hand then counts for other money that is owed on this payment, if there is any.
    - **"Was asked for again: see the newer refund"**: the newer one is on its way, or owed itself. If somebody
      closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only
      if the customer is owed nothing at all.

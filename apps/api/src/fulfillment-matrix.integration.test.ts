@@ -394,6 +394,17 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       allow: { who: ['owner'], status: 200 },
     },
     {
+      // G-ID-009-4: the permission of the cancellation; no such question, so nothing is written
+      operationId: 'answerHomeownerQuestion',
+      permission: 'service-request.cancel',
+      staff: false,
+      method: 'POST',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/service-requests/${s.requestId}/homeowner-question/answer`,
+      body: () => ({ question_id: crypto.randomUUID(), answer: 'KEEP_LOOKING' }),
+      allow: { who: ['owner'], status: 409, code: 'FULFILLMENT_PRECONDITION_NOT_MET' },
+    },
+    {
       operationId: 'getAppointment',
       permission: 'service-request.read',
       staff: false,
@@ -553,6 +564,17 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       seed: { state: 'MANUAL_DISPATCH' },
       path: (s) => `/manage/service-requests/${s.requestId}/homeowner-contacts`,
       body: () => ({ channel: 'TEXT_MESSAGE', outcome: 'NOT_REACHED' }),
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      // G-ID-009-4: only where placeholders are accepted; Production's refusal is in close-before-work
+      operationId: 'askHomeowner',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/manage/service-requests/${s.requestId}/homeowner-question`,
+      body: () => ({}),
       allow: { who: ['staff'], status: 200 },
     },
     {
@@ -753,7 +775,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 34 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 41 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -765,7 +787,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     // FIX-SVC-008: +1 (listTechnicianPropertyEquipment); FIX-OPSW-006: +1 (getDispatchRequest)
     // G-FUL-002-1: +2 (endVisitUnderWay, listVisitsForStaff), and +2 for its Q7a
     // the staff list of technicians: +1
-    expect(ROWS).toHaveLength(39);
+    expect(ROWS).toHaveLength(41);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {
