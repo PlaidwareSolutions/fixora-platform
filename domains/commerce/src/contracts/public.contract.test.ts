@@ -42,6 +42,7 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
       'COMMERCE_PUBLISHED_EVENTS',
       'DISPUTE_OPENED',
       'DISPUTE_RESOLVED',
+      'PAYEE_SETUP_REQUESTED',
       'PAYMENT_AUTHORIZATION_FAILED',
       'PAYMENT_AUTHORIZATION_VOIDED',
       'PAYMENT_AUTHORIZED',
@@ -75,6 +76,7 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
       'fixora.commerce.payout_failed',
       'fixora.commerce.payout_paid',
       'fixora.commerce.reconciliation_exception_created',
+      'fixora.commerce.payee_setup_requested',
     ]);
   });
 });

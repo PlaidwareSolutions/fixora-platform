@@ -189,6 +189,13 @@ aggregate `Payment`, `CONFIDENTIAL`: the payment, its work order, the amount tha
 (`VOIDED`). The whole card hold was freed and nothing was charged. It carries no fee, reason or provider
 reference. Its one consumer is the Operations timeline.
 
+**`PAYEE_SETUP_REQUESTED` (FIX-CON-013 Part 3).** Version 1, producer `commerce`, aggregate `Payee` (the
+company), `CONFIDENTIAL`: the company and the instant. The company's administrator or a staff member
+asked for the payment setup or for a new address of it. It is written before the provider is asked, so
+it never says that an address was given. Its one consumer is Engagement
+(`engagement.payee-setup-requested`), which tells every administrator of the company. It names no case
+subject, so the Operations timeline does not read it.
+
 **`WORK_STOPPED_UNFINISHED` (G-FUL-002-1 step 3).** Version 1, the seventeenth event of
 `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id` and
 `assignment_ended_at`. Work had started and its assignment ended before the work was completed. It is

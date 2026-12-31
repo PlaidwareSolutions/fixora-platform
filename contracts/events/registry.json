@@ -1490,6 +1490,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "PAYEE_SETUP_REQUESTED",
+      "event_type": "fixora.commerce.payee_setup_requested",
+      "owner": "commerce",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "commerce/payee_setup_requested.v1.schema.json",
+      "examples": "commerce/payee_setup_requested.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "PAYOUT_FAILED",
       "event_type": "fixora.commerce.payout_failed",
       "owner": "commerce",

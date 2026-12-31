@@ -267,10 +267,15 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
 
   test('the item is announced, and the staff list names its company', async () => {
     const one = await held();
-    expect(world.recorded).toEqual([
-      expect.objectContaining({
-        facts: [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: one.itemId }],
-      }),
+    expect(world.recorded.map(({ facts }) => facts)).toEqual([
+      // FIX-CON-013 Part 3: the request itself, before the provider was asked
+      [
+        expect.objectContaining({
+          kind: 'PAYEE_SETUP_REQUESTED',
+          payeeOrganizationId: one.company,
+        }),
+      ],
+      [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: one.itemId }],
     ]);
     const { items: shown } = await app.queries.listReconciliationItems('OPEN');
     expect(shown.find((item) => item.id === one.itemId)).toMatchObject({
@@ -428,6 +433,11 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     });
     expect(await isKept(one.company, looks)).toBe(false);
     expect(await isKept(one.company, confirms)).toBe(true);
+    // FIX-CON-013 Part 3: the start and the confirmation are announced to the company, a look is not
+    const announced = world.recorded.flatMap(({ actor, facts }) =>
+      facts.some((fact) => fact.kind === 'PAYEE_SETUP_REQUESTED') ? [actor.id] : [],
+    );
+    expect(announced).toEqual([expect.any(String), confirms]);
     const two = await held();
     fake.scripts.onboardPayee.script(account(two.reference));
     await two.recover('REPEAT', { actor: person(asksAgain) });

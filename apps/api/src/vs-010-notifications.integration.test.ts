@@ -62,7 +62,7 @@ import { visitDayHasCome } from './test-support/visit-day.js';
  * once, and that a delivery failure never undoes the business fact and reaches a person.
  *
  * The notices are Engagement's own catalogue (`NOTIFICATION_CATALOGUE`), never a copy of it: test 0
- * fails when an entry has no proof here, and tests 1 to 4 each run EVERY entry. Each notice comes from
+ * fails when an entry has no proof here, and tests 1 to 4 each run EVERY entry that a homeowner gets. Each notice comes from
  * its producer's own command, by its own actor (Diagnosis, Fulfillment, Service Execution, and
  * Customer & Identity's own export assembly over a memory store, plan section 11), over the real HTTP pipeline, the real Customer & Identity `Authorizer`, the real
  * Fulfillment, Service Execution and Operations compositions, the real outbox, and a REAL
@@ -141,8 +141,13 @@ const PROOFS = {
   },
 } as const;
 type NoticeType = keyof typeof PROOFS;
+/** Notices to a company's administrators, never to a homeowner: `payee-setup-notices.integration.test.ts`. */
+const TO_A_COMPANY: readonly string[] = ['PAYEE_SETUP_REQUESTED'];
+const TO_A_HOMEOWNER = NOTIFICATION_CATALOGUE.filter(
+  (e) => !TO_A_COMPANY.includes(e.notificationType),
+);
 /** Every notice Engagement sends about a person's own service or account, from the catalogue itself. */
-const CATALOGUE = NOTIFICATION_CATALOGUE.map((e) => e.notificationType) as readonly NoticeType[];
+const CATALOGUE = TO_A_HOMEOWNER.map((e) => e.notificationType) as readonly NoticeType[];
 
 /** What one journey produced for a notice: the producer's event and the record it is about. */
 interface Produced {
@@ -1152,7 +1157,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
   test('0. the proof covers the notice catalogue itself: every entry, its event, record, topic and channels, and nothing else', () => {
     expect(
       Object.fromEntries(
-        NOTIFICATION_CATALOGUE.map((e) => [
+        TO_A_HOMEOWNER.map((e) => [
           e.notificationType,
           {
             class: e.messageClass,
@@ -1171,7 +1176,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       ),
     );
     // every entry has its consumer in the worker, and no consumer makes a notice outside the catalogue
-    expect(Object.keys(NOTICE_CONSUMERS).sort()).toEqual([...CATALOGUE].sort());
+    expect(Object.keys(NOTICE_CONSUMERS).sort()).toEqual([...CATALOGUE, ...TO_A_COMPANY].sort());
   });
 
   test('1. every catalogue notice: from its producer command to the right homeowner, once, consent-checked, delivered in-app', async () => {

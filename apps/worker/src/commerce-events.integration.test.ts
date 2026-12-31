@@ -217,6 +217,9 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
           }),
       },
       memberships: { organizationsOf: () => Promise.resolve([]) },
+      payeeCompanies: {
+        contractorExists: (id) => Promise.resolve(id === job.payeeOrganizationId),
+      },
       riskHolds: { payeeBlockState: () => Promise.resolve('CLEAR') },
       workOrderClaims: { openClaimState: () => Promise.resolve('NONE') },
       policy: {
@@ -447,8 +450,19 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
         }),
       );
 
+    /** FIX-CON-013 Part 3: staff ask for the payment setup of the company, which has no account yet. */
+    const startSetup = () =>
+      inContext(() =>
+        app.payeeOnboarding.start({
+          actor: user(staff),
+          payeeOrganizationId: job.payeeOrganizationId,
+          reason: 'the company asked for help',
+        }),
+      );
+
     return {
       appended,
+      startSetup,
       sweepReports,
       fake,
       tag,
@@ -556,6 +570,16 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       const hold = await s.holdAsked();
       s.fake.scripts.authorize.script(fail(new Error('no answer')));
       return hold.advance;
+    },
+    'fixora.commerce.payee_setup_requested@1': (s) => {
+      s.fake.scripts.onboardPayee.script(
+        succeed({
+          payeeReference: `acct_${s.tag}`,
+          onboarding: null,
+          occurredAt: new Date(),
+        }),
+      );
+      return Promise.resolve(s.startSetup);
     },
   };
 
