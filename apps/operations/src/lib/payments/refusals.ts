@@ -296,7 +296,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about a payout report that names none of ours, or about two answers about this payout that disagree, or you confirmed that the card was not charged, that an earlier refund paid nothing, or that a stuck earlier try of this payout failed, or what the provider shows of a refund of this payment, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about a payout report that names none of ours, or about two answers about this payout that disagree, or you stated or confirmed how such an item ended outside Fixora, or you confirmed that the card was not charged, that an earlier refund paid nothing, or that a stuck earlier try of this payout failed, or what the provider shows of a refund of this payment, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. When two of you settled such an item together, that is a third colleague; if there is none, tell the commerce lead. Nothing was sent.',
       ),
       PAYEE_SET_UP_BY_YOU: entry(
         'keep',
@@ -342,6 +342,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The company may already have this money',
         'The provider reported a payout to this company that matches none of ours, so paying again could pay twice. Look it up in the provider’s own records. The list of open items shows it under “A payout was reported that matches none of ours”, a few minutes after the report came. When you know what that payout was for, close the item there; another staff member then sends this payout again. If the money was meant for this payout, do not send it again: tell the commerce lead. Nothing was sent.',
+      ),
+      UNMATCHED_DISPUTE_OPEN: entry(
+        'refetch',
+        'A dispute that matches no payment comes first',
+        'The provider reported a dispute that Fixora cannot match to a payment. It could be about this payout, so no payout is sent until a person has looked at it. The page Payments shows it under “Reports that match no payment”, about 15 minutes after the report came. Find out at the provider which job it is about, close the item there, and send this payout again. If you cannot find out, ask the commerce lead before you close it. Nothing was sent.',
       ),
       EARLIER_REFUND_NOT_CHECKED: entry(
         'refetch',
@@ -565,6 +570,41 @@ const BY_DETAIL: Readonly<
         'The request behind this item is still open',
         `Settle it first. If the item is about a lost customer record or a company’s account, look for that record: the buttons are beside the item. If the provider did not take the request, send it again first: the item can be closed only when it is too late for that, or when the provider refused the request. If it is about a hold, a charge, a refund or a payout, ask the provider about it on the page of the payment or of the payout. If neither is offered, tell the commerce lead. ${NOTHING}`,
       ),
+      OUTSIDE_NEEDS_TWO: entry(
+        'refetch',
+        'One person cannot close this item',
+        `It says that money may be in the wrong place. Read the page again: either a step on it settles the item, or one person states how it ended at the provider and another person confirms. ${NOTHING}`,
+      ),
+      ONE_PERSON_CLOSES: entry(
+        'refetch',
+        'This item needs no second person any more',
+        `What it is about changed since. Read the page again, and close the item there. ${NOTHING}`,
+      ),
+      ALREADY_STATED: entry(
+        'refetch',
+        'A colleague already stated how this ended',
+        `Read that statement, look at the provider yourself, and confirm it if you find the same. If it is wrong, the person who stated it takes it back first. ${NOTHING}`,
+      ),
+      STATEMENT_REPLACED: entry(
+        'refetch',
+        'That statement does not wait any more',
+        `It was taken back, replaced or confirmed since. Read the page again. ${NOTHING}`,
+      ),
+      STATEMENT_VOID: entry(
+        'refetch',
+        'Something changed since this was stated',
+        `A new report or finding came in, or the person who stated it no longer works here, so the statement no longer counts. Look at the provider again, state what you see now, and ask a colleague to confirm it. ${NOTHING}`,
+      ),
+      OWN_ACT: entry(
+        'keep',
+        'A colleague who had no part in this must confirm it',
+        `You asked for the money this item is about, sent it once more, or recorded what became of it. Ask a colleague who did none of this. If the only other colleague is the one who stated it, that person can take the statement back; then you state it and that person confirms. If no such colleague is left, leave it open and tell the commerce lead. ${NOTHING}`,
+      ),
+      NOT_YOUR_STATEMENT: entry(
+        'keep',
+        'Only the person who stated this can take it back',
+        `If you found something else at the provider, ask that person to take the statement back. If that person no longer works here, state what you found: your statement takes its place. ${NOTHING}`,
+      ),
       // this wording waits for approval
       ANSWER_EXPECTED: entry(
         'refetch',
@@ -620,7 +660,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or about all refunds of this payment, or you recorded the refund that failed since, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or about all refunds of this payment, or you recorded the refund that failed since, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment, or you stated how this item ended yourself. Ask a staff member who did none of these. When two of you settled such an item together, that is a third colleague; if there is none, tell the commerce lead. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
+import { nothingFocused } from '../../lib/use-confirm-focus';
 import { type ReviewOffer, reviewOffer } from '../../lib/review/offer';
 import type { Refusal } from '../../lib/review/refusals';
 import type { ReviewDeps } from '../../lib/review/review-api';
@@ -15,6 +16,7 @@ import {
   CompleteAction,
   ConcludeAction,
   type LastSend,
+  OtherWay,
   SafetyCloseAction,
   SendBackAction,
   StartAction,
@@ -108,6 +110,28 @@ export function LastStep({
 }
 
 /**
+ * The screen is back after the code. The button of "Enter the code" is gone, so the focus goes to the
+ * button of the command that was refused for it, or to the page's heading when there is none to press.
+ */
+function focusAfterCode(command: string): void {
+  if (!nothingFocused()) return;
+  // the take-over is the start operation, in a panel of its own
+  const panels = command === 'start' ? ['start', 'take-over'] : [command.replace('_', '-')];
+  for (const panel of panels) {
+    const button = document.querySelector<HTMLElement>(`[data-action="${panel}"] > button`);
+    button?.focus();
+    if (button !== null && document.activeElement === button) return;
+  }
+  const heading = document.querySelector<HTMLElement>('main h1');
+  if (heading === null) return;
+  heading.tabIndex = -1;
+  heading.focus();
+}
+
+/** Kept beside the drafts for the code screen: no command was refused, a read was. */
+const NO_COMMAND = 'none';
+
+/**
  * The case left the review while a person looked at it: said once for the page, in place of its parts,
  * with the way on. The button that found it out is gone, so the way on takes a focus that was lost.
  */
@@ -174,6 +198,21 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
   const codeNeeded = code.needed(listRefusal);
+  // the gate may ask for the code in place of the whole page: what was refused is kept with the drafts
+  const refusedKey = `review-${reviewId}:refused-for-code`;
+  const lastCommand = last?.command ?? drafts.get(refusedKey);
+  const askingCode = codeNeeded !== undefined;
+  const reading = busy || state.phase === 'loading';
+  useEffect(() => {
+    if (askingCode) {
+      drafts.set(refusedKey, lastCommand ?? NO_COMMAND);
+      return;
+    }
+    const refused = drafts.get(refusedKey);
+    if (refused === undefined || reading) return;
+    drafts.delete(refusedKey);
+    focusAfterCode(refused);
+  }, [askingCode, drafts, lastCommand, reading, refusedKey]);
   if (codeNeeded !== undefined) return codeNeeded;
 
   const entry =
@@ -264,6 +303,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
             onNotice={setNotice}
             onSend={onSend}
             notice={notice}
+            lastCommand={lastCommand}
             deps={deps}
           />
         </ShellContext.Provider>
@@ -291,6 +331,7 @@ export function WorkbenchBody({
   onNotice,
   onSend,
   notice,
+  lastCommand,
 }: {
   readonly entry: HumanReviewQueueEntry;
   readonly userId: string | undefined;
@@ -301,9 +342,22 @@ export function WorkbenchBody({
   readonly onNotice: (refusal: Refusal | undefined) => void;
   readonly onSend: (last: LastSend | undefined) => void;
   readonly notice: Refusal | undefined;
+  /** The last command of this page; it outlives this part of it, which the code screen replaces. */
+  readonly lastCommand?: string | undefined;
 }) {
   const offer = reviewOffer(entry, userId);
   const props = { entry, deps, onDone, onRefetch, onBlock, onNotice, onSend };
+  const sendBack = (wayOn = false) => (
+    <OtherWay
+      entry={entry}
+      summary="Not enough evidence? Ask the household for more"
+      fields={['send-back-notes']}
+      used={lastCommand === 'send_back'}
+      wayOn={wayOn}
+    >
+      <SendBackAction {...props} />
+    </OtherWay>
+  );
   return (
     <>
       <SafetyAnswersPanel entry={entry} deps={deps} onBlock={onBlock} />
@@ -371,14 +425,24 @@ export function WorkbenchBody({
                 ) : (
                   <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
                 )}
-                <SendBackAction {...props} />
-                {offer.safetyClose === true ? <SafetyCloseAction {...props} heldForPerson /> : null}
+                {/* one place whatever is offered above, so that it is never built anew under a person */}
+                {sendBack(!offer.result.offered && offer.result.why === 'no_usable_media')}
+                {offer.safetyClose === true ? (
+                  <OtherWay
+                    entry={entry}
+                    summary="Close the case instead"
+                    fields={['guidance-id', 'guidance-version']}
+                    used={lastCommand === 'safety_close'}
+                  >
+                    <SafetyCloseAction {...props} heldForPerson />
+                  </OtherWay>
+                ) : null}
               </>
             ) : null}
             {offer.kind === 'ordinary' ? (
               <>
                 <CompleteAction {...props} />
-                <SendBackAction {...props} />
+                {sendBack()}
               </>
             ) : null}
           </section>

@@ -30,6 +30,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -337,7 +338,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
     const held = await paymentOf(id);
     const item = held.reconciliation_items.find((i) => i.kind === 'WORK_ORDER_NOT_CHARGEABLE');
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId: id,
         reconciliationItemId: item?.id,
@@ -402,7 +403,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
       for (const item of (await paymentOf(id)).reconciliation_items) {
         if (item.status !== 'OPEN') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: id,
             reconciliationItemId: item.id,
@@ -452,7 +453,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
           [],
         )) {
           await inTx((tx) =>
-            app.commands.resolveUnmatchedReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               reconciliationItemId: itemId,
               reason: 'looked at it',
@@ -539,7 +540,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
       for (const item of (await paymentOf(id)).reconciliation_items) {
         if (item.status !== 'OPEN') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: id,
             reconciliationItemId: item.id,
@@ -826,7 +827,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
     expect(await itemsOf(id)).toEqual([{ kind: 'WORK_ORDER_NOT_CHARGEABLE', status: 'OPEN' }]);
     const [item] = (await paymentOf(id)).reconciliation_items;
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId: id,
         reconciliationItemId: item?.id,

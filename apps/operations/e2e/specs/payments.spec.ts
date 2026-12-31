@@ -270,7 +270,7 @@ test('an unmatched report is closed with a reason, at its own version', async ({
       'Look up at the provider: dp_stub2, in the company account acct_stub1. Reported amount: $87.00. Reported for Dec 20, 2026, 3:30 AM CST.',
     );
   }
-  await expect(panel(page, LOOSE)).toContainText('which charge the dispute is about');
+  await expect(panel(page, LOOSE)).toContainText('sends no payout at all while this item is open');
   await expect(review(page, LOOSE)).toBeDisabled();
   await giveReason(page, LOOSE);
   await review(page, LOOSE).click();
@@ -1693,7 +1693,7 @@ test('the keyboard alone charges a payment: every control is reached, with a vis
   await tabTo((f) => f.text === 'Refresh');
   await tabTo((f) => f.id === 'payment-capture-reason');
   await page.keyboard.type(REASON);
-  await tabTo((f) => f.text === 'Review and confirm');
+  await tabTo((f) => f.text === 'Review and confirm: Charge $300.00');
   await page.keyboard.press('Enter');
   // the confirmation takes the focus with its amount and effect, and going back returns it
   const step = panel(page, 'payment-capture').getByRole('group', { name: /^Confirm: / });
@@ -1730,7 +1730,8 @@ test('a dispute that matches no payment: the page and the confirmation warn, and
   await expect(warning).toHaveRole('status');
   await expect(warning).toContainText('matches no payment');
   // the item may not be there yet, or be past the end of the list: the page promises neither
-  await expect(warning).toContainText('can take a day to appear');
+  await expect(warning).toContainText('no payout is sent until a person has looked at it');
+  await expect(warning).toContainText('can take about 15 minutes to appear');
   await expect(warning).toContainText('may not show every item');
   const overflow = () =>
     page.evaluate(() => {

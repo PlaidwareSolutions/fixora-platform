@@ -2,14 +2,16 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { NAV_ICON, currentEntry } from '../lib/nav-icons';
+import { noticesChanged, noticesWanted, unreadBadge } from '../lib/notifications';
 import { ROLE_LABEL, navFor } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { MainMenu } from './main-menu';
+import { UnreadContext, useUnread } from '../lib/use-unread';
+import { MainMenu, UnreadBadge } from './main-menu';
 
 /**
  * The app frame (FIX-CON-001 D-8): a skip link, the header with the role-aware navigation and the
@@ -39,6 +41,23 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const section = pathname === ROUTES.members ? `${ROUTES.team}/members` : pathname;
   const signedIn = status === 'signed_in' || status === 'session_expired';
   const entries = view.phase === 'ready' ? navFor(view.role) : [];
+  const unread = useUnread(
+    entries.some(({ href }) => href === ROUTES.notifications),
+    pathname,
+  );
+  // an entry pressed on its own page: nothing opens, so the menu closes, the page goes back to its
+  // top with the focus as after a navigation, and the notifications are read again
+  const [presses, setPresses] = useState(0);
+  const pressed = (href: string) => {
+    if (href !== pathname) return;
+    setPresses((value) => value + 1);
+    main.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+    if (href !== ROUTES.notifications) return;
+    noticesWanted.tell();
+    noticesChanged.tell();
+  };
+  const said = unreadBadge(unread.count)?.words;
   return (
     <div className={signedIn ? 'workspace' : undefined}>
       <a className="skip" href="#main">
@@ -48,15 +67,26 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <Link href={signedIn ? ROUTES.dashboard : ROUTES.entry} className="brand">
           Fixora for contractors
         </Link>
-        <MainMenu path={pathname}>
+        <MainMenu opened={`${pathname}#${String(presses)}`} unread={unread.count}>
           <ul>
             {entries.map((entry) => (
               <li key={entry.href} data-icon={NAV_ICON[entry.href]}>
                 <Link
                   href={entry.href}
+                  onClick={() => {
+                    pressed(entry.href);
+                  }}
                   aria-current={currentEntry(section, entry.href, ROUTES.dashboard)}
+                  aria-label={
+                    entry.href === ROUTES.notifications && said !== undefined
+                      ? `${entry.label}, ${said}`
+                      : undefined
+                  }
                 >
                   {entry.label}
+                  {entry.href === ROUTES.notifications ? (
+                    <UnreadBadge count={unread.count} />
+                  ) : null}
                 </Link>
               </li>
             ))}
@@ -83,7 +113,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         </MainMenu>
       </header>
       <main id="main" ref={main} tabIndex={-1}>
-        {children}
+        <UnreadContext value={unread}>{children}</UnreadContext>
       </main>
     </div>
   );

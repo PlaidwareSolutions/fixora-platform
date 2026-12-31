@@ -226,6 +226,7 @@ routeHeldCaseToReview
 scheduleCampaign
 searchOperationalEntities
 sendTestDelivery
+settleReconciliationItemOutside
 startCampaignRun
 startClaimRemediation
 startComplaintInvestigation

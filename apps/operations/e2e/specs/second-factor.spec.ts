@@ -314,4 +314,28 @@ test('m-4: a draft typed on the workbench survives losing the second factor and 
   await codeField(page).fill(TOTP_CODE);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(note).toHaveValue('kept through the second factor');
+  // a read was refused, no command: the person is at the top of the page
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+});
+
+test('a command refused for the code: after the gate its line is open and its button has the focus', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const { stubs } = await enter(page, (s) => {
+    s.totpEnrolled = true;
+  });
+  await codeField(page).fill(TOTP_CODE);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await queueRows(page).first().getByRole('link').first().click();
+  await page.locator('details:not([open]) > summary', { hasText: 'Not enough evidence?' }).click();
+  const form = page.locator('[data-action="send-back"]');
+  const first = form.locator('> button');
+  await first.click();
+  stubs.secondFactorJwts.splice(0);
+  await form.getByRole('button', { name: /^Confirm: / }).click();
+  await page.getByRole('button', { name: 'Enter the code' }).click();
+  await codeField(page).fill(TOTP_CODE);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(first).toBeFocused();
 });

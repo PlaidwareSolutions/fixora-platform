@@ -450,7 +450,7 @@ export async function isOtherHoldSaidCharged(
     operationIds: intents.map((intent) => intent.operationId),
     providerReference: null,
   });
-  return reports.some((r) => r.outcome === 'CONFIRMED' && other(r.providerReference));
+  return reports.some((r) => r.outcome !== 'DECLINED' && other(r.providerReference));
 }
 
 /**

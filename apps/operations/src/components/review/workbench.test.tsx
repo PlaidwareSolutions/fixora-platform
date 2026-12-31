@@ -25,6 +25,7 @@ function body(
     appEnv?: 'development' | 'production';
     degraded?: boolean;
     drafts?: Record<string, string>;
+    lastCommand?: string;
   } = {},
 ): string {
   const { services } = testServices(scriptedProvider(), {
@@ -51,6 +52,7 @@ function body(
         onNotice={noop}
         onSend={noop}
         notice={undefined}
+        lastCommand={options.lastCommand}
       />
     </ShellContext.Provider>,
   );
@@ -171,6 +173,112 @@ describe('WorkbenchBody offers', () => {
   });
 });
 
+describe('each action is told from the others before it is pressed', () => {
+  const held = { hold_reasons: ['NO_ACTIVE_SAFETY_POLICY' as const] };
+  /** The words of the buttons under "What you can do", and whether each is on. */
+  const buttons = (markup: string): [string, 'on' | 'off'][] =>
+    [
+      ...markup
+        .slice(markup.indexOf('data-section="actions"'))
+        .matchAll(/<button type="button"( disabled="")?[^>]*>([^<]+)</g),
+    ].map((m) => [m[2] ?? '', m[1] === undefined ? 'on' : 'off']);
+  /** The line that folds the action away: `open`, `closed`, or `undefined` for an action that is not. */
+  const fold = (markup: string, action: string): 'open' | 'closed' | undefined => {
+    const before = markup.slice(0, markup.indexOf(`data-action="${action}"`));
+    const at = before.lastIndexOf('<details');
+    if (at <= before.lastIndexOf('</details>')) return undefined;
+    return before.slice(at, before.indexOf('>', at)).includes('open=""') ? 'open' : 'closed';
+  };
+
+  it('no two buttons read the same, whatever is offered', () => {
+    expect(buttons(body(held))).toEqual([
+      ['Review the result', 'off'],
+      ['Send back to the household', 'on'],
+    ]);
+    expect(buttons(body())).toEqual([
+      ['Complete the review', 'on'],
+      ['Send back to the household', 'on'],
+    ]);
+    expect(buttons(body({ ...held, usable_media_count: 0 }))).toEqual([
+      ['Send back to the household', 'on'],
+      ['Close the case for safety', 'off'],
+    ]);
+    expect(buttons(body({ status: 'REQUESTED', reviewer_user_id: null }))).toEqual([
+      ['Review and confirm: Start review', 'on'],
+    ]);
+  });
+
+  it('the send-back is folded below the result, and open when a note was begun', () => {
+    for (const offer of [held, {}]) {
+      const main = 'hold_reasons' in offer ? 'conclude' : 'complete';
+      const markup = body(offer);
+      expect(fold(markup, main)).toBeUndefined();
+      expect(fold(markup, 'send-back')).toBe('closed');
+      expect(markup.indexOf('data-action="send-back"')).toBeGreaterThan(
+        markup.indexOf(`data-action="${main}"`),
+      );
+      const begun = body(offer, { drafts: { [`review-${REVIEW_ID}:send-back-notes`]: 'begun' } });
+      expect(fold(begun, 'send-back')).toBe('open');
+    }
+  });
+
+  it('the send-back is open only where nothing else can be done; waiting for an upload is something else', () => {
+    const nothingUsable = { ...held, usable_media_count: 0 };
+    expect(fold(body(nothingUsable), 'send-back')).toBe('open');
+    expect(fold(body({ ...nothingUsable, uploads_in_progress_count: 1 }), 'send-back')).toBe(
+      'closed',
+    );
+    expect(fold(body({ ...held, uploads_in_progress_count: 1 }), 'send-back')).toBe('closed');
+    expect(fold(body(nothingUsable), 'safety-close')).toBe('closed');
+    const begun = { drafts: { [`review-${REVIEW_ID}:guidance-id`]: 'G' } };
+    expect(fold(body(nothingUsable, begun), 'safety-close')).toBe('open');
+    expect(fold(body({ safety_escalation_recorded: true }), 'safety-close')).toBeUndefined();
+  });
+
+  it('the last command of the page keeps its line open when this part is built again', () => {
+    const nothingUsable = { ...held, usable_media_count: 0 };
+    for (const [offer, command, action] of [
+      [held, 'send_back', 'send-back'],
+      [{}, 'send_back', 'send-back'],
+      [nothingUsable, 'safety_close', 'safety-close'],
+    ] as const) {
+      expect(fold(body(offer, { lastCommand: command }), action), action).toBe('open');
+      expect(fold(body(offer, { lastCommand: 'conclude' }), action), action).toBe('closed');
+    }
+  });
+
+  it('beside a button that is off stands what is still missing, and only that', () => {
+    const missing = (markup: string, id: string) =>
+      new RegExp(`data-testid="${id}-missing">([^<]*)<`).exec(markup)?.[1];
+    expect(missing(body(held), 'conclude')).toBe(
+      'To go on, fill in: the recommendation code and the trade the household can book.',
+    );
+    const code = { [`review-${REVIEW_ID}:code`]: 'CODE_ONE' };
+    expect(missing(body(held, { drafts: code }), 'conclude')).toBe(
+      'To go on, fill in: the trade the household can book.',
+    );
+    const both = { ...code, [`review-${REVIEW_ID}:trade`]: 'none' };
+    expect(missing(body(held, { drafts: both }), 'conclude')).toBeUndefined();
+    const refused = { safety_escalation_recorded: true };
+    expect(missing(body(refused), 'safety-close')).toBe(
+      'To go on, fill in: the guidance reference and the guidance version.',
+    );
+    const id = { [`review-${REVIEW_ID}:guidance-id`]: 'GUIDE_ONE' };
+    expect(missing(body(refused, { drafts: id }), 'safety-close')).toBe(
+      'To go on, fill in: the guidance version.',
+    );
+    // filled in and not usable: the field says why, and the line does not ask for it as if it were empty
+    const wrong = body(held, { drafts: { [`review-${REVIEW_ID}:code`]: 'code one' } });
+    expect(missing(wrong, 'conclude')).toBe(
+      'To go on, fill in: the trade the household can book; correct: the recommendation code.',
+    );
+    expect(wrong).toContain('id="rec-code-error"');
+    expect(wrong).toContain(
+      'Use capital letters, digits and underscores, starting with a letter, at most 64.',
+    );
+  });
+});
+
 describe('the result form (AC-09; B20)', () => {
   const held = { hold_reasons: ['NO_ACTIVE_SAFETY_POLICY' as const] };
 
@@ -272,15 +380,13 @@ describe('actions are switched off while the server cannot be reached (AC-12; B2
 
   it('the same form is enabled when the server answers', () => {
     const markup = body({ safety_escalation_recorded: true }, { drafts: ready });
-    expect(markup).toMatch(/<button type="button" aria-label="[^"]*">Review and confirm/);
+    expect(markup).toMatch(/<button type="button">Close the case for safety</);
     expect(markup).not.toContain('Fixora cannot be reached');
   });
 
   it('the button is disabled and the text says so, and the typed fields stay', () => {
     const markup = body({ safety_escalation_recorded: true }, { degraded: true, drafts: ready });
-    expect(markup).toMatch(
-      /<button type="button" disabled="" aria-label="[^"]*">Review and confirm/,
-    );
+    expect(markup).toMatch(/<button type="button" disabled="">Close the case for safety</);
     expect(markup).toContain('Fixora cannot be reached');
     expect(markup).toContain('value="GUIDE_ONE"');
   });
@@ -311,9 +417,7 @@ describe('actions are switched off while the lists may be out of date (minor 2)'
         />
       </ShellContext.Provider>,
     );
-    expect(markup).toMatch(
-      /<button type="button" disabled="" aria-label="[^"]*">Review and confirm/,
-    );
+    expect(markup).toMatch(/<button type="button" disabled="">Close the case for safety</);
     expect(markup).toContain('The list could not be read again');
   });
 });

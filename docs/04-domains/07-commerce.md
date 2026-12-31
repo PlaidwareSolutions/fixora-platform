@@ -263,6 +263,7 @@ Audit payloads summarize change without copying unnecessary sensitive content.
 - `ReleaseEligiblePayouts`
 - `RetryFailedPayout`
 - `SubscriptionRenewalProjection`
+- `ComparePayouts` (amendment 2026-12-30, a payout that the provider never reported)
 
 Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
 
@@ -1017,10 +1018,13 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **The state of the moment decides.** A report, a dispute, a charge or another answer that came between the look and the confirmation refuses it. When the job has ended meanwhile, the recorded hold is freed by the regular check like every other one.
 - **A hold confirmed late keeps its age.** It counts from the request, not from the confirmation, so a hold that has run out is not charged as if it were new: the homeowner is asked for a new one.
 - **Reported as made after all, once "no hold" was confirmed:** nothing is recorded. One open item tells staff, however often the report comes, and a first hold takes no new card until that item is closed. Fixora has no record of such a hold, so staff cancel it at the provider.
+- **Reported as made after the provider itself declined it (G-COM-005-59, 2026-12-30):** the same, also while the item that says "declined" is still open. The report gets an item of its own, once. Until two people settled that item no other card is held and nothing is charged; afterwards the payment goes on.
+- **Another hold than the answered one is reported under the number of a decided request (G-COM-005-60, 2026-12-31):** the payment is known, so staff get the same item on it at once, whether the request had made a hold or was declined. Nothing more is held or charged until two people settled it. When the job was cancelled, its own hold is freed only after that too.
 - **Section 8.** The staff view of a read names what it showed of the hold (`hold_shown`: `MADE`, `CANCELED`, `UNFINISHED`).
 - **Section 15.** `payment.reconcile.read-result` and `payment.reconcile.confirm` name it too.
 - **Section 16.** One new column, `platform.payment_closed_call_reads.hold_shown`, only on reads of a request for a hold. "Made" is never kept as the finding `SUCCEEDED`, which for a hold means "charged".
 - **Two holds were named for one such request (G-COM-005-48).** For a first hold one person looks at every hold of the homeowner, and another one confirms that nothing was taken, never before 23 hours after the request; the same when only one was named and a hold was also reported that names no request of Fixora. For a new hold in place of an earlier one, and for a first hold once one of them was said to be charged, each is asked about by its own reference, one at a time, and two people settle each: gone, or charged and then recorded. One that stands settles nothing, also with exactly the asked amount: staff cancel it at the provider first. Once every one is settled, the payment of a first hold ends and a new card can be entered; an earlier hold stays.
+- **The lost answer to such a request was found later (G-COM-005-51).** What a look or a report shows is about one hold. While more than one is named, one person cannot confirm it, and the same two ways serve the request. An answer of the call's own is applied all the same, and its item stays open: it stops a new card, also after a decline, until two people closed it. A report without an amount names a hold as any other. When a charge or a hold is recorded, a person keeps an item about another hold of the payment that is said to be charged.
 - **Not decided:** what follows when a request stays "pending" at the provider for good. The same owner's question as for a refund.
 
 # Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
@@ -1366,6 +1370,15 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
 - **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
 
+# Amendment 2026-12-30: a dispute that matches no payment stops every payout (G-COM-005-7; sections 7 and 17)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** It replaces the warning of 2026-12-24 (`07-commerce-amendments-1.md`), because the owner's word for closing FIX-COM-005 says that Fixora stops the next payment in such cases. Plan: `docs/implementation/G-COM-004-9-plan.md`, section 4. No state, arrow, event, permission, table or migration is new.
+
+- **The rule.** While the provider reported a dispute that no payment has, and nobody has closed its `UNMATCHED_DISPUTE` item, `ReleasePayout`, `RetryFailedPayout`, `RepeatPayoutRelease` and `StartPayoutAgain` refuse with `COMMERCE_PRECONDITION_NOT_MET` and the new detail `UNMATCHED_DISPUTE_OPEN`. It starts with the report and does not wait for the item. A payout is still evaluated and held.
+- **A release already asked for** is not sent. The claim of the send asks again under a lock that the report of every dispute takes too. The request ends with a `PROVIDER_CALL_NOT_SENT` item, and a person starts the payout again once the rule has ended. A send already claimed goes on under the rules it had.
+- **It ends** when a person closes the item, or when a payment gets the dispute; from then on only that payment's payout is refused. A new report about the same dispute starts it again.
+- **Section 17.** The item opens after the sweep's margin of 10 minutes, not after a day. The report still stays unconcluded, so a later capture joins it.
+
 # Amendment 2026-12-30: a company sees how far its own payment setup is (FIX-CON-013; section 8)
 
 **Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, for the owner decision of 2026-12-24 (statement 1, OD-W6-21 option B).** No state, arrow, event, permission or table is new. Starting the setup from the company's side is not in this amendment.
@@ -1381,6 +1394,27 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **The rule.** Wherever this document says that a check must have begun after a report, an answer, another check or a confirmation, one counter of the database decides it and not the clock. When it is not certain, the check does not count and is asked for again.
 - **Rows from before the counter** are older than every numbered one. A check that the version before it keeps while a new one is being deployed proves nothing and has to be made again, but it can end or contradict an earlier one.
 - **What does not change.** The time windows, every state, command, event and permission, and who may do what. Where a payout is sent again (G-COM-005-23), "after" still means the database's clock.
+
+# Amendment 2026-12-30: two people end an alert about money (FIX-COM-005 box 4; sections 7, 8 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record, with one table of every kind of item: `docs/implementation/FIX-COM-005-alerts-plan.md`. No state, arrow, event or permission is new.
+
+- **The rule.** An item that says that money may be in the wrong place is no longer closed by one person: `ResolveReconciliationItem` and `ResolveUnmatchedReconciliationItem` answer `OUTSIDE_NEEDS_TWO`. It ends by the command that settles it, or by the command below. Ordinary items stay one person's.
+- **Section 7, Command contract.** `SettleReconciliationItemOutside` (Mutation; `payment.reconcile`, staff, two factors within 15 minutes, the item's version). `STATE`: one person says what was found and done at the provider, in one of six fixed findings, with a reason. `CONFIRM`: another person, who neither asked for that money nor recorded what became of it, confirms, and the item is `RESOLVED` by that person. `WITHDRAW`: whoever stated it takes it back. News in between, and the loss of the staff role, void a statement. It changes no payment and no payout, and lifts no refusal.
+- **Who judged.** Both people count as having closed the item, wherever this document asks for another person than that one.
+- **Section 8.** Staff see `outside` on an open item that two people end, with the statement that waits and whether it still stands, and `waits_for_second_person` in the list.
+- **Section 16.** New: `commerce.item_settlements`, what was stated, by whom, and who confirmed it; and `commerce.request_confirmers`, who confirmed by `ReconcilePayment` or `ReconcilePayout` what became of a request, or sent it once more. Both CONFIDENTIAL, never deleted, kept like the item. The words of the reason are in the audit record only.
+
+# Amendment 2026-12-30: a payout that the provider never reported (FIX-COM-005 box 4; sections 7, 16 and 17)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-alerts-plan.md`, section 8. No state, arrow, event or permission is new.
+
+- **The rule.** The provider can make a second payout and never tell Fixora. So once a day `ComparePayouts`, a job of the worker, reads the provider's whole list of payouts of every company, until such a look began 35 days and one hour after the last request to pay it. The list begins at the first request not covered so, or before the last whole look when that is earlier, and at most 90 days back. Each payout in it that did not fail has to be named by an answer, a report or a payout of Fixora, and not only as one that failed. Otherwise staff get one alert.
+- **Which alert.** Its own data names a request of that company: `PROVIDER_ANSWER_CONFLICT` on that payout. Otherwise: `UNMATCHED_PAYOUT`, with the company. Two people end either one.
+- **What it holds back.** No payout is sent again as long as the found one is not explained: it counts as a report of the provider that names the request only in the payout's own data, or none (G-COM-002-20).
+- **What it does not do.** It moves nothing and records nothing as paid. It finds such a payout afterwards, up to a day later; it cannot prevent it.
+- **When it cannot look.** No whole list of a company for three days: the worker's list of failed jobs says so (`commerce-check-payout-lists`), until a whole one was read. A list of more than 1,000 payouts is not read to its end.
+- **Section 16.** New: `commerce.payout_list_checks` and `commerce.found_payouts`. CONFIDENTIAL, never changed or deleted.
 
 # Amendment 2026-12-30: the company starts its own payment setup (FIX-CON-013 Part 2; sections 7, 8 and 16)
 
