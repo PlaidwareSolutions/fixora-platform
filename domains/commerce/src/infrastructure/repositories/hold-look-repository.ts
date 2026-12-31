@@ -15,7 +15,7 @@ import {
 import { assertTransaction, write } from './sql.js';
 
 /**
- * The looks at the card holds that stand and are not charged yet (G-COM-006-1; migration `0200`). The order of two
+ * The looks at the card holds that stand and are not charged yet (G-COM-006-1; migration `0201`). The order of two
  * looks is that of their numbers. Times only say when a look is due, and until when the provider keeps a hold.
  */
 // $1: the provider. `h` is the hold that counts now, also when it was raised; `l` is what the looks at it showed
