@@ -105,9 +105,9 @@ export async function getPayeeSetup(
  * looks into the account, that the provider restricted it, or anything else that names a cause.
  *
  * - `NOT_AVAILABLE` and `NOT_STARTED`: as for staff.
- * - `BEING_PREPARED`: something Fixora or the provider finishes first, and the company can do nothing: a request
- *   without its final answer, an open item about the account, or an account whose payouts are not held for release
- *   by a person (Fixora's own setting).
+ * - `BEING_PREPARED`: a request without its final answer, an open item about the account, or an account whose
+ *   payouts are not held for release by a person (Fixora's own setting). The company can do nothing, except send
+ *   an open request again that nobody has to settle first: `next_step` is then `START`.
  * - `DETAILS_NEEDED`: the account exists, and the provider's newest answer is not that it is active, or there is
  *   no answer yet. What is missing the company sees at the provider.
  * - `READY`: the provider's newest answer is that the account is active. That answer may be old: its time is
@@ -127,7 +127,15 @@ export interface OwnPayeeSetupDto {
   readonly state: OwnPayeeSetupState;
   /** When the provider was asked for the answer the state repeats; `null` when the state repeats none. */
   readonly provider_answered_at: string | null;
+  /**
+   * What the company's administrator can do now (Part 2): `START` the setup, or go on with an open request that
+   * the provider did not take; get another `ADDRESS` for the account; `null`: nothing. An offer only: the command
+   * checks everything again.
+   */
+  readonly next_step: OwnPayeeSetupStep | null;
 }
+
+export type OwnPayeeSetupStep = 'START' | 'ADDRESS';
 
 const OWN_STATE_OF_ANSWER = Object.freeze({
   PENDING: 'DETAILS_NEEDED',
@@ -153,21 +161,34 @@ export async function getOwnPayeeSetup(
   contractorId: unknown,
 ): Promise<OwnPayeeSetupDto> {
   const contractor = readId(contractorId, 'contractor_id');
-  const answer = (state: OwnPayeeSetupState, answeredAt: Date | null = null): OwnPayeeSetupDto =>
+  const place = setupPlaceOf(runtime);
+  const answer = (
+    state: OwnPayeeSetupState,
+    step: OwnPayeeSetupStep | null = null,
+    answeredAt: Date | null = null,
+  ): OwnPayeeSetupDto =>
     Object.freeze({
       contractor_id: contractor,
       state,
       provider_answered_at: answeredAt === null ? null : answeredAt.toISOString(),
+      next_step: place?.addressesAvailable === true ? step : null,
     });
-  const place = setupPlaceOf(runtime);
   if (place === undefined) return answer('NOT_AVAILABLE');
   return requireDatabase(runtime).transaction(async (tx) => {
     const { state, account } = await recordedSetup(runtime, tx, contractor, place);
     const newest =
       account === undefined ? undefined : await runtime.payeeStatuses.newestReading(tx, account.id);
-    if (newest === undefined) return answer(OWN_STATE_WITHOUT_ANSWER[state]);
+    if (newest === undefined) {
+      // an open request that a person has to settle is not one that the company can repeat
+      const step = state === 'NEEDS_PERSON' ? null : state === 'HAS_ACCOUNT' ? 'ADDRESS' : 'START';
+      return answer(OWN_STATE_WITHOUT_ANSWER[state], step);
+    }
     const own = OWN_STATE_OF_ANSWER[newest.status];
     // `BEING_PREPARED` repeats no answer of the provider to the company
-    return answer(own, own === 'BEING_PREPARED' ? null : newest.askedAt);
+    return answer(
+      own,
+      own === 'DETAILS_NEEDED' ? 'ADDRESS' : null,
+      own === 'BEING_PREPARED' ? null : newest.askedAt,
+    );
   });
 }

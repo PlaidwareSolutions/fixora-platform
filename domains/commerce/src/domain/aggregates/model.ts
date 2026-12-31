@@ -859,6 +859,21 @@ export interface PayoutRepository {
     tx: Transaction,
     input: { readonly afterId?: string; readonly limit: number },
   ): Promise<readonly Payout[]>;
+  /**
+   * FIX-COM-005 box 4: the payments whose company's pay may wait for an owner's rule, by id, after
+   * `afterPaymentId` when given, at most `limit` (1 to 500): one with a payout in a state of `waiting` beside a
+   * completed refund or a dispute, and a charge that two people recorded. Not one
+   * that an open item of a kind in `toldBy` names. More than have a cause: the caller decides under the lock.
+   */
+  listPaymentsWithUndecidedPay(
+    tx: Transaction,
+    input: {
+      readonly waiting: readonly PayoutState[];
+      readonly toldBy: readonly string[];
+      readonly afterPaymentId?: string;
+      readonly limit: number;
+    },
+  ): Promise<readonly string[]>;
 }
 
 /** FIX-CON-010: one payout as its payee company's report reads it. */

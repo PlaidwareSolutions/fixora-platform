@@ -44,6 +44,8 @@ const composedWith = vi.hoisted(
     commerce: unknown[];
     /** What the payout evaluation answers instead of running, for the job's own reading of it. */
     evaluated: unknown;
+    /** The same for the step that tells of pay that waits for a rule (FIX-COM-005 box 4). */
+    undecided: unknown;
     /** The same for the request half of the run. */
     reconciled: unknown;
     /** And for the two halves of the provider job. */
@@ -54,6 +56,7 @@ const composedWith = vi.hoisted(
   } => ({
     commerce: [],
     evaluated: undefined,
+    undecided: undefined,
     reconciled: undefined,
     reported: undefined,
     created: undefined,
@@ -67,10 +70,11 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       const app = real.composeCommerceApplication(deps);
-      const { evaluated, reconciled, reported, created, asking } = composedWith;
+      const { evaluated, undecided, reconciled, reported, created, asking } = composedWith;
       const answers = <T>(value: unknown, job: T): T =>
         value === undefined ? job : ((() => Promise.resolve(value)) as T);
       const evaluatePayouts = answers(evaluated, app.jobs.evaluatePayouts);
+      const tellOfUndecidedPay = answers(undecided, app.jobs.tellOfUndecidedPay);
       const reconcilePayments = answers(reconciled, app.jobs.reconcilePayments);
       const reconcileProviderFacts = answers(reported, app.jobs.reconcileProviderFacts);
       const createCapturePayouts = answers(created, app.jobs.createCapturePayouts);
@@ -79,6 +83,7 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
         jobs: {
           ...app.jobs,
           evaluatePayouts,
+          tellOfUndecidedPay,
           reconcilePayments,
           reconcileProviderFacts,
           createCapturePayouts,
@@ -382,7 +387,10 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       boundReached: () => false,
     });
     // FIX-COM-002 Part 9: the same run then evaluates the payouts still NOT_ELIGIBLE (none here)
-    expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0, evaluation_examined: 0 } });
+    expect(ran).toEqual({
+      outcome: 'succeeded',
+      summary: { examined: 0, evaluation_examined: 0, undecided_pay_examined: 0 },
+    });
   });
 
   test('G-COM-002-13: saved answers that cannot be read make the run partial; the rest of it still runs', async () => {
@@ -414,7 +422,7 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     expect(ran).toMatchObject({
       outcome: 'partial',
       // one list each: payments, payouts, customer records and company accounts (G-COM-002-28)
-      summary: { answer_failed: 4, evaluation_examined: 0 },
+      summary: { answer_failed: 4, evaluation_examined: 0, undecided_pay_examined: 0 },
     });
   });
 
@@ -437,7 +445,10 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       runBoundMs: job.runBoundMs,
       boundReached: () => false,
     });
-    expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0, evaluation_examined: 0 } });
+    expect(ran).toEqual({
+      outcome: 'succeeded',
+      summary: { examined: 0, evaluation_examined: 0, undecided_pay_examined: 0 },
+    });
     // a run asked to stop before it begins evaluates nothing
     const stopped = await job.run({
       signal: AbortSignal.abort(),
@@ -478,9 +489,31 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
           evaluation_examined: 1,
           evaluation_unanswered: 1,
           evaluation_handoff_failed: 1,
+          undecided_pay_examined: 0,
         },
       });
       expect((await runWith({ evaluation_unanswered: 1 })).outcome).toBe('succeeded');
+    });
+
+    test('FIX-COM-005 box 4: pay that waits for a rule, and nobody could be told of it', async () => {
+      composedWith.undecided = {
+        examined: 1,
+        outcomes: { undecided_pay_failed: 1 },
+        interrupted: false,
+      };
+      try {
+        expect(await runWith({})).toEqual({
+          outcome: 'partial',
+          summary: {
+            examined: 0,
+            evaluation_examined: 1,
+            undecided_pay_examined: 1,
+            undecided_pay_failed: 1,
+          },
+        });
+      } finally {
+        composedWith.undecided = undefined;
+      }
     });
 
     test.each(['failed', 'handoff_failed', 'payout_failed', 'payout_handoff_failed'])(

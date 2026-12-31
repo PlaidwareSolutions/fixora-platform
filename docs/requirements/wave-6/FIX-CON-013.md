@@ -64,7 +64,7 @@ None.
 
 ## Data Changes
 
-Part 1: none. Part 2: one permission.
+Part 1: none. Part 2: one permission (`payee.onboard-own`) in one identity migration.
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 

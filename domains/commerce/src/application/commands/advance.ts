@@ -104,6 +104,7 @@ import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
 import { holdsOf, isAnswerSetAside, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import { severalHoldsOf } from './several-holds.js';
+import { isUndecidedPayItem } from './undecided-pay-item.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
@@ -196,6 +197,15 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'PAYEE_NOT_READY',
   // G-COM-006-3: the provider sent events nobody can read (`unreadable-events.ts`); it names no payment
   'UNREADABLE_PROVIDER_EVENT',
+  // FIX-COM-005 box 4: a company's pay waits only because an owner's rule is missing (`undecided-pay.ts`):
+  // for a charge that two people recorded (G-COM-005-16), or decided for unfinished work (G-COM-004-1), after a dispute that was lost or not won (G-COM-005-6), and after a
+  // refund that was paid before the company was (OD-W6-06)
+  'PAY_WAITS_CHARGE_DIFFERS',
+  'PAY_WAITS_UNFINISHED_JOB',
+  'PAY_WAITS_DISPUTE_LOST',
+  'PAY_WAITS_DISPUTE_UNSETTLED',
+  'PAY_WAITS_REFUND_PAID',
+  'PAY_WAITS_REFUND_UNCLEAR',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -2814,6 +2824,8 @@ async function keepFalseChargeRead(
       item.kind !== KEPT_HOLD_ITEM &&
       // it asks who gets the money of a charge, never about a hold (G-COM-002-27)
       item.kind !== CHARGED_JOB_ITEM &&
+      // and these ask which rule the company's pay waits for
+      !isUndecidedPayItem(item) &&
       (!made || AWAITS_PERSON.has(item.kind)),
   );
   const kind = 'CONFIRMATION_REQUIRED';
