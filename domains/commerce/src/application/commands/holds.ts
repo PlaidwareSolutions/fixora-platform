@@ -44,6 +44,18 @@ export const holdSubjectOf = (
     ? 'AUTHORIZATION_REPLACEMENT'
     : 'AUTHORIZATION';
 
+/**
+ * Whether what is recorded of the call of an open request leaves the request open: its answer was lost, it is
+ * "pending", or it was found later, by a look or in a report, so that a person must confirm it. An answer of the
+ * call's own settles the request (G-COM-005-48, G-COM-005-51).
+ */
+export const leavesOpen = (
+  call: NonNullable<Awaited<ReturnType<typeof readPaymentCall>>>,
+): boolean =>
+  call.status === 'UNKNOWN' ||
+  call.status === 'PENDING' ||
+  ('fact' in call && call.fact?.needsConfirmation === true);
+
 /** Every hold that an answer to this request, a report about it, or a list that staff asked for names. */
 export async function namedHolds(
   runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,

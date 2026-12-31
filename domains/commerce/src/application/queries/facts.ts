@@ -22,7 +22,7 @@ import {
   disputeReturnOf,
   leftAsideForDisputes,
 } from '../commands/given-back.js';
-import { needsEveryHold, showsOwnHoldGone } from '../commands/every-hold.js';
+import { isFoundBesideAnother, needsEveryHold, showsOwnHoldGone } from '../commands/every-hold.js';
 import {
   holdOfRequest,
   holdsToCheck,
@@ -396,6 +396,8 @@ export async function readStaffPaymentFacts(
         operation: intent.providerOperation,
         amount: intent.amount,
         resolved: intent.resolution !== null,
+        // the page then says that nobody knows, and offers the looks for two people (G-COM-005-51)
+        forTwo: await isFoundBesideAnother(runtime, tx, intent),
       }),
     );
   }

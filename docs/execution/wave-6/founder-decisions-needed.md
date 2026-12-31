@@ -1684,7 +1684,7 @@ Area: requests for a hold that are still open. **Now:** one hold says nothing ab
 
 ### G-COM-005-51 A request for a hold whose lost answer was found later, with more than one hold named (lead item; raised by the review of #1330, 2026-12-30)
 
-Area: a request for a hold whose lost answer was found later, with more than one hold named. **To be closed before live keys.** Older than G-COM-005-48. Owner of the preparation: the lead.
+Area: a request for a hold whose lost answer was found later, with more than one hold named. **To be closed before live keys.** Older than G-COM-005-48. Owner of the preparation: the lead. **Built 2026-12-30 for test money, in force once its pull request is merged** (FA-1 to FA-6 of `docs/implementation/FIX-COM-005-plan.md`).
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

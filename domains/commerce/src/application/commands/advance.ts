@@ -58,6 +58,7 @@ import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { listMoneyItems } from './customer-items.js';
 import {
+  isFoundBesideAnother,
   isListWithoutDoubt,
   isStrayHoldReported,
   judgeEveryHold,
@@ -94,6 +95,7 @@ import {
   holdOfRequest,
   holdToReadOf,
   holdToCheckOf,
+  holdsSaidCharged,
   openItemsAboutHold,
   readStandingOf,
   isSaidChargedWhileFreed,
@@ -101,7 +103,7 @@ import {
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
 import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
-import { holdsOf, isAnswerSetAside, makesHold } from './holds.js';
+import { holdsOf, isAnswerSetAside, makesHold, namedHolds } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import { severalHoldsOf } from './several-holds.js';
 import {
@@ -1152,6 +1154,26 @@ export async function applyResult(
 }
 
 /**
+ * The items of one hold were closed, and something still says that another hold of the payment was charged: a
+ * person keeps an open item about that hold for as long as that lasts (`isLastSignOfChargedHold`).
+ */
+export async function keepItemOfNextHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  actor: CommerceEventActor,
+): Promise<void> {
+  for (const hold of await holdsSaidCharged(runtime, tx, payment)) {
+    const about = hold.requests[0];
+    if (about === undefined) continue;
+    if ((await openItemsAboutHold(runtime, tx, payment, hold)).length > 0) continue;
+    await openUnlinkedItem(runtime, tx, about, 'PROVIDER_ANSWER_CONFLICT', {
+      actor,
+    });
+  }
+}
+
+/**
  * A confirmed or declined fact about the intent's open call, applied (plan D-4, D-6; FIX-COM-004
  * Part 2, P2-D5: the advance and the webhook recorder share it). `how` is absent for a call's own
  * answer; the recorder passes the `PROVIDER_EVENT` source after it has handed a fact that needs a
@@ -1266,8 +1288,17 @@ export async function applyEstablished(
   });
   // the person who asked for this application (a READ or a CONFIRM) closes the item it settles
   const resolver = how?.confirmer?.userId ?? run.resolverUserId;
-  if (intent.reconciliationItemId !== null && resolver !== undefined) {
+  // not when the call's own answer names one hold and something else another one: that one may stand (G-COM-005-51)
+  const isAboutAnother =
+    how?.confirmer === undefined &&
+    makesHold(intent) &&
+    new Set(await namedHolds(runtime, tx, before, intent)).size > 1;
+  if (intent.reconciliationItemId !== null && resolver !== undefined && !isAboutAnother) {
     await closeItem(runtime, tx, intent.reconciliationItemId, resolver);
+    // the item may have told of another hold of the payment that was said to be charged
+    if (intent.providerOperation === 'capture' || makesHold(intent)) {
+      await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, before.id), actor);
+    }
   }
   if (applied === 'ALREADY_APPLIED') return Object.freeze({ kind: 'ALREADY_APPLIED' });
   if (applied === 'DIFFERS') throw new Error('applyEstablished: an APPLY answered as a COMPARE');
@@ -3155,7 +3186,12 @@ async function advanceInContext(
     providers !== undefined &&
     outcome.kind === 'RESULT' &&
     !outcome.conflict &&
-    outcome.result.status === 'PENDING'
+    (outcome.result.status === 'PENDING' ||
+      // G-COM-005-51: found later, while another hold is named: each of them is asked about
+      (await database.transaction(async (tx) => {
+        const intent = await runtime.intents.loadIntent(tx, operationId);
+        return intent !== undefined && (await isFoundBesideAnother(runtime, tx, intent));
+      })))
   ) {
     // G-COM-002-16: "pending", and nothing was reported since: what the provider's record shows now
     const about = await askTheRecord(runtime, operationId, run.actor);
