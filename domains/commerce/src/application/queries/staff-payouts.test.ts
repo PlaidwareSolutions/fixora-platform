@@ -52,6 +52,7 @@ function runtimeWith(count: number, asked: number[]): StaffPaymentRuntime {
     reconciliation: {
       listReconciliationItemsForPayment: none,
       listItemSubjectsForPayment: () => Promise.resolve(new Map()),
+      hasOpenItemAboutHolds: () => Promise.resolve(false),
     },
     payoutRecords: {
       listPayoutsOfPayment: (_tx: unknown, _id: string, limit: number) => {
