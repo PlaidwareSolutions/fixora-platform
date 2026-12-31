@@ -121,6 +121,8 @@ Two change nothing, because something else holds the same: whoever decided what 
 
 **Limits.** A payout made more than 35 days after the last request is not seen. When a report about a found payout comes after all, it opens an alert of its own. The days and hours are engineering settings, not values of the owner.
 
+**Not seen at the provider.** The list itself was read in test mode on 2026-12-30: the seven cases of the port suite passed (three with the provider's own answers, the others with a failure or a changed answer made on our side). That a payout which was cancelled is in the list as one that did not pay was **not** shown: the provider paid each of six test payouts before it could be cancelled. Only the adapter's test with prepared answers holds it, as for a payout that failed and for a list of two pages. It must be seen once before live keys (G-COM-005-54).
+
 **A deploy.** Two new tables, and one more name in the list of checks; an instance of the version before ignores them. It does not count a found payout when it judges a repeat, for the minutes in which both run. An alert that is open already holds the repeat there too, when the payout's own data names the request.
 
 **Broken by hand.** Seventeen breaks of these rules. Fifteen make a test fail. Two do not, because each rule holds for a second reason: an answer that names a payout is also on the payout's own record, and two workers at once are also held apart by `found_payouts_once_key`.

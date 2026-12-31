@@ -1706,6 +1706,10 @@ Area: items about a company's account at the provider. **Now:** one staff member
 
 Area: ending an alert about money by two people. **Now:** who confirmed a request or sent it once more is kept from the first deploy of that rule on; for earlier ones partly only the audit record says so. Test money only. **Remedy:** the version with the rule runs in every process before the first live key is set. Owner: the lead.
 
+### G-COM-005-54 A payout that did not pay was never seen in the provider's list (lead item; raised by the test-mode run for row 17, 2026-12-30). **Before live keys.**
+
+Area: the daily comparison of payouts with the provider's list. **Now:** that a cancelled or failed payout is in the list as one that did not pay is held by prepared answers only. In test mode the provider paid every payout before it could be cancelled. **Remedy:** see it once at the provider, with the check beyond the port suite (`--only=listPayouts`) or by hand, and compare it with what the adapter reads. Owner: the lead.
+
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
 Not a founder decision by itself. Under OD-W6-03 the card is held at on-site scope confirmation and a named staff member captures later; Stripe's card-not-present holds are valid for 7 days (evidence table criterion 2), after which Stripe cancels the PaymentIntent (`payment_intent.canceled`). The port has no subject for a released or lapsed hold, and Commerce has no rule for it (ADR-0021 SC-6, "not mapped yet"). **Placeholder (fails closed):** a hold that lapses creates no fact; a capture attempted on a lapsed hold is refused by Stripe and answered as the port maps it (ADR-0021 SC-8), never as success; every such refusal reaches a person through a reconciliation item (OD-W6-25 A); nothing re-authorizes on its own. **Remedy:** a port subject or outcome for a released hold, a Commerce rule for what follows (re-authorize with the homeowner present, or a person), and the event mapped, decided with Commerce before any environment composes the provider. Owner: the lead.
