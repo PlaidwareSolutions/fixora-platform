@@ -1232,7 +1232,7 @@ Tier HIGH (money). Test money only. No migration, no new permission, no new publ
 | --- | --- |
 | PN-1 | A payout can be known for a request in four ways: the call that a report joins, the report's own key, the payout's own data at the provider, and what the request's own call answered. When they do not name the same request, no rule picks one: the report proves nothing about any of them |
 | PN-2 | No request that is named may be asked for or sent again until it is settled. A report locks all of them, the oldest first, until it is saved; a send that is being claimed waits for it |
-| PN-3 | Each of these requests has one open alert, opened in one transaction. One that has an alert keeps it |
+| PN-3 | Each payout of Fixora that is named has one open alert, shared by its requests and opened in one transaction (TP-1 of the alerts plan). The same when the report joins the call of one of them: the other payouts are told then |
 | PN-4 | The payout's own data is kept only when it names a payout request to the company whose account sent the report, and, beside a key, when Fixora knows that key too. Anything else is stored as `UNCLEAR`, as before, and is never believed |
 | PN-5 | **At the provider:** staff ask about each request (`ReconcilePayout`, the account's whole list where it is needed), and another person confirms. The request that the payout belongs to is settled first; the payout then says nothing about the others any more. A name that is said again after that opens it again. When the provider's own data is wrong, it is corrected there first |
 | PN-6 | **For a payout that is `RELEASED` or `PAID`** and more than one payout is known for its request: the alert cannot be closed by one person. It ends by PN-5, or by two people outside Fixora (`docs/implementation/FIX-COM-005-alerts-plan.md`). A new report or answer after that opens it again |
@@ -1242,6 +1242,6 @@ Tier HIGH (money). Test money only. No migration, no new permission, no new publ
 
 **Order of the locks.** The requests, the oldest first; then the company (`lockPayoutReports`); then the provider's object, the payment and the item. The steps of two people take the request, the payment and the item, in that order. No provider is called while a lock is held.
 
-**Limits.** An alert from the regular check comes with its next run.
+**Limits.** An alert from the regular check comes with its next run. So does the one for a request that only another request's own answer put in doubt: no report comes that could tell of it.
 
 **Broken by hand:** each rule, one at a time; the pull request lists the result.

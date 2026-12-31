@@ -6553,9 +6553,15 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await closeAll(s);
           await giveUpOn(call);
           await expect(retry(s.payout.id)).rejects.toMatchObject(undecided);
-          // the refused retry and the sweep of saved answers open no second item for the same cause
-          await app.jobs.reconcilePayments({ now: new Date(Date.now() + 3_600_000) });
+          // the refused retry opens no item; the regular check shows the request again, once (G-COM-005-56)
           expect(await itemsOf(s.payout.id)).toHaveLength(1);
+          for (let round = 0; round < 2; round += 1) {
+            await app.jobs.reconcilePayments({ now: new Date(Date.now() + 3_600_000) });
+          }
+          expect((await itemsOf(s.payout.id)).filter((item) => item.status === 'OPEN')).toEqual([
+            conflictItem,
+          ]);
+          expect(await itemsOf(s.payout.id)).toHaveLength(2);
           // a report that this payout failed too: nothing is left that may have been paid
           await failedReport({ ...call, reference: `${call.reference}_other` });
           await closeAll(s);
@@ -7914,6 +7920,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(await openOf(one.s)).toEqual([CONFLICT]);
           expect(await sending).toMatchObject(notSent);
           expect(fake.scripts.createPayout.callCount).toBe(sentBefore);
+          // the second one is shown once no answer of its call can come any more
+          await two.answer(finalAnswer('PENDING', unknown));
           await sweepReleases();
           // the send that was stopped has its own alert besides
           const conflicts = async (s: Seeded) =>
@@ -7934,10 +7942,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         test('two requests of one payout share one alert, and a check does not bring it back once two people closed it', async () => {
           const one = await onceFailed();
           const next = followUpOf(await retry(one.s.payout.id));
+          const reference = newPayout();
           fake.scripts.createPayout.script(
             succeed({
               status: 'DECLINED',
-              providerReference: newPayout(),
+              providerReference: reference,
               amount: null,
               occurredAt: PROVIDER_TIME,
             }),
@@ -7955,7 +7964,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }
           const open = await openOf(one.s);
           expect(open).toEqual([CONFLICT]);
-          await together(one.s, await only(one.s));
+          const second: Party = { s: one.s, operationId: next.operationId, reference };
+          await lookAndConfirm(second, [
+            { reference: one.reference, status: 'DECLINED', names: one.operationId },
+            { reference, status: 'DECLINED', names: next.operationId },
+            { reference: one.unknown, status: 'DECLINED', names: next.operationId },
+          ]);
+          for (const item of await openOf(one.s)) await together(one.s, item);
           await sweepReleases();
           await sweepReleases();
           expect(await openOf(one.s)).toEqual([]);
