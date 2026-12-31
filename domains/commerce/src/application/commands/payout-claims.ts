@@ -124,8 +124,9 @@ export interface Claimed {
 
 /**
  * The reports about a request, without those of a payout that two people found to be another request's. `own`:
- * the payouts that the request's own call names. Such a payout is this request's whatever a report says; but not
- * when another request's own call names it too, and a report that itself names two requests is doubted all the same.
+ * the payouts that the request's own call names. Such a payout is this request's whatever a report says (another
+ * request's own call that names it too: `isOwnAnswerDoubted`); a report that itself names two requests is doubted all
+ * the same.
  */
 export async function claimedReports<
   T extends { readonly providerReference: string | null; readonly namesTwo: boolean },
@@ -153,8 +154,7 @@ export async function claimedReports<
     if (claim.aside && !isOwn) continue;
     counted.push({
       ...report,
-      doubted:
-        !claim.settledHere && (namesTwo || (claim.contested && (!isOwn || claim.ofOtherCall))),
+      doubted: !claim.settledHere && (namesTwo || (claim.contested && !isOwn)),
       ofOtherCall: claim.ofOtherCall && !isOwn,
     });
   }

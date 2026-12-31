@@ -7741,6 +7741,39 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             },
           );
 
+          test('one more own answer after two people had settled it: held and shown again', async () => {
+            const one: Party = await onceFailed();
+            const two = await unanswered(one.s);
+            const three = await unanswered(one.s);
+            await ownAnswer(two, 'DECLINED', one.reference);
+            await sweepReleases();
+            await lookAndConfirm(one, [
+              { reference: one.reference, status: 'DECLINED', names: one.operationId },
+            ]);
+            await ownAnswer(three, 'DECLINED', one.reference);
+            // refused as well: the failure on record is no longer sure, so it conflicts with what may be true
+            await expect(retry(one.s.payout.id)).rejects.toMatchObject({
+              code: 'COMMERCE_PRECONDITION_NOT_MET',
+              details: { precondition: 'EARLIER_ANSWER_IN_CONFLICT' },
+            });
+            await sweepReleases();
+            expect(await openOf(one.s)).toHaveLength(1);
+            nothingSent();
+          });
+
+          test('a report about the payout tells of every request whose own answer names it, at once', async () => {
+            const { s } = await onceFailed();
+            const [one, two] = [await unanswered(s), await unanswered(s)];
+            const shared = newPayout();
+            await ownAnswer(two, 'PENDING', shared);
+            await ownAnswer(one, 'DECLINED', shared);
+            expect(await openOf(one.s)).toEqual([]);
+            await say('failed', shared, { key: two.operationId });
+            await sweepReports();
+            expect(await openOf(one.s)).toHaveLength(1);
+            nothingSent();
+          });
+
           test('asked for again before the other answer came: the send is stopped', async () => {
             const one: Party = await onceFailed();
             const two = await unanswered(one.s);
@@ -7760,6 +7793,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             await lookAndConfirm(one, [
               { reference: one.reference, status: 'DECLINED', names: one.operationId },
             ]);
+            // the company's whole list was read, never that payout by itself: only the list says whose it is
+            expect(askedAbout).toEqual([]);
             expect(await openOf(one.s)).toEqual([]);
             // G-COM-005-58: the others have no payout of their own, and stay with a person
             await sweepReleases();
