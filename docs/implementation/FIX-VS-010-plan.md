@@ -262,7 +262,7 @@ The code exists in a draft pull request, HIGH tier. It may not merge before the 
 | More than one match | Not described | Refused | One call, one notice |
 | Own notices | Not described | Refused | Nobody makes their own message fail |
 
-**The script.** `staff-call.mjs` has `--repeat-on <CODE> --repeat-for <seconds>`: the same call, once a second, under one idempotency key, for at most 120 seconds (`docs/runbooks/staff-script.md`).
+**The script.** `staff-call.mjs` has `--repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for <seconds>`: the same call, once a second, under one idempotency key, for at most 120 seconds. It is refused for every other call and code, because another change could then go through later on a state the operator never saw (`docs/runbooks/staff-script.md`).
 
 **Permission rows.** `notification.delivery-drill` and its link to `platform_admin` are reference rows, so the Production database gets them as well. The route cannot act there.
 
@@ -272,4 +272,4 @@ The code exists in a draft pull request, HIGH tier. It may not merge before the 
 
 **Not covered.** A real email or text provider that fails; and the Staging run itself. Criterion 3 stays open, and the requirement stays in progress.
 
-**Broken by hand.** One rule at a time, then restored. Each turned a test red: the environment asked on every call (D1) and at the start (D2); the named customer only (D3); not one's own (D4); not promotional (D5); one match only (D6); withheld (D7); the version (D8); the person's audit row (D9); the record bound in the search (D10); withheld notices not looked for (D11); the Production manifest (D12); the setting's form (D13); the script repeats for one code only (D14) and stops when a pass is not recorded (D15); a recent sign-in (D16); `platform_admin` only (D17).
+**Broken by hand.** One rule at a time, then restored. Each turned a test red: the environment asked on every call (D1) and at the start (D2); the named customer only (D3); not one's own (D4); not promotional (D5); one match only (D6); withheld (D7); the version (D8); the person's audit row (D9); the record bound in the search (D10); withheld notices not looked for (D11); the Production manifest (D12); the setting's form (D13); the script repeats for one code only (D14) and stops when a pass is not recorded (D15); a recent sign-in (D16); `platform_admin` only (D17); the option for this one call only (D18).

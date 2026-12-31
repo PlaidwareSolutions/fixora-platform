@@ -58,6 +58,7 @@ function fixtureRoot(operations) {
         op('approveTechnician', 'POST', '/api/v1/manage/technicians/{technicianId}/approve', true),
         op('listHeldCases', 'GET', '/api/v1/manage/diagnostics/held'),
         op('createProperty', 'POST', '/api/v1/properties', true),
+        op('failNotificationForDrill', 'POST', '/api/v1/manage/notifications/delivery-drill', true),
       ],
     }),
   );
@@ -620,8 +621,16 @@ describe('one call, end to end with a scripted API', () => {
     assert.ok(h.lines.some((line) => line.includes(`--idempotency-key ${KEY}`)));
   });
 
-  const NOT_READY = { status: 409, body: { error: { code: 'X_NOT_READY' } } };
-  const again = { repeatOn: 'X_NOT_READY', repeatFor: '3', idempotencyKey: KEY };
+  const NOT_READY = {
+    status: 409,
+    body: { error: { code: 'ENGAGEMENT_DELIVERY_DRILL_NOT_READY' } },
+  };
+  const drill = { environment: 'staging', operationId: 'failNotificationForDrill' };
+  const again = {
+    repeatOn: 'ENGAGEMENT_DELIVERY_DRILL_NOT_READY',
+    repeatFor: '3',
+    idempotencyKey: KEY,
+  };
 
   test('--repeat-on asks again under one key while the API answers that code, confirms once and records every pass', async () => {
     let asked = 0;
@@ -630,7 +639,7 @@ describe('one call, end to end with a scripted API', () => {
       asked += 1;
       return true;
     };
-    assert.equal(await runCall({ ...base, ...again, root: fixtureRoot() }, h.deps), 0);
+    assert.equal(await runCall({ ...drill, ...again, root: fixtureRoot() }, h.deps), 0);
     assert.equal(asked, 1);
     assert.deepEqual(h.slept, [1000, 1000]);
     assert.deepEqual(
@@ -652,37 +661,40 @@ describe('one call, end to end with a scripted API', () => {
 
   test('--repeat-on ends at its time, at any other answer, at no answer and at an unwritten record', async () => {
     const late = harness({ answers: [ME, ...Array.from({ length: 9 }, () => NOT_READY)] });
-    assert.equal(await runCall({ ...base, ...again, root: fixtureRoot() }, late.deps), 1);
+    assert.equal(await runCall({ ...drill, ...again, root: fixtureRoot() }, late.deps), 1);
     assert.equal(late.calls.length - 1, 4); // at 0, 1, 2 and 3 seconds
     for (const next of [{ status: 422, body: { error: { code: 'X_REFUSED' } } }, 'throw']) {
       const h = harness({ answers: [ME, NOT_READY, next, NOT_READY] });
-      assert.equal(await runCall({ ...base, ...again, root: fixtureRoot() }, h.deps), 1);
+      assert.equal(await runCall({ ...drill, ...again, root: fixtureRoot() }, h.deps), 1);
       assert.equal(h.calls.length - 1, 2);
     }
     const unwritten = harness({ answers: [ME, NOT_READY, NOT_READY], auditFails: ['outcome'] });
-    assert.equal(await runCall({ ...base, ...again, root: fixtureRoot() }, unwritten.deps), 1);
+    assert.equal(await runCall({ ...drill, ...again, root: fixtureRoot() }, unwritten.deps), 1);
     assert.equal(unwritten.calls.length - 1, 1);
     // without the option the same answer is never asked again
     const once = harness({ answers: [ME, NOT_READY, NOT_READY] });
-    assert.equal(await runCall({ ...base, root: fixtureRoot() }, once.deps), 1);
+    assert.equal(await runCall({ ...drill, root: fixtureRoot() }, once.deps), 1);
     assert.equal(once.calls.length - 1, 1);
   });
 
-  test('--repeat-on needs --repeat-for, one code, 1 to 120 seconds and a change', async () => {
-    for (const { read, ...options } of [
-      { repeatOn: 'X_NOT_READY' },
-      { repeatFor: '3' },
-      { repeatOn: 'not ready', repeatFor: '3' },
-      { repeatOn: 'X_NOT_READY', repeatFor: '0' },
-      { repeatOn: 'X_NOT_READY', repeatFor: '121' },
-      { repeatOn: 'X_NOT_READY', repeatFor: '1.5' },
-      { repeatOn: 'X_NOT_READY', repeatFor: '3', operationId: 'listHeldCases', read: true },
+  test('--repeat-on needs --repeat-for, 1 to 120 seconds, and the delivery drill with its one code', async () => {
+    const code = 'ENGAGEMENT_DELIVERY_DRILL_NOT_READY';
+    for (const call of [
+      { ...drill, repeatOn: code },
+      { ...drill, repeatFor: '3' },
+      { ...drill, repeatOn: code, repeatFor: '0' },
+      { ...drill, repeatOn: code, repeatFor: '121' },
+      { ...drill, repeatOn: code, repeatFor: '1.5' },
+      // another code, and another staff change or read with the drill's code
+      { ...drill, repeatOn: 'VERSION_CONFLICT', repeatFor: '3' },
+      { ...base, repeatOn: code, repeatFor: '3' },
+      { environment: 'staging', operationId: 'listHeldCases', repeatOn: code, repeatFor: '3' },
     ]) {
       const h = harness({ answers: [ME] });
-      const call = read
-        ? { root: fixtureRoot(), environment: 'staging', ...options }
-        : { ...base, ...options, root: fixtureRoot() };
-      await assert.rejects(runCall(call, h.deps), (error) => error.code === 'STAFF_USAGE');
+      await assert.rejects(
+        runCall({ ...call, root: fixtureRoot() }, h.deps),
+        (error) => error.code === 'STAFF_USAGE',
+      );
       assert.equal(h.calls.length, 0);
     }
   });

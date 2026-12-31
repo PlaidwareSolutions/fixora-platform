@@ -8,7 +8,7 @@
  *   node scripts/staff/staff-call.mjs call <operationId> --environment <development|staging>
  *        [--param name=value]... [--query name=value]... [--body <json> | --body-file <path>]
  *        [--idempotency-key <uuid>] [--audit-file <path>] [--yes] [--dry-run]
- *        [--repeat-on <ERROR_CODE> --repeat-for <seconds, at most 120>]
+ *        [--repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for <seconds, at most 120>]
  *
  * Exit codes: 0 the API answered 2xx (or a dry run); 1 the API refused, or no answer came; 2 usage
  * error or a refusal of this script before anything was sent.
@@ -43,9 +43,10 @@
  * the outcome is unknown: repeat the call with the same `--idempotency-key` and the API replays or
  * applies it once.
  *
- * ASKING AGAIN. With `--repeat-on` and `--repeat-for` the same call, under the same idempotency key,
- * is sent once a second while the API answers exactly that error code. The operator confirms once;
- * every pass has its own two lines on record. Any other answer, or none, ends it.
+ * ASKING AGAIN. `--repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for <seconds>` is for
+ * `failNotificationForDrill` only: while the notice is not there yet the same call, under the same
+ * idempotency key, is sent once a second. The operator confirms once; every pass has its own two
+ * lines on record. Any other answer, or none, ends it.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync } from 'node:fs';
@@ -420,21 +421,30 @@ function appendAudit(file, record) {
 /** Between two passes of a repeated call, and the longest a repeated call may run. */
 const REPEAT_EVERY_MS = 1000;
 export const MAX_REPEAT_SECONDS = 120;
+/**
+ * The one operation that may be asked again, and the one answer it is asked again on: the delivery
+ * drill, whose notice does not exist yet (FIX-VS-010 plan section 12). Any other staff change would
+ * go through later, on a state the operator never saw.
+ */
+export const REPEATABLE = Object.freeze({
+  operationId: 'failNotificationForDrill',
+  code: 'ENGAGEMENT_DELIVERY_DRILL_NOT_READY',
+});
 
 /**
- * `--repeat-on <CODE> --repeat-for <seconds>`: both or neither, for a mutation with an idempotency
- * key only. Any other answer, no answer at all and an unwritten record end the call at once.
+ * `--repeat-on <CODE> --repeat-for <seconds>`: both or neither, and for the pair `REPEATABLE` only.
+ * Any other answer, no answer at all and an unwritten record end the call at once.
  */
 export function repeatOf({ repeatOn, repeatFor }, operation) {
   if (repeatOn === undefined && repeatFor === undefined) return null;
   if (repeatOn === undefined || repeatFor === undefined) {
     return refuse('STAFF_USAGE', '--repeat-on and --repeat-for go together');
   }
-  if (operation.idempotent !== true) {
-    return refuse('STAFF_USAGE', '--repeat-on is for a change with an idempotency key');
-  }
-  if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(repeatOn)) {
-    return refuse('STAFF_USAGE', '--repeat-on must be one error code');
+  if (operation.operationId !== REPEATABLE.operationId || repeatOn !== REPEATABLE.code) {
+    return refuse(
+      'STAFF_USAGE',
+      `--repeat-on is for ${REPEATABLE.operationId} with ${REPEATABLE.code} only`,
+    );
   }
   const seconds = /^[0-9]{1,3}$/.test(repeatFor) ? Number(repeatFor) : 0;
   if (seconds < 1 || seconds > MAX_REPEAT_SECONDS) {
@@ -651,7 +661,7 @@ const USAGE = [
   '       node scripts/staff/staff-call.mjs call <operationId> --environment <development|staging>',
   '            [--param name=value]... [--query name=value]... [--body <json> | --body-file <path>]',
   '            [--idempotency-key <uuid>] [--audit-file <path>] [--yes] [--dry-run]',
-  '            [--repeat-on <ERROR_CODE> --repeat-for <seconds, at most 120>]',
+  '            [--repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for <seconds, at most 120>]',
   `The session is read from ${TOKEN_VARIABLE} or a hidden prompt, never from an argument.`,
 ].join('\n');
 
