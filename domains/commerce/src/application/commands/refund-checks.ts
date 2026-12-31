@@ -203,6 +203,22 @@ const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (EventOrde
     .map((check) => check.readByUserId);
 
 /**
+ * Whether the provider's whole list agreed with Fixora's records in a check that began after all of this, after every
+ * check in which it did not, and after the newest news that asks for such a check.
+ */
+export async function isRefundListAgreedSince(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+  known: readonly (EventOrder | null)[],
+): Promise<boolean> {
+  const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
+  const reported = await listNews(runtime, tx, payment);
+  const differed = lastKept(checks.filter((check) => check.refundsShown !== 'AS_RECORDED'));
+  return listAgreedBy(checks, [...known, differed, reported]).length > 0;
+}
+
+/**
  * The newest news after which the list has to be seen again: a report of a refund that no request is known for, or
  * anything that says that one recorded without a request is not paid. The provider's whole list is all that can answer for such a refund.
  */
@@ -425,7 +441,7 @@ export async function uncheckedRefundInTheWay(
   // The other way round its request would be seen without it
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   const reported = await listNews(runtime, tx, payment);
   for (const intent of intents) {
@@ -436,7 +452,7 @@ export async function uncheckedRefundInTheWay(
       runtime,
       tx,
       refund,
-      isPaidSince(refund, { refunds, notPaid }),
+      isPaidSince(refund, now),
       intent,
       checks,
       reported,

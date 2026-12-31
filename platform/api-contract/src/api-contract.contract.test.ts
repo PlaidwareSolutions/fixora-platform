@@ -117,8 +117,9 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
     // hold and limit of a kept hold, and the amount of a decision that the company sees, and what a provider's read shows as charged;
     // G-COM-005-16: what the homeowner has back of a charge, as the company sees it;
     // G-COM-005-34: the disputed amount that a refund leaves aside, as staff see it;
-    // G-COM-004-9: the inline nullable amount of the provider's record that an unmatched report was about
-    expect(objects.length).toBe(12);
+    // G-COM-004-9: the inline nullable amount of the provider's record that an unmatched report was about;
+    // FIX-COM-005 box 4: the same of the newest report that came after it
+    expect(objects.length).toBe(13);
     for (const { at, node } of objects) expect(canonical, at).toContain(JSON.stringify(node));
   });
 

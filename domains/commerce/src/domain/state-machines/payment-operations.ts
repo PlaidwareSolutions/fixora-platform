@@ -1186,7 +1186,10 @@ export function giveBackOutside(
     readonly counted: readonly Refund[];
     readonly refund: Refund;
     readonly amount: Money;
-    /** What is left to give back for it; `null` when nobody can say that it is owed. */
+    /**
+     * What is left to give back for it, with what only refunds made by hand cover of it (G-COM-005-47); `null` when
+     * nobody can say that it is owed.
+     */
     readonly stillOwed: Money | null;
     /** All that was given back outside before, for every refund of the payment. */
     readonly outside: Money;

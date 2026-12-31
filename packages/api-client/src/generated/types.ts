@@ -3482,6 +3482,44 @@ export type ResolveUnmatchedReconciliationItemResponse = {
   };
 };
 
+/** What staff found and settled at the provider: the extra money came back to Fixora; the report was wrong; it belongs to another job or payment, where it is recorded; the hold ended at the provider and nothing was charged; it was settled with the person or company it concerns; it was made for something else and nobody's money is missing. A loss that somebody accepts is not among them. */
+export type ReconciliationItemFinding = "EXTRA_MONEY_CAME_BACK" | "REPORT_WAS_WRONG" | "BELONGS_TO_OTHER_RECORD" | "HOLD_ENDED_AT_PROVIDER" | "SETTLED_WITH_THE_PERSON" | "FOR_ANOTHER_PURPOSE";
+
+/** finding goes with STATE only, statement_id with CONFIRM and WITHDRAW only. */
+export type SettleReconciliationItemOutsideRequest = {
+  readonly expected_version: number;
+  readonly action: "STATE" | "CONFIRM" | "WITHDRAW";
+  readonly finding?: ReconciliationItemFinding;
+  readonly statement_id?: string;
+  readonly reason: string;
+};
+
+/** The item after the step. statement is the one that waits now; null when none does. */
+export type SettleReconciliationItemOutsideResponse = {
+  readonly reconciliation_item: {
+    readonly id: string;
+    readonly kind: string;
+    readonly status: "OPEN" | "RESOLVED";
+    readonly resolved_at: string | null;
+    readonly version: number;
+    readonly statement: {
+      readonly id: string;
+      readonly finding: ReconciliationItemFinding;
+      readonly stated_at: string;
+    } | null;
+  };
+};
+
+/** Present on an open item that one person cannot close: two people end it with settleReconciliationItemOutside. statement is what one person stated, null when nobody did; stands is false when something changed since or that person is no longer staff, and then another statement takes its place. */
+export type OutsideSettlement = {
+  readonly statement: {
+    readonly id: string;
+    readonly finding: ReconciliationItemFinding;
+    readonly stated_at: string;
+    readonly stands: boolean;
+  } | null;
+};
+
 /** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one. */
 export type PaymentAuthorization = {
   readonly id: string;
@@ -3520,6 +3558,8 @@ export type RefundResponse = {
     readonly amount: PositiveMoney;
     readonly given_back_on: string;
   }>;
+  readonly outside_limit_amount?: PositiveMoney;
+  readonly covered_by_hand_amount?: PositiveMoney;
   readonly outside_records?: ReadonlyArray<{
     readonly id: string;
     readonly standing: "WAITING" | "CONFIRMED" | "WITHDRAWN" | "REPLACED";
@@ -3907,6 +3947,7 @@ export type StaffPaymentResponse = {
     readonly resolved_by_user_id: string | null;
     readonly resolved_at: string | null;
     readonly version: number;
+    readonly outside?: OutsideSettlement;
   }>;
   readonly disputes: ReadonlyArray<{
     readonly id: string;
@@ -3975,6 +4016,8 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly outside?: OutsideSettlement;
+    readonly waits_for_second_person?: true;
     readonly record_held?: boolean;
     readonly unreadable_events: readonly UnreadableProviderEvent[];
     readonly unreadable_events_total: number;
@@ -3985,6 +4028,15 @@ export type ReconciliationItemListResponse = {
         readonly currency: string;
       } | null;
       readonly occurred_at: string;
+      readonly later?: {
+        readonly count: number;
+        readonly outcome: "CONFIRMED" | "DECLINED" | "UNKNOWN";
+        readonly amount: {
+          readonly amount_minor: number;
+          readonly currency: string;
+        } | null;
+        readonly occurred_at: string;
+      };
     } | null;
   }>;
   readonly truncated: boolean;
@@ -6936,6 +6988,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ResolveReconciliationItemRequest;
     readonly data: ResolveUnmatchedReconciliationItemResponse;
+  };
+  readonly settleReconciliationItemOutside: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: SettleReconciliationItemOutsideRequest;
+    readonly data: SettleReconciliationItemOutsideResponse;
   };
   readonly listUnreadableProviderEvents: {
     readonly params: { readonly reconciliationItemId: string; };

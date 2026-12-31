@@ -46,6 +46,7 @@ import {
   reconcileProviderFactsSweep,
 } from './provider-sweep.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -652,7 +653,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     const item = (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items[0];
     const closing = await appRejection(
       inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item?.id,

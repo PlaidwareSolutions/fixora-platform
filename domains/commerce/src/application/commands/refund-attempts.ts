@@ -22,6 +22,7 @@ import {
   leftAsideForDisputes,
   returnedOf,
 } from './given-back.js';
+import { hasJudged } from './judged.js';
 import { paidOnceMore } from './refund-failed.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -58,7 +59,7 @@ export async function closedConflictAbout(
 ): Promise<boolean> {
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   for (const item of items) {
-    if (item.kind !== 'PROVIDER_ANSWER_CONFLICT' || item.resolvedByUserId !== userId) continue;
+    if (item.kind !== 'PROVIDER_ANSWER_CONFLICT' || !hasJudged(item, userId)) continue;
     const about = await runtime.reconciliation.operationOfItem(tx, item.id);
     if (intents.some((i) => i.reconciliationItemId === item.id || i.operationId === about)) {
       return true;
@@ -143,16 +144,16 @@ export async function refundsNotCounted(
 }> {
   const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const afterPaid = amountsStillOwed({ refunds, notPaid }, { paidOnly: true });
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
+  const afterPaid = amountsStillOwed(now, { paidOnly: true });
   const givenBack = new Set<string>();
   for (const refund of refunds) {
     const left = afterPaid.get(refund.id);
     if (tookNothing.has(refund.id) || left === undefined) continue;
     const isCovered =
       !equals(left, refund.amount) &&
-      isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking });
-    if (!isCovered && notPaid.get(refund.id) !== 'CLOSED') continue;
+      isRefundCovered(refund, now, asking === undefined ? {} : { asking });
+    if (!isCovered && now.notPaid.get(refund.id) !== 'CLOSED') continue;
     const standing = await readRefundStanding(runtime, tx, {
       paymentId,
       refunds,

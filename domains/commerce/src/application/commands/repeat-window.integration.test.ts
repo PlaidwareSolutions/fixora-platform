@@ -24,6 +24,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -237,7 +238,7 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
     for (const item of (await paymentOf(id)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId: id,
           reconciliationItemId: item.id,
