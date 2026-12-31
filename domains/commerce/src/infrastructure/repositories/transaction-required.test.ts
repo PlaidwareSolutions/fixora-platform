@@ -97,7 +97,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // (three)
     // G-COM-005-37: a refund's record taken back, the newest report that it failed, and the items about another
     // refund of the same request (three)
-    // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people (nine)
+    // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people, and who confirmed a request (ten)
+    // FIX-COM-005 box 4: the payments whose company's pay waits for a rule (one)
     // G-COM-005-21: the decision that the payment's charge was recorded for (one)
     // G-COM-005-42: whether the list shows a recorded refund as failed, and those called paid once more, and
     // who took such a record back (four)
@@ -105,7 +106,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-COM-005 box 4: the lists of payouts that are due, and what they showed (five)
     // G-COM-005-41: the newest fee the provider showed (one)
     // G-COM-002-27: the charges without a completion
-    expect(entries).toHaveLength(195);
+    // FIX-CON-013: the newest reading of a company's account, to show only (one)
+    expect(entries).toHaveLength(198);
   });
 
   test.each(entries)('$name', async ({ call }) => {

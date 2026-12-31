@@ -146,7 +146,9 @@ import {
   unsettledHoldsOf,
 } from './several-holds.js';
 import { isSignOfHeldPayout, tellOfHeldPayouts } from './held-payouts.js';
+import { isSignOfUndecidedPay } from './undecided-pay.js';
 import { type JobEnd, chargeTookNothing, jobEndOf, readReleaseStanding } from './hold-release.js';
+import { keepConfirmer } from './confirmers.js';
 import { type CustomerReferenceRuntime, endSpareCustomerAsk, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
@@ -2016,7 +2018,7 @@ export async function reconcilePaymentCommand(
   const name = 'ReconcilePayment';
   const actor = userActor(input.actor, name);
   const paymentId = readId(input.paymentId, 'payment_id');
-  return observed(runtime, name, paymentId, async () => {
+  const work = async () => {
     const operationId = readId(input.operationId, 'operation_id');
     const action = RECONCILE_ACTIONS.find((known) => known === input.action);
     if (action === undefined) throw requestInvalid(['action']);
@@ -2197,7 +2199,11 @@ export async function reconcilePaymentCommand(
       // APPLIED, ALREADY_APPLIED, or RECONCILIATION when the rules refused the confirmed fact
       data: Object.freeze({ payment: toPaymentDto(facts), result: applied.kind }),
     });
-  });
+  };
+  const { action, operationId } = input;
+  return observed(runtime, name, paymentId, () =>
+    keepConfirmer(runtime, tx, { action, operationId, userId: actor.userId }, work),
+  );
 }
 
 /**
@@ -2211,7 +2217,7 @@ export async function reconcilePaymentCommand(
  * for a customer record ends with its item, but not while it may still be answered (`ANSWER_EXPECTED`). An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
  * finding 2): the release call may still be on its way. So is an item about the last release of a
- * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one that shows another captured
+ * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one of pay that waits for an owner's rule (`PAY_UNDECIDED`), one that shows another captured
  * amount while no payout is set up (`AMOUNT_DIFFERS`; `CheckCaptureAgain` settles it), and the last
  * item that tells of a refund or charge the provider shows as made and nobody recorded
  * (`CONFIRMATION_WAITING`, G-COM-005-13), or of a refund it shows as still pending, or shows a hold or a charge whose payment did not move, or a
@@ -2271,30 +2277,25 @@ async function isRecordSaidFailed(
 }
 
 /**
- * The payer has a customer reference already: nothing waits for this older request, so it ends with its item, but
- * not while its answer may still come. `false`: the payer has none.
+ * The customer reference that the payer has already: nothing waits for this older request then, so it ends with its
+ * item, but not while its answer may still come. `undefined`: the payer has none.
  */
-async function endedAsSpare(
+async function spareRecordOf(
   runtime: CustomerReferenceRuntime,
   tx: Transaction,
-  actor: UserActor,
-  payment: Payment,
   ask: CustomerReferenceIntent,
-): Promise<boolean> {
-  const { payerUserId, provider, payeeOrganizationId } = ask;
+): Promise<string | undefined> {
   const own = await runtime.profiles.loadProfileReference(
     tx,
-    payerUserId,
-    provider,
-    payeeOrganizationId,
+    ask.payerUserId,
+    ask.provider,
+    ask.payeeOrganizationId,
   );
-  if (own === undefined) return false;
-  const recorded = own.providerCustomerReference;
-  const name = 'ResolveReconciliationItem';
-  if (!(await endSpareCustomerAsk(runtime, tx, actor, payment, ask, recorded, name))) {
+  if (own === undefined) return undefined;
+  if ((await readPaymentCallStanding(tx, ask.operationId))?.answerExpected === true) {
     throw notApplicable('ANSWER_EXPECTED');
   }
-  return true;
+  return own.providerCustomerReference;
 }
 
 export async function resolveReconciliationItemCommand(
@@ -2376,6 +2377,8 @@ export async function closeItemOfPayment(
   let payout: Payout | undefined;
   // G-COM-002-9: a customer record the provider never made; its ask ends with the item
   let untaken: string | null = null;
+  // or one that nothing waits for. It ends when the item is closed, not when one of two people only states something
+  let spare: { readonly ask: CustomerReferenceIntent; readonly recorded: string } | undefined;
   if (linkedOperation !== undefined) {
     const locked = await runtime.intents.lockIntent(tx, linkedOperation);
     if (locked?.paymentId === paymentId) {
@@ -2417,11 +2420,12 @@ export async function closeItemOfPayment(
       // would leave the payer held with nothing showing it
       const ask = await runtime.customerReferences.lockIntent(tx, linkedOperation);
       if (ask?.paymentId === paymentId) {
-        if (ask.resolution === null && !(await endedAsSpare(runtime, tx, actor, payment, ask))) {
-          if (!(await mayEndUntaken(runtime, tx, itemId, ask.operationId))) {
-            throw notApplicable('INTENT_OPEN');
-          }
-          untaken = ask.operationId;
+        if (ask.resolution === null) {
+          const recorded = await spareRecordOf(runtime, tx, ask);
+          if (recorded !== undefined) spare = { ask, recorded };
+          else if (await mayEndUntaken(runtime, tx, itemId, ask.operationId)) {
+            untaken = ask.operationId;
+          } else throw notApplicable('INTENT_OPEN');
         }
         operationId = ask.operationId;
       }
@@ -2469,6 +2473,8 @@ export async function closeItemOfPayment(
   if (await isUndecidedCharge(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
   // G-COM-005-34: a dispute check holds this payout back, and this item is all that shows it
   if (await isSignOfHeldPayout(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
+  // FIX-COM-005 box 4: the company's pay still waits for an owner's rule, and this item is all that says so
+  if (await isSignOfUndecidedPay(runtime, tx, payment, item)) throw notApplicable('PAY_UNDECIDED');
   let ended: PaymentResult | undefined;
   if (
     request !== undefined &&
@@ -2514,6 +2520,12 @@ export async function closeItemOfPayment(
         operationId,
       });
       if (settled === undefined) return item;
+    }
+  }
+  if (spare !== undefined) {
+    const { ask, recorded } = spare;
+    if (!(await endSpareCustomerAsk(runtime, tx, actor, payment, ask, recorded, name))) {
+      throw notApplicable('ANSWER_EXPECTED');
     }
   }
   const leaves =

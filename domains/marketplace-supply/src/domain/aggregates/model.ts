@@ -157,6 +157,8 @@ export interface TechnicianState {
 export interface ServiceProfile {
   readonly id: string;
   readonly technicianId: string;
+  /** When the person started the profile: the row is written by `startProfile`. */
+  readonly createdAt: Date;
   readonly approvedAt: Date | null;
   readonly approvedByUserId: string | null;
 }

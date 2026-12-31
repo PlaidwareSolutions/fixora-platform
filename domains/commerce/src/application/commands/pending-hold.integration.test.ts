@@ -947,6 +947,52 @@ describe('a hold, a charge or a release that the provider answered with "pending
     });
   });
 
+  test.each([...HOLDS, 'releaseAuthorization'] as const)(
+    '%s: whoever confirmed that the hold is gone does not confirm the alert that says otherwise, whatever item was open',
+    async (operation) => {
+      const of = await pending(operation);
+      if (operation !== 'releaseAuthorization') {
+        // first a hold for another amount: the item that the confirmation closes is no CONFIRMATION_REQUIRED
+        await look(of, [stands(usd(1n))]);
+        expect(await openItems(of.id)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      }
+      await look(of, cancelled(of));
+      await confirm(of);
+      expect(await openItems(of.id)).toEqual([]);
+      // the hold is there after all, or its release was refused
+      await reported(of, operation === 'releaseAuthorization' ? 'DECLINED' : 'CONFIRMED');
+      const item = (await paymentOf(of.id)).reconciliation_items.find((i) => i.status === 'OPEN');
+      expect(item).toMatchObject({
+        kind: 'PROVIDER_ANSWER_CONFLICT',
+        outside: { statement: null },
+      });
+      const settle = (
+        userId: string,
+        more: {
+          readonly action: string;
+          readonly finding?: string;
+          readonly statementId?: unknown;
+        },
+      ) =>
+        inTx((tx) =>
+          app.commands.settleReconciliationItemOutside(tx, {
+            actor: person(userId),
+            reconciliationItemId: item?.id,
+            expectedVersion: item?.version,
+            reason: 'looked at both at the provider',
+            ...more,
+          }),
+        );
+      const stated = await settle(randomUUID(), { action: 'STATE', finding: 'REPORT_WAS_WRONG' });
+      const statementId = stated.data.reconciliation_item.statement?.id;
+      expect(await refusalOf(settle(OTHER_STAFF, { action: 'CONFIRM', statementId }))).toEqual({
+        reason: 'OWN_ACT',
+      });
+      await settle(randomUUID(), { action: 'CONFIRM', statementId });
+      expect(await openItems(of.id)).toEqual([]);
+    },
+  );
+
   test.each(ALL)(
     '%s: the regular checks ask nothing and settle nothing by themselves',
     async (operation) => {

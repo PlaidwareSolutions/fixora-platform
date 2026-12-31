@@ -78,7 +78,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-20 | The support pages have no contact (Beta and pilot) | Owner | blocking | `apps/homeowner/src/components/support-contact.tsx`, `apps/contractor/src/components/support-contact.tsx` |
 | RG-21 | No real payment is possible (Paid pilot) | Owner (live account, keys); CPA and counsel | blocking | `LIVE_KEY_ENVIRONMENTS` is empty, `PRODUCTION_PAYMENT_APPROVAL` is `null` (Production may select no provider, with any key), six payment cases are unproven (`platform/payments-stripe/src/unproven-cases.json`; while one is listed, neither of the two opens anything), and the homeowner app offers no payment in Production |
 | RG-22 | Paying contractors is switched off (Paid pilot) | Owner; CPA and counsel | blocking | `PRODUCTION_PAYOUTS` is withheld and no contractor payment sign-up is composed |
-| RG-23 | Price, payment and scope-change wording is placeholder text (Paid pilot) | Counsel | blocking | Homeowner and technician price and payment screens |
+| RG-23 | Price, payment and scope-change wording is placeholder text (Paid pilot) | Counsel | blocking | Homeowner and technician price and payment screens; the payment setup card and to-do line of the Contractor app |
 | RG-24 | No amount set above which a second person approves money (Paid pilot) | Owner | blocking | `MONEY_SECOND_PERSON_AMOUNT` is `null` |
 | RG-25 | Email is switched off (Owner says (OD-W11-13)) | Counsel (wording and consent); owner (keys) | blocking | `EMAIL_SWITCH_ON` is `null`; the adapter exists (FIX-ENG-006 DONE) |
 | RG-26 | Marketing messages are switched off (Owner says (OD-W11-13)) | Counsel; owner | blocking | `PROMOTIONAL_SWITCH_ON` and the unsubscribe wording are `null` |
