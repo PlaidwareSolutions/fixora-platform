@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, money } from '@fixora/money';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
 import {
   forgetTestReadStart,
   postdateTestCallReads,
@@ -45,6 +46,7 @@ import type { PayeeStatusWord } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { customerReferenceIntentRepository } from '../../infrastructure/repositories/customer-reference-repository.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { itemSettlementRepository } from '../../infrastructure/repositories/item-settlement-repository.js';
 import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
@@ -78,6 +80,8 @@ export interface World {
   readonly scopes: Map<string, ApprovedScopeView>;
   readonly parties: Map<string, PaymentParties>;
   readonly memberships: Map<string, string[]>;
+  /** Colleagues who are no longer staff. */
+  readonly formerStaff: Set<string>;
   /** The active versions in this stand-in for Trust & Risk; absent means no active version. */
   readonly policies: Map<
     string,
@@ -128,6 +132,7 @@ export function newWorld(): World {
     scopes: new Map(),
     parties: new Map(),
     memberships: new Map(),
+    formerStaff: new Set(),
     policies: new Map(),
     recorded: [],
     portCalls: [],
@@ -288,6 +293,9 @@ export function composeFor(
         return Promise.resolve(world.memberships.get(userId) ?? []);
       },
     },
+    staffStanding: {
+      maySettleAlerts: (_tx, userId) => Promise.resolve(!world.formerStaff.has(userId)),
+    },
     policy: policyOf(world),
     workRecords: {
       recordsOf: ({ workOrderId }) => {
@@ -443,6 +451,7 @@ export async function openCustomerItem(
     | 'CONFIRMATION_REQUIRED'
     | 'PROVIDER_OUTCOME_UNKNOWN'
     | 'PROVIDER_CALL_MISMATCH' = 'CONFIRMATION_REQUIRED',
+  ask: 'ENDED' | 'STILL_OPEN' = 'ENDED',
 ): Promise<string> {
   const { payerUserId, payeeOrganizationId } = payment.job;
   const operationId = randomUUID();
@@ -456,7 +465,9 @@ export async function openCustomerItem(
     paymentId: payment.paymentId,
     askedAt: at,
   });
-  await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', at);
+  if (ask === 'ENDED') {
+    await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', at);
+  }
   const item = await reconciliationRepository.createReconciliationItem(tx, {
     kind,
     paymentId: payment.paymentId,
@@ -504,6 +515,103 @@ export function followUpOf(result: { readonly followUp?: FollowUp | undefined })
   return result.followUp;
 }
 
+/** The colleague who states what `closeAlert` then has confirmed. No test uses this person for anything else. */
+export const SETTLER = '5e771e00-0000-4000-8000-0000000000a1';
+
+type CloseInput = Parameters<CommerceApplication['commands']['resolveReconciliationItem']>[1];
+
+/**
+ * Closes an item as staff do: one person, or two when it is an alert that money may be in the wrong place. The
+ * person given is the one who closes it. When that person had a part in the money, the colleague confirms instead.
+ */
+export async function closeAlert(
+  app: Pick<CommerceApplication, 'commands'>,
+  tx: Transaction,
+  input: Omit<CloseInput, 'paymentId'> & { readonly paymentId?: unknown },
+): Promise<
+  Awaited<ReturnType<CommerceApplication['commands']['resolveUnmatchedReconciliationItem']>>
+> {
+  const { commands } = app;
+  try {
+    return input.paymentId === undefined
+      ? await commands.resolveUnmatchedReconciliationItem(tx, input)
+      : await commands.resolveReconciliationItem(tx, { ...input, paymentId: input.paymentId });
+  } catch (error) {
+    if (!isRefusedFor(error, 'OUTSIDE_NEEDS_TWO')) throw error;
+  }
+  const { actor, reason, expectedVersion, reconciliationItemId } = input;
+  const settler = { type: 'user', userId: SETTLER };
+  const of = { reason, expectedVersion, reconciliationItemId };
+  const state = async (by: unknown) => {
+    const stated = await commands.settleReconciliationItemOutside(tx, {
+      ...of,
+      actor: by,
+      action: 'STATE',
+      finding: 'REPORT_WAS_WRONG',
+    });
+    return stated.data.reconciliation_item.statement?.id;
+  };
+  const next = (by: unknown, action: string, statementId: unknown) =>
+    commands.settleReconciliationItemOutside(tx, { ...of, actor: by, action, statementId });
+  const first = await state(settler);
+  try {
+    await next(actor, 'CONFIRM', first);
+  } catch (error) {
+    if (!isRefusedFor(error, 'OWN_ACT')) throw error;
+    await next(settler, 'WITHDRAW', first);
+    await next(settler, 'CONFIRM', await state(actor));
+  }
+  const closed = await reconciliationRepository.loadReconciliationItem(
+    tx,
+    reconciliationItemId as string,
+  );
+  if (closed === undefined) throw new Error('closeAlert: the item vanished');
+  return {
+    outcome: 'changed',
+    aggregateId: closed.id,
+    data: {
+      reconciliation_item: {
+        id: closed.id,
+        kind: closed.kind,
+        status: closed.status,
+        resolved_by_user_id: closed.resolvedByUserId,
+        resolved_at: closed.resolvedAt?.toISOString() ?? null,
+        version: closed.version,
+      },
+    },
+  };
+}
+
+/** The colleague states how the alert ended, and this person confirms it, in one transaction. */
+export async function confirmAlertAs(
+  app: Pick<CommerceApplication, 'commands'>,
+  tx: Transaction,
+  actor: unknown,
+  item: { readonly id: string; readonly version: number },
+): Promise<void> {
+  const of = {
+    reconciliationItemId: item.id,
+    expectedVersion: item.version,
+    reason: 'looked at the provider',
+  };
+  const stated = await app.commands.settleReconciliationItemOutside(tx, {
+    ...of,
+    actor: { type: 'user', userId: SETTLER },
+    action: 'STATE',
+    finding: 'REPORT_WAS_WRONG',
+  });
+  const statementId = stated.data.reconciliation_item.statement?.id;
+  await app.commands.settleReconciliationItemOutside(tx, {
+    ...of,
+    actor,
+    action: 'CONFIRM',
+    statementId,
+  });
+}
+
+const isRefusedFor = (error: unknown, reason: string): boolean =>
+  isAppError(error) && (error.details as { reason?: unknown } | undefined)?.reason === reason;
+
 /**
  * Review MINOR-2: the command runtime the composition builds, for the tests that call an
  * application step directly (below the command's own checks).
@@ -524,11 +632,13 @@ export function runtimeFor(
     payeeStatuses: payeeStatusRepository,
     unreadableEvents: unreadableEventRepository,
     keptHolds: keptHoldRepository,
+    settlements: itemSettlementRepository,
     database,
     providers,
     approvedScope: undefined,
     parties: undefined,
     memberships: undefined,
+    staffStanding: undefined,
     policy: undefined,
     workOrderClaims: undefined,
     workRecords: undefined,

@@ -92,6 +92,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'kept_hold_decisions_pkey',
   'kept_hold_decisions_open_key',
   'false_charge_reviews_pkey',
+  // FIX-COM-005 box 4: a second statement about how an alert ended
+  'item_settlements_open_key',
   'payout_outcome_reviews_pkey',
   // FIX-COM-004 Part 2 (migration 0092): a provider event's fact recorded twice
   'provider_event_facts_pkey',

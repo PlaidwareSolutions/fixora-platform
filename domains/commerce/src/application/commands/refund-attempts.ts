@@ -22,6 +22,7 @@ import {
   leftAsideForDisputes,
   returnedOf,
 } from './given-back.js';
+import { hasJudged } from './judged.js';
 import { paidOnceMore } from './refund-failed.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -58,7 +59,7 @@ export async function closedConflictAbout(
 ): Promise<boolean> {
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   for (const item of items) {
-    if (item.kind !== 'PROVIDER_ANSWER_CONFLICT' || item.resolvedByUserId !== userId) continue;
+    if (item.kind !== 'PROVIDER_ANSWER_CONFLICT' || !hasJudged(item, userId)) continue;
     const about = await runtime.reconciliation.operationOfItem(tx, item.id);
     if (intents.some((i) => i.reconciliationItemId === item.id || i.operationId === about)) {
       return true;
