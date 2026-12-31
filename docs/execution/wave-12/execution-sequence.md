@@ -7,7 +7,7 @@
 
 ## When it runs
 
-- **Wave 12 does not hold the paid pilot.** No row of Waves 0 to 11 depends on it, and it is not on the FIX-PROD-007 checklist.
+- **Wave 12 does not hold the paid pilot.** No row of Waves 0 to 11 depends on it, and its open items stand on the FIX-PROD-007 checklist as lines that block Wave 12 features only.
 - **Open rows of Waves 5 to 11 keep priority.** The limits of operating model section 13 stand: at most five build threads, and one thread per client application and domain package.
 - **Lane A (label reading) may start as soon as a thread is free.** Its first row's dependencies are DONE.
 - **Lane B (voice) may start with its no-vendor half** (FIX-PLAT-012 Part 1) once FIX-ID-010 is DONE. The rule of OD-W12-06 was decided on 2026-12-28. Its real half waits for the owner's vendor choice (OD-W12-05).

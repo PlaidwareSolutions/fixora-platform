@@ -303,7 +303,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-PROD-006-1 | Staff script for Production | Engineering | blocking | RG-07 |
 | G-PROD-006-2 | A way to restart a stopped background job | Engineering | met | An event one consumer failed: `requestEventRedelivery`. An event that never reached the queue: `restartParkedEvent`, for the same administrators (owner decision of 2026-12-25). Both in `docs/runbooks/event-redelivery.md` |
 | G-PROD-006-3 | A count of failed notices | Engineering | met | `fixora-worker` counts them by channel (`engagement.notification.failed_final` and `needs_person`, G-ENG-005-3). No alert uses the count yet: G-9 |
-| G-PROD-006-4 | A signal for failing sign-ins | Engineering | blocking | Built where Fixora's own servers call the sign-in provider: the session check of the API and the staff sign-in, a log line and a count for each failure (`docs/implementation/FIX-PROD-006-plan.md`, section 3.1). Still open: homeowners, contractors and technicians sign in from the browser straight at the provider, and that step leaves no signal at Fixora. No alert uses either yet: G-9 |
+| G-PROD-006-4 | A signal for failing sign-ins | Engineering | blocking | Built where Fixora's own servers call the sign-in provider: the session check of the API and the staff sign-in, a log line for each failure, and a count that is not visible at today's log level (`docs/implementation/FIX-PROD-006-plan.md`, section 3.1). Still open: homeowners, contractors and technicians sign in from the browser straight at the provider, and that step leaves no signal at Fixora. No alert uses either yet: G-9 |
 | G-PROD-006-5 | Monitoring of incoming payment reports | Owner; engineering | blocking | Built for test money (#1357): staff see a record under Job failures when expected reports stay away or a correctly signed one is refused. Still open: it messages nobody (G-9); the owner decides the wait, 60 minutes is a demo value (OD-W11-22); and a payment provider is switched on only once every `fixora-api` runs this version |
 
 ## 11. Requirements the sign-off waits for
@@ -384,7 +384,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-23 | G-SEC-005-1: staff sign-in never tried against the live provider | Engineering; owner | blocking | Holds rule R-1. RG-10 |
 | Z-24 | G-SEC-005-4: no limit on staff email codes | Engineering; owner | blocking | An answer is due before rule R-1 lifts |
 | Z-25 | OD-ID-009-03: how often staff accounts are reviewed | Owner | blocking | Open; the review itself is built |
-| Z-26 | OD-W12-10: how accurate the AI must be for real users | Owner | blocking | Open |
+| Z-26 | OD-W12-10: how accurate the AI must be for real users | Owner | blocking | Open; blocks label reading and voice only |
 | Z-27 | OUT-01: approved policy versions in the Production database | Owner; engineering | not checked | Twenty-one policies are declared in the code; their values live in a database that does not exist yet. The gate check lists them |
 | Z-28 | Open "/security-review" boxes | Engineering | not checked | Fifteen requirement files hold an unticked box; each was not read against its pull request |
 | Z-29 | The live state of Staging and Development | Engineering | not checked | This part contacts no environment; the last recorded smoke run is cited in B-15 |
@@ -404,7 +404,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-43 | OD-W4-10, with OD-FUL-008-01: a no-show, and replacing a technician already on the way | Owner; counsel | blocking | Decided in part. Staff end a visit under way with `endVisitUnderWay`, by the staff script; no screen yet. Since G-FUL-002-1 the homeowner's own cancellation is refused then. No-shows and every cost are open |
 | Z-44 | OD-W4-15: may the technician see the homeowner's photos | Counsel | blocking | Option decided; the consent wording is owed, and nothing is shown until then |
 | Z-45 | OD-W4-09: what a technician may see of the customer | Owner; counsel | blocking | Area only today; with counsel since founder round 20. Recommendation A is built and off (2026-12-28): the address from acceptance until the work is completed, on made-up homes only. No name or phone: Fixora holds neither. Also for counsel: the end date for a forgotten visit, and the maps link. Before the switch goes on in Staging, testers are told to enter no real address. Gate RG-37 |
-| Z-46 | OD-W12-04: consent for a technician's photo of a label | Owner; counsel | blocking | Open; made-up photos only until then |
+| Z-46 | OD-W12-04: consent for a technician's photo of a label | Owner; counsel | blocking | Open; made-up photos only until then; blocks label photos by technicians only |
 | Z-47 | OD-W3-10: the one-page training outline | Owner | blocking | Due before the first real technician is activated |
 | Z-48 | OD-SVC-004-01: a cancelled job does not end the technician's access by itself | Owner; engineering | blocking | Due before invited users; a person ends it today. The 2026-12-24 decision on the card hold did not answer this half |
 | Z-49 | G-ENG-005-1: no record that a person dealt with a failed notice | Engineering | blocking | Due before invited users |
@@ -484,7 +484,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-126 | G-COM-005-59: a new hold that was declined and is reported as made | Engineering | blocking | Built for test money (#1344): an alert of its own, and two people settle it. Still needed: seen once in the sandbox, where possible |
 | Z-127 | G-COM-005-60: another hold is reported under the number of a decided request | Engineering | blocking | Built for test money (#1344). Left: a report in the moment between a saved answer and its use, when the process stops there, is told later |
 | Z-128 | G-COM-005-61: the checks of payouts read whole tables | Engineering | blocking | "Before live keys". Speed only |
-| Z-129 | OD-W12-06: counsel's wording of the consent for voice input | Counsel; owner | blocking | Open. The rule, a consent of its own, was decided on 2026-12-28. Until the wording exists nobody can give the consent and voice input stays off (PR-14) |
+| Z-129 | OD-W12-06: counsel's wording of the consent for voice input | Counsel; owner | blocking | Open. It blocks voice input only: Wave 12 does not hold the paid pilot (`docs/execution/wave-12/execution-sequence.md`). The rule, a consent of its own, was decided on 2026-12-28. Until the wording exists nobody can give the consent and voice input stays off (PR-14) |
 
 ## 14. Refusals that stay
 

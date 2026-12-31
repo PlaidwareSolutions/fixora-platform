@@ -51,7 +51,7 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 | G-PROD-006-1 | The audited staff script (`scripts/staff/staff-call.mjs`) has no Production target, so the staff-driven repairs the runbooks name have no Production path yet | messaging, worker backlog |
 | G-PROD-006-2 | **Built** (`docs/implementation/G-PROD-006-2-plan.md`). A consumer that used up its attempts gets the event again through `requestEventRedelivery` (G-PLAT-EVT-REDELIVER-1, #555). An event the dispatcher parked before publishing is started again through `restartParkedEvent`, with the same right (owner decision of 2026-12-25) | worker backlog |
 | G-PROD-006-3 | **Closed by G-ENG-005-3 (#561).** `fixora-worker` samples `engagement.notification.failed_final` and `.needs_person`, by channel. No alert uses them yet (OD-W11-22) | messaging |
-| G-PROD-006-4 | **Built** (section 3.1). Before it, the authentication provider adapter wrote no log line of its own and no authentication metric existed | authentication |
+| G-PROD-006-4 | **Built** (section 3.1) for Fixora's own servers; the browser sign-in is open. Before it, the authentication provider adapter wrote no log line of its own and no authentication metric existed | authentication |
 | G-PROD-006-5 | **Built for test money in #1357, still blocks real payments** (`docs/implementation/G-PROD-006-5-plan.md`). Monitoring of incoming payment reports: staff see a record when expected reports stay away, and when a correctly signed one is refused. Still open: it messages nobody, and the wait of 60 minutes is a demo value (OD-W11-22) | payment |
 
 ### 3.1 G-PROD-006-4 built (2026-12-25)
