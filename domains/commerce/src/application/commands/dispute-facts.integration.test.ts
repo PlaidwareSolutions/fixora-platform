@@ -5296,7 +5296,9 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
                 amount: usd(500n),
               });
             const open = async () =>
-              (await unmatchedOf([`${evt}_1`, `${evt}_2`])).filter((item) => item.status === 'OPEN');
+              (await unmatchedOf([`${evt}_1`, `${evt}_2`])).filter(
+                (item) => item.status === 'OPEN',
+              );
             await step(1);
             await sweepAfter(11);
             expect(await open()).toHaveLength(1);
