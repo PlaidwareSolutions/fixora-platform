@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import {
+  PROVIDER_INVALID_RESPONSE,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
@@ -12,13 +16,14 @@ import {
   ageTestPaymentCall,
   createScriptedPaymentProvider,
   paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { FollowUp } from '../../contracts/application.js';
+import type { CommerceOutboxEventInput, FollowUp } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -39,6 +44,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  sweepLater,
   seenUnpaid,
   usd,
   type TestApplication as CommerceApplication,
@@ -277,17 +283,174 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
   const refusalOf = async (act: Promise<unknown>) => (await appRejection(act)).details;
 
   async function report(data: Omit<Parameters<typeof paymentWebhookData>[0], 'occurredAt'>) {
+    const eventId = `evt_${randomUUID()}`;
     const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID()}`,
+      eventId,
       paymentWebhookData({ ...data, occurredAt: AT }),
     );
     await inTx(async (tx) => {
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
       await app.providerWebhooks.record(
         tx,
         await readPaymentWebhook(tx, verified, fake.providers.provider),
       );
     });
   }
+
+  describe('a first hold that did arrive and is cancelled at the provider, while nothing told of it (G-COM-005-46)', () => {
+    const cancelled = (of: Asked) => succeed({ found: false as const, holdGone: of.hold });
+    const holdReported = (of: Asked, providerReference: string) =>
+      report({
+        subject: 'AUTHORIZATION',
+        outcome: 'CONFIRMED',
+        providerReference,
+        amount: of.amount,
+        operationId: of.ask.operationId,
+      });
+
+    test('two people end it, never earlier than for one that did not arrive, and a new card is taken', async () => {
+      const appended: CommerceOutboxEventInput[] = [];
+      const announced = (paymentId: string) =>
+        appended.filter((e) => e.aggregate_id === paymentId).map((e) => e.event_type);
+      app = composeFor(db(), world, fake.providers, {
+        outbox: {
+          async append(tx, input) {
+            await tx.query('SELECT 1');
+            appended.push(input);
+            return input;
+          },
+        },
+      });
+      const of = await lost('authorize');
+      expect(await look(of, null)).toBeNull();
+      await age(of, WINDOW + 1);
+      const read = await look(of, cancelled(of));
+      expect(read).toMatchObject({ nothing_taken: true, hold_gone: true, read_by_user_id: STAFF });
+      expect(await refusalOf(confirm(of, STAFF))).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
+      await confirm(of);
+      expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+      expect(await itemsOf(of.id)).toEqual(['PROVIDER_OUTCOME_UNKNOWN:RESOLVED']);
+      // no card was declined, so nothing is announced that counts against the homeowner
+      expect(announced(of.id)).not.toContain('fixora.commerce.payment_authorization_failed');
+      const next = await newPayment(of.job);
+      fake.scripts.authorize.script(done('pi_next', of.job.price));
+      await app.providerCalls.advance(await askFor('authorize', of.job, next));
+      expect((await paymentOf(next)).state).toBe('AUTHORIZED');
+      expect(announced(next)).toContain('fixora.commerce.payment_authorized');
+    });
+
+    test('a report of another hold since the look: that look is not confirmed', async () => {
+      const of = await lost('authorize');
+      await age(of, WINDOW + 1);
+      await look(of, cancelled(of));
+      await holdReported(of, 'pi_another');
+      expect(await refusalOf(confirm(of))).toBeDefined();
+      expect((await paymentOf(of.id)).state).not.toBe('AUTH_FAILED');
+    });
+
+    test('the look keeps which hold it saw, and the confirmation is of that very look', async () => {
+      const of = await lost('authorize');
+      await age(of, WINDOW + 1);
+      const first = await look(of, cancelled(of));
+      const seen = async () =>
+        inTx(async (tx) =>
+          (
+            await tx.query<{ hold: string }>(
+              `SELECT h.provider_reference AS hold FROM commerce.not_taken_read_holds h
+                 JOIN commerce.not_taken_reads r ON r.id = h.read_id WHERE r.operation_id = $1`,
+              [of.ask.operationId],
+            )
+          ).rows.map((row) => row.hold),
+        );
+      expect(await seen()).toEqual([of.hold]);
+      // a newer look that shows nothing clear, for example a second hold beside it, takes its place
+      const unclear = scriptedFailure(PROVIDER_INVALID_RESPONSE, 'getPaymentStatus');
+      expect(await look(of, unclear)).toMatchObject({ nothing_taken: false, hold_gone: false });
+      expect(await refusalOf(reconcile(of, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, first?.id))).toEqual({
+        reason: 'READ_REPLACED',
+      });
+      expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+      expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
+    });
+
+    describe('reports about the very hold that the look showed gone, after the end', () => {
+      const ended = async () => {
+        const of = await lost('authorize');
+        await age(of, WINDOW + 1);
+        await look(of, cancelled(of));
+        await confirm(of);
+        return of;
+      };
+      const tell = (of: Asked, over: Partial<Parameters<typeof report>[0]>) =>
+        report({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          providerReference: of.hold,
+          amount: null,
+          ...over,
+        } as never);
+      const newCard = async (of: Asked) => askFor('authorize', of.job, await newPayment(of.job));
+
+      test.each([
+        ['without our request', false],
+        ['with our request too', true],
+      ])(
+        'it only says that the hold is gone, %s: no item, and a new card is taken',
+        async (_what, named) => {
+          const of = await ended();
+          const before = await itemsOf(of.id);
+          await tell(of, {});
+          await tell(of, { outcome: 'DECLINED' });
+          if (named) await tell(of, { outcome: 'DECLINED', operationId: of.ask.operationId });
+          await app.jobs.reconcileProviderFacts({ now: sweepLater(), factBatch: 1000 });
+          expect(await itemsOf(of.id)).toEqual(before);
+          const unmatched = await inTx(async (tx) =>
+            (
+              await tx.query<{ outcome: string }>(
+                `SELECT s.outcome FROM commerce.provider_event_fact_sweeps s
+                   JOIN commerce.provider_events e ON e.id = s.provider_event_id
+                  WHERE e.provider_object_reference = $1`,
+                [of.hold],
+              )
+            ).rows.map((row) => row.outcome),
+          );
+          expect(unmatched).not.toContain('AWAITING_PERSON');
+          expect(unmatched.length).toBeGreaterThan(0);
+          await newCard(of);
+        },
+      );
+
+      test.each([
+        ['it stands', 'AUTHORIZATION'],
+        ['it was charged', 'CAPTURE'],
+      ] as const)(
+        'it says that %s: a person is told, and no new card is taken',
+        async (_what, subject) => {
+          const of = await ended();
+          // a charge made by hand at the provider names no request
+          const named = subject === 'CAPTURE' ? {} : { operationId: of.ask.operationId };
+          await tell(of, { subject, amount: of.amount, ...named });
+          expect(await itemsOf(of.id)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          await appRejection(newCard(of));
+        },
+      );
+
+      test('it is about another hold of our request, also without an amount: a person is told', async () => {
+        const of = await ended();
+        await tell(of, { providerReference: 'pi_another', operationId: of.ask.operationId });
+        expect(await itemsOf(of.id)).toContain('PROVIDER_OUTCOME_UNKNOWN:OPEN');
+      });
+    });
+
+    test('another hold is reported after the end: a person is told', async () => {
+      const of = await lost('authorize');
+      await age(of, WINDOW + 1);
+      await look(of, cancelled(of));
+      await confirm(of);
+      await holdReported(of, 'pi_another');
+      expect(await itemsOf(of.id)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+    });
+  });
 
   describe.each(OPERATIONS)('%s', (operation) => {
     test('two people end it, nothing is sent meanwhile, and then it can be asked for again', async () => {

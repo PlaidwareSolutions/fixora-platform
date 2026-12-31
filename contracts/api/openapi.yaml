@@ -16911,6 +16911,65 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
+  /api/v1/contractors/{contractorId}/payment-setup:
+    get:
+      operationId: getOwnPayeeSetup
+      summary: "Read how far my company's payment setup is"
+      description: "GetOwnPayeeSetup (FIX-CON-013; owner decision 2026-12-24, OD-W6-21 option B): how far the setup of the company the path names is at the payment provider, read from Fixora's own records. It asks no provider, changes nothing and decides no hold and no payout. Never the account, a setup address, a staff member, an open item or a reason. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Permission contractor.payout-report.read, the organization taken from the path."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The company whose payment setup is read (the organization the route is authorised in).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OwnPayeeSetupResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
   /api/v1/contractors/{contractorId}/payouts/v2:
     get:
       operationId: listContractorPayoutsV2
@@ -45301,6 +45360,17 @@ components:
             properties:
               work_order_id: { type: string, format: uuid }
               since: { type: string, format: date-time }
+    OwnPayeeSetupResponse:
+      description: "How far the payment setup of the caller's own company is (FIX-CON-013). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. BEING_PREPARED: Fixora or the provider finishes something first, and the company can do nothing. DETAILS_NEEDED: the account exists, and the provider's newest answer is not that it is active, or there is no answer yet. READY: the provider's newest answer is that the account is active. provider_answered_at: when the provider was asked for the answer the state repeats, which may be long ago; null when the state repeats none."
+      type: object
+      required: [contractor_id, state, provider_answered_at]
+      additionalProperties: false
+      properties:
+        contractor_id: { type: string, format: uuid }
+        state:
+          type: string
+          enum: [NOT_AVAILABLE, NOT_STARTED, BEING_PREPARED, DETAILS_NEEDED, READY]
+        provider_answered_at: { type: [string, 'null'], format: date-time }
     ContractorPayoutsV2Response:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object
@@ -45701,7 +45771,7 @@ components:
                       id: { type: string, format: uuid }
                       nothing_taken: { type: boolean }
                       hold_gone:
-                        description: 'A raise, or every_hold: the hold itself, or every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
+                        description: 'The hold of a raise, the one that a request for a hold made itself (G-COM-005-46), or with every_hold every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again. Not for a new hold in place of an earlier one: the earlier one stays.'
                         type: boolean
                       read_at: { type: string, format: date-time }
                       read_by_user_id: { type: string, format: uuid }

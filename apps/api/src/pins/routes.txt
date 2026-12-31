@@ -177,6 +177,7 @@ getOpsCaseSlaStatus
 getOpsCaseTimeline
 getOrganizationMemberships
 getOverrideHistory
+getOwnPayeeSetup
 getPartner
 getPartnerEntitlements
 getPartnerEntitlementsV2
