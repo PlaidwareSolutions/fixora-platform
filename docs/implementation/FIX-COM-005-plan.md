@@ -1269,3 +1269,25 @@ Those that order two things are left for the lead to judge before live keys.
 **Broken by hand:** with every order made from the time again, 13 of the 21 Commerce tests named G-COM-005-39 fail and all 3 in the payment record. The other eight hold for another reason as well (a second rule refuses, or they are about the counter itself). After the review, each of fourteen changes to EO-6 to EO-9 fails a test: a check whose start is not known counts as proof, clears a doubt, is not replaced, or is not seen as the newest; and a report of a failed refund is looked at the wrong way round. Seven more, to EO-11, fail a test each. Of five more, four fail a test: a look of the version before the counter contradicts no report about a payout, or hides an earlier look; and the looks and reports about several holds of one request ordered by their times. The fifth, that such a look counts as showing a hold gone, changes nothing, because of the order: a look of the version before has no number for its start, so every report that has a number counts as later than it.
 
 RC = `refund-checks`, RF = `refund-failed`, RD = `refund-duplicates`, NT = `not-taken`, EH = `every-hold`, WH = `wrong-hold`, RH = `replacement-hold`, DF = `dispute-facts`, PO = `payouts`, PE = `pending-hold`, PC = `calls` in `platform/payments`, each `.integration.test.ts`.
+
+# Box 4: whose a payout is, when that is not clear (G-COM-005-56, G-COM-005-57; 2026-12-30, its own pull request)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no new published field. **Recommended option taken under the part-owner's standing instruction.**
+
+| # | Rule |
+| --- | --- |
+| PN-1 | A payout can be known for a request in four ways: the call that a report joins, the report's own key, the payout's own data at the provider, and what the request's own call answered. When they do not name the same request, no rule picks one: the report proves nothing about any of them. The same for the own answers of two or more requests that name one payout, also when no report comes |
+| PN-2 | No request that is named may be asked for or sent again until it is settled. A report locks all of them, the oldest first, until it is saved; a send that is being claimed waits for it |
+| PN-3 | Each payout of Fixora that is named has one open alert, shared by its requests and opened in one transaction (TP-1 of the alerts plan). The same when the report joins the call of one of them: the other payouts are told then |
+| PN-4 | The payout's own data is kept only when it names a payout request to the company whose account sent the report, and, beside a key, when Fixora knows that key too. Anything else is stored as `UNCLEAR`, as before, and is never believed |
+| PN-5 | **At the provider:** staff ask about each request (`ReconcilePayout`, the account's whole list where it is needed), and another person confirms. The request that the payout belongs to is settled first; the payout then says nothing about the others any more. A name that is said again after that opens it again. When the provider's own data is wrong, it is corrected there first |
+| PN-6 | **For a payout that is `RELEASED` or `PAID`** and more than one payout is known for its request: the alert cannot be closed by one person. It ends by PN-5, or by two people outside Fixora (`docs/implementation/FIX-COM-005-alerts-plan.md`). A new report or answer after that opens it again |
+| PN-7 | What counts is when the alert was closed, not when it was opened: a statement of the two falls with anything that is reported in between, so both knew all of it |
+| PN-8 | **Cases from before.** The regular check looks through the requests that a report was not applied to, page by page, and opens an alert for one that still waits and has none. Not for one that agrees, nor for one that two people have settled. Reports stored as `UNCLEAR` beside a key keep their request held; staff see the alert, ask the provider, and two people settle it |
+| PN-9 | G-COM-005-57: the alert that a company's pay waits stays while that pay waits |
+
+**Order of the locks.** The requests, the oldest first; then the company (`lockPayoutReports`); then the provider's object, the payment and the item. The steps of two people take the request, the payment and the item, in that order. No provider is called while a lock is held.
+
+**Limits.** An alert from the regular check comes with its next run while at most 100 requests are listed; with more, page by page, 100 in each run. So does the one for a request that only another request's own answer put in doubt: no report comes that could tell of it. The list of that check takes about 2 seconds at 20,000 payouts (G-COM-005-61); a page of 100 requests then takes 1 to 2 seconds, because each read of a judgement is done once (`read-once.ts`).
+
+**Broken by hand:** 24 changes to these rules, one at a time; each fails a test.

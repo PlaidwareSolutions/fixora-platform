@@ -53,7 +53,7 @@ Such a payment shows what the customer authorized and what is still to be given 
 2. Check that the provider shows the same outcome as Fixora, and close the items about the dispute.
 3. Read "Still to be given back" on the payment. **`LOST`:** the bank gave the disputed amount back, so it no longer counts; refund only the rest, if there is any. **`WON`, or an inquiry that ended:** nothing was given back, so refund the whole amount shown.
 
-Example: a card was charged $185.50 beside another payment. The customer disputes $100 and wins. The page then shows $85.50, and that is the refund to make. A refund tried before the dispute is sent again only as far as it still fits. 
+Example: a card was charged $185.50 beside another payment. The customer disputes $100 and wins. The page then shows $85.50, and that is the refund to make. A refund tried before the dispute is sent again only as far as it still fits.
 
 **Fixora could not record the dispute** (`DISPUTE_NOT_RECORDED`, or `PROVIDER_FACT_REFUSED` about a dispute), or its reports contradict each other: closing the item does not let a refund go. The page keeps saying that the outcome is not known.
 
@@ -282,5 +282,13 @@ If the provider reports something new about the same record later, you get a new
 - **It was for something else** (somebody made it in the Dashboard, or Stripe collected a balance below zero): one person states that and another confirms it, which closes the item. A third staff member then sends the payout again: the server refuses both who ended the item.
 - **It was the money of the failed payout:** do not send it again, and do not close the item. Tell the commerce lead.
 - **Not clear:** leave the item open and tell the commerce lead.
+
+**It is not clear whose a payout is (`PROVIDER_ANSWER_CONFLICT` on more than one payout).** Nothing is sent for any of them until it is settled.
+
+1. Open the payout named in the item at Stripe. Read which request its data names (`fixora_operation_id`), and find the Fixora payout that has this request.
+2. On that Fixora payout press "Ask the provider". A second colleague confirms what it shows. Do this one first.
+3. Then look at the other payouts that have such an item. If one still offers "Ask the provider", do the same there. If not, two colleagues close its item with what they found.
+4. Confirm a payout at Stripe for one Fixora payout only. If a confirmation is refused because the provider's report says something else, ask the provider again. If it is refused again, another Fixora payout has this payout already: leave the item open and tell the commerce lead.
+5. If Stripe shows nothing useful, or names a request that Fixora does not have, leave the items open and tell the commerce lead. Do not press "close" to get rid of them: the regular check opens them again.
 
 A hold that Stripe ended by itself after about 7 days opens no item. You find out when a charge of it is refused.

@@ -1,5 +1,7 @@
 # FIXORA
+
 # Domain 7: Commerce
+
 ## Detailed Domain Architecture Specification
 
 **Status:** Implementation architecture specification  
@@ -10,7 +12,6 @@
 **Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
 
 ---
-
 
 # 1. Mission and Boundary
 
@@ -1416,6 +1417,12 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **When it cannot look.** No whole list of a company for three days: the worker's list of failed jobs says so (`commerce-check-payout-lists`), until a whole one was read. A list of more than 1,000 payouts is not read to its end.
 - **Section 16.** New: `commerce.payout_list_checks` and `commerce.found_payouts`. CONFIDENTIAL, never changed or deleted.
 
+# Amendment 2026-12-30: one payout at the provider, named for two payouts of a company (G-COM-002-20; sections 7 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event or permission is new.
+
+A report can link a payout at the provider to one payout of Fixora while that payout's own data names the request of another one, of the same company. Neither goes out again. Staff now get an alert on each of the two (`PROVIDER_ANSWER_CONFLICT`), not on one only, and nothing moves. Every request that the payout is known for is locked before the report is saved, oldest first. When Fixora's own answer already names the payout, a different request in its data is still not believed. Rules TP-1 to TP-3: `docs/implementation/FIX-COM-005-alerts-plan.md`, section 9.
+
 # Amendment 2026-12-30: the company starts its own payment setup (FIX-CON-013 Part 2; sections 7, 8 and 16)
 
 **Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, for the owner decision of 2026-12-24 (statement 1, OD-W6-21 option B).** No state, arrow, event or table is new. One permission is new: `payee.onboard-own`, held by `contractor_admin` only.
@@ -1434,3 +1441,13 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 
 - **Section 9, Events published.** `PAYEE_SETUP_REQUESTED`, version 1: the company and the instant. No name, setup address, provider reference or reason.
 - **When.** Each time a person is recorded as one who may read the setup address or who settles which account is the company's: `StartOwnPayeeSetup`, `RenewOwnPayeeSetupAddress`, `StartPayeeOnboarding`, `RenewPayeeOnboardingAddress` and `RecoverPayeeAccount` with `CONFIRM` or `REPEAT`. It is written in that transaction, before the provider is asked. A refused request publishes nothing. One that the provider then does not answer is announced all the same.
+
+# Amendment 2026-12-30: whose a payout is, when that is not clear (FIX-COM-005 box 4; G-COM-005-56; sections 7 and 15)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event, permission or table is new.
+
+- **No rule picks one of two names.** When what names a provider payout does not name one request, the report proves nothing about any of them, whatever it says. `RetryFailedPayout`, `StartPayoutAgain`, `RepeatPayoutRelease` and the claim just before a send refuse for each of them.
+- **Each payout of Fixora that is named has its own alert** (`PROVIDER_ANSWER_CONFLICT`), shared by its requests. `ReconcilePayout` is offered for each request: one person asks the provider, another one confirms. The answer for the request that the payout belongs to ends it for the others.
+- **After a payout was released or paid,** an alert about its request that one person could close before needs two while more than one payout is known for the request. A new report or answer opens it again.
+- **The regular check** opens an alert for a request that waits and has none.
+- The rules in full: PN-1 to PN-9 of `docs/implementation/FIX-COM-005-plan.md`.
