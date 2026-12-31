@@ -2,7 +2,7 @@
 
 **Owner:** engagement (FIX-VS-010). **Plan:** `docs/implementation/FIX-VS-010-plan.md`, sections 8, 11 and 12. **Tool:** [Staff script](staff-script.md). **How a job is booked and offered:** [Dispatch run on Staging](dispatch-staging-run.md), phases 3 to 7. **Rehearsals:** `tests/e2e/src/specs/vs-010-notifications.spec.ts` (the same order on screens, on the local stack) and `apps/api/src/delivery-drill.integration.test.ts` (the drill).
 
-> **Status: not run.** Written on 2026-12-31 from the code; nothing here has been tried on Staging. The run record at the end is empty and is filled in only from the run itself.
+> **Status: not run.** Written on 2026-12-31 from the code; nothing here has been tried on Staging. On the same day legs 1 to 3 and the drill's "off" answer of the closing were walked in this order on the local stack, with matching on and the drill called with the staff script's own code; the cancelling was tried on a separate job. The local test server stood in for the worker's one-minute schedule, for the two switches and for the sign-in. The run record at the end is empty and is filled in only from the run itself.
 
 It proves the Staging half of the Wave 7 exit gate: a technician acts, and the homeowner reads it in the app; a preference that is switched off stops the next notice; a notice that fails for good leaves the job as it was, and a person closes it.
 
@@ -78,8 +78,8 @@ Write down the time and the outcome of every row. The worker sends once a minute
 | 6 | Staff A | wait for the end | 200, `state` is `FAILED`. Write down `notification_id` |
 | 7 | Lead | after two minutes: the notice, its one attempt, J2 again | `FAILED_FINAL`, one attempt. J2 is `ASSIGNED` to the Technician, changed by the acceptance only |
 | 8 | Homeowner | **Notifications**, then J2's page | no notice about J2; the page says "A technician is assigned" |
-| 9 | Agent | Operations, "Notification failures": open the one new case | it is about the notice of row 6 |
-| 10 | Agent | "Take the case"; "Add an internal note": `Checked: the request page shows the assigned technician.`; "Resolve"; "Close" | the case is closed and leaves the queue. No manual action is offered for it |
+| 9 | Agent | Operations, "Notification failures": open the one new case | "About" shows "Notification" and the first eight characters of row 6's `notification_id` |
+| 10 | Agent | "Take the case"; "Add an internal note": `Checked: the request page shows the assigned technician.`; "Resolve"; "Close". Each one takes two presses: "Review and confirm: ...", then "Confirm: ..." | the case is closed and leaves the queue. No manual action is offered for it |
 | 11 | Technician | set J2's visit time | done |
 | 12 | Homeowner | after two minutes open **Notifications** | "Your visit time is set", once: one failure does not stop the next notice |
 
@@ -103,7 +103,7 @@ node scripts/staff/staff-call.mjs call failNotificationForDrill --environment st
 1. The lead clears `ENGAGEMENT_DELIVERY_DRILL_RECIPIENT` and waits for the deployment. Staff A **signs in again** (the route needs a sign-in from the last 15 minutes) and sends the command once more, without the two `--repeat` options: 404 `ENGAGEMENT_DELIVERY_DRILL_OFF`.
 2. The lead sets `FULFILLMENT_MATCHING_ENABLED` back to `false` on `fixora-worker` at once; its start line says `fulfillment_matching: false`. The dispatch rules go back as the dispatch run's phase 12 says, when no offer is open any more and no other run needs them.
 3. `apply.mjs verify` reports no difference for `fixora-api` **and** for `fixora-worker`.
-4. The Homeowner cancels J1 and J2, unless another run uses them.
+4. The Homeowner cancels J1 and J2, unless another run uses them: on each request's page "Cancel", **"The whole request"** ("Only this visit" leaves the request open), a reason, "Cancel the whole request". The page says "This request was cancelled". Before a visit time is set the first button is "Cancel this request", and it asks for the reason at once.
 5. Agent's role ends when no other run needs it. Everyone signs out.
 
 Nothing is deleted. The requests, the notices and the case stay as synthetic records; list them.
