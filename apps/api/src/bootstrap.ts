@@ -118,6 +118,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createStaffStandingAdapter,
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createWorkOrderClaimsAdapter,
@@ -668,6 +669,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         supply: fulfillmentSupply,
       }),
       memberships: createOrganizationMembershipAdapter(identityFacade),
+      staffStanding: createStaffStandingAdapter(customerIdentity.application.staffGrants),
       policy: createCommercePolicyAdapter(trustRiskFacade),
       // FIX-COM-002 Part 3 (OD-W6-07 A): the payee's risk hold, Trust & Risk's block read
       riskHolds: createPayoutRiskAdapter(

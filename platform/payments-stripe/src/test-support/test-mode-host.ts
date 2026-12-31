@@ -80,6 +80,8 @@ export interface BeyondCase {
   readonly name: string;
   /** The adapter's answer, in the port's words only: a failure code, or the status it answered. */
   readonly expected: string;
+  /** The one other answer that only says Stripe did not let the case come about, and why. */
+  readonly notReached?: { readonly answer: string; readonly reason: string };
   readonly run: () => Promise<string>;
 }
 
@@ -885,6 +887,42 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         return fee.returned.amountMinor > 0n && fee.returned.amountMinor < BigInt(FEE)
           ? 'TAKEN_AS_SENT_SHARE_RETURNED'
           : 'ANOTHER_SHARE_RETURNED';
+      },
+    },
+    {
+      method: 'listPayouts',
+      name: 'a cancelled payout is still in the list, as one that did not pay',
+      expected: 'LISTED_AS_DECLINED',
+      notReached: {
+        answer: 'PAID_BEFORE_IT_COULD_BE_CANCELLED',
+        reason: 'Stripe had paid every test payout before it could be cancelled',
+      },
+      run: async () => {
+        const notBefore = new Date();
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const payout = await payOut(PAID_OUT);
+          try {
+            await stripe.payouts.cancel(payout, {}, on);
+          } catch (refused) {
+            // only when Stripe shows it as paid was it too late: then with another one
+            const { status } = await stripe.payouts.retrieve(payout, {}, on);
+            if (status !== 'paid') throw refused;
+            continue;
+          }
+          let shown = 'NOT_LISTED';
+          const answer = await said(async () => {
+            const read = await over('listPayouts').payouts.listPayouts(
+              { payeeReference: account, notBefore },
+              context,
+            );
+            if (!read.complete) return { status: 'NOT_COMPLETE' };
+            const one = read.payouts.find((each) => each.providerReference === at(payout));
+            if (one !== undefined) shown = `LISTED_AS_${one.status}`;
+            return { status: 'READ' };
+          });
+          return answer === 'READ' ? shown : answer;
+        }
+        return 'PAID_BEFORE_IT_COULD_BE_CANCELLED';
       },
     },
     {

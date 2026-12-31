@@ -187,6 +187,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
   };
   let world: SupplyWorld;
   let staff: Person;
+  let staff2: Person;
   let diagnosis: DiagnosisActors;
   let owner: { principal: Principal; userId: string };
   let member: { principal: Principal; userId: string };
@@ -297,6 +298,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     principal: staff.principal,
     name: 'named-engineer (staff)',
     userId: staff.userId,
+  });
+  /** Somebody who had no part in any payment here. */
+  const secondStaff = (): Who => ({
+    principal: staff2.principal,
+    name: 'named-engineer 2 (staff)',
+    userId: staff2.userId,
   });
   const techActor = (technicianId: string): Who => {
     const found = roster.get(technicianId);
@@ -1014,6 +1021,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     world = new SupplyWorld(a());
     await world.start();
     staff = world.reviewer;
+    staff2 = await world.staffUser();
     const control = a().supply.control;
     control.requirements = 'real';
     control.block = 'real';
@@ -1689,20 +1697,43 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     );
   }
 
-  /** The one open item of the job, closed by a person who looked at the provider's record. */
-  async function closeOpenItem(job: Job): Promise<void> {
+  /** The one open item of the job says that money may be in the wrong place: one person states what the provider shows, and another one confirms it. */
+  async function endedByTwo(job: Job): Promise<void> {
     const item = only(
       (await paymentOf(job)).reconciliation_items.filter((one) => one.status === 'OPEN'),
     );
-    ok(
+    const step = (what: string, who: Who, body: Record<string, unknown>) =>
+      act(
+        `${job.name}: ${what}`,
+        who,
+        'settleReconciliationItemOutside',
+        'POST',
+        `/manage/reconciliation-items/${item.id}/settle-outside`,
+        { expected_version: item.version, reason: REASON, ...body },
+      );
+    refused(
       await act(
-        `${job.name}: staff close the item after looking at the provider`,
+        `${job.name}: one staff member alone cannot close the item`,
         engineer(),
         'resolveReconciliationItem',
         'POST',
         `/manage/payments/${job.paymentId}/reconciliation-items/${item.id}/resolve`,
         { expected_version: item.version, reason: REASON },
       ),
+      409,
+      'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+    );
+    const stated = await step('staff state what the provider shows', engineer(), {
+      action: 'STATE',
+      finding: 'REPORT_WAS_WRONG',
+    });
+    ok(stated);
+    const { statement } = stated.data.reconciliation_item as { statement: { id: string } };
+    ok(
+      await step('a second staff member confirms it', secondStaff(), {
+        action: 'CONFIRM',
+        statement_id: statement.id,
+      }),
     );
   }
   test('8a. forced failure: a charge whose answer is lost, a sent payout the provider reports failed and a second payout whose answer is lost; staff find each and end it, the card is charged once and the contractor is paid once', async () => {
@@ -1829,7 +1860,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await expect.poll(async () => (await shown())?.found).toBe('PAID');
     ok(await confirm((await shown())?.id));
     await payoutIn(E, 'PAID');
-    await closeOpenItem(E);
+    await endedByTwo(E);
     expect(await openItems()).toEqual([]);
     expect(fake.scripts.createPayout.callCount).toBe(payouts + 2);
   });
@@ -1950,7 +1981,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       );
       expect(closed.length, job.name).toBeGreaterThan(0);
       for (const one of closed) {
-        expect(one.by, `${job.name} ${one.kind}`).toBe(staff.userId);
+        expect([staff.userId, staff2.userId], `${job.name} ${one.kind}`).toContain(one.by);
         expect(one.steps, `${job.name} ${one.kind}`).toBeGreaterThan(0);
       }
       const now = JSON.parse(await fingerprint(job)) as {
@@ -2034,16 +2065,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       (await paymentOf(D)).reconciliation_items.filter((one) => one.status === 'OPEN'),
     );
     await onStaffList(D, item.kind);
-    ok(
-      await act(
-        'D: staff close the difference after looking at the provider',
-        engineer(),
-        'resolveReconciliationItem',
-        'POST',
-        `/manage/payments/${D.paymentId}/reconciliation-items/${item.id}/resolve`,
-        { expected_version: item.version, reason: REASON },
-      ),
-    );
+    await endedByTwo(D);
     expect(await money0()).toBe(before);
     expect(fake.scripts.capture.callCount).toBe(charges + 1);
     // the reconciliation ends with nothing open anywhere
@@ -2158,7 +2180,14 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     releasePayout: 'payout.release',
     retryFailedPayout: 'payout.release.retry',
     retryDeclinedRefund: 'payment.refund.retry',
-    resolveReconciliationItem: 'payment.reconciliation-item.resolve',
+  };
+  /** An item that two people end: the statement and the confirmation leave a row each; one person alone leaves none. */
+  const itemStep = ({ operation, step }: Evidence): string | undefined => {
+    if (operation === 'resolveReconciliationItem') return 'payment.reconciliation-item.resolve';
+    if (operation !== 'settleReconciliationItemOutside') return undefined;
+    return step.endsWith('confirms it')
+      ? 'payment.reconciliation-item.resolve'
+      : 'payment.reconciliation-item.state-outside';
   };
   test('11. the audit trail and the events: every money step left exactly one audit row naming who did it and why; a refused one left none; every event was published by the worker', async () => {
     scenario = '11 audit and events';
@@ -2175,7 +2204,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       const action =
         reconciling !== undefined && step.status !== null && step.status < 300
           ? `${reconciling}.reconcile.${step.status === 202 ? 'read' : 'confirm'}`
-          : MONEY_STEPS[step.operation];
+          : (MONEY_STEPS[step.operation] ?? itemStep(step));
       if (action === undefined || step.status === null) continue;
       const found = await rowsOf(step.correlation_id, action);
       if (step.status >= 300) {
@@ -2192,7 +2221,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       }
     }
     expect([...checked].sort()).toEqual(
-      [...Object.keys(MONEY_STEPS), 'reconcilePayment', 'reconcilePayout'].sort(),
+      [
+        ...Object.keys(MONEY_STEPS),
+        'reconcilePayment',
+        'reconcilePayout',
+        'settleReconciliationItemOutside',
+      ].sort(),
     );
 
     // `recorded_at` has whole milliseconds and `id` is random, so two events of one change can tie:

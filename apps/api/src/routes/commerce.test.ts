@@ -67,6 +67,7 @@ const OPERATIONS = [
   'checkPaymentDisputes',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
+  'settleReconciliationItemOutside',
   // G-COM-002-9: a staff member settles a homeowner's unclear customer record
   'recoverCustomerRecord',
   // G-COM-002-11 (b): the same for a contractor company's account

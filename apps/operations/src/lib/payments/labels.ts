@@ -258,12 +258,12 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   // G-COM-002-20 part 3; this wording waits for approval
   UNMATCHED_PAYOUT: kind(
-    'A payout was reported that matches none of ours',
+    'The provider shows a payout that matches none of ours',
     'Look the payout up at the provider, in the company’s account. If it says that the company was paid, a payout to that company that failed is not sent again while this item is open, because this may be that money. Close the item only when you know what the payout was for. Another staff member must then send the failed payout again, not you.',
   ),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
-    'Close it only when you have found out at the provider which charge the dispute is about. Fixora does not stop a payout for a dispute it cannot match, so nobody should send that company’s payout until you know.',
+    'It can be about any payout, so Fixora sends no payout at all while this item is open. Look the dispute up at the provider soon, and close the item only when you have found out which charge it is about. If it is about one of our jobs, tell the commerce lead before you close it, so that nobody sends that company’s payout by mistake.',
     true,
   ),
 });
@@ -339,7 +339,7 @@ export const beforeClosing = (
 
 /** The same for a dispute that matches no payment: there is no payment here to look at (G-COM-004-9). */
 export const UNMATCHED_DISPUTE_CLOSE_EFFECT =
-  'If the dispute turns out to belong to a payment, closing this item can let that payout be sent. The server then does not let you send it yourself: another staff member must.';
+  'Once no such item is open, payouts can be sent again. If the dispute turns out to belong to a payment, closing this item can let that payout be sent. The server then does not let you send it yourself: another staff member must.';
 
 /** The same for a charge that two staff members recorded: it has no payout (G-COM-005-16). */
 export const RECORDED_CLOSE_EFFECT =

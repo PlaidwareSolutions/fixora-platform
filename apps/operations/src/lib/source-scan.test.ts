@@ -300,6 +300,7 @@ describe('source scans', () => {
       'startPayoutAgain',
       'resolveReconciliationItem',
       'resolveUnmatchedReconciliationItem',
+      'settleReconciliationItemOutside',
       'recoverCustomerRecord',
       'recoverPayeeAccount',
       'getPayeeSetup',

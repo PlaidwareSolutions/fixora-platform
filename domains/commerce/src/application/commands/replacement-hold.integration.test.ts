@@ -36,6 +36,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/repositories.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -366,6 +367,123 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect(JSON.stringify(stored.rows)).not.toContain('pm_other');
     });
 
+    describe('G-COM-005-59: declined, and then reported as made', () => {
+      const reportMade = (operationId: string, reference = NEW) =>
+        report({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          amount: NEW_TOTAL,
+          operationId,
+        });
+      const openItem = async (kind: string) => {
+        const item = (await staffView()).reconciliation_items.find(
+          (i) => i.kind === kind && i.status === 'OPEN',
+        );
+        if (item === undefined) throw new Error(`no open ${kind}`);
+        return item;
+      };
+      const close = async (kind: string) => {
+        const { id: reconciliationItemId, version } = await openItem(kind);
+        return inTx((tx) =>
+          closeAlert(app, tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: id,
+            reconciliationItemId,
+            reason: 'looked at the provider',
+            expectedVersion: version,
+          }),
+        );
+      };
+      const IN_CONFLICT = { precondition: 'EARLIER_ANSWER_IN_CONFLICT' };
+      const BOTH = ['PROVIDER_ANSWER_CONFLICT:OPEN', 'PROVIDER_DECLINED:OPEN'];
+
+      test('while the item is open: one alert of its own, no other card, no charge; two people end it, and the payment goes on', async () => {
+        const { operationId } = await askAndSend(declined());
+        await reportMade(operationId);
+        await reportMade(operationId);
+        expect((await itemsOf()).sort()).toEqual(BOTH);
+        const calls = fake.scripts.replaceAuthorization.callCount;
+        expect(await refusal(ask('pm_other'))).toMatchObject(IN_CONFLICT);
+        await sweep();
+        expect(fake.scripts.replaceAuthorization.callCount).toBe(calls);
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+        expect(await status()).toMatchObject({ hold_raise: 'CHECKING' });
+        expect(await refusal(charge())).toBeDefined();
+        expect(fake.scripts.capture.callCount).toBe(0);
+
+        // the alert is about money: nobody closes it alone
+        const alert = await openItem('PROVIDER_ANSWER_CONFLICT');
+        const alone = inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            reconciliationItemId: alert.id,
+            reason: 'looked at it',
+            expectedVersion: alert.version,
+          }),
+        );
+        expect(await refusal(alone)).toMatchObject({ reason: 'OUTSIDE_NEEDS_TWO' });
+        await close('PROVIDER_ANSWER_CONFLICT');
+        await askAndSend(made(`${NEW}_2`), 'pm_other');
+        expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+        await charge();
+      });
+
+      test('another card asked for and not sent yet: it is not sent', async () => {
+        const { operationId } = await askAndSend(declined());
+        const next = followUpOf(await ask('pm_other'));
+        const calls = fake.scripts.replaceAuthorization.callCount;
+        await reportMade(operationId);
+        expect((await app.providerCalls.advance(next)).kind).toBe('WAITING');
+        expect(fake.scripts.replaceAuthorization.callCount).toBe(calls);
+        expect((await itemsOf()).sort()).toEqual(BOTH);
+      });
+
+      test('another card is held already: a person is told, and nothing is charged until two people looked', async () => {
+        const { operationId } = await askAndSend(declined());
+        await askAndSend(made(`${NEW}_2`), 'pm_other');
+        await reportMade(operationId);
+        expect(await itemsOf()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+        expect(await refusal(charge())).toMatchObject(IN_CONFLICT);
+        await close('PROVIDER_ANSWER_CONFLICT');
+        await charge();
+      });
+
+      test('the item is closed before, or at the same moment: the alert is there all the same', async () => {
+        for (const together of [false, true]) {
+          const reference = `${NEW}_${String(together)}`;
+          const { operationId } = await askAndSend(answered('DECLINED', reference, null));
+          if (together) {
+            await Promise.all([close('PROVIDER_DECLINED'), reportMade(operationId, reference)]);
+          } else {
+            await close('PROVIDER_DECLINED');
+            await reportMade(operationId, reference);
+          }
+          expect(await openItem('PROVIDER_ANSWER_CONFLICT')).toBeDefined();
+          expect(await refusal(ask('pm_other'))).toMatchObject(IN_CONFLICT);
+          await close('PROVIDER_ANSWER_CONFLICT');
+        }
+      });
+
+      test('the same decline again is no news: no alert, and another card is taken', async () => {
+        const { operationId } = await askAndSend(declined());
+        const { version } = await openItem('PROVIDER_DECLINED');
+        await report({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          outcome: 'DECLINED',
+          providerReference: NEW,
+          amount: null,
+          operationId,
+        });
+        expect(await itemsOf()).toEqual(['PROVIDER_DECLINED:OPEN']);
+        // it joined the item, so whoever loaded the page before looks again
+        expect((await openItem('PROVIDER_DECLINED')).version).toBe(version + 1);
+        await askAndSend(made(`${NEW}_2`), 'pm_other');
+        expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+      });
+    });
+
     test('card entry for the new hold is served, and refused when none is needed', async () => {
       fake.scripts.createPaymentEntry.script(
         succeed({
@@ -613,7 +731,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         for (const item of (await staffView()).reconciliation_items) {
           if (item.status !== 'OPEN') continue;
           await inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               paymentId: id,
               reconciliationItemId: item.id,
@@ -693,7 +811,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect(await itemsOf()).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
       const [item] = after.reconciliation_items;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: id,
           reconciliationItemId: item?.id,
@@ -754,7 +872,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       const [item] = (await staffView()).reconciliation_items;
       if (item === undefined) throw new Error('no item');
       const closing = inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: id,
           reconciliationItemId: item.id,
@@ -989,7 +1107,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     const close = async () => {
       const item = (await staffView()).reconciliation_items.find((i) => i.status === 'OPEN');
       return inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: id,
           reconciliationItemId: item?.id,
@@ -1595,7 +1713,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         for (const item of (await staffView()).reconciliation_items) {
           if (item.status !== 'OPEN') continue;
           const act = inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(OTHER_STAFF),
               paymentId: id,
               reconciliationItemId: item.id,
@@ -1877,7 +1995,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
             for (const item of (await staffView()).reconciliation_items) {
               if (item.status !== 'OPEN' || (left.length > 0 && item.id === notFreed?.id)) continue;
               await inTx((tx) =>
-                app.commands.resolveReconciliationItem(tx, {
+                closeAlert(app, tx, {
                   actor: person(STAFF),
                   paymentId: id,
                   reconciliationItemId: item.id,

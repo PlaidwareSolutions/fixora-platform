@@ -203,6 +203,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createStaffStandingAdapter,
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createTechnicianWorkAdapter,
@@ -1379,6 +1380,7 @@ export async function startIdentityApi(
               supply: createMarketplaceSupplyFacade({ database: decision }),
             }),
             memberships: createOrganizationMembershipAdapter(identityFacade),
+            staffStanding: createStaffStandingAdapter(application.staffGrants),
             policy: createCommercePolicyAdapter(
               createTrustRiskFacade({
                 database: decision,

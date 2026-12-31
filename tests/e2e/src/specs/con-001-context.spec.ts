@@ -136,6 +136,7 @@ test('AC: a contractor administrator lands in their organization, with the role 
   await expect(page.getByTestId('organization-role')).toHaveText('Administrator');
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([
     'Dashboard',
+    'Notifications',
     'Jobs', // FIX-CON-009
     'Payouts', // FIX-CON-010
     'Availability', // FIX-CON-008

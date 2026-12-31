@@ -361,6 +361,12 @@ same request is sent with the same key.
   (`src/components/payments/provider-read-forms.tsx`), so what is sent and what is said about it exist once.
 - **A lost refund is settled only by the server's answer to the same request,** never by a read: a refund on
   the record names no request, so two of one amount cannot be told apart (G-OPSW-008-6).
+- **An alert that money may be in the wrong place** (`src/components/payments/settle-outside.tsx`,
+  `settleReconciliationItemOutside`; `docs/implementation/FIX-COM-005-alerts-plan.md`): one person cannot
+  close it. In the place of the close form, on the payment and in the list, one person states how it ended at
+  the provider (`src/lib/payments/outside.ts`), and another confirms or that person takes it back. The page
+  follows the server's `outside` and works out nothing itself; a statement that something overtook is shown as
+  such.
 - **A lost customer record or company account** (`src/lib/payments/lost-records.ts`, plan section 4c). When
   the provider's answer was lost, staff look for the record, confirm the one that was found, or send the
   same request again: `recoverCustomerRecord` on the payment's page (`payment.reconcile`),
@@ -555,7 +561,8 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `generate_candidates`, `offer`, `take_over`, `ask_customer`, `record_contact`, `close_asked`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
-`ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
+`ask_provider`, `confirm_answer`, `close_item`,
+`state_item_outside`, `confirm_item_outside`, `withdraw_item_outside`, `evaluate`, `release`, `retry`, `ask_release_again`,
 `ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
 `confirm_refund_paid`, `confirm_refund_failed`, `record_found_refund`, `take_back_found_refund`, `propose_refund_given_back`, `confirm_refund_given_back`, `withdraw_refund_given_back`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`, `confirm_hold_made`, `confirm_hold_raised`,
 `free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
