@@ -369,9 +369,11 @@ export async function readStaffPaymentFacts(
   tx: Transaction,
   paymentId: string,
 ): Promise<StaffPaymentFacts> {
+  // before everything else: what a report says is saved together with its item, so one that comes from here on is
+  // seen in the items at the end (`one-moment.ts`), and the page never shows its alert beside what was true before it
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const facts = await readPaymentFacts(runtime, tx, paymentId);
   const splits = await runtime.payments.listFeeSplits(tx, paymentId);
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const itemSubjects = await runtime.reconciliation.listItemSubjectsForPayment(tx, paymentId);
   const disputes = await runtime.payments.listDisputes(tx, paymentId);
   const reports = await runtime.providerEvents.listDisputeReports(tx, paymentId);
