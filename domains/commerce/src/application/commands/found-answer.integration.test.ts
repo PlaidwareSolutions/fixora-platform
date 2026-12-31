@@ -783,11 +783,14 @@ describe('a lost answer is found, and another hold is named', () => {
     },
   );
 
-  test.each(HOLDS)(
-    'G-COM-005-51: %s: the provider refuses the request, another hold was reported for it, and its item was opened for another reason: one person does not close it, and no other hold is asked for until two did',
-    async (operation) => {
+  describe('G-COM-005-51: the provider refuses the request, and another hold was reported for it', () => {
+    /** `kind`: what its one item was opened for. */
+    async function refusedBesideAnother(
+      operation: Operation,
+      kind: 'SWEEP_ADVANCE_FAILED' | 'PROVIDER_OUTCOME_UNKNOWN',
+    ): Promise<Asked> {
       const of = await ask(operation);
-      await openedAs(of, 'SWEEP_ADVANCE_FAILED');
+      if (kind === 'SWEEP_ADVANCE_FAILED') await openedAs(of, kind);
       const { gateway, payouts } = fake.providers;
       const during = registerPaymentProviders({
         gateway: Object.freeze({
@@ -803,13 +806,56 @@ describe('a lost answer is found, and another hold is named', () => {
       await composeFor(db(), world, during).providerCalls.advance(of.ask);
       later();
       expect(await requestOf(of)).toMatchObject({ resolution: 'RECONCILIATION' });
-      expect(await openItems(of)).toEqual(['SWEEP_ADVANCE_FAILED']);
-      const next = () => (operation === 'authorize' ? askAnotherCard(of) : askNewHold(of));
-      await appRejection(next());
-      await twoPeopleClose(of, next);
-      expect(await openItems(of)).toEqual([]);
-    },
-  );
+      expect(await openItems(of)).toEqual([kind]);
+      return of;
+    }
+    const KINDS = ['SWEEP_ADVANCE_FAILED', 'PROVIDER_OUTCOME_UNKNOWN'] as const;
+
+    test.each(KINDS)(
+      'a first hold (%s): the payment waits, so nobody closes the last item, neither one person nor two; the look at every hold ends both, and another card is taken',
+      async (kind) => {
+        const of = await refusedBesideAnother('authorize', kind);
+        await appRejection(askAnotherCard(of));
+        expect(await refusalOf(closeAlone(of, STAFF))).toBe('REQUEST_STUCK');
+        const item = await openItem(of);
+        const outside = inTx((tx) =>
+          app.commands.settleReconciliationItemOutside(tx, {
+            actor: person(STAFF),
+            reconciliationItemId: item.id,
+            reason: 'looked at both at the provider',
+            expectedVersion: item.version,
+            action: 'STATE',
+            finding: 'HOLD_ENDED_AT_PROVIDER',
+          }),
+        );
+        expect(await refusalOf(outside)).toBe('REQUEST_STUCK');
+        expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
+        expect(await openItems(of)).toEqual([kind]);
+        // the other hold still stands: the look ends nothing, and the item stays
+        await lookAtAll(of, listed(of, of.second, false));
+        await appRejection(confirmAll(of, OTHER_STAFF));
+        expect(await openItems(of)).toEqual([kind]);
+        await lookAtAll(of, listed(of, of.second));
+        expect(await refusalOf(confirmAll(of, STAFF))).toBe('SECOND_PERSON_NEEDED');
+        await confirmAll(of, OTHER_STAFF);
+        expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+        expect(await openItems(of)).toEqual([]);
+        await askAnotherCard(of);
+      },
+    );
+
+    test.each(KINDS)(
+      'a new hold (%s): the payment keeps its earlier hold and waits for nothing; one person does not close the item, two do, and then a new hold can be asked for',
+      async (kind) => {
+        const of = await refusedBesideAnother('replaceAuthorization', kind);
+        await appRejection(askNewHold(of));
+        await twoPeopleClose(of, () => askNewHold(of));
+        expect((await paymentOf(of.id)).state).toBe('AUTHORIZED');
+        expect(await openItems(of)).toEqual([]);
+        await askNewHold(of);
+      },
+    );
+  });
 
   describe('G-COM-005-60: the call answered, and then another hold is reported under its number', () => {
     test.each(HOLDS)(
