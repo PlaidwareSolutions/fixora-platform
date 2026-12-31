@@ -58,6 +58,12 @@ export function usePayout(
   return useRead(usePaymentDeps(), read, REPORT, onSuccess);
 }
 
+/**
+ * The page's read starts this one, through `page`. It has no triggers of its own: coming back to the
+ * browser tab, or back online, would read the setup twice. A constant, because `page` says when.
+ */
+const FOLLOWS_THE_PAGE = 0;
+
 /** `undefined` reads nothing. Read again whenever `page`, the read of the page around it, is a new one. */
 export function useCompanySetup(
   companyId: string | undefined,
@@ -70,7 +76,7 @@ export function useCompanySetup(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [companyId, page],
   );
-  return useRead(usePaymentDeps(), read, COMPANY_REPORT);
+  return useRead(usePaymentDeps(), read, COMPANY_REPORT, undefined, false, FOLLOWS_THE_PAGE);
 }
 
 /** The key of the queue the failed captures and payouts go to (FIX-OPS-004 Part B). */
