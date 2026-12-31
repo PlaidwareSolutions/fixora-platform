@@ -554,6 +554,12 @@ test('AC-02, AC-03, AC-04, AC-12: out of area, the waitlist needs its own consen
   await checkAccessibility();
   await page.getByRole('button', { name: /Leave the waitlist/ }).click();
   await expect(page.getByTestId('no-entries')).toBeVisible();
+  // the pressed button is gone: what happened takes the focus, so it is heard
+  await expect(page.getByTestId('just-left')).toBeFocused();
+  await expect(page.getByTestId('just-left')).toHaveText(
+    `You left the waitlist for ZIP ${FIXTURE_ZIPS.uncovered}.`,
+  );
+  await checkAccessibility();
   // leaving does not change the consent (AC-04)
   await expect(page.getByTestId('consent-state')).toContainText('You agreed');
 
@@ -564,6 +570,7 @@ test('AC-02, AC-03, AC-04, AC-12: out of area, the waitlist needs its own consen
   await page.getByRole('button', { name: 'Withdraw my consent' }).click();
   await expect(page.getByTestId('no-entries')).toBeVisible();
   await expect(page.getByTestId('consent-state')).toContainText('You have not agreed');
+  await expect(page.getByTestId('consent-state')).toBeFocused();
   const after = await getEffectiveConsent(principal);
   expect(after.find((c) => c.consent_type === 'waitlist')?.status).toBe('WITHDRAWN');
   const entries = await api<{ entries: unknown[] }>(principal, 'GET', '/waitlist-entries');

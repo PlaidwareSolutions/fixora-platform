@@ -16,7 +16,7 @@ import {
 import { withdrawSequence } from '../../lib/onboarding-property/waitlist-flow';
 import { useLoad } from '../../lib/use-server';
 import { StateView } from '../state-view';
-import { WaitlistView } from './waitlist-view';
+import { type WaitlistDone, WaitlistView } from './waitlist-view';
 
 interface Failure {
   readonly state: ClientState;
@@ -41,6 +41,8 @@ export function WaitlistFlow() {
   };
   const commands = useCommandBook(reload);
   const [failure, setFailure] = useState<Failure | undefined>(undefined);
+  // what the last press did: said once the server's answer is read again, never before
+  const [done, setDone] = useState<WaitlistDone | undefined>(undefined);
   const lastAction = useRef<() => void>(() => undefined);
 
   if (entries.result.phase === 'error')
@@ -95,14 +97,17 @@ export function WaitlistFlow() {
   const onLeave = async (entryId: string): Promise<void> => {
     lastAction.current = () => void onLeave(entryId);
     setFailure(undefined);
-    await leave(entryId);
+    setDone(undefined);
+    const zip = list.find((entry) => entry.waitlist_entry_id === entryId)?.postal_code;
+    if ((await leave(entryId)) && zip !== undefined) setDone({ kind: 'left', entryId, zip });
     reload();
   };
 
   const onWithdraw = async (): Promise<void> => {
     lastAction.current = () => void onWithdraw();
     setFailure(undefined);
-    await withdrawSequence(
+    setDone(undefined);
+    const withdrawn = await withdrawSequence(
       list.map((entry) => entry.waitlist_entry_id),
       {
         leave: (entryId) => leave(entryId, true),
@@ -126,6 +131,7 @@ export function WaitlistFlow() {
         },
       },
     );
+    if (withdrawn.done) setDone({ kind: 'withdrawn' });
     reload();
   };
 
@@ -134,6 +140,7 @@ export function WaitlistFlow() {
       entries={list}
       consentGranted={granted}
       busy={commands.pending !== undefined}
+      done={done}
       onLeave={(id) => void onLeave(id)}
       onWithdraw={() => void onWithdraw()}
     >
