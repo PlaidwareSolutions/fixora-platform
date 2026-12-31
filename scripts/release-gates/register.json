@@ -596,6 +596,25 @@
           "file": "domains/diagnosis-ai/src/domain/state-machines/safety-operations.ts",
           "text": "throw new AppError(DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED);",
           "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "export const GOVERNED_SETTINGS_PLACEHOLDER: DiagnosisSettings = Object.freeze({"
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "const showScope = settings.appEnv !== 'production';",
+          "support": true
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "scopeSummary: showScope ? summary : '',",
+          "support": true
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "{showScope ? (",
+          "support": true
         }
       ]
     },
@@ -671,6 +690,18 @@
           "file": "apps/homeowner/src/lib/public-config.ts",
           "text": "'Whether the equipment pages offer to read a label from a photo. On only where the API reads labels; refused in production. Off: the numbers are typed.',",
           "support": true
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "export const PLACEHOLDER_DAY_LIMITS: Readonly<Record<DayLimitKey, number>> = Object.freeze({"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (labelPhoto && !development) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused outside PUBLIC_APP_ENV=development');"
         }
       ],
       "settings": [
@@ -945,6 +976,10 @@
         {
           "file": "apps/technician/src/components/label-photo/label-photo-view.tsx",
           "text": "<p>{PHOTO_NOTE} (Placeholder)</p>"
+        },
+        {
+          "file": "apps/homeowner/src/lib/onboarding.ts",
+          "text": "export const TERMS_PLACEHOLDER = Object.freeze({"
         }
       ]
     },
@@ -1029,6 +1064,11 @@
           "file": "platform/payments-stripe/src/adapter.ts",
           "text": "if (raiseMode !== 'withheld' && raiseMode !== 'enabled') {",
           "support": true
+        },
+        {
+          "file": "domains/commerce/src/application/commands/runtime.ts",
+          "text": "if (runtime.providers === undefined) throw new AppError(COMMERCE_PROVIDER_NOT_CONFIGURED);",
+          "support": true
         }
       ],
       "settings": [
@@ -1084,7 +1124,7 @@
       "code": [
         {
           "file": "apps/operations/src/components/payments/refund-outside.tsx",
-          "text": "const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';"
+          "text": "export const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';"
         },
         {
           "file": "apps/homeowner/src/lib/payment/status.ts",
@@ -1132,6 +1172,14 @@
           "text": "export const PRICE_NOT_FOR_RELEASE = 'Placeholder price wording, not for release (OD-W6-12).';"
         },
         {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "{text} <Placeholder status=\"not-for-release\" testId=\"payment-ask-not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "{NOT_THE_PAYER} <Placeholder status=\"not-for-release\" testId=\"payment-not-yours-draft\" />"
+        },
+        {
           "file": "apps/homeowner/src/components/payment/payment-view.tsx",
           "text": "{BEING_PREPARED} <Placeholder status=\"not-for-release\" testId=\"payment-not-for-release\" />"
         },
@@ -1142,6 +1190,14 @@
         {
           "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
           "text": "{DECISION_WORDS.explain} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/contractor/src/components/payment-setup.tsx",
+          "text": "{PAYMENT_SETUP_SAFETY} <small data-status=\"not-for-release\">(Placeholder)</small>"
+        },
+        {
+          "file": "apps/contractor/src/lib/to-do.ts",
+          "text": "'Your company can be paid only when it is finished. (Placeholder)',"
         }
       ]
     },
@@ -1189,7 +1245,7 @@
       "title": "Marketing messages are switched off",
       "who": "Counsel; owner",
       "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
-      "why": "OD-W9-03, OD-W9-22. No Wave 11 requirement waits for it.",
+      "why": "OD-W9-03, OD-W9-22. No Wave 11 requirement waits for it. Opening marketing does not settle two rules that nobody has decided: how a person's lifecycle state is worked out (GROWTH_LIFECYCLE_RULE_UNDECIDED), and when a result counts for a campaign (GROWTH_ATTRIBUTION_RULE_UNDECIDED).",
       "code": [
         {
           "file": "apps/worker/src/growth-composition.ts",
@@ -1218,6 +1274,22 @@
         {
           "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
           "text": "'Interim wording, not for production (OD-W9-22). To stop marketing messages, open this link:';"
+        },
+        {
+          "file": "domains/growth/src/application/commands/recipient-commands.ts",
+          "text": "return Promise.reject(new AppError(GROWTH_LIFECYCLE_RULE_UNDECIDED));",
+          "support": true
+        },
+        {
+          "file": "domains/growth/src/domain/state-machines/invariant-rules.ts",
+          "text": "throw new AppError(GROWTH_CAMPAIGN_TYPE_UNDECIDED);",
+          "count": 3,
+          "support": true
+        },
+        {
+          "file": "domains/growth/src/domain/state-machines/recipient-operations.ts",
+          "text": "if (policy === undefined) throw new AppError(GROWTH_ATTRIBUTION_RULE_UNDECIDED);",
+          "support": true
         }
       ]
     },
@@ -1308,6 +1380,30 @@
           "file": "platform/retention/src/registry.ts",
           "text": "status: 'deferred' as const,",
           "count": 7
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const SUPPLY_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_W7_14_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_W8_12_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_W9_21_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_W9_21_INTELLIGENCE_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_FUL_RET_01_PLACEHOLDER ="
         }
       ]
     },
@@ -1423,6 +1519,11 @@
           "file": "domains/service-execution/src/contracts/application.ts",
           "text": "export { PENDING_TRANSITION_SINK, UNCONFIGURED, UNCONFIGURED_CLOSE_REASONS };",
           "support": true
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/staff-commands.ts",
+          "text": "throw new AppError(SERVICE_OUTCOME_CODES_UNCONFIGURED, { details: { ops_review: true } });",
+          "support": true
         }
       ]
     },
@@ -1451,6 +1552,28 @@
         {
           "file": "apps/api/src/config.ts",
           "text": "const TEST_DATA_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze(['development', 'staging']);"
+        }
+      ]
+    },
+    {
+      "id": "RG-38",
+      "class": "gate",
+      "title": "The question to a waiting customer has no approved words",
+      "who": "Owner",
+      "stage": "paid pilot",
+      "why": "G-ID-009-4. Staff can ask a customer in the app if Fixora should keep looking. The words are placeholders, so the server refuses the question where no placeholder is accepted, as in Production (QUESTION_WORDING_NOT_SET). Until the owner approves them, staff reach the customer another way. The page also says “Your request stays open”; read that sentence again when the rule for customers who cannot be reached is approved, because staff can then close while the question waits.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{again} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "Your request stays open. <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{said.text} <Placeholder status=\"not-for-release\" />"
         }
       ]
     },
@@ -1659,6 +1782,30 @@
         {
           "file": "apps/api/src/bootstrap.ts",
           "text": "onePersonMayDecide: relaxesProductionRules(config.runtime.APP_ENV),"
+        },
+        {
+          "file": "domains/trust-risk/src/domain/state-machines/lifecycle-metrics.ts",
+          "text": "export const POLICY_PLACEHOLDER_ACTIVE = defineGauge({"
+        },
+        {
+          "file": "domains/trust-risk/src/infrastructure/repositories/policy-version-read-repository.ts",
+          "text": "const ACTIVE_WITH_PLACEHOLDER_WHERE ="
+        },
+        {
+          "file": "domains/trust-risk/src/infrastructure/repositories/policy-version-read-repository.ts",
+          "text": "export const SELECT_ACTIVE_VERSIONS_WITH_PLACEHOLDERS_SQL = `${SELECT_VERSIONS} ${ACTIVE_WITH_PLACEHOLDER_WHERE} ORDER BY d.name COLLATE \"C\", v.version_number`;"
+        },
+        {
+          "file": "apps/management/src/components/policies/lifecycle-forms.tsx",
+          "text": "'A version is approved by an administrator other than its author. In Staging and Production the author is always refused; in Development an administrator who is the only one allowed to approve may approve their own version, and the reason is recorded.';"
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-forms.tsx",
+          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production Fixora refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-forms.tsx",
+          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; Fixora refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
         }
       ]
     },
@@ -1703,6 +1850,50 @@
         {
           "file": "platform/security/src/edge-access.ts",
           "text": "return context.appEnv === 'development' && !context.deployed"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "if (input.PUBLIC_AUTH_PROVIDER === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "if (input.PUBLIC_AUTH_PROVIDER === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "if (provider === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "if (provider === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (input.PUBLIC_AUTH_PROVIDER === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "platform/auth-stytch/src/staff-app.ts",
+          "text": "'STAFF_PROVIDER_API_ORIGIN is refused on a deployed service and outside APP_ENV=development',"
         }
       ]
     },
@@ -1715,6 +1906,10 @@
         {
           "file": "platform/notifications/src/resend/provider.ts",
           "text": "const simulatorOnly = appEnv !== 'production';"
+        },
+        {
+          "file": "platform/notifications/src/resend/provider.ts",
+          "text": "if (simulatorOnly && !(RESEND_SIMULATOR_ADDRESSES as readonly string[]).includes(message.to)) {"
         }
       ]
     },
@@ -1727,6 +1922,54 @@
         {
           "file": "apps/api/src/http/cors.ts",
           "text": "url.protocol === 'http:' && environment === 'development' && LOOPBACK_HOSTS.has(url.hostname);"
+        },
+        {
+          "file": "apps/api/src/http/cors.ts",
+          "text": "if (url.protocol !== 'https:' && !loopbackHttp) {"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "if (url.protocol !== 'https:' && !(development && local && url.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "if (storage.protocol !== 'https:' && !(development && storageLoopback)) {"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "if (storage.protocol !== 'https:' && !(development && storageLoopback)) {"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "if (url.protocol !== 'https:' && !(development && loopback && url.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "if (url.protocol !== 'https:' && !(development && loopback && url.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (storage.protocol !== 'https:' && !(development && storageLoopback)) {"
         }
       ]
     },
@@ -1835,6 +2078,14 @@
         {
           "file": "apps/management/src/lib/config/refusals.ts",
           "text": "body: 'Nothing was changed. This contact is marked (Placeholder), so it can be used for testing only. Next: throw it away here, and try it in the test service. A real contact has to be approved by the owners first.',"
+        },
+        {
+          "file": "platform/business-settings/src/errors.ts",
+          "text": "export const BUSINESS_SETTING_PLACEHOLDER_NOT_PERMITTED = defineError({"
+        },
+        {
+          "file": "platform/business-settings/src/support-contact.ts",
+          "text": "const PLACEHOLDER_WORD = /placeholder/i;"
         }
       ]
     },
@@ -1959,6 +2210,18 @@
         {
           "file": "domains/trust-risk/src/policies/technician-compliance.ts",
           "text": "name: 'trust-risk.technician-compliance',"
+        },
+        {
+          "file": "domains/commerce/src/application/commands/payment-commands.ts",
+          "text": "new AppError(COMMERCE_POLICY_NOT_CONFIGURED, { details: { policy } });"
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/refused-completion.ts",
+          "text": "const error = new AppError(SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED, {"
+        },
+        {
+          "file": "domains/service-execution/src/domain/state-machines/completion.ts",
+          "text": "return new AppError(SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED, {"
         }
       ]
     },
@@ -1995,6 +2258,23 @@
         {
           "file": "domains/trust-risk/src/application/commands/open-incident.ts",
           "text": "const notApproved = (): AppError => new AppError(INCIDENT_REASONS_NOT_APPROVED);"
+        }
+      ]
+    },
+    {
+      "id": "OUT-03",
+      "class": "outside",
+      "title": "Notice templates and trial variants that need approval in the Production database",
+      "why": "Both are records of a database. With no active template a notice is not sent, and a trial without approved variants does not start.",
+      "code": [
+        {
+          "file": "domains/engagement/src/application/commands/notification-commands.ts",
+          "text": "if (latest === undefined) throw new AppError(ENGAGEMENT_TEMPLATE_NOT_CONFIGURED);"
+        },
+        {
+          "file": "domains/intelligence/src/domain/state-machines/experiment-operations.ts",
+          "text": "throw new AppError(INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED, {",
+          "count": 2
         }
       ]
     },
@@ -2081,22 +2361,6 @@
           "text": "NODE_ENV: 'production',"
         },
         {
-          "file": "apps/management/src/components/policies/lifecycle-forms.tsx",
-          "text": "'A version is approved by an administrator other than its author. In Staging and Production the author is always refused; in Development an administrator who is the only one allowed to approve may approve their own version, and the reason is recorded.';"
-        },
-        {
-          "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production Fixora refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
-        },
-        {
-          "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; Fixora refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
-        },
-        {
-          "file": "apps/operations/src/components/review/action-forms.tsx",
-          "text": "const showScope = settings.appEnv !== 'production';"
-        },
-        {
           "file": "domains/diagnosis-ai/src/contracts/application.ts",
           "text": "throw new TypeError(`${owner}: environment must be development, staging or production`);"
         },
@@ -2163,6 +2427,22 @@
         {
           "file": "apps/management/src/components/pricing/pricing-screen.tsx",
           "text": "const NO_VERSIONS: readonly PricedVersion[] = Object.freeze([]);"
+        },
+        {
+          "file": "apps/ai-worker/src/media/toolkit/run.ts",
+          "text": "export const TOOL_ENVIRONMENT: Readonly<Record<string, string>> = Object.freeze({});"
+        },
+        {
+          "file": "apps/operations/src/components/dispatch/dispatch-forms.tsx",
+          "text": "export const NOTHING_TOLD: ToldHere = Object.freeze({});"
+        },
+        {
+          "file": "apps/technician/src/components/parts.tsx",
+          "text": "const NO_PROBLEMS: Problems = Object.freeze({});"
+        },
+        {
+          "file": "apps/technician/src/lib/location-eta.ts",
+          "text": "export const PROGRESS_BODY: Readonly<Record<string, never>> = Object.freeze({});"
         }
       ]
     },
@@ -2251,6 +2531,10 @@
         {
           "file": "domains/service-execution/src/contracts/application.ts",
           "text": "closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,"
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/ended-assignment-close.ts",
+          "text": "throw new AppError(SERVICE_CLOSE_REASONS_UNCONFIGURED, { details: { ops_review: true } });"
         }
       ]
     },

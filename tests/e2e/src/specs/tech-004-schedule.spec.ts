@@ -66,6 +66,9 @@ const DELIBERATE: readonly string[] = [
   'customer',
 ];
 
+// the zone of the technician's device, which is said where the server states none
+test.use({ timezoneId: 'America/Indiana/Knox' });
+
 test.afterEach(() => {
   expect(takeContractViolations()).toEqual([]);
 });
@@ -218,6 +221,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
           id: TECHNICIAN,
           contractor_id: CONTRACTOR,
           status: 'ACTIVE',
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: '2026-10-30T18:00:00.000Z',
           status_changed_at: '2026-11-02T00:00:00Z',
           version: 3,
           service_profile_approved: true,
@@ -292,7 +297,7 @@ test('signed-out access redirects to sign-in and calls no API', async ({ page })
 });
 
 test.describe('the schedule', () => {
-  test('renders the server states and windows in UTC, survives a reload, shows nothing hostile', async ({
+  test('renders the server states and windows in the zone of the device, survives a reload, shows nothing hostile', async ({
     page,
     signInAs,
     checkAccessibility,
@@ -322,7 +327,7 @@ test.describe('the schedule', () => {
     const rows = page.getByTestId('appointment-list').getByRole('article');
     await expect(rows).toHaveCount(4);
     await expect(rows.nth(0).getByTestId('appointment-window')).toContainText(
-      'Sat, Jan 5, 3:00 PM UTC to',
+      'Sat, Jan 5, 9:00 AM CST to',
     );
     await expect(rows.nth(0).getByTestId('appointment-state')).toHaveText('Scheduled.');
     await expect(rows.nth(1).getByTestId('appointment-state')).toContainText('Rescheduled');
@@ -424,7 +429,7 @@ test.describe('the appointment detail: address and contact only when the respons
     });
     await page.goto(`/schedule/${APPT}`);
     await expect(page.getByRole('heading', { name: 'Appointment', level: 1 })).toBeVisible();
-    await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+    await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 9:00 AM CST');
     await expect(page.getByTestId('appointment-state')).toHaveText('Confirmed.');
     await expect(page.getByTestId('appointment-area')).toHaveText('77406');
     await expect(page.getByTestId('disclosure-note')).toBeVisible();
@@ -507,6 +512,87 @@ test.describe('the appointment detail: address and contact only when the respons
 });
 
 test.describe('reschedule and cancel: only when the response allows, with the intent semantics', () => {
+  test('a visit in another time zone: the form is in the zone of the device, and says what the window is at the job', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const mountain = { ...ALLOW_BOTH, time_zone: 'America/Denver' };
+    await mock(page, { one: (route) => answer(route, 200, { data: read('SCHEDULED', mountain) }) });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 8:00 AM MST');
+    await page.getByTestId('reschedule').click();
+    await expect(page.getByTestId('reschedule-zone')).toHaveText(
+      'Central Time (America/Indiana/Knox)',
+    );
+    await expect(page.getByTestId('reschedule-area')).toHaveCount(0);
+    await page.getByLabel('New start').fill('2030-02-01T10:00');
+    await page.getByLabel('New end').fill('2030-02-01T12:00');
+    await expect(page.getByTestId('reschedule-area')).toHaveText(
+      'At the job, in Mountain Time (America/Denver), this is Fri, Feb 1, 9:00 AM MST to Fri, Feb 1, 11:00 AM MST.',
+    );
+    await checkAccessibility();
+  });
+
+  test.describe('a device that travels', () => {
+    // the test sets the zone itself, more than once
+    test.use({ timezoneId: undefined });
+    test('the device changes its zone while the new window is typed: the form names the new zone, and no window goes out in a zone it did not name', async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+        reschedule: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
+      });
+      const cdp = await page.context().newCDPSession(page);
+      const travel = (timezoneId: string) =>
+        cdp.send('Emulation.setTimezoneOverride', { timezoneId });
+      const zone = page.getByTestId('reschedule-zone');
+      const moved = page.getByTestId('reschedule-zone-moved');
+      await travel('America/Indiana/Knox');
+      await page.goto(`/schedule/${APPT}`);
+      await page.getByTestId('reschedule').click();
+      await expect(zone).toHaveText('Central Time (America/Indiana/Knox)');
+      await expect(moved).toHaveText('');
+      await page.getByLabel('New start').fill('2030-02-01T10:00');
+      await page.getByLabel('New end').fill('2030-02-01T12:00');
+      // back on the page in another zone: the form says so, and the person stays in their field
+      await travel('America/New_York');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(zone).toHaveText('Eastern Time (America/New_York)');
+      await expect(moved).toContainText('Check them');
+      await expect(page.getByLabel('New end')).toBeFocused();
+      // the person changes a time: the notice was read and goes away
+      await page.getByLabel('New end').fill('2030-02-01T13:00');
+      await expect(moved).toHaveText('');
+      await expect(zone).toHaveText('Eastern Time (America/New_York)');
+      // and where the page did not notice before the send
+      await travel('America/Denver');
+      await page.getByTestId('send-reschedule').click();
+      await expect(page.getByTestId('reschedule-problem')).toContainText('nothing was sent');
+      await expect(zone).toHaveText('Mountain Time (America/Denver)');
+      await expect(page.getByLabel('New start')).toHaveValue('2030-02-01T10:00');
+      expect(posts).toEqual([]);
+      expect(await storedIntents(page)).toBeNull();
+      await checkAccessibility();
+      await page.getByLabel('New end').fill('2030-02-01T12:00');
+      await expect(page.getByTestId('reschedule-problem')).toHaveCount(0);
+      await expect(moved).toHaveText('');
+      // the person has seen the zone: now it is sent, read in that zone
+      await page.getByTestId('send-reschedule').click();
+      await expect.poll(() => posts.length).toBe(1);
+      expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+        starts_at: '2030-02-01T17:00:00.000Z',
+        ends_at: '2030-02-01T19:00:00.000Z',
+      });
+    });
+  });
+
   test('a response with no allowance offers no action, whatever the state (reads only)', async ({
     page,
     signInAs,
@@ -568,13 +654,13 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await expect(page.locator('[data-state="reschedule_form"]')).toBeFocused();
     await checkAccessibility();
     // structural checks only: an end before the start is not sent
-    await page.getByLabel('New start (UTC)').fill('2030-02-01T18:00');
-    await page.getByLabel('New end (UTC)').fill('2030-02-01T16:00');
+    await page.getByLabel('New start').fill('2030-02-01T12:00');
+    await page.getByLabel('New end').fill('2030-02-01T10:00');
     await page.getByTestId('send-reschedule').click();
     await expect(page.getByTestId('reschedule-problem')).toContainText('end must be after');
     expect(posts).toEqual([]);
-    await page.getByLabel('New start (UTC)').fill('2030-02-01T16:00');
-    await page.getByLabel('New end (UTC)').fill('2030-02-01T18:00');
+    await page.getByLabel('New start').fill('2030-02-01T10:00');
+    await page.getByLabel('New end').fill('2030-02-01T12:00');
     await page.getByTestId('send-reschedule').click();
     const sending = page.locator('[data-state="sending"]');
     await expect(sending).toContainText('not confirmed yet');
@@ -587,7 +673,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       'Rescheduled. Fixora confirmed it.',
     );
     await expect(page.locator('[data-state="rescheduled"]')).toBeFocused();
-    await expect(page.getByTestId('appointment-window')).toContainText('Feb 1, 4:00 PM UTC');
+    await expect(page.getByTestId('appointment-window')).toContainText('Feb 1, 10:00 AM CST');
     expect(await storedIntents(page)).toEqual([]);
     expect(posts).toHaveLength(1);
     expect(posts[0]?.path).toBe(`/technician/appointments/${APPT}/reschedule`);
@@ -694,8 +780,8 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       });
       await page.goto(`/schedule/${APPT}`);
       await page.getByTestId('reschedule').click();
-      await page.getByLabel('New start (UTC)').fill('2030-02-01T16:00');
-      await page.getByLabel('New end (UTC)').fill('2030-02-01T18:00');
+      await page.getByLabel('New start').fill('2030-02-01T10:00');
+      await page.getByLabel('New end').fill('2030-02-01T12:00');
       await page.getByTestId('send-reschedule').click();
       const result = page.locator(`[data-state="${kind}"]`);
       await expect(result).toContainText(words);
@@ -753,8 +839,8 @@ test.describe('G-OWNER-BIND-1: reschedule and cancel are not retried under anoth
       await page.goto(`/schedule/${APPT}`);
       if (action === 'reschedule') {
         await page.getByTestId('reschedule').click();
-        await page.getByLabel('New start (UTC)').fill('2030-02-01T16:00');
-        await page.getByLabel('New end (UTC)').fill('2030-02-01T18:00');
+        await page.getByLabel('New start').fill('2030-02-01T10:00');
+        await page.getByLabel('New end').fill('2030-02-01T12:00');
         await page.getByTestId('send-reschedule').click();
       } else {
         await page.getByTestId('cancel').click();
@@ -791,8 +877,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
       'does not create an appointment',
     );
     await expect(page.getByTestId('held-window')).toHaveCount(1);
-    await expect(page.getByTestId('held-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
-    await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-05T15:00');
+    await expect(page.getByTestId('held-window')).toContainText('Sat, Jan 5, 9:00 AM CST');
+    await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T09:00');
     await expect(page.getByTestId('save')).toBeDisabled();
     await checkAccessibility();
   });
@@ -804,8 +890,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await signInAs('homeowner');
     await mock(page, { availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)) });
     await page.goto('/availability');
-    await expectPickerFocus(page.getByLabel('Window 1 starts (UTC)'));
-    await expectPickerFocus(page.getByLabel('Window 1 ends (UTC)'));
+    await expectPickerFocus(page.getByLabel('Window 1 starts'));
+    await expectPickerFocus(page.getByLabel('Window 1 ends'));
   });
 
   test('round-trips: pending until confirmed, key stored first, the complete list at the read version, then the server list', async ({
@@ -835,6 +921,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
             id: TECHNICIAN,
             contractor_id: CONTRACTOR,
             status: 'ACTIVE',
+            created_at: '2026-10-28T18:00:00.000Z',
+            profile_started_at: '2026-10-30T18:00:00.000Z',
             status_changed_at: '2026-11-02T00:00:00Z',
             version: 5,
             service_profile_approved: true,
@@ -844,8 +932,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
     });
     await page.goto('/availability');
     await page.getByTestId('add-window').click();
-    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
-    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByLabel('Window 2 starts').fill('2030-01-06T09:00');
+    await page.getByLabel('Window 2 ends').fill('2030-01-06T13:00');
     await expect(page.getByTestId('save')).toBeEnabled();
     await page.getByTestId('save').click();
     await expect(page.locator('[data-state="sending"]')).toContainText('not confirmed yet');
@@ -863,13 +951,132 @@ test.describe('the availability editor (OD-W4-11)', () => {
     expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
       expected_version: 4,
       windows: [
-        { starts_at: '2030-01-05T15:00:00.000Z', ends_at: '2030-01-05T19:00:00.000Z' },
+        // the window nobody touched goes back exactly as it came
+        { starts_at: '2030-01-05T15:00:00Z', ends_at: '2030-01-05T19:00:00Z' },
         { starts_at: '2030-01-06T15:00:00.000Z', ends_at: '2030-01-06T19:00:00.000Z' },
       ],
     });
     expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
     await checkAccessibility();
   });
+
+  test('the days the clocks change: an hour that is jumped over is refused, an untouched second hour stays the second', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    // 1:30 AM CST on November 3, the second of the two
+    const second = { starts_at: '2030-11-03T07:30:00Z', ends_at: '2030-11-03T10:00:00Z' };
+    await mock(page, {
+      availabilityGet: (route) => answer(route, 200, heldAvailability(4, [second])),
+      availabilitySet: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
+    });
+    await page.goto('/availability');
+    await expect(page.getByTestId('device-zone')).toHaveText('Central Time (America/Indiana/Knox)');
+    await expect(page.getByTestId('held-window')).toContainText('Sun, Nov 3, 1:30 AM CST');
+    const start1 = page.getByLabel('Window 1 starts');
+    await expect(start1).toHaveValue('2030-11-03T01:30');
+    await expect(start1).toHaveAccessibleDescription(
+      /comes twice.*This is Sun, Nov 3, 1:30 AM CST/,
+    );
+    await page.getByTestId('add-window').click();
+    const start2 = page.getByLabel('Window 2 starts');
+    await start2.fill('2030-03-10T02:30');
+    await page.getByLabel('Window 2 ends').fill('2030-03-10T05:00');
+    await expect(start2).toHaveAccessibleDescription(
+      'This time does not exist: the clocks go forward.',
+    );
+    await checkAccessibility();
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('save-notice')).toContainText(
+      'This time does not exist: the clocks go forward. Check window 2.',
+    );
+    expect(posts).toEqual([]);
+    await start2.fill('2030-03-10T03:30');
+    await expect(start2).toHaveAccessibleDescription('');
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('save-notice')).toContainText('did not allow this');
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+      expected_version: 4,
+      windows: [
+        second,
+        { starts_at: '2030-03-10T08:30:00.000Z', ends_at: '2030-03-10T10:00:00.000Z' },
+      ],
+    });
+  });
+
+  test.describe('a device that travels', () => {
+    // the test sets the zone itself, more than once
+    test.use({ timezoneId: undefined });
+    test('the device changes its zone while the form is open: the form follows, and nothing is sent that it did not show', async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      await mock(page, {
+        availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)),
+        availabilitySet: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
+      });
+      const cdp = await page.context().newCDPSession(page);
+      const travel = (timezoneId: string) =>
+        cdp.send('Emulation.setTimezoneOverride', { timezoneId });
+      await travel('America/Indiana/Knox');
+      await page.goto('/availability');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T09:00');
+      await page.getByLabel('Window 1 ends').fill('2030-01-05T14:30');
+      // back on the page in another zone: the form follows, and the person stays in their field
+      await travel('America/New_York');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(page.getByTestId('device-zone')).toHaveText('Eastern Time (America/New_York)');
+      await expect(page.getByTestId('zone-moved')).toContainText('Check the ones you typed');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T10:00');
+      await expect(page.getByLabel('Window 1 ends')).toHaveValue('2030-01-05T14:30');
+      await expect(page.getByLabel('Window 1 ends')).toBeFocused();
+      // and where the page did not notice before the save
+      await travel('America/Denver');
+      await page.getByTestId('save').click();
+      await expect(page.getByTestId('save-notice')).toContainText('nothing was sent');
+      expect(posts).toEqual([]);
+      await expect(page.getByTestId('device-zone')).toHaveText('Mountain Time (America/Denver)');
+      await expect(page.getByTestId('zone-moved')).toContainText('Check the ones you typed');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T08:00');
+      await expect(page.getByLabel('Window 1 ends')).toHaveValue('2030-01-05T14:30');
+      await page.getByTestId('save').click();
+      await expect(page.getByTestId('save-notice')).toContainText('did not allow this');
+      expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+        expected_version: 4,
+        windows: [{ starts_at: '2030-01-05T15:00:00Z', ends_at: '2030-01-05T21:30:00.000Z' }],
+      });
+    });
+  });
+
+  for (const unknown of [undefined, 'Etc/Unknown']) {
+    test(`a browser that cannot tell its zone (${String(unknown)}): the screens stand, in UTC and named so`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      await page.addInitScript((zone) => {
+        const real = new Intl.DateTimeFormat().resolvedOptions();
+        Object.defineProperty(Intl.DateTimeFormat.prototype, 'resolvedOptions', {
+          value: () => ({ ...real, timeZone: zone }),
+        });
+      }, unknown);
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+        availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)),
+      });
+      await page.goto('/availability');
+      await expect(page.getByTestId('device-zone')).toHaveText('UTC');
+      await expect(page.getByTestId('held-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T15:00');
+      await page.goto(`/schedule/${APPT}`);
+      await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+    });
+  }
 
   test('a lost response is not final; the check resends the SAME key and body', async ({
     page,
@@ -887,6 +1094,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
             id: TECHNICIAN,
             contractor_id: CONTRACTOR,
             status: 'ACTIVE',
+            created_at: '2026-10-28T18:00:00.000Z',
+            profile_started_at: '2026-10-30T18:00:00.000Z',
             status_changed_at: '2026-11-02T00:00:00Z',
             version: 5,
             service_profile_approved: true,
@@ -896,8 +1105,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
     });
     await page.goto('/availability');
     await page.getByTestId('add-window').click();
-    await page.getByLabel('Window 1 starts (UTC)').fill('2030-01-06T15:00');
-    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByLabel('Window 1 starts').fill('2030-01-06T09:00');
+    await page.getByLabel('Window 1 ends').fill('2030-01-06T13:00');
     await page.getByTestId('save').click();
     await expect(page.locator('[data-state="unconfirmed"]')).toContainText('It is not final');
     await expect(page.getByTestId('save-notice')).toHaveCount(0);
@@ -931,22 +1140,22 @@ test.describe('the availability editor (OD-W4-11)', () => {
     });
     await page.goto('/availability');
     await page.getByTestId('add-window').click();
-    await page.getByLabel('Window 1 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 1 starts').fill('2030-01-06T09:00');
     await page.getByTestId('save').click();
     await expect(page.getByTestId('save-notice')).toContainText('Enter a real start and end');
     expect(posts).toEqual([]);
-    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByLabel('Window 1 ends').fill('2030-01-06T13:00');
     await page.getByTestId('save').click();
     const refused = page.getByTestId('save-notice');
     await expect(refused).toContainText('did not allow this');
     expect(await refused.innerText()).not.toMatch(/because|eligible|suspend/i);
-    await expect(page.getByLabel('Window 1 ends (UTC)')).toHaveValue('2030-01-06T19:00');
+    await expect(page.getByLabel('Window 1 ends')).toHaveValue('2030-01-06T13:00');
     await checkAccessibility();
     mode = 'conflict';
     await page.getByTestId('save').click();
     await expect(page.getByTestId('save-notice')).toContainText('changed somewhere else');
     await expect(page.getByTestId('held-window')).toHaveCount(1);
-    await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-05T15:00');
+    await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T09:00');
     expect(await storedIntents(page)).toEqual([]);
   });
 
@@ -980,8 +1189,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
     });
     await page.goto('/availability');
     await page.getByTestId('add-window').click();
-    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
-    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByLabel('Window 2 starts').fill('2030-01-06T09:00');
+    await page.getByLabel('Window 2 ends').fill('2030-01-06T13:00');
     await page.getByTestId('save').click();
     await expect(page.getByTestId('held-window')).toHaveCount(1);
     await page.waitForTimeout(1_500);
@@ -1052,8 +1261,8 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     });
     await page.goto('/availability');
     await page.getByTestId('add-window').click();
-    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
-    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByLabel('Window 2 starts').fill('2030-01-06T09:00');
+    await page.getByLabel('Window 2 ends').fill('2030-01-06T13:00');
     await page.getByTestId('save').click();
     await expect.poll(() => posts.length).toBe(1);
     const startedAt = Date.now();

@@ -41,6 +41,8 @@ export default defineConfig({
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the technician's "Fitted to" on the parts screen
         /svc-008-.*\.spec\.ts$/,
+        // FIX-VS-007: one job and its money in the four apps (its visits need them)
+        /vs-007-.*\.spec\.ts$/,
         // FIX-VS-009: the refused manual action on the Operations screen (its visit needs them)
         /vs-009-.*\.spec\.ts$/,
         // FIX-VS-012: a partner outage beside a visit (its visit needs them)
@@ -81,6 +83,8 @@ export default defineConfig({
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the parts screen's "Fitted to" (unmocked journey and mocked states)
         /svc-008-.*\.spec\.ts$/,
+        // FIX-VS-007: one job and its money in the four apps
+        /vs-007-.*\.spec\.ts$/,
         // FIX-VS-009: the refused manual action on the real Operations screen
         /vs-009-.*\.spec\.ts$/,
         // FIX-VS-012: the partner page of the real Management app, and an outage beside a visit

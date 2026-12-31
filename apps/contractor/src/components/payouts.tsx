@@ -28,6 +28,7 @@ import { type Tone, shortId } from '../lib/technician-status';
 import { codeWords } from '../lib/words';
 import { OrganizationView } from './organization-view';
 import { PageHead, WithWayBack } from './page';
+import { PaymentSetupPanel } from './payment-setup';
 import { StateView } from './state-view';
 
 /**
@@ -457,6 +458,8 @@ export function PayoutsFrame({
   return (
     <>
       <PageHead title="Payouts" lead={SCOPE_NOTE} />
+      {/* FIX-CON-013: whether the company can be paid at all comes before what it was paid */}
+      <PaymentSetupPanel contractorId={view.organizationId} />
       {/* review m3: a new company mounts a new panel, so nothing of another company's report is kept */}
       <PayoutsPanel key={view.organizationId} contractorId={view.organizationId} />
     </>

@@ -204,12 +204,12 @@ export function stripeStandIn(
           return intent;
         }
         const intent = known(id);
+        if ((action === 'cancel' || action === 'capture') && intent.status !== 'requires_capture') {
+          throw refuse(400, 'payment_intent_unexpected_state', 'invalid_request_error', {
+            payment_intent: intent,
+          });
+        }
         if (action === 'cancel') {
-          if (intent.status !== 'requires_capture') {
-            throw refuse(400, 'payment_intent_unexpected_state', 'invalid_request_error', {
-              payment_intent: intent,
-            });
-          }
           Object.assign(intent, { status: 'canceled', amount_capturable: 0, canceled_at: created });
         }
         if (action === 'capture') {
@@ -253,13 +253,36 @@ export function stripeStandIn(
           created,
           currency: 'usd',
           payment_intent: intent.id,
+          charge: intent.latest_charge,
           status:
             intent.card === 'pm_card_pendingRefund' || available < amount ? 'pending' : 'succeeded',
           metadata,
         };
         available -= amount;
+        if (form.has('refund_application_fee')) {
+          const share = Math.round((Number(intent.fee) * amount) / Number(intent.amount));
+          intent.feeReturned = Number(intent.feeReturned ?? 0) + share;
+        }
         refunds.unshift(one);
         return one;
+      }
+      case 'application_fees': {
+        // Fixora's own fees: a request made on a company's account finds none
+        const charged = [...intents.values()].filter(
+          (one) => one.latest_charge === form.get('charge') && one.fee !== null,
+        );
+        return list(
+          onAccount !== null
+            ? []
+            : charged.map((one) => ({
+                id: make('fee'),
+                object: 'application_fee',
+                amount: one.fee,
+                amount_refunded: one.feeReturned ?? 0,
+                charge: one.latest_charge,
+                currency: 'usd',
+              })),
+        );
       }
       case 'disputes': {
         if (method === 'GET') {

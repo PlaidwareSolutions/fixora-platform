@@ -31,6 +31,13 @@
   align-items: center;
   gap: 0.375rem 0.875rem;
 }
+/* the short code behind a name: there for support, not the name itself */
+.ref {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
 
 /* reading, done, live */
 .loading {

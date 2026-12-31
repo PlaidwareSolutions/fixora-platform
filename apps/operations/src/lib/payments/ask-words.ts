@@ -9,7 +9,8 @@ import { type ProviderRequest, kindOf } from './offer';
  * - `NOT_APPLIED`: SENT AGAIN under its own operation id, after the server's checks, by an action of its
  *   own (`SEND_AGAIN`). A first or a new hold is not sent again: the customer asks once more;
  * - `UNKNOWN`: the provider is asked what became of it, and nothing is sent;
- * - `PENDING`, `CONFIRMED`, `DECLINED`: Fixora goes by the answer it has, and nobody is asked;
+ * - `PENDING`: the provider is asked what its record shows now (G-COM-002-16, G-COM-005-44);
+ * - `CONFIRMED`, `DECLINED`: Fixora goes by the answer it has, and nobody is asked;
  * - `IN_PROGRESS`: the provider is being asked now, and nothing is sent.
  *
  * A request never asked for (`NOT_ASKED`) has no such button (`callOffer`), but for a refund that was held
@@ -49,6 +50,23 @@ const REPEATED =
 const repeatedOf = ({ command }: ProviderRequest): string =>
   command === 'ReleaseAuthorization' || command === 'ReleaseReplacedHold' ? '' : ` ${REPEATED}`;
 const CONFIRMED_NEXT = 'If the provider settles it, a person confirms the answer next.';
+
+/** What the provider is asked about a request that it answered with "pending", and what can follow. */
+function pendingQuestionOf({ command, replaces_hold }: ProviderRequest): string {
+  if (command === 'AuthorizePayment' || replaces_hold === true) {
+    return 'This asks the provider what became of the hold. Nothing is sent again. If the hold was made, or if there is none, a person confirms that next.';
+  }
+  switch (command) {
+    case 'RefundPayment':
+      return 'This asks the provider what its records show now. Nothing is sent again. If they show the refund as paid or as failed, a person confirms that next.';
+    case 'AdjustAuthorization':
+      return 'This asks the provider how much the hold keeps now. Nothing is sent again. If the hold keeps the higher amount because of this request, a person confirms that next.';
+    case 'CapturePayment':
+      return 'This asks the provider whether the card was charged. Nothing is sent again, and the card is not charged a second time. If it shows the charge as made, or the hold as gone, a person confirms that next.';
+    default:
+      return 'This asks the provider whether the hold is gone. Nothing is sent again. If it is gone, a person confirms that next. If it was charged instead, two people settle that.';
+  }
+}
 
 export function askInWords(intent: ProviderRequest, at: (instant: string) => string): AskWords {
   const request = `the request of ${at(intent.asked_at)}`;
@@ -91,7 +109,7 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
       );
     case 'PENDING':
       return only(
-        `The provider took ${request} and has not finished it. Nothing is sent again, and the provider is not asked again: Fixora waits for its report.`,
+        `The provider took ${request} and has not finished it. ${pendingQuestionOf(intent)}`,
       );
     case 'CONFIRMED':
     case 'DECLINED':

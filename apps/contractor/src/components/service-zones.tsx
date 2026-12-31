@@ -27,7 +27,6 @@ import {
   zoneKey,
 } from '../lib/service-zones';
 import { everyTechnician } from '../lib/every-technician';
-import { shortId } from '../lib/technician-status';
 import { useLeaveQuestion } from '../lib/use-leave-question';
 import { useCommand, useLoad } from '../lib/use-server';
 import { codeWords } from '../lib/words';
@@ -35,6 +34,7 @@ import { CommandFailure } from './command-failure';
 import { OrganizationView } from './organization-view';
 import { PageHead, RefusedPage, focusOnMount } from './page';
 import { StateView } from './state-view';
+import { TechnicianCodeNote, technicianText } from './technician-name';
 
 /**
  * Service areas (FIX-CON-007). The administrator chooses regions, ZIP codes and trades for the
@@ -496,7 +496,7 @@ function ScopePicker({
         <option value="company">The company</option>
         {technicians.map((technician) => (
           <option key={technician.id} value={technician.id}>
-            Technician {shortId(technician.id)}
+            {technicianText(technician)}
           </option>
         ))}
       </select>
@@ -639,6 +639,7 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
           else show(value);
         }}
       />
+      {scopeValue === 'company' ? null : <TechnicianCodeNote />}
       {wanted === undefined ? null : save === 'sending' ? (
         <LeaveWait wanted={wanted} />
       ) : (

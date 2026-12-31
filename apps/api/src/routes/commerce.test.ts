@@ -95,8 +95,15 @@ const OPERATIONS = [
   // FIX-CON-010 (plan D-3): the company's payout report
   'listContractorPayouts',
   'listContractorPayoutsV2',
+  // FIX-CON-013: how far the company's own payment setup is
+  'getOwnPayeeSetup',
+  // FIX-CON-013 Part 2: the company starts it, or gets another address
+  'startOwnPayeeSetup',
+  'renewOwnPayeeSetupAddress',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
   'startPayeeOnboarding',
+  // FIX-OPSW-008: how far that setup is
+  'getPayeeSetup',
   // G-COM-002-11 (a): another setup address for a company that has its account
   'renewPayeeOnboardingAddress',
 ];
@@ -316,6 +323,8 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     // FIX-OPSW-008
     expect(access.listReconciliationItems?.permission?.key).toBe('payment.staff-read');
     expect(access.listReconciliationItems?.recentAuthentication).not.toBe(true);
+    expect(access.getPayeeSetup?.permission?.key).toBe('payment.staff-read');
+    expect(access.getPayeeSetup?.recentAuthentication).not.toBe(true);
   });
 });
 
@@ -1142,6 +1151,51 @@ describe('FIX-COM-002 Part 11: startPayeeOnboarding (owner decision 2026-12-02)'
   });
 });
 
+describe('FIX-OPSW-008: getPayeeSetup', () => {
+  test('the staff member and the path company are handed on; the published answer is the company and a state', async () => {
+    const [COMPANY, USER] = [
+      '00000000-0000-4000-8000-0000000000f3',
+      '00000000-0000-4000-8000-0000000000f4',
+    ];
+    const asked: unknown[] = [];
+    const route = commerceRoutes({
+      application: {
+        commands: {},
+        queries: {},
+        payeeOnboarding: {
+          read: (input: unknown) => {
+            asked.push(input);
+            return Promise.resolve({
+              payee_organization_id: COMPANY,
+              state: 'NOT_STARTED',
+              addresses_available: true,
+            });
+          },
+        },
+      } as never,
+    }).find((r) => r.operationId === 'getPayeeSetup');
+    if (route === undefined) throw new Error('getPayeeSetup is not mounted');
+    const request = (organizationId: string) =>
+      ({ params: { organizationId }, actor: { kind: 'user', id: USER } }) as never;
+    expect(await route.handle(request(COMPANY))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([
+      { actor: { type: 'user', userId: USER }, payeeOrganizationId: COMPANY },
+    ]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['organization_id'] },
+    });
+    const names = responseSchemas(operation('getPayeeSetup')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'addresses_available',
+      'payee_organization_id',
+      'state',
+    ]);
+  });
+});
+
 describe('G-COM-002-11: renewPayeeOnboardingAddress (part a)', () => {
   const COMPANY = '00000000-0000-4000-8000-0000000000f1';
   const USER = '00000000-0000-4000-8000-0000000000f2';
@@ -1472,5 +1526,131 @@ describe.each([
     expect(
       names.filter((name) => /fee|share|payment|payee|provider|reference/i.test(name)),
     ).toEqual([]);
+  });
+});
+
+describe('FIX-CON-013: getOwnPayeeSetup', () => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000d1';
+  const OTHER = '00000000-0000-4000-8000-0000000000d2';
+  const asked: unknown[][] = [];
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeOnboarding: {
+        readOwn: (...args: unknown[]) => {
+          asked.push(args);
+          return Promise.resolve({
+            contractor_id: COMPANY,
+            state: 'READY',
+            provider_answered_at: '2026-12-30T10:00:00.000Z',
+            next_step: null,
+          });
+        },
+      },
+    } as never,
+    contractorExists: (id) => Promise.resolve(id === COMPANY),
+  }).find((r) => r.operationId === 'getOwnPayeeSetup');
+  if (route === undefined) throw new Error('getOwnPayeeSetup is not mounted');
+  const request = (contractorId: string) =>
+    ({ params: { contractorId }, actor: { kind: 'user', id: OTHER } }) as never;
+
+  test("a GET on the administrator key, decided in the path's company and asked for it only", async () => {
+    expect(route.method).toBe('GET');
+    expect(route.path).toBe('/api/v1/contractors/:contractorId/payment-setup');
+    expect(route.access?.permission.key).toBe('contractor.payout-report.read');
+    expect(route.access?.recentAuthentication ?? false).toBe(false);
+    expect(await route.access?.organization?.(request(COMPANY))).toBe(COMPANY);
+    expect(await route.access?.organization?.(request(OTHER))).toBeUndefined();
+    expect(await route.handle(request(COMPANY))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([[COMPANY]]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['contractor_id'] },
+    });
+  });
+
+  test('the published answer is the company, a state and a time: no account, address, person, item or reason', () => {
+    const names = responseSchemas(operation('getOwnPayeeSetup')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'contractor_id',
+      'next_step',
+      'provider_answered_at',
+      'state',
+    ]);
+  });
+});
+
+describe.each([
+  ['startOwnPayeeSetup', ''],
+  ['renewOwnPayeeSetupAddress', '/address'],
+])('FIX-CON-013 Part 2: %s', (operationId, path) => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000e1';
+  const USER = '00000000-0000-4000-8000-0000000000e2';
+  const asked: unknown[] = [];
+  const command = (input: unknown) => {
+    asked.push(input);
+    return Promise.resolve({ contractor_id: COMPANY });
+  };
+  const signal = new AbortController().signal;
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeOnboarding:
+        operationId === 'startOwnPayeeSetup' ? { startOwn: command } : { renewOwnAddress: command },
+    } as never,
+    contractorExists: (id) => Promise.resolve(id === COMPANY),
+  }).find((r) => r.operationId === operationId);
+  if (route === undefined) throw new Error(`${operationId} is not mounted`);
+  const request = (body: unknown, contractorId = COMPANY) =>
+    ({ params: { contractorId }, body, actor: { kind: 'user', id: USER }, signal }) as never;
+
+  test('no request transaction and no idempotency record, on a key of its own, in the company of the path, with a recent sign-in', async () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      path: `/api/v1/contractors/:contractorId/payment-setup${path}`,
+      idempotency: 'none',
+      serializationRetries: 0,
+      body: 'json',
+    });
+    expect(route.afterReplay).toBeUndefined();
+    expect(route.access?.permission.key).toBe('payee.onboard-own');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(await route.access?.organization?.(request({}))).toBe(COMPANY);
+    expect(await route.access?.organization?.(request({}, USER))).toBeUndefined();
+  });
+
+  test('the command takes the administrator, the company of the path and the deadline; the body is closed', async () => {
+    expect(await route.handle(request({}))).toMatchObject({ status: 201 });
+    const input = {
+      actor: { type: 'user', userId: USER },
+      contractorId: COMPANY,
+      cancellation: signal,
+    };
+    expect(asked).toEqual([input]);
+    await expect(route.handle(request({ reason: 'r' }))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['reason'] },
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  test('the published answer is the company and the address, and takes no key that would keep it', () => {
+    const op = operation(operationId);
+    expect(op.parameters as { name: string }[]).not.toContainEqual(
+      expect.objectContaining({ name: 'Idempotency-Key' }),
+    );
+    const names = responseSchemas(op).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'contractor_id',
+      'onboarding',
+      'url',
+      'valid_until',
+    ]);
   });
 });

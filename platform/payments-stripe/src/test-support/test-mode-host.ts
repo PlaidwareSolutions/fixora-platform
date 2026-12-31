@@ -11,7 +11,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { money } from '@fixora/money';
 import { isProviderFailure } from '@fixora/platform-adapters';
-import type { MutatingOperation } from '@fixora/platform-payments';
+import type { MutatingOperation, PlatformFeeStanding } from '@fixora/platform-payments';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from '../adapter.js';
 import { OPERATION_METADATA_KEY, composite, idempotencyKey, isAccountId } from '../references.js';
@@ -861,6 +861,86 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           ),
         );
         return taken === 'SUCCEEDED' ? refundOf(intent) : `NOT_CHARGED_${taken}`;
+      },
+    },
+    {
+      method: 'listRefunds',
+      name: "Fixora's fee of the charge beside its refunds: what was taken, and the share a refund gave back",
+      expected: 'TAKEN_AS_SENT_SHARE_RETURNED',
+      run: async () => {
+        await fund(REFUNDED);
+        const intent = await charge(CAPTURED, undefined, FEE);
+        const back = await refundOf(intent);
+        if (back !== 'SUCCEEDED' && back !== 'PENDING') return `NOT_REFUNDED_${back}`;
+        const { gateway } = over('listRefunds');
+        let fee: PlatformFeeStanding | null | undefined;
+        const answer = await said(async () => {
+          const read = await gateway.listRefunds({ captureReference: at(intent) }, context);
+          if (read.complete) fee = read.platformFee;
+          return { status: read.complete ? 'READ' : 'NOT_COMPLETE' };
+        });
+        if (answer !== 'READ') return answer;
+        if (fee === null || fee === undefined) return 'FEE_NOT_READ';
+        if (fee.taken.amountMinor !== BigInt(FEE)) return 'ANOTHER_FEE_TAKEN';
+        return fee.returned.amountMinor > 0n && fee.returned.amountMinor < BigInt(FEE)
+          ? 'TAKEN_AS_SENT_SHARE_RETURNED'
+          : 'ANOTHER_SHARE_RETURNED';
+      },
+    },
+    {
+      method: 'getPaymentStatus',
+      name: 'a hold looked for by the number of its request: gone once it is cancelled and never charged after that, unclear beside a second one',
+      expected: 'STANDS_THEN_GONE_THEN_CHARGE_REFUSED_THEN_PROVIDER_INVALID_RESPONSE',
+      run: async () => {
+        // a customer without other holds, as somebody whose first hold got no answer
+        const owner = (await stripe.customers.create({ metadata: {} }, on)).id;
+        const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: owner }, on);
+        const operationId = randomUUID();
+        const notBefore = new Date();
+        // the second one has a key of its own, as after Stripe forgot the first
+        const make = (key: string) =>
+          portsOver('authorize', wire(options, { kind: 'NONE' }, key)).gateway.authorize(
+            {
+              operationId,
+              customerReference: at(owner),
+              paymentMethodReference: method.id,
+              amount: PORT_SUITE_AMOUNTS.authorize,
+            },
+            context,
+          );
+        const { gateway } = over('getPaymentStatus');
+        const look = async () => {
+          const read = await gateway.getPaymentStatus(
+            {
+              subject: 'AUTHORIZATION',
+              operationId,
+              accountReference: account,
+              customerReference: at(owner),
+              notBefore,
+            },
+            context,
+          );
+          if (read.found) return read.status === 'SUCCEEDED' ? 'STANDS' : read.status;
+          return read.holdGone === undefined ? 'NOT_SAID' : `GONE ${read.holdGone}`;
+        };
+        const first = (await make(`fixora-port-suite.${randomUUID()}`)).providerReference;
+        if (first === null) return 'NOT_MADE';
+        const standing = await look();
+        await stripe.paymentIntents.cancel(first.slice(first.indexOf('/') + 1), {}, on);
+        const gone = await look();
+        // what the rule rests on: a cancelled hold can never be charged any more
+        const charged = await stripe.paymentIntents
+          .capture(first.slice(first.indexOf('/') + 1), {}, on)
+          .then(
+            () => 'CHARGED',
+            (error: unknown) =>
+              isObj(error) && error.code === 'payment_intent_unexpected_state'
+                ? 'CHARGE_REFUSED'
+                : 'UNCLEAR',
+          );
+        await make(`fixora-port-suite.${randomUUID()}`);
+        const beside = await said(async () => ({ status: await look() }));
+        return `${standing}_THEN_${gone === `GONE ${first}` ? 'GONE' : 'NOT_GONE'}_THEN_${charged}_THEN_${beside}`;
       },
     },
   ];

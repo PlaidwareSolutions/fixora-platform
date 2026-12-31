@@ -56,7 +56,9 @@ export interface FlowHandlers {
 }
 
 /** Only what the server's answer proves; the card below it carries the status copy. */
-export const SUBMITTED_TEXT = 'Your profile is submitted. Fixora staff review it.';
+export const SUBMITTED_HEADING = 'Your profile is submitted';
+export const SUBMITTED_TEXT =
+  'You have nothing to do right now. Fixora checks it, and this page shows each step.';
 
 const actionOf = (base: Base): ProfileAction | undefined =>
   base.kind === 'start' ? 'profile_start' : base.kind === 'started' ? 'profile_submit' : undefined;
@@ -73,7 +75,7 @@ export function announcementOf(flow: Flow): string {
   if (flow.notice?.kind === 'forbidden') return 'The server did not allow this.';
   if (flow.notice?.kind === 'failed')
     return 'Fixora could not answer. See the message on the page.';
-  if (flow.base.kind === 'submitted') return SUBMITTED_TEXT;
+  if (flow.base.kind === 'submitted') return `${SUBMITTED_HEADING}. ${SUBMITTED_TEXT}`;
   return '';
 }
 
@@ -134,11 +136,10 @@ export function FlowBody({
   readonly flow: Flow;
   readonly contractorName: string | undefined;
   readonly handlers: FlowHandlers;
-  /** The record's card (the home screen's profile card), shown above the submit. */
+  /** The record's card (the home screen's profile card), shown below the submit. */
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
-  const company = contractorName ?? 'Your contractor company';
   const live = (
     <div
       role="status"
@@ -165,10 +166,11 @@ export function FlowBody({
           className="state"
           data-state="profile_submitted"
           aria-labelledby="profile-submitted-heading"
+          data-card={base.technician.id}
           tabIndex={-1}
           ref={focusRef}
         >
-          <h2 id="profile-submitted-heading">{company}</h2>
+          <h2 id="profile-submitted-heading">{SUBMITTED_HEADING}</h2>
           <p data-testid="profile-submitted">{SUBMITTED_TEXT}</p>
         </section>
         {cardFor(base.technician)}
@@ -212,16 +214,16 @@ export function FlowBody({
   return (
     <>
       {live}
-      {cardFor(base.technician)}
       <section
         className="state"
         data-state="profile_started"
         aria-labelledby={`profile-submit-${base.technician.id}`}
+        data-card={base.technician.id}
         tabIndex={-1}
         ref={flow.notice === undefined ? focusRef : undefined}
       >
-        <h3 id={`profile-submit-${base.technician.id}`}>Your profile is started</h3>
-        <p>When you submit it, Fixora staff review it.</p>
+        <h2 id={`profile-submit-${base.technician.id}`}>Your profile is started</h2>
+        <p>Submit it so that Fixora can check it. You do not need to fill in anything else here.</p>
         {notice}
         <p>
           <button
@@ -234,6 +236,7 @@ export function FlowBody({
           </button>
         </p>
       </section>
+      {cardFor(base.technician)}
     </>
   );
 }
@@ -276,6 +279,7 @@ export function ProfileOnboarding({
   contractorName,
   onRefused,
   onSend,
+  onBusy,
   onOwnerChanged,
   cardFor,
 }: {
@@ -286,6 +290,8 @@ export function ProfileOnboarding({
   readonly onRefused: (action: ProfileAction) => void;
   /** A step is being sent: an earlier screen notice no longer applies. */
   readonly onSend?: () => void;
+  /** A step has begun (`true`) or ended: what a read started before it says is no longer the latest. */
+  readonly onBusy?: (busy: boolean) => void;
   /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
   readonly onOwnerChanged?: () => void;
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
@@ -320,7 +326,11 @@ export function ProfileOnboarding({
       }
       const intent = beginStep(store, ownerId, action, id, version);
       if (intent === undefined) return;
-      sendingRef.current = true;
+      const setBusy = (busy: boolean): void => {
+        sendingRef.current = busy;
+        onBusy?.(busy);
+      };
+      setBusy(true);
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out
         const gate = await ownerAllows(
@@ -386,10 +396,10 @@ export function ProfileOnboarding({
             return;
         }
       } finally {
-        sendingRef.current = false;
+        setBusy(false);
       }
     },
-    [api, bound, reporter, store, ownerId, show, onRefused, onSend, onOwnerChanged],
+    [api, bound, reporter, store, ownerId, show, onRefused, onSend, onBusy, onOwnerChanged],
   );
 
   const focusKey = `${flow.base.kind}:${flow.notice?.kind ?? ''}:${String(flow.sending)}`;

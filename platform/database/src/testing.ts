@@ -54,6 +54,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.false_charge_reviews',
   'commerce.found_refund_looks',
   'commerce.found_refund_records',
+  'commerce.found_refund_take_backs',
   'commerce.found_refunds',
   'commerce.kept_hold_charges',
   'commerce.kept_hold_decisions',
@@ -88,6 +89,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.reconciliation_items',
   'commerce.refund_checks',
   'commerce.refund_confirmations',
+  'commerce.refund_fee_readings',
   'commerce.refund_outside_decisions',
   'commerce.refund_outside_records',
   'commerce.refund_take_backs',
@@ -315,6 +317,9 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'supply.training_records',
 ]);
 
+/** The sequences of the bundled set that belong to no table; the others go with their column. */
+const BUNDLED_MIGRATION_SEQUENCES: readonly string[] = Object.freeze(['platform.event_order_seq']);
+
 /** The functions the bundled migration set creates, sorted by name, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'commerce.customer_reference_intents_guard()',
@@ -322,6 +327,8 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'commerce.false_charge_reviews_guard()',
   'commerce.kept_hold_decisions_guard()',
   'commerce.lock_payee_people(uuid,text)',
+  'commerce.number_item_closing()',
+  'commerce.number_request_change()',
   'commerce.payee_onboarding_intents_guard()',
   'commerce.payee_setup_by_another_person()',
   'commerce.payments_beside_live_guard()',
@@ -460,6 +467,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'platform.payment_closed_call_charges_append_only()',
   'platform.payment_closed_call_fees_append_only()',
   'platform.payment_closed_call_reads_append_only()',
+  'platform.payment_closed_call_reads_hold_request()',
   'platform.payment_payout_reads_append_only()',
   'risk.deletion_decisions_guard()',
   'risk.guard_claim_evidence_insert()',
@@ -731,6 +739,10 @@ export function createDatabaseTestAdmin(
       );
       const declared = await existingTables(tables);
       await dropAll(dropOrder(declared, references.rows).map(dropTable));
+      // after the tables whose defaults take a number from it
+      await dropAll(
+        (await existingTables(BUNDLED_MIGRATION_SEQUENCES)).map((name) => `DROP SEQUENCE ${name}`),
+      );
       await dropAll((await existingFunctions(functions)).map((fn) => `DROP FUNCTION ${fn}`));
       await dropAll((await existingTables(['platform.schema_versions'])).map(dropTable));
       // never CASCADE; every schema was checked first

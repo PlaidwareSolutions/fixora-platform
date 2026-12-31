@@ -194,6 +194,8 @@ async function mockServer(page: Page, world: World, role: string): Promise<void>
                 id: TECH,
                 contractor_id: ORG,
                 status: 'ACTIVE',
+                created_at: '2026-10-28T18:00:00.000Z',
+                profile_started_at: '2026-10-30T18:00:00.000Z',
                 status_changed_at: '2026-11-01T00:00:00.000Z',
                 version: 1,
                 service_profile_approved: true,
@@ -755,7 +757,16 @@ test('technicians on a later page of the list can be chosen too', async ({ page 
     return answer(route, 200, {
       data: {
         contractor_id: ORG,
-        technicians: [{ id: other, contractor_id: ORG, version: 1, status: 'ACTIVE' }],
+        technicians: [
+          {
+            id: other,
+            contractor_id: ORG,
+            version: 1,
+            status: 'ACTIVE',
+            status_changed_at: '2026-11-01T00:00:00.000Z',
+            service_profile_approved: true,
+          },
+        ],
         next_after: other,
       },
       meta,
@@ -765,8 +776,9 @@ test('technicians on a later page of the list can be chosen too', async ({ page 
   await openZones(page);
   await expect(page.getByLabel('Show service areas for').getByRole('option')).toHaveText([
     'The company',
-    'Technician 12345678',
-    'Technician abcdef12',
+    // the first answer is one from before the days were part of it
+    'Technician, 12345678',
+    'Profile started Oct 30, 2026, abcdef12',
   ]);
 });
 

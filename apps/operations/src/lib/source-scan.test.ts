@@ -231,6 +231,7 @@ describe('source scans', () => {
       'resolveOpsCase',
     ].map((operation) => `lib/cases/case-api.ts:${operation}`);
     const dispatch = [
+      'askHomeowner',
       'assignTechnician',
       'closeServiceRequestBeforeWork',
       'escalateManualDispatch',
@@ -280,7 +281,7 @@ describe('source scans', () => {
     const incidents = ['getIncident', 'listIncidents', 'openIncident'].map(
       (operation) => `lib/incidents/incident-api.ts:${operation}`,
     );
-    // FIX-OPSW-008: four reads and nineteen commands of Commerce, one literal call each (the retired
+    // FIX-OPSW-008: five reads and twenty commands of Commerce, one literal call each (the retired
     // `capturePayment` is not among them)
     const payments = [
       'capturePaymentV2',
@@ -301,6 +302,8 @@ describe('source scans', () => {
       'resolveUnmatchedReconciliationItem',
       'recoverCustomerRecord',
       'recoverPayeeAccount',
+      'getPayeeSetup',
+      'startPayeeOnboarding',
       'renewPayeeOnboardingAddress',
       'retryDeclinedCapture',
       'retryDeclinedRefund',
@@ -456,10 +459,10 @@ describe('source scans', () => {
   });
 
   it('holds no role name: who is staff comes from the server, as a permission', () => {
-    // G-FUL-002-1, Q7a: the server's own names around a try to reach the customer (codes, a field, an
-    // operation and its two types). None is a role, and a role name beside one is still found.
+    // G-FUL-002-1, Q7a: the server's own names around a try to reach the customer, and around the
+    // question in the app of G-ID-009-4 (codes, fields, operations and their types). None is a role, and a role name beside one is still found.
     const contactNames =
-      /\bHOMEOWNER_(?:ASKED|DID_NOT_ASK)\b|\bhomeowner_contacts\b|\b(?:recordHomeownerContact|RecordHomeownerContactRequest|HomeownerContactsResponse)\b/g;
+      /\bHOMEOWNER_(?:ASKED|DID_NOT_ASK)\b|\bhomeowner_(?:contacts|question|wish)\b|\b(?:askHomeowner|AskHomeownerResponse|recordHomeownerContact|RecordHomeownerContactRequest|HomeownerContactsResponse)\b/g;
     const roleName =
       /platform_admin|ops_agent|ai_reviewer|finance_operator|market_admin|risk_claims_operator|homeowner/i;
     // FIX-OPSW-010 D-2 (G-OPS-002-3 A): the assignee picker's read filter, the one exception. It

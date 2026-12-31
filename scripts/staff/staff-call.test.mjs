@@ -155,6 +155,20 @@ describe('what the script may call', () => {
     assert.equal(operations.get(ACTOR_OPERATION)?.path, '/api/v1/me');
   });
 
+  test('OD-W6-08: the runbook names every payment and payout command, the refused ones as well', () => {
+    const runbook = readFileSync(join(ROOT, 'docs/runbooks/staff-script.md'), 'utf8');
+    const section = runbook.split('\n## Payments and payouts\n')[1]?.split('\n## ')[0] ?? '';
+    const [table, refused = ''] = section.split('**The script refuses');
+    const money = [...operations.values()].filter((o) =>
+      /^\/api\/v1\/manage\/(payments|payouts|payees|reconciliation-items)\b/.test(o.path),
+    );
+    assert.ok(money.length >= 25);
+    for (const operation of money) {
+      const where = isAllowed(operation) ? table : refused;
+      assert.ok(where.includes(`\`${operation.operationId}\``), operation.operationId);
+    }
+  });
+
   test('FIX-SUP-006: staff can create trades and skills, list them and revise a reviewed technician skills; the technician self availability write is not a script operation', () => {
     for (const [operationId, method, path] of [
       ['listTradesWithSkills', 'GET', '/api/v1/manage/trades'],
@@ -203,6 +217,7 @@ describe('what the script may call', () => {
         'POST',
         '/api/v1/manage/service-requests/{requestId}/close-before-work',
       ],
+      ['askHomeowner', 'POST', '/api/v1/manage/service-requests/{requestId}/homeowner-question'],
     ]) {
       const operation = selectOperation(operations, operationId);
       assert.deepEqual([operation.method, operation.path], [method, path], operationId);

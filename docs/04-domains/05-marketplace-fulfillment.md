@@ -643,3 +643,23 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 **Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. No command, state, event, error code, permission or migration is added.**
 
 - **Independence.** `EscalateManualDispatch`: a person who asked for the job, or who belongs to the household of its home, is refused (`FULFILLMENT_ACTOR_NOT_PERMITTED`), because the command withdraws the open offers. A fact that cannot be read is the retryable `FULFILLMENT_PORT_UNAVAILABLE`, and nothing is written. The matching job's own escalation does not change.
+
+# Amendment 2026-12-29: G-ID-009-4, step 1 (staff ask the customer in the app)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. The text above is unchanged. It adds no table, no migration, no event, no permission key and no number. Plan: `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`.**
+
+- **Section 7, Commands.** `AskHomeowner` (`POST /api/v1/manage/service-requests/{requestId}/homeowner-question`; permission `dispatch.assign`, two factors, nobody with a tie to the job) puts one fixed question on the homeowner's page of a request in MANUAL_DISPATCH: if Fixora should go on looking. One question at a time. It carries no text and no contact detail.
+- **Section 7, Commands.** `AnswerHomeownerQuestion` (`POST /api/v1/service-requests/{requestId}/homeowner-question/answer`; permission `service-request.cancel`, and only the person who made the request) records the one answer, "keep looking". A "no" is `CancelServiceRequest`: there is no second way to cancel.
+- **What the answer means.** The same as a recorded talk in which the homeowner wants to go on: an earlier wish to close is taken back, and the tries of `fulfillment.unreached-homeowner` count anew. An open question is no try, and silence closes nothing.
+- **When a question is over.** It is answered, staff record a talk, or the request leaves MANUAL_DISPATCH. The same answer again is accepted and writes nothing.
+- **A close because the homeowner asked waits for the question.** While one is open, `CloseServiceRequestBeforeWork` with HOMEOWNER_ASKED is refused (QUESTION_OPEN), because the homeowner's page says that the request stays open. The wish recorded again ends the question. The other reason is read again when its rule is approved (RG-38).
+- **Section 14, the record.** Both are dispatch attempts of the mode MANUAL (`APP_QUESTION_ASKED`, `APP_QUESTION_KEEP_LOOKING`) with one audit row each. **The second one holds the homeowner's own id:** until now this table named only staff.
+- **The reads (section 8).** GetServiceRequest gives the requester the open question. GetDispatchRequest gives staff the last question and `homeowner_wish`, what the homeowner said last. A client does not work that out from the tries.
+- **Fail closed (section 17).** Where no placeholder is accepted, as in Production, the question is refused (QUESTION_WORDING_NOT_SET) until the owner approved the words.
+- **Section 10, the person's copy.** It also holds the questions to the person and their answers, never who asked.
+
+# Amendment 2026-12-30: G-ID-009-4, part 2 (the question to the homeowner is announced)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged where this does not say so; no command, state, route, error code, permission or migration is added.**
+
+- **Section 9, Domain Events Produced.** `HOMEOWNER_QUESTION_ASKED` version 1: the request and the instant, never the question or a person. `AskHomeowner` appends it in its own transaction, once for each question. No state moves. A refused or repeated call publishes nothing, and neither does the answer.

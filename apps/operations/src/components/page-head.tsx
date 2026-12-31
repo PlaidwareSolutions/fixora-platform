@@ -10,12 +10,18 @@ import type { ReactNode } from 'react';
  */
 export function PageHead({
   title,
+  reference,
+  tab,
   lead,
   back,
   state,
   children,
 }: {
   readonly title: string;
+  /** The short code of the record, small behind a title that is a name. */
+  readonly reference?: string | undefined;
+  /** What the browser's tab and history say instead of a title that is a record's own text. */
+  readonly tab?: string | undefined;
   readonly lead?: ReactNode;
   readonly back?: { readonly href: string; readonly label: string };
   /** The record's state in the screen's own words, once it is read. */
@@ -32,8 +38,9 @@ export function PageHead({
           </p>
         )}
         <div className="title-line">
-          <PageTitle name={title} />
+          <PageTitle name={tab ?? title} />
           <h1>{title}</h1>
+          {reference === undefined ? null : <span className="ref">{reference}</span>}
           {state === undefined ? null : <span className="chip">{state}</span>}
         </div>
         {lead === undefined ? null : <p className="lead">{lead}</p>}

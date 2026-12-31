@@ -357,6 +357,61 @@ export function createPayoutRepository(): PayoutRepository {
       return Object.freeze(rows.map(toPayout));
     },
 
+    async listPaymentsWithUndecidedPay(tx: Transaction, input) {
+      const operation = 'listPaymentsWithUndecidedPay';
+      assertTransaction(tx, operation);
+      const { waiting, toldBy, limit, afterPaymentId = null } = input;
+      assertThat(
+        afterPaymentId === null || isUuid(afterPaymentId),
+        operation,
+        'afterPaymentId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      const { rows } = await tx.query<{ readonly payment_id: string } & QueryRow>(
+        `SELECT w.payment_id FROM (
+           SELECT o.payment_id FROM commerce.payouts o
+            WHERE o.state = ANY($1::text[]) AND (
+              EXISTS (SELECT 1 FROM commerce.refunds f
+                       WHERE f.payment_id = o.payment_id AND f.status = 'COMPLETED')
+              OR EXISTS (SELECT 1 FROM commerce.provider_call_intents q
+                          WHERE q.payment_id = o.payment_id AND q.refund_id IS NOT NULL
+                            AND q.resolution IS NOT NULL)
+              OR EXISTS (SELECT 1 FROM commerce.refund_outside_records b
+                           JOIN commerce.refund_outside_decisions c ON c.record_id = b.id
+                          WHERE b.payment_id = o.payment_id AND c.outcome = 'CONFIRMED')
+              OR EXISTS (SELECT 1 FROM commerce.disputes d WHERE d.payment_id = o.payment_id)
+              OR EXISTS (SELECT 1 FROM commerce.kept_hold_decisions k
+                           JOIN commerce.payments m ON m.id = k.payment_id
+                          WHERE k.payment_id = o.payment_id
+                            AND k.outcome = 'CHARGE'
+                            AND (k.status = 'DECIDED' OR EXISTS (
+                              SELECT 1 FROM commerce.platform_fees h
+                               WHERE h.payment_id = k.payment_id
+                                 AND h.kept_hold_charge_id = k.id))
+                            AND NOT EXISTS (
+                              SELECT 1 FROM commerce.work_order_service_facts s
+                               WHERE s.work_order_id = m.work_order_id
+                                 AND s.kind = 'WORK_COMPLETED')))
+           UNION
+           SELECT r.payment_id FROM commerce.false_charge_reviews r
+            WHERE r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM commerce.platform_fees p WHERE p.payment_id = r.payment_id)) w
+          WHERE ($3::uuid IS NULL OR w.payment_id > $3::uuid)
+            AND NOT EXISTS (SELECT 1 FROM commerce.reconciliation_items i
+                 WHERE i.payment_id = w.payment_id AND i.status = 'OPEN' AND i.kind = ANY($2::text[]))
+          ORDER BY w.payment_id LIMIT $4`,
+        [[...waiting], [...toldBy], afterPaymentId, limit],
+      );
+      return Object.freeze(rows.map((row) => row.payment_id));
+    },
+
     async listPayoutsOfPayee(tx: Transaction, payeeOrganizationId, limit) {
       const operation = 'listPayoutsOfPayee';
       assertTransaction(tx, operation);

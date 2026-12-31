@@ -123,8 +123,9 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event.pull_request.draft != true
     # each part about 8 min of suites at most (run of 2026-12-01: the API 8.4 min of 15 in one job)
-    # plus setup and the builds they depend on
-    timeout-minutes: 30
+    # plus setup and the builds they depend on. The cap was 30; part "rest" takes 20 to 29 min and was
+    # cut off with no failed test (runs of 2026-12-30), so it is 45 by an owner's word of that day
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -209,8 +210,9 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event.pull_request.draft != true
     # each part about 6 min of browser suites (21.1 min in one job, run of 2026-12-01) plus setup
-    # and the app builds
-    timeout-minutes: 30
+    # and the app builds. The cap was 30; a part takes 16 to 27 min, more when a package mirror is
+    # slow (runs of 2026-12-30), so it is 45 by an owner's word of that day
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

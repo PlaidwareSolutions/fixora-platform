@@ -5,6 +5,8 @@ import {
   type Intent,
   type KeptHoldOptionsResponse,
   type PayeeOnboardingAddressResponse,
+  type PayeeOnboardingResponse,
+  type PayeeSetupResponse,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
   type ProposeKeptHoldChargeRequest,
@@ -36,6 +38,8 @@ import {
   mayHaveActed,
   paymentRefusalOf,
   recoveryRefusalOf,
+  companySetupReadRefusalOf,
+  companySetupRefusalOf,
   setupAddressRefusalOf,
 } from './refusals';
 import type {
@@ -182,13 +186,20 @@ export function checkCaptureAgain(
  * request again that the provider did not take (`SEND_AGAIN`). A question never sends anything.
  * `CONFIRM_NOT_TAKEN` ends a request that never arrived, by naming the read that a colleague asked for.
  * `RECORD_FOUND_REFUND` records a refund that Fixora never asked for, by naming the one that was found.
+ * `TAKE_BACK_FOUND_REFUND` takes that record back when a later look shows it as failed, by naming that look.
  */
 export function reconcilePayment(
   deps: PaymentDeps,
   paymentId: string,
   version: number,
   operationId: string,
-  action: 'READ' | 'CONFIRM' | 'SEND_AGAIN' | 'CONFIRM_NOT_TAKEN' | 'RECORD_FOUND_REFUND',
+  action:
+    | 'READ'
+    | 'CONFIRM'
+    | 'SEND_AGAIN'
+    | 'CONFIRM_NOT_TAKEN'
+    | 'RECORD_FOUND_REFUND'
+    | 'TAKE_BACK_FOUND_REFUND',
   reason: string,
   providerReadId?: string,
 ): Promise<PaymentResult<PaymentCommandResponse>> {
@@ -721,6 +732,32 @@ export const renewSetupAddress = (
 ): Promise<PaymentResult<PayeeOnboardingAddressResponse>> =>
   askOnce(deps, setupAddressRefusalOf, (correlationId) =>
     deps.api.call('renewPayeeOnboardingAddress', {
+      params: { organizationId: companyId },
+      body: { reason },
+      correlationId,
+    }),
+  );
+
+/** How far a company's setup at the provider is, from Fixora's own records; the provider is not asked. */
+export const readCompanySetup = (
+  deps: PaymentDeps,
+  companyId: string,
+): Promise<PaymentResult<PayeeSetupResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('getPayeeSetup', { params: { organizationId: companyId }, correlationId }),
+    companySetupReadRefusalOf,
+  );
+
+/** Starts a company's setup at the provider (G-COM-002-7). The answer may carry a secret (L-6). */
+export const startCompanySetup = (
+  deps: PaymentDeps,
+  companyId: string,
+  reason: string,
+): Promise<PaymentResult<PayeeOnboardingResponse>> =>
+  askOnce(deps, companySetupRefusalOf, (correlationId) =>
+    deps.api.call('startPayeeOnboarding', {
       params: { organizationId: companyId },
       body: { reason },
       correlationId,

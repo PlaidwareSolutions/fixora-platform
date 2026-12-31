@@ -39,6 +39,9 @@ const CORS = {
 };
 const INTENTS_KEY = 'fixora.technician.action-intents.v1';
 
+// the zone of the technician's device, which is said where the server states none
+test.use({ timezoneId: 'America/Denver' });
+
 test.afterEach(() => {
   expect(takeContractViolations()).toEqual([]);
 });
@@ -125,6 +128,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
           id: TECHNICIAN,
           contractor_id: CONTRACTOR,
           status: 'ACTIVE',
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: '2026-10-30T18:00:00.000Z',
           status_changed_at: '2026-11-02T00:00:00Z',
           version: 3,
           service_profile_approved: true,
@@ -211,7 +216,7 @@ async function openAndFill(page: Page): Promise<void> {
   await page.goto(`/jobs/${REQUEST}/visit-time`);
   await page.getByTestId('visit-date').selectOption({ index: 1 });
   await page.getByTestId('visit-start').selectOption('2030-01-05T15:00:00.000Z');
-  await expect(page.getByTestId('visit-preview')).toContainText('3:00 PM UTC to');
+  await expect(page.getByTestId('visit-preview')).toContainText('8:00 AM MST to');
 }
 
 const SENT_BODY = '{"starts_at":"2030-01-05T15:00:00.000Z","ends_at":"2030-01-05T17:00:00.000Z"}';
@@ -278,7 +283,7 @@ test.describe('My jobs (mocked states)', () => {
     await expect(cards.nth(2).getByTestId('job-visit')).toHaveText(
       'No visit time can be set from here right now.',
     );
-    await expect(cards.nth(0).getByTestId('job-window')).toContainText('Sat, Jan 5, 2:00 PM UTC');
+    await expect(cards.nth(0).getByTestId('job-window')).toContainText('Sat, Jan 5, 7:00 AM MST');
     expect(await page.locator('main').innerText()).not.toMatch(/99999999|bbbbbbbb|88888888/);
     await checkAccessibility();
   });
@@ -459,7 +464,7 @@ test.describe('Set the visit time (mocked states)', () => {
     const sentBefore = posts.length;
     await page.reload();
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toBeVisible();
-    await expect(page.getByTestId('visit-sent-window')).toContainText('3:00 PM UTC');
+    await expect(page.getByTestId('visit-sent-window')).toContainText('8:00 AM MST');
     expect(posts.length).toBe(sentBefore);
   });
 

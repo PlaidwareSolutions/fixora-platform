@@ -560,6 +560,8 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 
 **Beyond the suite** the run makes five checks, listed apart: an unknown company and a wrong key are unclear; Stripe refuses to give back a fee a charge does not have; a charge without a fee is refunded; a charge taken with a fee of zero is refunded.
 
+**Added 2026-12-30 (G-COM-005-46), run in Stripe's test mode on the same day at `46896e492`, only this check and the nine cases of `getPaymentStatus`: as expected, 9 of 9 passed, no fixture differs.** A hold looked for by the number of its request. It must stand, then be shown as gone once it is cancelled, never be charged after that, and be unclear beside a second hold under the same number.
+
 **Proven here:** the run itself, against a stand-in written from Stripe's documentation (`src/test-support/test-mode-run.test.ts`). That is no evidence about Stripe. Broken by hand, each caught by a named test: a live key accepted; the payout schedule not put back; a gap told as a pass; an altered answer told as Stripe's; an error message printed; the values of a failed comparison printed; a changed payout told as Stripe's; a spoiled request told as Stripe's; a failed check beyond the suite ignored. In the adapter: the fee always asked back; never asked back; an unclear read before the refund told as a refund that may have happened; a missing fee field read as no fee; a fee of zero sent.
 
 **Not covered:** the webhook (the smoke run has it), a status read by operation id (the smoke run has it for a hold), and the refund that fails minutes after it was paid.
@@ -637,6 +639,13 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 - **Beyond the suite, all five as expected**, as in the runs before.
 - **Fixtures.** Every object seen agreed with its fixture in every field, and every error shape seen has one. The same two fixtures were never seen.
 - **What it does not show.** Everything named under the fourth run; a list of payouts of more than one page; a failed or cancelled payout in it; and a company with no payout at all.
+
+**Run for Fixora's fee beside the refunds (G-COM-005-41; 2026-12-30, head `673f0abfb`, Stripe API `2026-10-28.endive`): no case failed.** 132 of 138 cases passed, as in the fourth run: `STRIPE` 59, `SPOILED` 11, `LINE` 29, `ALTERED` 32, and the suite's own table. The same six cases were not reached, for the same reasons.
+
+- **Beyond the suite, all six as expected.** New: Fixora's fee of a charge beside its refunds. Stripe showed it for a charge made on the company's account. "Taken" was exactly the fee sent with the capture. After a refund that gave its share back, "returned" was above zero and below "taken".
+- **Fixtures.** Every object seen agreed with its fixture in every field, and every error shape seen has one. The same two fixtures were never seen.
+- **What it does not show: a restricted key.** The run used a full test key. Which permission a restricted key needs for the fee, and what Stripe answers without it, has not been tried. This stays on the list for before live keys (Z-104).
+- **Changed after the run:** an answer about the fee that is no object leaves the fee out, and the list of refunds still counts. No request changed.
 
 **Rollback:** revert; no data, setting or contract changes. The adapter would again fail to refund a charge without a fee.
 

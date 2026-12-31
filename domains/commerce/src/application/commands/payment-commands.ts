@@ -32,6 +32,7 @@ import { PLATFORM_FEE_POLICY_NAME } from '../../policies/platform-fee.js';
 import { REFUND_POLICY_NAME } from '../../policies/refund.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
+import { listMoneyItems } from './customer-items.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
@@ -590,7 +591,7 @@ export async function retryDeclinedCaptureCommand(
       now: runtime.clock(),
     });
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
-    const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+    const items = await listMoneyItems(runtime, tx, paymentId);
     // the one that says that the hold stays is not about the charge: it stays until the card was charged
     const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
     const closed = items.filter(
@@ -697,12 +698,12 @@ export async function refundPaymentCommand(
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-    const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+    const standing = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
     const covered = await closeOwedRefundItems(
       runtime,
       tx,
       paymentId,
-      (owed) => isRefundCovered(owed, { refunds, notPaid }, { asking: amount.amountMinor }),
+      (owed) => isRefundCovered(owed, standing, { asking: amount.amountMinor }),
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);

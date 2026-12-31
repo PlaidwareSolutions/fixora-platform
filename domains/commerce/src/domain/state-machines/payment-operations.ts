@@ -1186,7 +1186,10 @@ export function giveBackOutside(
     readonly counted: readonly Refund[];
     readonly refund: Refund;
     readonly amount: Money;
-    /** What is left to give back for it; `null` when nobody can say that it is owed. */
+    /**
+     * What is left to give back for it, with what only refunds made by hand cover of it (G-COM-005-47); `null` when
+     * nobody can say that it is owed.
+     */
     readonly stillOwed: Money | null;
     /** All that was given back outside before, for every refund of the payment. */
     readonly outside: Money;
@@ -1343,8 +1346,9 @@ export function withdrawUnsentRefund(
 /**
  * G-COM-005-37 (test money): a refund that is recorded as paid failed at the provider afterwards, one person
  * asked the provider and another one confirms it. The refund is asked for and not paid again, and the payment
- * stands where the other refunds leave it; a `DISPUTED` one stays `DISPUTED`. The caller proves it under the
- * request's and the payment's lock.
+ * stands where the other refunds leave it; a `DISPUTED` one stays `DISPUTED`. One that Fixora never asked for
+ * (`recordedByUserId`, G-COM-005-42) has no request to be paid by, so it has failed for good. The caller proves it
+ * under the request's and the payment's lock.
  */
 export function takeBackRefund(
   payment: Payment,
@@ -1352,6 +1356,8 @@ export function takeBackRefund(
     readonly refunds: readonly Refund[];
     readonly refundId: string;
     readonly readByUserId: string;
+    /** Whoever recorded a refund that Fixora never asked for: that person's own record is in question. */
+    readonly recordedByUserId?: string;
     readonly confirmedByUserId: string;
   },
 ): PaymentResult & { readonly completedAt: Date } {
@@ -1366,7 +1372,9 @@ export function takeBackRefund(
   if (refund.status !== 'COMPLETED' || refund.completedAt === null) {
     throw precondition('REFUND_NOT_REQUESTED');
   }
-  if (input.readByUserId === input.confirmedByUserId) throw precondition('SECOND_PERSON_NEEDED');
+  if ([input.readByUserId, input.recordedByUserId].includes(input.confirmedByUserId)) {
+    throw precondition('SECOND_PERSON_NEEDED');
+  }
   const othersPaid = input.refunds.some((r) => r.id !== refund.id && r.status === 'COMPLETED');
   const stays = disputed || (payment.state === 'PARTIALLY_REFUNDED' && othersPaid);
   return Object.freeze({
