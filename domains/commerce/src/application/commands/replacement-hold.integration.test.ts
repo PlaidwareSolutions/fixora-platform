@@ -931,7 +931,11 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   /** Box 4 of FIX-COM-005 (ADR-0023 RH-14): two people settle what is said about one of two holds. */
   describe('a doubt about one of the holds ends through a command', () => {
     const OTHER_TOTAL = usd(15_000n);
-    const shown = (status: 'SUCCEEDED' | 'DECLINED', reference: string, amount: Money | null) =>
+    const shown = (
+      status: 'SUCCEEDED' | 'DECLINED' | 'PENDING',
+      reference: string,
+      amount: Money | null,
+    ) =>
       succeed({
         found: true,
         subject: 'CAPTURE',
@@ -2394,6 +2398,43 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         await appRejection(charge());
         while ((await openItems()).length > 1) await close();
         expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('one is disputed and a look shows it gone: the other one is asked about next and can be settled, and the item stays', async () => {
+        await disputed(TWIN, OTHER_TOTAL);
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        // the disputed one is all that is left: it is asked about again, and is still never confirmed as gone
+        expect((await staffView()).reported_charge).toMatchObject({ holds_to_settle: 1 });
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('the charge of one is still pending: it settles nothing, and the other one is asked about next', async () => {
+        const pending = () => shown('PENDING', NEW, OTHER_TOTAL);
+        expect(await look(request, pending())).toMatchObject([{ providerReference: NEW }]);
+        await appRejection(confirm(request));
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await look(request, pending())).toMatchObject([{ providerReference: NEW }]);
+        expect(await openItems()).not.toEqual([]);
+      });
+
+      test('one is disputed and seen gone, and later its charge is seen pending: the other one still comes next', async () => {
+        await disputed(TWIN, OTHER_TOTAL);
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        const pending = shown('PENDING', TWIN, OTHER_TOTAL);
+        expect(await look(request, pending)).toMatchObject([{ providerReference: TWIN }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+      });
+
+      test('one is gone and waits for the second person: a further look is about that one again, not about the other', async () => {
+        expect(await look(request, gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await look(request, gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        await confirm(request);
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
       });
 
       test('one is still on the card: nothing can be confirmed, and the other one is asked about next', async () => {
