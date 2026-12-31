@@ -23,6 +23,7 @@ import {
   isAnswered,
   isToAuthorize,
   nextStep,
+  noCardWhy,
   offerOf,
   paymentWordingShown,
   raiseCopyOf,
@@ -325,6 +326,41 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
         expect(raiseCopyOf({ standing, paymentId: PAY, version: 2 })).toBe(RAISE_COPY[standing]);
       }
     });
+  });
+});
+
+describe('no card is offered where the server takes none', () => {
+  const waiting = (payment: PaymentView | null): ServicePayment => {
+    const shown = data(payment);
+    if (shown.kind !== 'payment' || shown.scope === null) throw new Error('fixture');
+    return { ...shown, scope: { ...shown.scope, changeWaits: true } };
+  };
+  const unheld = [null, view({ state: 'CREATED' }), view({ state: 'AUTH_FAILED' })];
+
+  it('the work ended while its request still counts as active, or a change waits for the answer', () => {
+    for (const payment of unheld) {
+      const ended = data(payment, true, false);
+      expect([offerOf(ended), noCardWhy(ended)]).toEqual(['none', 'work_ended']);
+      expect(isToAuthorize(ended as Parameters<typeof isToAuthorize>[0])).toBe(false);
+      expect(nextStep(ended)).toBeNull();
+      expect(refreshDelay(ended)).toBeUndefined();
+      const asked = waiting(payment);
+      expect([offerOf(asked), noCardWhy(asked)]).toEqual(['none', 'change_waits']);
+      // the answer can come from another device
+      expect(refreshDelay(asked)).toBe(PAYMENT_POLL.movingMs);
+      expect(noCardWhy(data(payment))).toBeNull();
+    }
+  });
+
+  it('is not said where no card would be offered anyway', () => {
+    for (const payment of [
+      view({ state: 'AUTHORIZED', holds: [18550] }),
+      view({ state: 'CAPTURED', holds: [18550], capture: 18550 }),
+    ]) {
+      expect(noCardWhy(waiting(payment))).toBeNull();
+      expect(noCardWhy(data(payment, true, false))).toBeNull();
+    }
+    expect(noCardWhy(data(null, false, false))).toBeNull();
   });
 });
 
