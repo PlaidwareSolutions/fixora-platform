@@ -263,6 +263,7 @@ Audit payloads summarize change without copying unnecessary sensitive content.
 - `ReleaseEligiblePayouts`
 - `RetryFailedPayout`
 - `SubscriptionRenewalProjection`
+- `ComparePayouts` (amendment 2026-12-30, a payout that the provider never reported)
 
 Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
 
