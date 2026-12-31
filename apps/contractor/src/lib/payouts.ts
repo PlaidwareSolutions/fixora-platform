@@ -309,7 +309,17 @@ export function csvCell(value: string): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
+/** What a row of the file is, in the words of the page's own headings. Only a payout has an amount. */
+export const CSV_KIND = Object.freeze({
+  payout: 'Payout',
+  payWaiting: 'Pay on hold',
+  unfinishedJob: 'Job that ended unfinished',
+} as const);
+/** The status words of a job whose pay waits: the server sends no state and no reason for it. */
+export const PAY_WAITING_WORDS = 'Waiting for Fixora';
+
 export const CSV_HEADER = Object.freeze([
+  'Kind',
   'Payout reference',
   'Work order reference',
   'Status',
@@ -322,7 +332,9 @@ export const CSV_HEADER = Object.freeze([
 
 /**
  * The file of a report: a first line naming when Fixora answered, the header, then exactly the
- * rows of the report in its order. Lines end CRLF. Built only from a current report (the screen
+ * rows of the page in its order: the payouts, the jobs whose pay waits, the jobs that ended unfinished. The
+ * last two are no payouts, so their payout reference, amount, currency and recorded time stay empty; "Status
+ * changed" is the time the page shows for them ("Since", "Decided"). Lines end CRLF. Built only from a current report (the screen
  * offers the export for nothing else).
  */
 export function payoutsCsv(report: PayoutReport): string {
@@ -331,6 +343,7 @@ export function payoutsCsv(report: PayoutReport): string {
     CSV_HEADER.map(csvCell),
     ...report.rows.map((row) =>
       [
+        CSV_KIND.payout,
         row.payoutId,
         row.workOrderId,
         row.words,
@@ -339,6 +352,24 @@ export function payoutsCsv(report: PayoutReport): string {
         row.currency,
         row.statusChangedAt,
         row.recordedAt,
+      ].map(csvCell),
+    ),
+    ...report.payWaiting.map((job) =>
+      [CSV_KIND.payWaiting, '', job.workOrderId, PAY_WAITING_WORDS, '', '', '', job.since, ''].map(
+        csvCell,
+      ),
+    ),
+    ...report.unfinishedJobs.map((job) =>
+      [
+        CSV_KIND.unfinishedJob,
+        '',
+        job.workOrderId,
+        UNFINISHED_JOB_WORDS[job.outcome],
+        job.outcome,
+        '',
+        '',
+        job.decidedAt,
+        '',
       ].map(csvCell),
     ),
   ];
