@@ -39,7 +39,8 @@ incoming payment reports") has the table of job types, codes, and when each open
 - **A retry keeps the first number**, as it keeps the row. A report of another call that was accepted between the two attempts
   then counts for it; the next call shows reports that stay away.
 - **What is left of the clock:** the ages. A clock that is set back makes the 60 minutes and the 3 days longer. The record of
-  refused reports could close too early only if a report was accepted, the clock was then set back past that moment, a refusal followed within the time set back, and nothing came for 3 days.
+  refused reports could close too early if a report was accepted, the clock was then set back past that moment or the clock of
+  an API instance runs behind the database's, a refusal followed within that difference, and nothing came for 3 days.
 
 ## 4. The setting
 

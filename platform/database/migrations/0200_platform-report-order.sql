@@ -13,11 +13,12 @@
 -- written by every API write: its column has no default and no index, and only the receipt of a payment report writes it.
 -- Expand only: nullable columns, no row is changed. Only SQL valid on PostgreSQL 16 and 18.
 
+-- The receipts first, as an incoming report uses the two tables; the other order could end in a deadlock.
+ALTER TABLE platform.idempotency_records ADD COLUMN accepted_no bigint;
+
 ALTER TABLE platform.payment_provider_calls ADD COLUMN claimed_no bigint;
 ALTER TABLE platform.payment_provider_calls
   ALTER COLUMN claimed_no SET DEFAULT nextval('platform.event_order_seq');
-
-ALTER TABLE platform.idempotency_records ADD COLUMN accepted_no bigint;
 
 COMMENT ON COLUMN platform.payment_provider_calls.claimed_no IS 'INTERNAL: the order in which the request was first claimed (platform.event_order_seq); null for a request from before the column.';
 COMMENT ON COLUMN platform.idempotency_records.accepted_no IS 'INTERNAL: the order in which a payment report was accepted (platform.event_order_seq); null for every other row.';
