@@ -196,6 +196,8 @@ export type {
 } from './created-records.js';
 export {
   findCallOfAnswer,
+  listCallsOfAnswer,
+  listCallsSharingAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,
@@ -232,3 +234,10 @@ export {
   PAYMENT_CLOSED_CALL_READS_TABLE,
   PAYMENT_PAYOUT_READS_TABLE,
 } from './sql.js';
+// G-PROD-006-5: monitoring of incoming payment reports
+export {
+  REFUSED_REPORT_ALERT,
+  REPORT_ARRIVAL_ALERT,
+  isPaymentReportOverdue,
+} from './report-arrival.js';
+export type { ReportArrivalQuestion } from './report-arrival.js';

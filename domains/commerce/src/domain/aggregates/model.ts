@@ -817,6 +817,12 @@ export interface PayoutRepository {
   createPayout(tx: Transaction, input: NewPayout): Promise<Payout>;
   loadPayout(tx: Transaction, id: string): Promise<Payout | undefined>;
   loadPayoutForPayeeAmount(tx: Transaction, payeeAmountId: string): Promise<Payout | undefined>;
+  /** The payout of Fixora that has this provider payout on record: never more than one (G-COM-005-56). */
+  loadPayoutOfReference(
+    tx: Transaction,
+    provider: string,
+    providerReference: string,
+  ): Promise<Payout | undefined>;
   savePayout(tx: Transaction, next: PayoutChange): Promise<Payout>;
   appendAdjustment(
     tx: Transaction,
@@ -1104,11 +1110,11 @@ export interface ReconciliationRepository {
     tx: Transaction,
     operationId: string,
   ): Promise<readonly ReconciliationItem[]>;
-  /** The oldest OPEN item of that kind recorded for the operation, if any. */
+  /** The oldest OPEN item of that kind recorded for the operation, if any; of several kinds, the first one's. */
   findOpenItemOfOperation(
     tx: Transaction,
     operationId: string,
-    kind: string,
+    kind: string | readonly string[],
   ): Promise<string | undefined>;
   /**
    * G-COM-005-15: one more report belongs to this open item. Its version moves, so a person who loaded the page
@@ -1190,6 +1196,11 @@ export interface ItemSettlementRepository {
   ): Promise<{ readonly provider: string; readonly reference: string } | null>;
   /** Whoever asked for the money of this request, or recorded what became of it. */
   actorsOf(tx: Transaction, operationId: string): Promise<readonly string[]>;
+  /**
+   * The order of the last closing by two people of an alert about this request, or of a conflict that the
+   * requests of its payout share; or `null`.
+   */
+  lastSettledOf(tx: Transaction, operationId: string): Promise<EventOrder | null>;
   /** The order of the newest report of a refund under this request, or `null`. */
   latestRefundReport(tx: Transaction, operationId: string): Promise<EventOrder | null>;
 }
@@ -1355,6 +1366,8 @@ export interface PayoutRequestReport {
   readonly providerReference: string | null;
   readonly subject: ProviderEventFact['subject'];
   readonly outcome: ProviderEventFact['outcome'];
+  /** Its key and the payout's own data name two requests, or the data names none that is clear. */
+  readonly namesTwo: boolean;
 }
 
 /** A company's account whose list of payouts is due to be compared (FIX-COM-005 box 4, row 17). */
@@ -1715,6 +1728,22 @@ export interface ProviderEventRepository {
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<string | undefined>;
   /**
+   * G-COM-005-56: every payout request that a report names for this provider payout, by its call, its key or
+   * the payout's own data, and the order of the last report that names one.
+   */
+  payoutClaims(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<{ readonly operationIds: readonly string[]; readonly namedLast: EventOrder | null }>;
+  /**
+   * Every payout request that a report, or a payout found in the provider's list, names together with this provider
+   * payout, in the order they were asked (G-COM-002-20): the locks are taken in that order.
+   */
+  listPayoutRequestsOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<readonly string[]>;
+  /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), applied when it was received or later by the provider sweep.
    */
@@ -1740,6 +1769,9 @@ export interface ProviderEventRepository {
       readonly providerReference: string | null;
       readonly declined: boolean;
       readonly namedOnly: boolean;
+      /** Its key and the payout's own data name two requests, or the data names none that is clear. */
+      readonly namesTwo: boolean;
+      readonly storedOrder: EventOrder;
     }[]
   >;
   /**
@@ -2475,6 +2507,8 @@ export interface PayoutOutcomeReview {
   readonly operationId: string;
   readonly finding: 'PAID' | 'FAILED' | 'NOTHING';
   readonly readAt: Date;
+  /** The order of `readAt` (G-COM-005-39): it says which read is the newest. */
+  readonly readOrder: EventOrder;
   readonly readByUserId: string;
   readonly confirmed: boolean;
 }
@@ -2483,8 +2517,6 @@ export interface PayoutOutcomeReviewRepository {
   recordRead(
     tx: Transaction,
     input: Omit<PayoutOutcomeReview, 'confirmed'> & {
-      /** The order of `readAt` (G-COM-005-39): it says which read is the newest. */
-      readonly readOrder: EventOrder;
       /** The provider payout found paid; `null` for every other finding. The payout may take only this one. */
       readonly paidReference: string | null;
     },
@@ -2828,6 +2860,21 @@ export interface PayoutReleaseIntentRepository {
   listUnshownStuckReleases(
     tx: Transaction,
     input: { readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-56: the closed requests of failed, released and paid payouts that no open item shows and that a
+   * report not applied, received before `reportedBefore`, may be about: it names the request or one of its
+   * payouts, or an alert about the request was closed by one person. And those among `alsoOperationIds`, of which
+   * no report has to tell. By operation id, after `after`.
+   */
+  listReleasesOfUnappliedReports(
+    tx: Transaction,
+    input: {
+      readonly reportedBefore: Date;
+      readonly after: string | null;
+      readonly limit: number;
+      readonly alsoOperationIds: readonly string[];
+    },
   ): Promise<readonly PayoutReleaseIntent[]>;
   /**
    * G-COM-005-19: the requests that were sent again, of payouts that are `FAILED`, with no open item and no

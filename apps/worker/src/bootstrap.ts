@@ -134,7 +134,12 @@ import {
   withObjectBytes,
 } from '@fixora/platform-storage';
 
+import {
+  STRIPE_REPORTED_OPERATIONS,
+  STRIPE_REPORT_RETRY_MS,
+} from '@fixora/platform-payments-stripe';
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
+import { createPaymentReportArrivalJob, paymentReportsSection } from './payment-report-arrival.js';
 import {
   PAYMENTS_QUEUE,
   PAYMENTS_RUNNER_SETTINGS,
@@ -410,6 +415,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       workerFixturesSection,
       engagementUnsubscribeSection,
       paymentsSection,
+      paymentReportsSection,
       integrationScriptedPartnerSection,
     ],
   });
@@ -1031,6 +1037,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           intelligence.rebuildProjectionJob,
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
+          // G-PROD-006-5: monitoring of incoming payment reports, only with a provider
+          ...(paymentProviders === undefined
+            ? []
+            : [
+                createPaymentReportArrivalJob({
+                  database,
+                  logger,
+                  provider: paymentProviders.provider,
+                  operations: STRIPE_REPORTED_OPERATIONS,
+                  retryMs: STRIPE_REPORT_RETRY_MS,
+                  waitMinutes: config.payment_reports.PAYMENT_REPORT_WAIT_MINUTES,
+                }),
+              ]),
           // FIX-COM-004 Part 3 (P3-D11): one `payments` queue job per slot for the provider sweep
           commerce.reconcileProviderFactsTrigger(async (name, jobId) => {
             await paymentsQueue.add(name, {}, { jobId });

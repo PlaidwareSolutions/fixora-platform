@@ -7,7 +7,7 @@ import {
   type PayoutListAnswer,
   type PayoutListItem,
   type RegisteredPaymentProviders,
-  findCallOfAnswer,
+  listCallsOfAnswer,
   listOwnAnswers,
   readAccountPayouts,
 } from '@fixora/platform-payments';
@@ -267,15 +267,14 @@ async function isAnswered(
   provider: string,
   providerReference: string,
 ): Promise<boolean> {
-  const operationId = await findCallOfAnswer(tx, {
-    provider,
-    operation: 'createPayout',
-    providerReference,
-  });
-  if (operationId === undefined) return false;
-  return (await listOwnAnswers(tx, operationId)).some(
-    (answer) => answer.providerReference === providerReference && answer.state !== 'DECLINED',
-  );
+  const query = { provider, operation: 'createPayout', providerReference } as const;
+  for (const operationId of await listCallsOfAnswer(tx, query)) {
+    const answers = await listOwnAnswers(tx, operationId);
+    if (answers.some((a) => a.providerReference === providerReference && a.state !== 'DECLINED')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function openUnmatched(runtime: PayoutComparisonRuntime, tx: Transaction): Promise<string> {
