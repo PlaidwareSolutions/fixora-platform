@@ -34,7 +34,8 @@ export const NOTIFICATION_WORDS = Object.freeze({
   emptyTitle: 'No notifications yet',
   empty: 'We tell you here when somebody asks for a change to how your company is paid.',
   noSubject: 'Notice',
-  notCompany: 'This is not about the company you see in this app. It reached you because you use the same account.',
+  notCompany:
+    'This is not about the company you see in this app. It reached you because you use the same account.',
   marked: 'Marked as read.',
   conflict:
     'This notice had changed in the meantime, so nothing was saved. You may have read it in another window or app. The list below is up to date.',
