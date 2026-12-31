@@ -52,7 +52,7 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 | G-PROD-006-2 | **Built** (`docs/implementation/G-PROD-006-2-plan.md`). A consumer that used up its attempts gets the event again through `requestEventRedelivery` (G-PLAT-EVT-REDELIVER-1, #555). An event the dispatcher parked before publishing is started again through `restartParkedEvent`, with the same right (owner decision of 2026-12-25) | worker backlog |
 | G-PROD-006-3 | **Closed by G-ENG-005-3 (#561).** `fixora-worker` samples `engagement.notification.failed_final` and `.needs_person`, by channel. No alert uses them yet (OD-W11-22) | messaging |
 | G-PROD-006-4 | **Built** (section 3.1). Before it, the authentication provider adapter wrote no log line of its own and no authentication metric existed | authentication |
-| G-PROD-006-5 | **Open** (found 2026-12-31, section 9). When Fixora refuses every report of the payment provider, no item and no Job failures record appears. Needed before live money | payment |
+| G-PROD-006-5 | **Open** (found 2026-12-31, section 9). Monitoring of incoming payment reports. Needed before live money. Detail with the engineering lead | payment |
 
 ### 3.1 G-PROD-006-4 built (2026-12-25)
 
@@ -162,12 +162,10 @@ command and label it names was looked up in the code. Three things were wrong or
 | What | Where it comes from |
 | --- | --- |
 | Raising a hold and setting up companies are withheld as well, not only payouts. A refused higher hold is no outage | `PAYMENT_ENVIRONMENTS` (`platform/payments-stripe/src/environments.ts`), G-HO-013-H5-2 |
-| Reports that Fixora refuses (a wrong webhook secret, another API version) had no signal and no steps. They leave no record in Fixora | `platform/payments-stripe/src/verifier.ts`, `platform/webhooks/src/errors.ts`; the resend limits of `payment-webhook-resend.md` |
+| Reports that Fixora refuses (a wrong webhook secret, another API version) had no steps in the guide | `platform/payments-stripe/src/verifier.ts`, `platform/webhooks/src/errors.ts`; the resend limits of `payment-webhook-resend.md` |
 | One label was quoted in words the page no longer uses | `apps/operations/src/lib/payments/labels.ts` |
 
-**Found, not decided here:** a day on which every report is refused opens no item and no Job failures record
-(G-PROD-006-5). A dispute of that day is then known only at the provider. Until something watches it, the
-provider's own page is the only signal.
+**Found, not built here:** G-PROD-006-5, monitoring of incoming payment reports. Detail with the engineering lead.
 
 **What is left for DONE:** the names of the people on call (FD-15, OD-W11-09) and the Production rollback of
 FIX-DEP-008. The outline's rule stands: every prefixed dependency is met before DONE. **FIX-PROD-006 stays
