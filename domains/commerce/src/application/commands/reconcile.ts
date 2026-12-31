@@ -1959,7 +1959,7 @@ async function confirmFoundRefundFailed(
   const { openedItemIds } = await takeOutRefund(
     runtime,
     tx,
-    { paymentId, recordedOrder: look.recordedOrder },
+    { paymentId, refundId: look.refundId },
     personActor(actor),
     async () => {
       const saved = await runtime.payments.savePayment(tx, back.change);

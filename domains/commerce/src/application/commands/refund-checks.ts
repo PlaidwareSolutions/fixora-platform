@@ -425,7 +425,7 @@ export async function uncheckedRefundInTheWay(
   // The other way round its request would be seen without it
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   const reported = await listNews(runtime, tx, payment);
   for (const intent of intents) {
@@ -436,7 +436,7 @@ export async function uncheckedRefundInTheWay(
       runtime,
       tx,
       refund,
-      isPaidSince(refund, { refunds, notPaid }),
+      isPaidSince(refund, now),
       intent,
       checks,
       reported,
