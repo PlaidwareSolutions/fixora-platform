@@ -7,7 +7,8 @@
 - One question: how does the reader read the 14 drawn labels of `apps/api/label-set/`, field by field?
 - `pnpm --filter @fixora/api trial:label-set` is a rehearsal with a scripted provider. A paid run needs `--pay first` or `--pay second`, and `--i-saw-the-2-dollar-limit-at-the-provider`. Each run works once, and is written into its place below before its first call.
 - One run is 14 calls at most, one after the other and none repeated, with a limit of 1 US dollar. The next label is not sent when the most it can cost no longer fits under the limit. The most is counted with 12,000 tokens in. That number is our own assumption: the provider is not told it and does not hold it. So the real number is compared after each call, and the run stops when one is above it.
-- The limit of 2 US dollars for both runs together also rests on the limit set at the provider. Without that one no paid run starts.
+- The limit of 2 US dollars for both runs together also rests on the limit set at the provider. Without that one no paid run starts. **That limit counts by the calendar month, so both runs belong in one month** (UTC); the command refuses a second run in another month. The first possible day is in January 2027.
+- Only one paid run goes at a time. Its result is written below before the database is removed.
 - It runs on one person's own computer, against a database that exists for the run only.
 
 ## The approval
@@ -36,7 +37,7 @@ Not run.
 
 ## Second run
 
-Only if the first one stopped early (its line "Complete" says NO, or it was never finished). A complete run is not repeated, also when box 7 is not met: that needs a new yes from the owner. Both runs stay in this record.
+Only if the first one stopped early (its line "Complete" says NO, or it was never finished), and only in the same calendar month. A complete run is not repeated, also when box 7 is not met: that needs a new yes from the owner. Both runs stay in this record.
 
 <!-- second-run:start -->
 

@@ -34,6 +34,7 @@ import {
  * - A paid run needs `--pay first` or `--pay second`, and a word that the limit at the provider is set.
  *   Each run works once; the second only when the first stopped early; there is no third. A run is
  *   written down in two places before its first call: a private note and the record in the repository.
+ *   Only one paid run goes at a time, and both belong in one calendar month, as the provider's limit.
  * - Only on this machine, against a database of its own that is dropped after it.
  * - The key comes from one private file. It is never an argument, a setting or a line of output.
  */
@@ -86,6 +87,8 @@ export async function runLabelTrial(input: {
   /** Runs when everything on this machine is ready and before the first call. */
   readonly beforeFirstCall?: () => Promise<void>;
   readonly afterEach?: (reads: readonly TrialRead[]) => Promise<void>;
+  /** Runs with the whole result, before anything is closed or cleaned up. */
+  readonly whenDone?: (result: TrialResult) => Promise<void>;
 }): Promise<TrialResult> {
   const set = labelSet();
   if (set.length !== LABELS_PER_RUN)
@@ -228,13 +231,15 @@ export async function runLabelTrial(input: {
         break;
       }
     }
-    return {
+    const result: TrialResult = {
       model: composition.runsAs.modelKey,
       promptChecksum: composition.runsAs.promptChecksum,
       reads,
       ...(stopped === undefined ? {} : { stopped }),
       ...(await used()),
     };
+    await input.whenDone?.(result);
+    return result;
   } finally {
     await api.close();
   }
@@ -411,27 +416,34 @@ export function intoForm(form: string, word: RunWord, text: string): string {
 type RunState = 'FREE' | 'STOPPED_EARLY' | 'COMPLETE';
 
 /** From the note and the record: either one is enough to say that a run was started, or completed. */
-async function stateOf(command: TrialCommand, form: string, word: RunWord): Promise<RunState> {
+async function stateOf(
+  command: TrialCommand,
+  form: string,
+  word: RunWord,
+): Promise<{ readonly state: RunState; readonly month?: string | undefined }> {
   const place = placeIn(form, word);
   const note = await readFile(noteOf(command.folder, word), 'utf8').catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
     throw new TrialRefusal(`The note of the ${word} run cannot be read.`);
   });
-  if (place === NOT_RUN && note === undefined) return 'FREE';
-  return place.includes(COMPLETE) || note?.includes('"complete": true') === true
-    ? 'COMPLETE'
-    : 'STOPPED_EARLY';
+  if (place === NOT_RUN && note === undefined) return { state: 'FREE' };
+  const complete = place.includes(COMPLETE) || note?.includes('"complete": true') === true;
+  return {
+    state: complete ? 'COMPLETE' : 'STOPPED_EARLY',
+    // both begin with the day of the run
+    month: /\d{4}-\d\d(?=-\d\d)/.exec(place === NOT_RUN ? (note ?? '') : place)?.[0],
+  };
 }
 
 /** A run that was started stays used, whatever became of it. */
-async function assertMayStart(command: TrialCommand, word: RunWord): Promise<string> {
+async function assertMayStart(command: TrialCommand, word: RunWord, day: string): Promise<string> {
   const form = await readFile(command.form, 'utf8');
   if (form.slice(0, form.indexOf(markers('first')[0])).includes(TO_FILL)) {
     throw new TrialRefusal(
       'The record form has no approval yet. Fill in the yes of the owner and the limit at the provider first.',
     );
   }
-  const first = await stateOf(command, form, 'first');
+  const { state: first, month } = await stateOf(command, form, 'first');
   if (word === 'first' && first !== 'FREE') {
     throw new TrialRefusal(
       'The first run was already started. A second one is there only if the first stopped early.',
@@ -444,26 +456,64 @@ async function assertMayStart(command: TrialCommand, word: RunWord): Promise<str
         'The first run is complete, so there is no second one. Another run needs a new yes from the owner.',
       );
     }
-    if ((await stateOf(command, form, 'second')) !== 'FREE') {
+    if ((await stateOf(command, form, 'second')).state !== 'FREE') {
       throw new TrialRefusal('Both runs were used. Another one needs a new yes from the owner.');
+    }
+    if (month !== day.slice(0, 7)) {
+      throw new TrialRefusal(
+        'The first run was in another calendar month (UTC). The limit at the provider counts by the month, so the second one needs a new yes from the owner.',
+      );
     }
   }
   return form;
 }
 
-/** Writes the run down in both places, before its first call. Of two starts at once, one gets here. */
-async function claim(command: TrialCommand, word: RunWord, note: string, day: string) {
-  const lock = `${command.form}.lock`;
-  await writeFile(lock, '', { flag: 'wx' }).catch(() => {
-    throw new TrialRefusal(`Another start is running. If none is, delete ${lock}`);
-  });
-  try {
-    const form = await assertMayStart(command, word);
-    await writeFile(noteOf(command.folder, word), note, { flag: 'wx', mode: 0o600 });
-    await writeFile(command.form, intoForm(form, word, `${STARTED} ${day}, not finished.`));
-  } finally {
-    await rm(lock);
+/**
+ * Keeps every other paid run out until this one has ended, clean-up included. Two locks: one beside
+ * the key for another copy of the repository, one beside the record for another home folder.
+ */
+async function holdLocks(command: TrialCommand): Promise<() => Promise<void>> {
+  const held: string[] = [];
+  const release = async () => {
+    for (const lock of held) await rm(lock, { force: true });
+  };
+  for (const lock of [join(command.folder, 'label-trial.lock'), `${command.form}.lock`]) {
+    try {
+      await writeFile(lock, String(process.pid), { flag: 'wx', mode: 0o600 });
+      held.push(lock);
+    } catch (error) {
+      await release();
+      throw new TrialRefusal(
+        error instanceof Error && 'code' in error && error.code === 'EEXIST'
+          ? await whoHolds(lock)
+          : `${lock} cannot be written. Is the folder there?`,
+      );
+    }
   }
+  return release;
+}
+
+/** A lock is never taken over: after a crash a person removes it, and only then can go on. */
+async function whoHolds(lock: string): Promise<string> {
+  const pid = Number(await readFile(lock, 'utf8').catch(() => ''));
+  let gone = false;
+  if (Number.isSafeInteger(pid) && pid > 0) {
+    try {
+      process.kill(pid, 0); // asks only whether it is there
+    } catch (error) {
+      gone = error instanceof Error && 'code' in error && error.code === 'ESRCH';
+    }
+  }
+  return gone
+    ? `A paid run broke off and left its lock. Delete ${lock} and start again.`
+    : `Another paid run is still going (${lock}). Wait until it has ended.`;
+}
+
+/** Writes the run down in both places, before its first call. The caller holds the locks. */
+async function claim(command: TrialCommand, word: RunWord, note: string, day: string) {
+  const form = await assertMayStart(command, word, day);
+  await writeFile(noteOf(command.folder, word), note, { flag: 'wx', mode: 0o600 });
+  await writeFile(command.form, intoForm(form, word, `${STARTED} ${day}, not finished.`));
 }
 
 /** Answers every label as printed: it rehearses the command and measures nothing. */
@@ -501,6 +551,8 @@ export interface TrialCommand {
   readonly fetch: typeof fetch;
   readonly write: (text: string) => void;
   readonly now?: () => Date;
+  /** Removes the database of the run. */
+  readonly dropDatabase?: (databaseUrl: string) => Promise<void>;
 }
 
 /** The whole command. Resolves to the exit code. */
@@ -508,17 +560,21 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
   const { folder } = command;
   const now = command.now ?? (() => new Date());
   let key = new SecretValue('rehearsal-no-key-needed');
+  let release: (() => Promise<void>) | undefined;
   const say = (text: string) => {
     command.write(`${text.replaceAll(key.reveal(), '[key]')}\n`);
   };
   try {
     const databaseUrl = assertThisMachine(command.env);
     const word = wordOf(command.args);
+    const startedAt = now().toISOString();
+    const day = startedAt.slice(0, 10);
     if (word !== undefined) {
       if (command.env.VITEST !== undefined && command.fetch === globalThis.fetch) {
         throw new TrialRefusal('No test reaches the provider.');
       }
-      await assertMayStart(command, word);
+      release = await holdLocks(command);
+      await assertMayStart(command, word, day);
       key = await readTrialKey(folder);
     }
     const commit = command.commit();
@@ -530,12 +586,49 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
         ? 'Rehearsal: a scripted provider, no key, no money.'
         : `The ${word} paid run: ${String(LABELS_PER_RUN)} labels, at most ${dollars(RUN_LIMIT_MICRO_USD)} US dollars.`,
     );
-    const startedAt = now().toISOString();
     const note = (state: object) => `${JSON.stringify({ startedAt, ...state }, null, 2)}\n`;
-    await provisionIsolatedDatabase(databaseUrl);
-    let result: TrialResult;
+    const run: { done?: TrialResult } = {};
+    /** Before any clean-up, which could fail: a complete run must never stay "not finished". */
+    const whenDone = async (result: TrialResult) => {
+      const reader =
+        word === undefined
+          ? 'a scripted provider: no accuracy is measured'
+          : `${result.model}, the ${word} run of the trial`;
+      const report = trialReport(
+        {
+          reader,
+          day,
+          commit: commit ?? 'with changes not committed',
+          rehearsal: word === undefined,
+        },
+        result,
+      );
+      say(`\n${report}`);
+      if (word !== undefined) {
+        // each is tried, also when the other one fails: either is enough to know the run
+        const written = await Promise.allSettled([
+          writeFile(
+            noteOf(folder, word),
+            note({ complete: result.stopped === undefined, ...result }),
+          ),
+          readFile(command.form, 'utf8').then((form) =>
+            writeFile(command.form, intoForm(form, word, report)),
+          ),
+        ]);
+        if (written.some(({ status }) => status === 'rejected')) {
+          throw new Error(
+            'The result could not be written into both places. Keep what is printed above.',
+          );
+        }
+        say(
+          `Written into ${command.form}. The answers themselves are in ${noteOf(folder, word)} only.`,
+        );
+      }
+      run.done = result;
+    };
     try {
-      result = await runLabelTrial({
+      await provisionIsolatedDatabase(databaseUrl);
+      await runLabelTrial({
         databaseUrl,
         apiKey: key,
         fetch: word === undefined ? rehearsalFetch() : command.fetch,
@@ -543,7 +636,7 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
           ? {}
           : {
               beforeFirstCall: () =>
-                claim(command, word, note({ complete: false, reads: [] }), startedAt.slice(0, 10)),
+                claim(command, word, note({ complete: false, reads: [] }), day),
             }),
         afterEach: async (reads) => {
           const last = reads.at(-1);
@@ -554,37 +647,23 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
             await writeFile(noteOf(folder, word), note({ complete: false, reads }));
           }
         },
+        whenDone,
       });
+    } catch (error) {
+      if (run.done === undefined) throw error;
+      say('The run is recorded. Closing it down afterwards failed.');
     } finally {
-      await dropIsolatedDatabase(databaseUrl);
+      await (command.dropDatabase ?? dropIsolatedDatabase)(databaseUrl).catch(() => {
+        say(
+          `The database ${new URL(databaseUrl).pathname.slice(1)} could not be removed. It holds the made-up home only; remove it by hand.`,
+        );
+      });
     }
-    const reader =
-      word === undefined
-        ? 'a scripted provider: no accuracy is measured'
-        : `${result.model}, the ${word} run of the trial`;
-    const report = trialReport(
-      {
-        reader,
-        day: startedAt.slice(0, 10),
-        commit: commit ?? 'with changes not committed',
-        rehearsal: word === undefined,
-      },
-      result,
-    );
-    say(`\n${report}`);
-    if (word !== undefined) {
-      await writeFile(
-        noteOf(folder, word),
-        note({ complete: result.stopped === undefined, ...result }),
-      );
-      await writeFile(command.form, intoForm(await readFile(command.form, 'utf8'), word, report));
-      say(
-        `Written into ${command.form}. The answers themselves are in ${noteOf(folder, word)} only.`,
-      );
-    }
-    return result.stopped === undefined ? 0 : 1;
+    return run.done?.stopped === undefined ? 0 : 1;
   } catch (error) {
     say(error instanceof Error ? error.message : 'The trial failed.');
     return 1;
+  } finally {
+    await release?.();
   }
 }

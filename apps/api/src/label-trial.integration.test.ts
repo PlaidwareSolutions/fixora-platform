@@ -80,6 +80,7 @@ const run = (args: string[], over: Partial<TrialCommand> = {}) =>
     folder,
     form,
     commit: () => 'c0ffee',
+    now: () => new Date('2027-01-05T10:00:00Z'),
     fetch: counted(rehearsalFetch()),
     write: (text) => {
       said += text;
@@ -213,11 +214,85 @@ describe('FIX-DIAG-013: the command of the label trial', () => {
     expect(sent).toHaveLength(14);
   });
 
+  test('the second run is refused while the first is still going, also from another copy or another home', async () => {
+    await saveKey();
+    const home = await mkdtemp(join(tmpdir(), 'label-trial-home-'));
+    await writeFile(join(home, 'label-trial-key'), KEY, { mode: 0o600 });
+    const copy = join(home, 'record.md');
+    const answers = rehearsalFetch();
+    const codes: number[] = [];
+    const paid = counted(async (url, init) => {
+      if (sent.length === 1 || sent.length === 14) {
+        await writeFile(copy, await readFile(form, 'utf8'));
+        codes.push(await run(pay('second')));
+        codes.push(await run(pay('second'), { form: copy }));
+        codes.push(await run(pay('second'), { folder: home }));
+      }
+      return answers(url, init);
+    });
+    expect(await run(pay('first'), { fetch: paid }), said).toBe(0);
+    expect(codes).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(said.match(/Another paid run is still going/g)).toHaveLength(6);
+    expect(sent).toHaveLength(14);
+    // nothing is left behind, here or in the other home
+    expect((await readdir(folder)).filter((name) => name.endsWith('.lock'))).toEqual([]);
+    expect((await readdir(home)).filter((name) => name.endsWith('.lock'))).toEqual([]);
+    await rm(home, { recursive: true });
+  });
+
+  test('a lock that a broken-off run left is named and never taken over', async () => {
+    await saveKey();
+    const lock = join(folder, 'label-trial.lock');
+    await writeFile(lock, '999999999'); // no such process
+    expect(await run(pay('first'))).toBe(1);
+    expect(said).toContain(`broke off and left its lock. Delete ${lock}`);
+    expect(sent).toHaveLength(0);
+    expect(await readFile(lock, 'utf8')).toBe('999999999');
+  });
+
+  test('a clean-up that fails leaves a complete run complete, in both places', async () => {
+    await saveKey();
+    let atCleanUp = '';
+    const dropDatabase = async (databaseUrl: string) => {
+      atCleanUp = await readFile(form, 'utf8');
+      await dropIsolatedDatabase(databaseUrl);
+      throw new Error('the server went away');
+    };
+    expect(await run(pay('first'), { dropDatabase }), said).toBe(0);
+    expect(atCleanUp).toContain('| Complete | yes |');
+    expect(await readFile(form, 'utf8')).toBe(atCleanUp);
+    expect((await noteOf('first')).complete).toBe(true);
+    expect(said).toMatch(/The database \w+__label_trial_\w{8} could not be removed/);
+    expect(await run(pay('second'))).toBe(1);
+    expect(said).toContain('The first run is complete');
+    expect(sent).toHaveLength(14);
+  });
+
+  test('both runs belong in one calendar month, whichever trace of the first is left', async () => {
+    await saveKey();
+    const before = await readFile(form, 'utf8');
+    const january = () => new Date('2027-01-31T23:00:00Z');
+    const february = () => new Date('2027-02-01T00:00:00Z');
+    expect(await run(pay('first'), { fetch: refuses(), now: january })).toBe(1);
+    const note = join(folder, 'label-trial-first-run.json');
+    const kept = await readFile(note, 'utf8');
+    await rm(note);
+    expect(await run(pay('second'), { now: february })).toBe(1);
+    await writeFile(note, kept);
+    const filled = await readFile(form, 'utf8');
+    await writeFile(form, before);
+    expect(await run(pay('second'), { now: february })).toBe(1);
+    expect(said.match(/in another calendar month/g)).toHaveLength(2);
+    expect(sent).toHaveLength(2);
+    await writeFile(form, filled);
+    expect(await run(pay('second'), { now: january }), said).toBe(0);
+  });
+
   test('of two runs started at once only one sends anything', async () => {
     await saveKey();
     const codes = await Promise.all([run(pay('first')), run(pay('first'))]);
     expect(codes.sort(), said).toEqual([0, 1]);
-    expect(said).toMatch(/The first run was already started|Another start is running/);
+    expect(said).toMatch(/The first run was already started|Another paid run is still going/);
     expect(sent).toHaveLength(14);
   });
 
