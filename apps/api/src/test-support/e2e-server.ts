@@ -1059,6 +1059,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         const { propertyIds } = await identityFacade.getPropertyAccess(requesterUserId);
         return { userId: propertyIds.includes(propertyId) ? requesterUserId : null };
       },
+      companyAdministrators: (id: string) => identityFacade.listOrganizationAdministrators(id),
       workOrderServiceRequest: async (id: string) =>
         (await decisionServiceLookups.workOrderFacts(id))?.serviceRequestId ?? null,
     }),

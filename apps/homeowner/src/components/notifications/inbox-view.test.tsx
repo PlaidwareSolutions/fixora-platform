@@ -146,6 +146,26 @@ describe('FIX-HO-017 D-5, D-6: the controls', () => {
     expect(html).toMatch(/<button type="button" data-testid="inbox-open"/);
   });
 
+  it('FIX-CON-013: a notice about a company shows its words and counts as unread, with no link', () => {
+    const html = renderToStaticMarkup(
+      <InboxList
+        {...props({
+          items: items(
+            inboxItem(N1, {
+              related_record: { type: 'ORGANIZATION', id: REC },
+              body: 'About your company.',
+              read_at: null,
+            }),
+          ),
+        })}
+      />,
+    );
+    expect(html).toContain('About your company.');
+    expect(html).toContain('data-read="false"');
+    expect(html).not.toContain('data-testid="inbox-open"');
+    expect(html).not.toContain(REC);
+  });
+
   it('each button calls its own handler with its own notice', () => {
     const [item] = items(inboxItem(N2, { related_record: { type: 'WORK_ORDER', id: REC } }));
     if (item === undefined) throw new Error('fixture');

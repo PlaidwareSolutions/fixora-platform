@@ -1404,3 +1404,10 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **The address** is answered once to the administrator who asked, and is never stored, logged or audited. The audit rows are those of the staff commands and say that the company asked. The provider's two return addresses are the Contractor app's `/payouts?setup=back` and `/payouts?setup=expired`; neither proves anything.
 - **Section 8: `GetOwnPayeeSetup`** also answers `next_step`: `START` (no request yet, or one that can be repeated), `ADDRESS` (the account exists and is not finished) or `null`. It is `null` wherever setup is withheld. An offer only: each command checks everything again.
 - **Section 16.** `commerce.payee_setup_people` also records the company's administrator who asked. Where its comments and those of `payee_onboarding_intents` say "staff member", read "the person who asked". Whoever set a company up never releases its payouts, in either order.
+
+# Amendment 2026-12-30: a request for a company's payment setup is announced (FIX-CON-013 Part 3; section 9)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, command, route, permission, error code, table or migration is new.
+
+- **Section 9, Events published.** `PAYEE_SETUP_REQUESTED`, version 1: the company and the instant. No name, setup address, provider reference or reason.
+- **When.** Each time a person is recorded as one who may read the setup address or who settles which account is the company's: `StartOwnPayeeSetup`, `RenewOwnPayeeSetupAddress`, `StartPayeeOnboarding`, `RenewPayeeOnboardingAddress` and `RecoverPayeeAccount` with `CONFIRM` or `REPEAT`. It is written in that transaction, before the provider is asked. A refused request publishes nothing. One that the provider then does not answer is announced all the same.
