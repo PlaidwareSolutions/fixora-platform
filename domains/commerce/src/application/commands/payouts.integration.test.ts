@@ -7765,8 +7765,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             await sweepReleases();
             for (const { s } of [two, three]) {
               expect(await reasonFor(askAgain(s))).toBe('EARLIER_ANSWER_IN_CONFLICT');
-              expect(await openOf(s)).toHaveLength(1);
+              // and the alert stays, whoever tries to close it
+              const item = await only(s);
+              expect(await reasonFor(alone(s, item))).toBe('PAYOUT_STUCK');
+              expect(await reasonFor(together(s, item))).toBe('PAYOUT_STUCK');
+              expect((await only(s)).id).toBe(item.id);
             }
+            nothingSent();
             expect((await askAgain(one.s)).outcome).toBe('changed');
           });
         });
