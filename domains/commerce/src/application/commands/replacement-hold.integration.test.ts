@@ -22,6 +22,7 @@ import {
   createScriptedPaymentProvider,
   lapseTestPaymentCall,
   paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
@@ -191,11 +192,13 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       'subject' | 'outcome' | 'providerReference' | 'amount' | 'operationId' | 'dispute'
     >,
   ) {
+    const eventId = `evt_${randomUUID()}`;
     const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID()}`,
+      eventId,
       paymentWebhookData({ ...data, occurredAt: new Date() }),
     );
     await inTx(async (tx) => {
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
       await app.providerWebhooks.record(
         tx,
         await readPaymentWebhook(tx, verified, fake.providers.provider),
@@ -249,7 +252,11 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   });
 
   /** It never arrived: one person asks the provider after its time, and another one ends it. */
-  const endedByTwo = async (operationId: string, seen: object = { nothingTaken: true }) => {
+  const endedByTwo = async (
+    operationId: string,
+    seen: object = { nothingTaken: true },
+    gone = false,
+  ) => {
     await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
     const nothing = succeed({ found: false, ...seen } as never);
     // the hold of a raise is looked at once more: for the new amount as well (G-COM-002-16)
@@ -263,7 +270,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     });
     const read = (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
       ?.read;
-    expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
+    expect(read).toMatchObject({ nothing_taken: true, hold_gone: gone });
     expect(
       await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
     ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
@@ -442,6 +449,51 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
     });
 
+    test('it did arrive and is cancelled: two people end it, and the earlier hold stays as it was (G-COM-005-46)', async () => {
+      const { operationId } = await askAndSend(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+      );
+      await endedByTwo(operationId, { holdGone: NEW }, true);
+      expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
+      // kept without the mark that ends a payment: an API of the version before reads that one so
+      const marks = await inTx(async (tx) =>
+        tx.query<{ hold_gone: boolean; nothing_taken: boolean }>(
+          'SELECT hold_gone, nothing_taken FROM commerce.not_taken_reads WHERE operation_id = $1',
+          [operationId],
+        ),
+      );
+      expect(marks.rows).toEqual([{ hold_gone: false, nothing_taken: true }]);
+      await askAndSend(made());
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('ended as cancelled, and reports about that hold follow: only one that says more tells a person (G-COM-005-46)', async () => {
+      const { operationId } = await askAndSend(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+      );
+      await endedByTwo(operationId, { holdGone: NEW }, true);
+      const openItems = async () =>
+        (await staffView()).reconciliation_items.filter((i) => i.status === 'OPEN');
+      const items = await openItems();
+      const tell = (over: object) =>
+        report({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          outcome: 'DECLINED',
+          providerReference: NEW,
+          amount: null,
+          operationId,
+          ...over,
+        } as never);
+      await tell({});
+      await tell({ subject: 'AUTHORIZATION', outcome: 'CONFIRMED', operationId: null });
+      await app.jobs.reconcileProviderFacts({ now: new Date(Date.now() + 3_600_000) });
+      expect(await openItems()).toEqual(items);
+      const next = await askAndSend(made(`pi_next_${randomUUID()}`));
+      expect(next.operationId).not.toBe(operationId);
+      await tell({ outcome: 'CONFIRMED', amount: usd(20_000n) });
+      expect((await openItems()).length).toBe(items.length + 1);
+    });
+
     describe('it never arrived, and a hold is reported (G-COM-005-15)', () => {
       const nothing = succeed({ found: false, nothingTaken: true } as never);
       /** The answer about the new hold is lost, and its time is over. */
@@ -487,6 +539,59 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await look(operationId)).toMatchObject({ nothing_taken: false });
         fake.scripts.listHolds.script(succeed({ complete: true, holds: known } as never));
         expect(await look(operationId)).toMatchObject({ nothing_taken: true, hold_gone: false });
+      });
+
+      test.each([
+        ['', false],
+        [' and the clock was set back between them (G-COM-005-39)', true],
+      ])(
+        'one that names no request is reported after the look%s: that look is not confirmed',
+        async (_what, setBack) => {
+          const operationId = await lost();
+          const read = await look(operationId);
+          if (setBack) await inTx((tx) => clockWasAhead(tx, id));
+          await stray();
+          expect(
+            await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id)),
+          ).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        },
+      );
+
+      test('cancelled by hand, and only that is reported: before the look or after it, two people end it (G-COM-005-46)', async () => {
+        const gone = succeed({ found: false, holdGone: NEW } as never);
+        const first = (await staffView()).intents[0]?.operation_id ?? '';
+        const cancelReported = (providerReference: string) =>
+          report({
+            subject: 'AUTHORIZATION',
+            outcome: 'CONFIRMED',
+            providerReference,
+            amount: null,
+          });
+        const lookGone = async (operationId: string) => {
+          fake.scripts.getPaymentStatus.script(nothing, gone);
+          await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+            resolverUserId: STAFF,
+          });
+          return (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
+            ?.read;
+        };
+        const operationId = await lost();
+        await cancelReported(NEW);
+        const list = (isGone: boolean) =>
+          succeed({
+            complete: true,
+            holds: [inList(OLD, first), { ...inList(NEW, operationId), gone: isGone }],
+          } as never);
+        // the list still shows it as standing
+        fake.scripts.listHolds.script(list(false));
+        expect(await lookGone(operationId)).toMatchObject({ nothing_taken: false });
+        fake.scripts.listHolds.script(list(true));
+        const read = await lookGone(operationId);
+        expect(read).toMatchObject({ nothing_taken: true, hold_gone: true });
+        // the same news once more
+        await cancelReported(NEW);
+        await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+        expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
       });
 
       test('told of after two people ended it: the next new hold waits until a person closed the item', async () => {

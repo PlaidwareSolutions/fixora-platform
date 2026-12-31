@@ -178,7 +178,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (46 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (47 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -1088,6 +1088,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (46 routes x 16 actor ki
       allow: { who: ['payeeAdmin'], status: 200 },
     },
     {
+      // FIX-CON-013: how far the company's own payment setup is
+      operationId: 'getOwnPayeeSetup',
+      permission: 'contractor.payout-report.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'WORK_ORDER',
+      path: () => `/contractors/${company.id}/payment-setup`,
+      // the payee company's administrator only, as its payout report
+      allow: { who: ['payeeAdmin'], status: 200 },
+    },
+    {
       operationId: 'getPaymentAsStaff',
       permission: 'payment.staff-read',
       staff: true,
@@ -1151,9 +1163,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (46 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 46 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 47 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(46);
+    expect(ROWS).toHaveLength(47);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

@@ -69,6 +69,26 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     expect(words.noProof).not.toContain('higher hold');
   });
 
+  it.each([
+    ['a first hold', { command: 'AuthorizePayment' as const }, 'enter a card again'],
+    [
+      'a new hold',
+      { command: 'AdjustAuthorization' as const, replaces_hold: true as const },
+      'The earlier hold stays as it is',
+    ],
+  ])('%s that arrived and is cancelled: said plainly, with what follows', (_name, of, next) => {
+    const words = notTakenWords(
+      intent(of),
+      { possible_from: FROM, every_hold: false, read: { ...read(true), hold_gone: true } },
+      (at) => at,
+    );
+    expect(words.title).toContain('the hold is gone');
+    expect(words.found).toContain('the hold is gone from the card and was never charged');
+    expect(words.found).not.toContain('never arrived');
+    expect(words.effect).toContain(next);
+    expect(words.ask).toContain('or that its hold was cancelled');
+  });
+
   it('a raise whose hold is gone: nothing is held or charged, and a card is entered again', () => {
     const words = notTakenWords(
       intent({ command: 'AdjustAuthorization' }),

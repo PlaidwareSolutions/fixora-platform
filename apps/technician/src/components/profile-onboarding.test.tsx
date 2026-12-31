@@ -18,6 +18,8 @@ const technician = (status: TechnicianResponse['status'], version = 2): Technici
   id: 'tech-0001-aaaa',
   contractor_id: 'c1',
   status,
+  created_at: '2026-11-20T00:00:00Z',
+  profile_started_at: '2026-11-22T00:00:00Z',
   status_changed_at: '2026-11-23T00:00:00Z',
   version,
   service_profile_approved: false,

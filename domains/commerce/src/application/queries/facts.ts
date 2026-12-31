@@ -22,7 +22,7 @@ import {
   disputeReturnOf,
   leftAsideForDisputes,
 } from '../commands/given-back.js';
-import { needsEveryHold } from '../commands/every-hold.js';
+import { needsEveryHold, showsOwnHoldGone } from '../commands/every-hold.js';
 import {
   holdOfRequest,
   holdsToCheck,
@@ -298,7 +298,7 @@ async function notTakenOf(
             : Object.freeze({
                 id: check.id,
                 nothing_taken: check.nothingTaken,
-                hold_gone: check.holdGone,
+                hold_gone: showsOwnHoldGone(intent, check),
                 read_at: check.startedAt.toISOString(),
                 read_by_user_id: check.readByUserId,
               }),

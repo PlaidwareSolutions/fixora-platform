@@ -290,7 +290,10 @@ export interface IntentDto {
     readonly read: {
       readonly id: string;
       readonly nothing_taken: boolean;
-      /** The hold of a raise, or every hold of `every_hold`, is gone and was never charged, so confirming it also ends a payment that still stood. */
+      /**
+       * The hold of a raise, the one that a request for a hold made itself, or every hold of `every_hold`, is gone
+       * and was never charged. Confirming it also ends the payment, but not for a new hold: the earlier one stays.
+       */
       readonly hold_gone: boolean;
       readonly read_at: string;
       readonly read_by_user_id: string;

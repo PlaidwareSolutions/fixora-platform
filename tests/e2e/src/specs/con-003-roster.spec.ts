@@ -64,6 +64,8 @@ const technician = (id: string, status: string, approved = false) => ({
   id,
   contractor_id: ORG,
   status,
+  created_at: '2026-10-28T18:00:00.000Z',
+  profile_started_at: status === 'INVITED' ? null : '2026-10-30T18:00:00.000Z',
   status_changed_at: '2026-11-02T10:00:00.000Z',
   version: 2,
   service_profile_approved: approved,
@@ -196,8 +198,9 @@ test('AC: the detail shows status, eligibility and credentials as reported; one 
   );
   await signIn(page);
   await page.goto('/technicians');
-  await page.getByRole('link', { name: 'Technician 0a1b2c3d' }).click();
-  await expect(page.getByRole('heading', { name: 'Technician 0a1b2c3d', level: 1 })).toBeVisible();
+  const name = 'Profile started Oct 30, 2026 0a1b2c3d';
+  await page.getByRole('link', { name }).click();
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
   await expect(page.getByTestId('technician-status').first()).toHaveText('In review');
   await expect(page.getByTestId('eligibility')).toContainText('Cannot take jobs');
   await expect(page.getByTestId('eligibility')).toContainText('No active policy');

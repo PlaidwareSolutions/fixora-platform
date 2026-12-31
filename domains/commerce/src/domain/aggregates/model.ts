@@ -518,7 +518,7 @@ export interface NotTakenCheck {
   readonly nothingTaken: boolean;
   /**
    * The hold of the raise is gone at the provider and was never charged, or every hold that a first request can
-   * have made (G-COM-005-15). Nothing can be charged on it any more, whether or not the request arrived.
+   * have made (G-COM-005-15), or the one that a lost request for a hold made (G-COM-005-46). Nothing can be charged on it any more, whether or not the request arrived.
    */
   readonly holdGone: boolean;
   /** Fixora's time (database clock) just before the provider was asked. */
@@ -527,7 +527,8 @@ export interface NotTakenCheck {
   readonly startedOrder: EventOrder;
   readonly readByUserId: string;
   /**
-   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15).
+   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15), or the one hold
+   * of a lost request that was shown as gone (G-COM-005-46).
    * Empty for every other read.
    */
   readonly shownHolds: readonly string[];
@@ -2483,6 +2484,11 @@ export interface PayeeStatusRepository {
     payeeProviderReferenceId: string,
     maxAgeMs: number,
   ): Promise<PayeeStatusWord | undefined>;
+  /** The last reading however old, with when it was asked for. To show only: it decides no hold and no payout. */
+  newestReading(
+    tx: Transaction,
+    payeeProviderReferenceId: string,
+  ): Promise<{ readonly status: PayeeStatusWord; readonly askedAt: Date } | undefined>;
   /** Orders whoever tells a person about one company; released when the transaction ends. */
   lockPayeeItems(tx: Transaction, payeeOrganizationId: string, provider: string): Promise<void>;
   /** The open item about the company's account status, if a person has one. */

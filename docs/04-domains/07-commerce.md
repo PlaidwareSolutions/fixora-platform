@@ -921,6 +921,7 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`; `hold_gone` for a raise whose hold is gone), and when it was ended (`not_taken_at`).
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
+- **Added 2026-12-30 (G-COM-005-46): a hold that did arrive and is cancelled.** When the provider shows the only hold under the request's number as cancelled, with nothing received, the read counts as well (`hold_gone`). The payment of a first hold ends without a hold; a new hold leaves the earlier one and the payment as they were. A report of another hold since the read refuses the confirmation.
 
 # Amendment 2026-12-29: a refund that the provider shows otherwise (G-COM-005-17, G-COM-005-20, G-COM-005-13 point 6; sections 6, 7, 8, 15 and 16)
 
@@ -1346,6 +1347,14 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **What it answers.** The company, one state and `addresses_available` (whether a setup address can be made in this environment at all, so that no page offers one where it can only be refused), never the account. `NOT_AVAILABLE`: no account, and none can be made here, because no payment provider is selected or the setup is withheld. `NOT_STARTED`: no account and no request for one. `STARTED`: a request without its final answer; the same start repeats it and makes no second account. `NEEDS_PERSON`: an open item about the account comes first. `HAS_ACCOUNT`: the account is recorded; the company may still have to finish its details.
 - **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
 - **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
+
+# Amendment 2026-12-30: a company sees how far its own payment setup is (FIX-CON-013; section 8)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, for the owner decision of 2026-12-24 (statement 1, OD-W6-21 option B).** No state, arrow, event, permission or table is new. Starting the setup from the company's side is not in this amendment.
+
+- **Section 8, Query contract.** `GetOwnPayeeSetup` (new query, contractor): how far the setup of the company in the path is at the payment provider. Permission `contractor.payout-report.read`, which only the company's administrator holds. Staff are refused: theirs is `GetPayeeSetup`. Route `GET /api/v1/contractors/{contractorId}/payment-setup`.
+- **What it answers.** The company, one state and `provider_answered_at`; never the account, an address, a staff member, an item or a reason. `NOT_AVAILABLE` and `NOT_STARTED`: as in `GetPayeeSetup`. `BEING_PREPARED`: a request without its final answer, an open item about the account, or an account whose payouts are not held for release by a person; the company can do nothing and is not told which. `DETAILS_NEEDED`: the account exists, and the provider's newest answer is not that it is active, or there is none yet. `READY`: the newest answer is that it is active.
+- **The newest stored answer, however old, with its time.** It asks no provider and decides nothing: a hold and a payout still need an answer of the last 15 minutes (G-COM-002-7).
 
 # Amendment 2026-12-30: the order of reports and checks is counted (G-COM-005-39; sections 5 and 7)
 

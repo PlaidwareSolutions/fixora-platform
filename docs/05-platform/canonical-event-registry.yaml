@@ -446,6 +446,11 @@ events:
   owner: marketplace-fulfillment
   version: 1
   classification: business_fact
+- constant: HOMEOWNER_QUESTION_ASKED
+  event_type: fixora.marketplace_fulfillment.homeowner_question_asked
+  owner: marketplace-fulfillment
+  version: 1
+  classification: business_fact
 - constant: WORK_ORDER_CREATED
   event_type: fixora.service_execution.work_order_created
   owner: service-execution

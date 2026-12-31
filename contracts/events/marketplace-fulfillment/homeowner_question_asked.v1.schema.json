@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:homeowner_question_asked:v1",
+  "title": "fixora.marketplace_fulfillment.homeowner_question_asked payload, version 1",
+  "description": "Staff asked the homeowner, in the app, if Fixora should go on looking for a technician (AskHomeowner; G-ID-009-4). One identifier and one instant only: never the question's words, a person, an address, a way of contact or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service_request_id", "asked_at"],
+  "properties": {
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "asked_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -165,6 +165,7 @@ export type {
   AppointmentCancelledPayloadV1,
   AppointmentRescheduledPayloadV1,
   AppointmentScheduledPayloadV1,
+  HomeownerQuestionAskedPayloadV1,
   JobAcceptedPayloadV1,
   JobDeclinedPayloadV1,
   JobOfferExpiredPayloadV1,

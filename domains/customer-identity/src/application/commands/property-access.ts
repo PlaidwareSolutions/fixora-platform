@@ -90,16 +90,16 @@ async function grant(
   }
   const result = await runtime.store.runGrantPropertyAccess(tx, { actor, propertyId, grantee });
   if (result.outcome === 'refused') {
-    // D9 (ADR-0011 P-a): the system path's repeat of an active grant is a no-op, never a refusal,
-    // so the PROPERTY_CREATED consumer applies once even when a privileged user granted first
+    // D9 (ADR-0011 P-a): a system grant respects an earlier decision on the same home. Where a grant
+    // is recorded for the household it is a no-op, never a refusal
     if (result.alreadyInState && actor.type === 'system') {
-      const active = await runtime.store.findActiveGrant(tx, propertyId, grantee);
-      if (active !== undefined) {
+      const earlier = await runtime.store.findLatestGrant(tx, propertyId, grantee);
+      if (earlier !== undefined) {
         return {
           outcome: 'unchanged',
-          aggregateId: active,
+          aggregateId: earlier,
           data: Object.freeze({
-            property_access_grant_id: active,
+            property_access_grant_id: earlier,
             property_id: propertyId,
             grantee_type: grantee.type,
             grantee_id: granteeId(grantee),

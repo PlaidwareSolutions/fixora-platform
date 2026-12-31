@@ -669,7 +669,13 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
 
   test('actors: only the invited slot can be claimed, and only the technician submits their profile', async () => {
     const { technician, userId } = await walk('invited');
+    // the day of the place is not the day of the person: that one comes when they start
+    expect(technician.profile_started_at).toBeNull();
     const claimed = await step(technician, 'profile', userId);
+    expect(claimed.created_at).toBe(technician.created_at);
+    expect(Date.parse(claimed.profile_started_at ?? '')).toBeGreaterThan(
+      Date.parse(claimed.created_at),
+    );
     expect(claimed.status).toBe('PROFILE_STARTED');
     const again = await appRejection(step(claimed, 'profile', newId()));
     expect(again.code).toBe('SUPPLY_PROFILE_NOT_CLAIMABLE');
