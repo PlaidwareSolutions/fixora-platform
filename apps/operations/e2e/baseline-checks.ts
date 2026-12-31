@@ -95,6 +95,11 @@ async function focusTop(page: Page): Promise<void> {
  * control the keyboard can reach is reached and shows a focus ring.
  */
 export async function expectKeyboard(page: Page): Promise<void> {
+  // the folded support details are opened first: a control in one is reached and measured too
+  await page.evaluate(() => {
+    for (const fold of document.querySelectorAll<HTMLDetailsElement>('details.support'))
+      fold.open = true;
+  });
   await focusTop(page);
   await page.keyboard.press('Tab');
   await expect(page.locator('a.skip'), 'the skip link is the first stop').toBeFocused();
@@ -105,6 +110,11 @@ export async function expectKeyboard(page: Page): Promise<void> {
   );
   expect(past, 'the skip link passes the header').toBe(true);
 
+  // an action folded away is opened first, so its controls are reached and measured too
+  await page.evaluate(() => {
+    for (const fold of document.querySelectorAll<HTMLDetailsElement>('details.fold'))
+      fold.open = true;
+  });
   await focusTop(page);
   const total = await page.evaluate(() => {
     const controls = document.querySelectorAll<HTMLElement>(

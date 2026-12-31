@@ -40,7 +40,7 @@ Some staff cannot see the screen. A program reads it aloud to them, and they use
 
 1. Use made-up details only. Never type the name, address or email address of a real person.
 2. Do not write a code, a password, a name or an email address into this file: it is public.
-3. **Only listen, unless a row says otherwise.** Wherever a row says "as far as Go back", press "Review and confirm", listen to what would change, and then press "Go back". Do not press the button that begins with "Confirm:".
+3. **Only listen, unless a row says otherwise.** Wherever a row says "as far as Go back", press the button that begins with "Review and confirm", listen to what would change, and then press "Go back". Do not press the button that begins with "Confirm:".
 
 ## Part 0: learn VoiceOver (20 minutes, once)
 
@@ -110,7 +110,7 @@ Needs: one open case; one diagnosis waiting for a person.
 | --- | --- | --- | --- | --- | --- |
 | 6 | A case `/ops/cases/[caseId]` | open a case from a queue; find out who holds it; go to "Add an internal note", type "Screen reader check" and **do confirm it**; then "Escalate" as far as "Go back" | "Case …"; what each part is; what would change before you confirm; that the note was added; then you are still near the form | [ ] | |
 | 7 | The review queue `/ops/ai-review` | open "AI review" from the menu; go through the first row of the table | the two lists by name; for each cell which column it is | [ ] | |
-| 8 | One review `/ops/ai-review/[reviewId]` | open a review; listen to the safety questions; press "Show evidence"; one action as far as "Go back" | each question with its answer; what each picture is, or that there is none; why an action is off, if one is | [ ] | |
+| 8 | One review `/ops/ai-review/[reviewId]` | open a review; listen to the safety questions; press "Show evidence"; one action as far as "Go back" (here the first button has words of its own, such as "Send back to the household", in the line that opens below the first action) | each question with its answer; what each picture is, or that there is none; why an action is off, if one is | [ ] | |
 
 ### Part O3: technicians and companies
 

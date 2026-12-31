@@ -295,7 +295,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     outcome: 'CONFIRMED' | 'DECLINED',
     over: {
       readonly reference?: string;
-      readonly amount?: Money;
+      readonly amount?: Money | null;
       readonly settles?: boolean;
     } = {},
   ) {
@@ -306,7 +306,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         subject: 'REFUND',
         outcome,
         providerReference: over.reference ?? of.reference,
-        amount: over.amount ?? FIFTY,
+        amount: over.amount === undefined ? FIFTY : over.amount,
         occurredAt: REPORTED,
         operationId: of.ask.operationId,
       }),
@@ -715,10 +715,24 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     test.each([
       ['another amount', { amount: usd(4_000n) }],
       ['another refund', { reference: 're_another_one' }],
+      ['another refund, without an amount,', { reference: 're_another_one', amount: null }],
     ] as const)('a report that %s was paid: two people settle it', async (_name, over) => {
       const of = await declined();
       await report(of, 'CONFIRMED', over);
       await settledByTwo(of);
+    });
+
+    test('two people settle it, and another refund is reported without an amount in between: the provider is asked again first', async () => {
+      const of = await declined();
+      await report(of, 'CONFIRMED', { reference: 're_another_one' });
+      await seenPaid(of);
+      const readId = await seenPaidAlone(of);
+      await report(of, 'CONFIRMED', { reference: 're_a_third_one', amount: null });
+      expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
+        notApplicable('REPORT_DISAGREES'),
+      );
+      await confirm(of, await seenPaidAlone(of), { actor: OTHER_STAFF });
+      expect((await refundOf(of))?.status).toBe('COMPLETED');
     });
 
     test('a payment that moved meanwhile is a stale version', async () => {

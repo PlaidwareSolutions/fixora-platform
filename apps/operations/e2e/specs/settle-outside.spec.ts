@@ -79,6 +79,9 @@ test('one person states how it ended, and the item stays open for a second perso
   // the one-person form is not there
   await expect(panel(page, `close-${itemId(1)}`)).toHaveCount(0);
   await expect(panel(page, STATE)).toContainText('one person cannot close it');
+  // short words with the item's number, which the text above names too
+  await expect(review(page, STATE)).toHaveText('Review and confirm: State how item 00009301 ended');
+  await expect(panel(page, STATE)).toContainText('Item 00009301, opened');
   await panel(page, STATE).getByLabel('Reason (required)').fill(REASON);
   await expect(review(page, STATE)).toBeDisabled();
   await panel(page, STATE)
@@ -104,6 +107,12 @@ test('one person states how it ended, and the item stays open for a second perso
   // the same person is told why they cannot confirm it, and can take it back
   expectConsoleErrors(REFUSED_STATUS);
   await expect(panel(page, CONFIRM).getByTestId('needs-another-person')).toBeVisible();
+  await expect(review(page, CONFIRM)).toHaveText(
+    'Review and confirm: Confirm and close item 00009301',
+  );
+  await expect(review(page, WITHDRAW)).toHaveText(
+    'Review and confirm: Take back the statement on item 00009301',
+  );
   await panel(page, CONFIRM).getByLabel('Reason (required)').fill(REASON);
   await review(page, CONFIRM).click();
   await press(page, CONFIRM);

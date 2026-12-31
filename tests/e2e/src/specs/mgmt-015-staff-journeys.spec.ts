@@ -241,23 +241,21 @@ test.describe('critical staff journeys on the real API', () => {
     await row.getByRole('button', { name: 'Send to review' }).click();
     await row.getByRole('button', { name: 'Confirm', exact: true }).click();
     await staff.getByTestId('routed').getByRole('link', { name: 'Open the review' }).click();
-    const step = async (id: string, title: string) => {
-      await panel(staff, id)
-        .getByRole('button', { name: /^Review and confirm/ })
-        .click();
+    const step = async (id: string, title: string, review: string) => {
+      await panel(staff, id).getByRole('button', { name: review, exact: true }).click();
       await expect(staff.getByTestId(`${id}-statement`)).toBeVisible();
       await panel(staff, id)
         .getByRole('button', { name: `Confirm: ${title}` })
         .click();
     };
-    await step('start', 'Start review');
+    await step('start', 'Start review', 'Review and confirm: Start review');
     const form = panel(staff, 'conclude');
     await form.getByLabel('Recommendation code').fill('JOURNEY_RESULT');
     await form
       .getByLabel('Trade the household can book')
       .selectOption({ label: 'No trade fits (the household cannot book)' });
     await form.getByLabel('Scope note for the household').fill('Inspect the blower');
-    await step('conclude', 'Write the result');
+    await step('conclude', 'Write the result', 'Review the result');
     await expect(staff.getByTestId('done')).toContainText('The result was recorded');
     // it is out of the queue, and the household has a result to decide about
     await staff.getByRole('link', { name: 'Back to the queue' }).click();

@@ -1038,7 +1038,7 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 - **Gap.** A credential case is about a technician or a contractor. The credential kinds need the credential's identifier and its version, and the case workspace has no read of them.
 - **What would close it.** A staff read of a technician's credentials in the case workspace (or a link from the credential workbench that opens the proposal with both values).
-- **Placeholder (as built).** The person types the credential's identifier and version as the credential workbench shows them. The server checks the shape, and Supply refuses a credential that does not exist or changed.
+- **Placeholder (as built).** The person types the credential's identifier and version. The technician's or company's page shows both under "Reference and version" at the credential, with a copy button, and the case links to that page. The server checks the shape, and Supply refuses a credential that does not exist or changed.
 
 ### G-OPS-006-3 The reason of an assign and of a verify (owner; raised by the same plan, D-3, D-4)
 
