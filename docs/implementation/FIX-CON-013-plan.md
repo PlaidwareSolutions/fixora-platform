@@ -55,5 +55,6 @@ Taken for test money under the part-owner's standing instruction; D-14 to D-17 s
 - **G-CON-013-2.** The notice of Part 3: when it is made, that it cannot be switched off (OD-W7-12), that it stays in the app, and its words (both drafts are in D-17).
 - **G-CON-013-3.** Limits for the company's own payment setup. They must cover its notices too: today every request makes one for each administrator, however many come in a row. A repeat must not simply be dropped, because the one that matters could be among them; for example one notice can stand for several requests and say so.
 - **G-CON-013-4.** A staff screen for notices that could not be made, so that a person hears of a company nobody could be told about.
+- **Known limits of the hint "There may be newer notifications"** (step d; rare, and "Check for new ones" shows everything): when the answer to "Mark as read" was lost and the button is pressed again, the hint can be missing or appear without a newer notice; when a mark is refused while a notice arrives and older ones are open, it is missing.
 - **An administrator of two companies** cannot read these notices in the Contractor app, or start a setup there (D-25; FIX-CON-001 D-2). A way to choose the company is needed first.
 - The wording.
