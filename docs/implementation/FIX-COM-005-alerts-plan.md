@@ -43,6 +43,7 @@ It changes no amount and no state of a payment or a payout, and it lifts nothing
 | | anything else: an ordinary decline, also one that says that a refund is owed again. It closes by itself once money given back another way, or a refund made by hand, covers that refund | `RetryDeclinedCapture`, `RetryDeclinedRefund`, `RetryFailedPayout` | one |
 | `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_PAYOUT` | money that moved at the provider and that no payment has | none | **two** |
 | `UNMATCHED_AUTHORIZATION` | a card hold that no payment has | none | one: a hold took no money and ends by itself. As before |
+| `HOLD_ENDS_SOON`, `HOLD_LAPSED` | a card hold that was not charged and ends soon, or ended (G-COM-006-1) | none | one: no money moved, and an open one stops nothing |
 | `UNMATCHED_DISPUTE`, `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED` | a dispute | `CheckPaymentDisputes` | one, with the rules they had: whoever closes one does not release that payout. Not changed here |
 | `HOLD_NOT_RELEASED` | the hold of a job that ended | the decision about a kept hold | one, only once it is decided (`REQUEST_STUCK`) |
 | `CHARGED_JOB_ENDED` | the charge of a job that ended before its work was completed (G-COM-002-27) | `RefundPayment`, or the news of the completion | one, only once the homeowner has the whole charge back or the completion is on record (`REQUEST_STUCK`) |

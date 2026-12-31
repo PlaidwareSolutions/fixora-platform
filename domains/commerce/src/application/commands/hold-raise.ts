@@ -15,6 +15,7 @@ import {
 } from '../../domain/errors/commerce-rule-errors.js';
 import { type ApprovedPrice, precondition } from '../../domain/state-machines/common.js';
 import {
+  isHoldKnownOver,
   isHoldLapsed,
   latestHold,
   prepareAuthorizationAdjustment,
@@ -56,6 +57,7 @@ export type ReplacementReason = 'NEW_TOTAL' | 'HOLD_RAN_OUT';
 
 interface DueReplacement {
   readonly reason: ReplacementReason;
+  /** The provider said so itself; not only that the hold is older than it usually keeps one. */
   readonly heldRanOut: boolean;
 }
 
@@ -154,7 +156,8 @@ export async function prepareHoldRaise(
   if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
   await requireNoEarlierRequest(runtime, tx, 'replaceAuthorization', payment);
   const reason = reasonFor(asked.hold.amount, replaced.amount);
-  return Object.freeze({ ...asked, held: replaced, replacement: { reason, heldRanOut: ranOut } });
+  const heldRanOut = isHoldKnownOver(authorizations, now);
+  return Object.freeze({ ...asked, held: replaced, replacement: { reason, heldRanOut } });
 }
 
 /**
@@ -250,7 +253,7 @@ export async function holdOfferOf(
       last?.providerOperation === 'replaceAuthorization' && held !== undefined
         ? {
             reason: reasonFor(last.amount, held.amount),
-            heldRanOut: isHoldLapsed(authorizations, runtime.clock()),
+            heldRanOut: isHoldKnownOver(authorizations, runtime.clock()),
           }
         : undefined;
     // "a person is checking it" is said only while an open item says so (review of #868, LOW 1)

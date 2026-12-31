@@ -1456,6 +1456,39 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     ).toEqual({ found: false, holdStands: true, heldAmount: USD(12_550n) });
   });
 
+  test('of a hold that stands, until when Stripe keeps it, when its charge says so (G-COM-006-1)', async () => {
+    const read = async (charge: unknown, over: object = {}) => {
+      const hold = { ...object('payment_intent_requires_capture'), ...over, latest_charge: charge };
+      const p = ports([ok(hold)]);
+      const answer = await p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      );
+      expect(only(p.sent).query).toEqual({ 'expand[0]': 'latest_charge.balance_transaction' });
+      return answer;
+    };
+    const charge = (captureBefore: unknown) => ({
+      id: 'ch_Fx0000000001',
+      object: 'charge',
+      balance_transaction: null,
+      payment_method_details: { type: 'card', card: { capture_before: captureBefore } },
+    });
+    const stands = { found: false, holdStands: true, heldAmount: USD(12_550n) };
+    expect(await read(charge(1_765_188_000))).toEqual({
+      ...stands,
+      holdEndsAt: new Date('2025-12-08T10:00:00.000Z'),
+    });
+    // not said, or not as a time: absent, never a time of Fixora's own
+    for (const silent of [undefined, null, 0, -1, 1.5, '1765188000']) {
+      expect(await read(charge(silent))).toEqual(stands);
+    }
+    expect(await read('ch_Fx0000000001')).toEqual(stands);
+    // a hold that ended has no end to come, whatever its charge still says
+    const ended = await read(charge(1_765_188_000), { status: 'canceled', amount_capturable: 0 });
+    expect(ended).toMatchObject({ found: true, status: 'DECLINED' });
+    expect(ended).not.toHaveProperty('holdEndsAt');
+  });
+
   test('the hold of a request, looked for in the list of the customer: gone when it is the only one (G-COM-005-46)', async () => {
     const one = (id: string, status: string) => ({
       ...object('payment_intent_requires_capture'),
