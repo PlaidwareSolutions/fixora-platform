@@ -475,13 +475,18 @@ const OFFER_WORDS: Readonly<Record<Exclude<Offer, 'none'>, string>> = Object.fre
 export function NoCardSection({
   why,
   requestId,
+  text,
 }: {
   readonly why: NoCardWhy;
   readonly requestId: string;
+  /** Takes the focus when a card form closed because of this. */
+  readonly text?: Ref<HTMLParagraphElement>;
 }) {
   return (
     <section data-testid="payment-not-now" data-why={why}>
-      <p>{NO_CARD_COPY[why]}</p>
+      <p ref={text} tabIndex={-1}>
+        {NO_CARD_COPY[why]}
+      </p>
       {why === 'change_waits' ? (
         <p>
           <Link href={ROUTES.serviceScopeChange(requestId)} className="button">

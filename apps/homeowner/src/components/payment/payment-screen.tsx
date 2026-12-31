@@ -134,6 +134,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
   >(undefined);
   const entryHeading = useRef<HTMLHeadingElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
+  const noCardText = useRef<HTMLParagraphElement>(null);
   const wasEntering = useRef(false);
   const entryOffer = entryOfferFor(settings.appEnv);
 
@@ -170,6 +171,22 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     raise.version === raiseStepUp.target.version
       ? raiseStepUp
       : undefined;
+
+  // The page can learn while a card is entered, or waits to be sent, that none is taken now: the form closes, so
+  // the page says why instead and goes on reading. For good: the change may bring another price
+  const why = state.phase === 'success' ? noCardWhy(state.data) : null;
+  const [closedByNews, setClosedByNews] = useState(false);
+  const isCardOpen = entering !== undefined || waiting !== undefined || entryStepUp !== undefined;
+  if (why !== null && isCardOpen) {
+    setEntering(undefined);
+    setStepUp(undefined);
+    setEntryStepUp(undefined);
+    setClosedByNews(true);
+  } else if (why === null && closedByNews) setClosedByNews(false);
+  useEffect(() => {
+    // only a focus that went with the form: never away from something else on the page
+    if (closedByNews && document.activeElement === document.body) noCardText.current?.focus();
+  }, [closedByNews]);
 
   // Part 2 review MAJOR-1: the card provider's frames are allowed by the headers of the loaded
   // document, so a page reached by a client-side route change is loaded again as a document
@@ -443,8 +460,6 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     else void send(target, result.reference);
   }
 
-  const why = noCardWhy(data);
-
   return (
     <>
       {waiting === undefined ? null : (
@@ -534,7 +549,9 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
               otherCardButton={startButton}
             />
           )}
-          {why === null ? null : <NoCardSection why={why} requestId={requestId} />}
+          {why === null ? null : (
+            <NoCardSection why={why} requestId={requestId} text={noCardText} />
+          )}
           {entering === undefined && entryOffer === 'unavailable' && offerOf(data) !== 'none' ? (
             // MINOR-4: no card entry here, so nothing is offered and nothing is sent
             <EntryUnavailable />
