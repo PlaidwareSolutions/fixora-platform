@@ -22,7 +22,7 @@ import {
  * FIX-DIAG-013 step 4: the synthetic label set, read over HTTP by the code a real read runs, with the
  * provider scripted at `fetch`. So it shows that every picture gets through and that the counting is
  * right; it says NOTHING about how well a provider reads a label. That measurement needs the owner's
- * approved trial (OD-W12-08), and no command for it exists (D-40).
+ * approved trial (OD-W12-08); its command is `test-support/label-trial.ts` (D-40).
  */
 const CALL_COST = 14_300; // 5,000 input and 300 output tokens at the listed price
 const CALL_CEILING = 70_400;
