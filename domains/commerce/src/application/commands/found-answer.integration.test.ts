@@ -783,6 +783,34 @@ describe('a lost answer is found, and another hold is named', () => {
     },
   );
 
+  test.each(HOLDS)(
+    'G-COM-005-51: %s: the provider refuses the request, another hold was reported for it, and its item was opened for another reason: one person does not close it, and no other hold is asked for until two did',
+    async (operation) => {
+      const of = await ask(operation);
+      await openedAs(of, 'SWEEP_ADVANCE_FAILED');
+      const { gateway, payouts } = fake.providers;
+      const during = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          [operation]: async (...args: never[]) => {
+            await reported(of, of.second, null);
+            return (gateway[operation] as unknown as (...a: never[]) => unknown)(...args);
+          },
+        }),
+        payouts,
+      });
+      fake.scripts[operation].script(scriptedFailure(PROVIDER_REJECTED, operation));
+      await composeFor(db(), world, during).providerCalls.advance(of.ask);
+      later();
+      expect(await requestOf(of)).toMatchObject({ resolution: 'RECONCILIATION' });
+      expect(await openItems(of)).toEqual(['SWEEP_ADVANCE_FAILED']);
+      const next = () => (operation === 'authorize' ? askAnotherCard(of) : askNewHold(of));
+      await appRejection(next());
+      await twoPeopleClose(of, next);
+      expect(await openItems(of)).toEqual([]);
+    },
+  );
+
   describe('G-COM-005-60: the call answered, and then another hold is reported under its number', () => {
     test.each(HOLDS)(
       '%s, declined: one alert, no other hold until two people closed it',
