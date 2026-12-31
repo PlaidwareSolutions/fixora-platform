@@ -629,3 +629,9 @@ Recorded with the Commerce amendment "a charge for a job that ended before its w
 Recorded under the owner's standing delegation for specification amendments (2026-11-03); plan `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`. The one change to the tables above is this row beside the other events of Marketplace Fulfillment.
 
 - `HOMEOWNER_QUESTION_ASKED` (owner `marketplace-fulfillment`) is registered at version 1: the service request and the instant; `INTERNAL`. Staff asked the homeowner in the app if Fixora should go on looking. It carries no words of the question, no person, no way of contact and no address. The worker that consumes it is released before the API that publishes it.
+
+# Amendment 2026-12-30: FIX-COM-005 box 4 (`RECONCILIATION_EXCEPTION_CREATED` version 2, six more kinds)
+
+Recorded with the Commerce amendment of the same date. The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_UNFINISHED_JOB`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED`, `PAY_WAITS_REFUND_PAID` and `PAY_WAITS_REFUND_UNCLEAR`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed; the last one: for a refund that may have been paid, and no other item tells of it. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.

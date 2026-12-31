@@ -105,6 +105,7 @@ organization-member.remove
 organization-member.roles.change
 organization-membership.list
 payee.onboard
+payee.onboard-own
 payment.authorize
 payment.capture
 payment.create

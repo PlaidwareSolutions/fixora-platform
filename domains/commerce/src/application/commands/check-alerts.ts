@@ -88,7 +88,9 @@ function untold(check: AlertedCheck, of: (key: string) => number): number {
     Math.max(0, of('payout_failed') - of('payout_item_sweep_advance_failed')) +
     // the answers of the money calls: an hour later one that still fails has its item
     of('answer_failed') +
-    of('evaluation_handoff_failed')
+    of('evaluation_handoff_failed') +
+    // pay that waits for a rule, and nobody was told of it
+    of('undecided_pay_failed')
   );
 }
 

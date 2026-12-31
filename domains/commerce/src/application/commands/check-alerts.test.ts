@@ -32,6 +32,7 @@ describe('G-COM-002-31: how a run of a check counts', () => {
     ['PAYMENT_REQUESTS', { payout_failed: 1, payout_handoff_failed: 1 }],
     ['PAYMENT_REQUESTS', { answer_failed: 1 }],
     ['PAYMENT_REQUESTS', { evaluation_failed: 1, evaluation_handoff_failed: 1 }],
+    ['PAYMENT_REQUESTS', { undecided_pay_failed: 1 }],
     ['PROVIDER_REPORTS', { fact_failed: 1, fact_handoff_failed: 1 }],
     ['PROVIDER_REPORTS', { failed: 1, handoff_failed: 1 }],
   ])('%s: something failed and nobody was told: %j', (check, outcomes) => {
