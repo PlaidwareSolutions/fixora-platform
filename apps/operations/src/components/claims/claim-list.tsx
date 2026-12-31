@@ -157,7 +157,7 @@ export function ClaimList() {
         title="Claims"
         lead="Claims of damage, injury or defective work, in one state at a time."
       >
-        <RefreshButton busy={busy} failed={listRefusal !== undefined} onRefresh={refresh} />
+        <RefreshButton busy={busy} onRefresh={refresh} />
       </PageHead>
       {offline ? (
         <OfflineNotice>

@@ -162,9 +162,7 @@ export function IncidentList() {
   return (
     <>
       <PageHead title="Incidents" lead="Safety and loss events that happened during service.">
-        {shown ? (
-          <RefreshButton busy={busy} failed={listRefusal !== undefined} onRefresh={refresh} />
-        ) : null}
+        {shown ? <RefreshButton busy={busy} onRefresh={refresh} /> : null}
       </PageHead>
       {offline ? (
         <OfflineNotice>

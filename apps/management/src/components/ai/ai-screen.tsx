@@ -221,7 +221,11 @@ export function AiScreen() {
   const deps = useCommandDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const { state, refresh, reading } = useScreenRead<AiView, AiRefusal>(readAi, REPORT);
+  const { state, refresh, reading } = useScreenRead<AiView, AiRefusal>(
+    readAi,
+    REPORT,
+    ({ evidence }) => unreadStates(evidence).length > 0,
+  );
   const [outcome, setOutcome] = useState<Outcome<AiRefusal> | undefined>(undefined);
   const [blocked, setBlocked] = useState<AiRefusal | undefined>(undefined);
 
@@ -296,7 +300,6 @@ export function AiScreen() {
           what: 'the versions',
           onClick: refresh,
           reading,
-          failed: readRefusal !== undefined,
         }}
         aboutTitle="How a version changes, and what is not here"
         about={

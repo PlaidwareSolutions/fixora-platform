@@ -250,7 +250,6 @@ export function ConfigScreen() {
           what: 'the support contact',
           onClick: refresh,
           reading,
-          failed: refusal !== undefined,
         }}
         aboutTitle="How the contact changes"
         about={

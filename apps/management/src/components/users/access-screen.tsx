@@ -6,7 +6,7 @@ import type {
   StaffUserPageResponse,
   StaffUserResponse,
 } from '@fixora/api-client';
-import { StateView, When, MoreButton, ReadButton, Told } from '@fixora/staff-shell';
+import { StateView, When, MoreButton, ReadButton, Told, oncePerPress } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { type SyntheticEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -245,7 +245,7 @@ function FindByEmail() {
   return (
     <section className="card" aria-labelledby="find-heading">
       <h2 id="find-heading">Find an account by email</h2>
-      <form onSubmit={onSubmit}>
+      <form onKeyDown={oncePerPress} onSubmit={onSubmit}>
         <label htmlFor="find-email">Email address</label>
         <input
           id="find-email"
@@ -464,7 +464,6 @@ export function AccessScreen() {
                 what: 'the role changes',
                 onClick: refresh,
                 reading,
-                failed: listRefusal !== undefined,
               }
             : undefined
         }

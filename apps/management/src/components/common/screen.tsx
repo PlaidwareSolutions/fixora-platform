@@ -41,8 +41,6 @@ export function ScreenHead({
         readonly what: string;
         readonly onClick: () => void;
         readonly reading: boolean;
-        /** The last read failed; the screen says why. */
-        readonly failed: boolean;
       }
     | undefined;
   /** The explanations not everybody needs. */
@@ -75,7 +73,6 @@ export function ScreenHead({
               className="secondary again"
               label={`Refresh ${again.what}`}
               busy={again.reading}
-              failed={again.failed}
               onRefresh={again.onClick}
             />
           </div>

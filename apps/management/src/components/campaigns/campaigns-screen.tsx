@@ -291,7 +291,6 @@ export function CampaignsScreen() {
           what: 'the campaigns',
           onClick: refresh,
           reading,
-          failed: readRefusal !== undefined,
         }}
         aboutTitle="How a campaign is approved"
         about={

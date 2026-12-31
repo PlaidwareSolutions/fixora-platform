@@ -572,7 +572,6 @@ export function PartnersScreen() {
           what: 'the partners',
           onClick: refreshAll,
           reading,
-          failed: listRefusal !== undefined,
         }}
         aboutTitle="About secrets"
         about={

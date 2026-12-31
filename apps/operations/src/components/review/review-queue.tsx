@@ -164,7 +164,7 @@ export function ReviewQueue() {
         title="AI review"
         lead="Cases held for a person to look at. The person who starts a review is the one who ends it."
       >
-        <RefreshButton busy={busy} failed={listRefusal !== undefined} onRefresh={refresh} />
+        <RefreshButton busy={busy} onRefresh={refresh} />
       </PageHead>
       {offline ? (
         <OfflineNotice>

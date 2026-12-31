@@ -435,7 +435,6 @@ function QueuePageForFilters({
         <LiveStatus state={live.state} />
         <RefreshButton
           busy={busy}
-          failed={readFailed}
           onRefresh={() => {
             shell.retryAccess?.();
             refresh();

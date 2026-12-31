@@ -1,6 +1,13 @@
 'use client';
 
-import { TwiceNote, clockText, twiceText, utcText, MoreButton } from '@fixora/staff-shell';
+import {
+  TwiceNote,
+  clockText,
+  twiceText,
+  utcText,
+  MoreButton,
+  oncePerPress,
+} from '@fixora/staff-shell';
 import type { AuditEventListResponse, RevealedAuditEventResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
@@ -433,7 +440,12 @@ function FilterForm({ onApply }: { readonly onApply: (filter: AuditFilter) => vo
     );
   };
   return (
-    <form className="card" onSubmit={onSubmit} aria-labelledby="filter-heading">
+    <form
+      onKeyDown={oncePerPress}
+      className="card"
+      onSubmit={onSubmit}
+      aria-labelledby="filter-heading"
+    >
       <h2 id="filter-heading">Filter</h2>
       <div className="fields four">
         <div>

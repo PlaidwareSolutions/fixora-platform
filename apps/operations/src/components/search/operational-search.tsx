@@ -1,6 +1,6 @@
 'use client';
 
-import { ReadButton } from '@fixora/staff-shell';
+import { ReadButton, oncePerPress } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { type SyntheticEvent, useEffect, useState } from 'react';
 
@@ -95,6 +95,7 @@ export function OperationalSearch() {
         lead="Find one record by its reference, or a customer by an exact email address."
       />
       <form
+        onKeyDown={oncePerPress}
         className="card search-card"
         role="search"
         aria-label="Operational search"

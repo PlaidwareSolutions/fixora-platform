@@ -272,10 +272,6 @@ export function QueueOverview({
         {showQueues || showReviews ? (
           <RefreshButton
             busy={reading}
-            failed={
-              (showQueues && refusalIn(queues.state) !== undefined) ||
-              (showReviews && refusalIn(reviews.state) !== undefined)
-            }
             onRefresh={() => {
               if (showQueues) {
                 // the review count is read with the queues

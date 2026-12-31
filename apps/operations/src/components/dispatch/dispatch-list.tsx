@@ -110,7 +110,7 @@ export function DispatchList() {
         title="Dispatch exceptions"
         lead="Requests that need a person to assign a technician or take them over."
       >
-        <RefreshButton busy={busy} failed={listRefusal !== undefined} onRefresh={refresh} />
+        <RefreshButton busy={busy} onRefresh={refresh} />
       </PageHead>
       {offline ? (
         <OfflineNotice>The list is read again when you are back online.</OfflineNotice>

@@ -1,6 +1,6 @@
 'use client';
 
-import { ReadButton, Told } from '@fixora/staff-shell';
+import { ReadButton, Told, oncePerPress } from '@fixora/staff-shell';
 import type { PolicyDecisionResponse } from '@fixora/api-client';
 import { useState } from 'react';
 
@@ -61,6 +61,7 @@ export function DecisionLookup() {
     >
       <h2 id="decision-lookup-title">Look up a policy decision</h2>
       <form
+        onKeyDown={oncePerPress}
         onSubmit={(event) => {
           event.preventDefault();
           look();

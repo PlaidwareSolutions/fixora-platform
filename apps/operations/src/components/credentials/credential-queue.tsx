@@ -144,7 +144,7 @@ export function CredentialQueue() {
         title="Credential review"
         lead="Technicians waiting for a check by staff, oldest first."
       >
-        <RefreshButton busy={busy} failed={listRefusal !== undefined} onRefresh={refresh} />
+        <RefreshButton busy={busy} onRefresh={refresh} />
       </PageHead>
       {offline ? (
         <OfflineNotice>The queue is read again when you are back online.</OfflineNotice>

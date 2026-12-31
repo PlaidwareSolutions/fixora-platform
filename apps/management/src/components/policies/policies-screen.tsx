@@ -95,8 +95,6 @@ export function PoliciesScreen() {
           what: 'the policies',
           onClick: refresh,
           reading,
-          failed:
-            state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined),
         }}
         aboutTitle="How a policy changes"
         about={

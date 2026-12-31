@@ -21,7 +21,17 @@ import {
   stub,
   test,
 } from '../fixtures';
-import { READ_AGAIN, holdAll, listen, pressHeld, quiet } from '../place-checks';
+import {
+  type LeftOut,
+  READ_AGAIN,
+  eachReadCounts,
+  holdAll,
+  holdKey,
+  listen,
+  pressHeld,
+  quiet,
+  readsOf,
+} from '../place-checks';
 import { STORAGE_ORIGIN } from '../playwright.config';
 import { QUEUE_AGENT_ME, QueueStub, queueId, stubCase } from '../queue-stub';
 import { REVIEWER_ME, ReviewStub, assetId, caseId, review, reviewId } from '../review-stub';
@@ -46,6 +56,28 @@ const failure = {
 /** Pages with no "Refresh", and why. */
 const NO_REFRESH: Readonly<Record<string, string>> = {
   '/ops/search': 'it reads only when somebody searches',
+};
+
+/** What the access check reads: "Refresh" may ask that again, and its answer has its own words. */
+const ACCESS = /^\/api\/v1\/(me|manage\/diagnostic-reviews)$/;
+
+/** Reads that "Refresh" leaves out, and why. */
+const LEFT_OUT: Readonly<Record<string, readonly LeftOut[]>> = {
+  '/ops/ai-review/[reviewId]': [
+    {
+      match: /\/safety-answers$/,
+      why: 'the answers of a case that was sent do not change, and each read of them is recorded',
+    },
+  ],
+  '/ops/credentials': [
+    {
+      match: /\/contractors\/[^/]+$/,
+      why: 'only the name of a company, for the rows that name it',
+    },
+  ],
+  '/ops/credentials/[technicianId]': [
+    { match: /\/contractors\/[^/]+$/, why: 'only the name of the company' },
+  ],
 };
 
 /** The page's own read fails; the access check, which a page may ask again after that, does not. */
@@ -136,6 +168,17 @@ for (const row of SCREENS) {
     expect(words).not.toEqual([]);
     expect(words).not.toContain(READ_AGAIN);
     await expect(refresh(page)).toBeFocused();
+  });
+
+  test(`${row.page}: each read that Refresh repeats counts, and what it leaves out has a reason`, async ({
+    page,
+  }) => {
+    test.slow();
+    expectConsoleErrors(/^Failed to load resource/);
+    const reads = readsOf(page);
+    await openRow(page, row);
+    // on the pages whose own read is also one of the access check, the test above fails it
+    await eachReadCounts(page, refresh(page), reads.take(), LEFT_OUT[row.page] ?? [], ACCESS);
   });
 }
 
@@ -283,6 +326,140 @@ test('Show evidence, and Show documents and typed detail, keep their place', asy
   const told = 'The documents and the typed detail are shown below.';
   expect((await said()).filter((text) => text === told)).toHaveLength(1);
   expect(cs.requestsTo(/\/evidence$/), 'one audited read for one press').toHaveLength(1);
+});
+
+test('a key that is held down is one press: Refresh, and a read that is recorded', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'DOCUMENTS_PENDING' })];
+  cs.credentials = [credential(1, { status: 'VERIFYING' })];
+  await enter(page, `/ops/credentials/${technicianId(1)}`, CREDENTIAL_REVIEWER_ME, cs.handler);
+  const documents = page.getByRole('button', { name: /^Show documents and typed detail/ });
+  await expect(documents).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const { said } = await listen(page);
+  for (const key of ['Enter', 'Space'] as const) {
+    const before = cs.requestsTo(/\/evidence$/).length;
+    await documents.focus();
+    await holdKey(page, key);
+    expect(cs.requestsTo(/\/evidence$/), `${key} held`).toHaveLength(before + 1);
+    await expect(documents).toBeFocused();
+  }
+  const heard = (await said()).length;
+  for (const [i, key] of (['Enter', 'Space'] as const).entries()) {
+    const before = cs.requestsTo(/\/eligibility$/).length;
+    await refresh(page).focus();
+    await holdKey(page, key);
+    expect(cs.requestsTo(/\/eligibility$/), `${key} held`).toHaveLength(before + 1);
+    expect(await said()).toHaveLength(heard + i + 1);
+  }
+});
+
+test('a key that is held down is one press: Show evidence, Show more and Search', async ({
+  page,
+}) => {
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  rs.evidence.set(caseId(1), [{ asset_id: assetId(1), content_type: 'image/png' }]);
+  await page.route(`${STORAGE_ORIGIN}/**`, (route) =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: IMAGE }),
+  );
+  await enter(page, `/ops/ai-review/${reviewId(1)}`, REVIEWER_ME, rs.handler);
+  const evidence = page.getByRole('button', { name: /^Show evidence/ });
+  await expect(evidence).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await evidence.focus();
+  await holdKey(page, 'Enter');
+  await expect(page.getByRole('img', { name: /^Evidence item 1/ })).toBeVisible();
+  expect(rs.requestsTo(/evidence/), 'one recorded read').toHaveLength(1);
+
+  await page.goto('about:blank');
+  await page.unrouteAll();
+  const cs = new CredentialStub();
+  cs.pageSize = 1;
+  cs.technicians = [1, 2, 3, 4].map((n) => technician(n, { status: 'IDENTITY_PENDING' }));
+  await enter(page, '/ops/credentials', CREDENTIAL_REVIEWER_ME, cs.handler);
+  const rows = page.locator('[data-section="credential-queue"] tbody tr');
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: 'Show more' }).focus();
+  await holdKey(page, 'Enter');
+  await expect(rows).toHaveCount(2);
+
+  await page.goto('about:blank');
+  await page.unrouteAll();
+  const row = SCREENS.find((screen) => screen.page === '/ops/search');
+  if (row?.type === undefined) throw new Error('the search has no row');
+  await enter(page, row.path, row.me, row.handler());
+  let searches = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.includes('/search') && request.url().includes('/api/'))
+      searches += 1;
+  });
+  await page.locator(row.type.field).fill(row.type.text);
+  await page.locator(row.type.field).focus();
+  await holdKey(page, 'Enter');
+  expect(searches, 'one search').toBe(1);
+});
+
+test('the staff list of a case that could not be read again says so, once it can it goes', async ({
+  page,
+}) => {
+  expectConsoleErrors(/^Failed to load resource/);
+  const cs = new CaseStub();
+  const stubs = await enter(page, `/ops/cases/${CASE_ID}`, CASE_ADMIN_ME, cs.handler);
+  await expect(page.locator('#assign-staff option')).not.toHaveCount(1);
+  await page.waitForLoadState('networkidle');
+  stubs.handler = failing(/\/manage\/users$/, cs.handler);
+  await press(page, refresh(page));
+  await expect(page.getByTestId('staff-stale')).toContainText(
+    'The staff list could not be read again. The one shown was read earlier',
+  );
+  await expect(page.locator('#assign-staff option')).not.toHaveCount(1);
+  stubs.handler = cs.handler;
+  await press(page, refresh(page));
+  await expect(page.getByTestId('staff-stale')).toHaveCount(0);
+});
+
+test('Show more: after the end, a page that is read again says only that', async ({ page }) => {
+  const cs = new CredentialStub();
+  cs.pageSize = 1;
+  cs.technicians = [1, 2, 3].map((n) => technician(n, { status: 'IDENTITY_PENDING' }));
+  await enter(page, '/ops/credentials', CREDENTIAL_REVIEWER_ME, cs.handler);
+  const rows = page.locator('[data-section="credential-queue"] tbody tr');
+  await expect(rows).toHaveCount(1);
+  const more = page.getByRole('button', { name: 'Show more' });
+  await press(page, more);
+  await press(page, more);
+  await expect(page.locator('main :focus')).toHaveText('Everything is shown.');
+  const { said } = await listen(page);
+  await press(page, refresh(page));
+  await expect(rows).toHaveCount(1);
+  expect(await said()).toEqual([READ_AGAIN]);
+  // nor are the old words left on the page, for whoever reads it through
+  await expect(page.getByText('More is shown in the list above.')).toHaveCount(0);
+  await press(page, more);
+  await expect(rows).toHaveCount(2);
+  expect(await said()).toEqual([READ_AGAIN, 'More is shown in the list above.']);
+  await press(page, refresh(page));
+  await expect(page.getByText('More is shown in the list above.')).toHaveCount(0);
+});
+
+test('Show more: a list that begins anew by itself keeps whoever is on its last line', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.pageSize = 1;
+  cs.technicians = [1, 2].map((n) => technician(n, { status: 'IDENTITY_PENDING' }));
+  await enter(page, '/ops/credentials', CREDENTIAL_REVIEWER_ME, cs.handler);
+  const more = page.getByRole('button', { name: 'Show more' });
+  await press(page, more);
+  await expect(page.locator('main :focus')).toHaveText('Everything is shown.');
+  const { said } = await listen(page);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(more).toBeFocused();
+  await quiet(page);
+  expect(await said()).toEqual([]);
 });
 
 test('Show more: keeps its place, and at the end the line that says so takes the focus', async ({
@@ -474,6 +651,70 @@ test.describe('signing in by keyboard', () => {
     await expect(codeField(page)).toBeVisible();
     await quiet(page);
     await expect(elsewhere).toBeFocused();
+  });
+
+  test('a key that is held down sends a code once', async ({ page }) => {
+    expectConsoleErrors(/^Failed to load resource/);
+    const stubs = await stub(page, REVIEWER_ME);
+    stubs.handler = new ReviewStub().handler;
+    stubs.requireSecondFactor = true;
+    stubs.totpEnrolled = true;
+    await page.goto('/ops/ai-review');
+    const asked = (what: string) =>
+      stubs.providerRequests.filter((request) => request.includes(what)).length;
+    await page.getByLabel('Work email').fill('staff@example.test');
+    await holdKey(page, 'Enter');
+    await expect(codeField(page)).toBeFocused();
+    const sent = [...stubs.providerRequests];
+    expect(new Set(sent).size, 'one email').toBe(sent.length);
+    const tries = () => asked('POST /otps/authenticate');
+    stubs.codeFails = true;
+    const triedBefore = tries();
+    await codeField(page).fill('123456');
+    await holdKey(page, 'Enter');
+    await expect(page.locator('main p.error[role="alert"]').first()).toBeVisible();
+    expect(tries(), 'one try of the emailed code').toBe(triedBefore + 1);
+    stubs.codeFails = false;
+    await codeField(page).fill('123456');
+    await page.keyboard.press('Enter');
+    await expect(appCode(page)).toBeFocused();
+    const before = asked('POST /totps/authenticate');
+    await page.keyboard.type('000000');
+    await holdKey(page, 'Enter');
+    await expect(page.getByTestId('second-factor-error')).toBeVisible();
+    expect(asked('POST /totps/authenticate'), 'one try').toBe(before + 1);
+  });
+
+  test('no authenticator can be set up: whoever is led there hears it by the focus, others by an alert', async ({
+    page,
+  }) => {
+    expectConsoleErrors(/^Failed to load resource/);
+    const stubs = await stub(page, REVIEWER_ME);
+    stubs.handler = new ReviewStub().handler;
+    stubs.requireSecondFactor = true;
+    stubs.totpEnabled = false;
+    await page.goto('/ops/ai-review');
+    await signInWithEmailCode(page);
+    const start = page.getByRole('button', { name: 'Set up an authenticator app' });
+    const answer = page.getByTestId('second-factor-not-supported');
+    await start.focus();
+    await page.keyboard.press('Enter');
+    await expect(answer).toBeFocused();
+    await expect(answer).toHaveAttribute('role', 'group');
+
+    await page.reload();
+    await expect(start).toBeVisible();
+    const { said } = await listen(page);
+    const reads = await holdAll(page, (url) => url.pathname.startsWith('/session'));
+    await start.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(reads.asked).toBeGreaterThan(0);
+    const elsewhere = page.getByRole('link', { name: /^Skip to/ });
+    await elsewhere.focus();
+    await reads.letGo();
+    await expect(answer).toHaveAttribute('role', 'alert');
+    await expect(elsewhere).toBeFocused();
+    expect((await said()).filter((text) => text.includes('not available yet'))).toHaveLength(1);
   });
 
   test('no screen of it speaks of a placeholder that is not for release', async ({ page }) => {

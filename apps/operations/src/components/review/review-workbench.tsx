@@ -252,9 +252,6 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
       >
         <RefreshButton
           busy={busy}
-          failed={
-            state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined)
-          }
           onRefresh={() => {
             shell.retryAccess?.();
             setLeft(undefined);

@@ -208,7 +208,6 @@ export function UserScreen({ userId }: { readonly userId: string }) {
           what: 'the account',
           onClick: refresh,
           reading,
-          failed: readRefusal !== undefined,
         }}
       />
       {outcome === undefined ? null : (

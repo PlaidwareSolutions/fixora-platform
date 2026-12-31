@@ -16,6 +16,7 @@ import {
 } from 'react';
 
 import { isOnTheWay, setOut, useArriveAt } from './arrival.js';
+import { oncePerPress } from './read-buttons.js';
 import { useServices } from './services.js';
 
 /**
@@ -40,7 +41,8 @@ type Step =
   | { readonly kind: 'checking' }
   | { readonly kind: 'unknown' }
   | { readonly kind: 'not_available' }
-  | { readonly kind: 'not_supported' }
+  /** `led`: the person was led on to it and hears it by that; otherwise it says itself. */
+  | { readonly kind: 'not_supported'; readonly led: boolean }
   | { readonly kind: 'enrol_intro'; readonly failure?: Failure }
   | { readonly kind: 'starting' }
   | { readonly kind: 'enrol_code'; readonly enrolment: SecondFactorEnrolment }
@@ -138,7 +140,9 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
       const status = await session.secondFactorStatus();
       if (!alive()) return;
       setStep(
-        status === 'enrolled' ? { kind: 'challenge', conflict: true } : { kind: 'not_supported' },
+        status === 'enrolled'
+          ? { kind: 'challenge', conflict: true }
+          : { kind: 'not_supported', led: isOnTheWay() },
       );
       return;
     }
@@ -190,6 +194,7 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
       className="second-factor"
       aria-labelledby="second-factor-heading"
       data-step={step.kind}
+      onKeyDown={oncePerPress}
     >
       <StepView
         step={step}
@@ -288,9 +293,8 @@ function StepView({
       );
     case 'not_supported':
       return (
-        // comes only after a press, whose person goes on here and hears all of it by that
         <div
-          role="group"
+          role={step.led ? 'group' : 'alert'}
           aria-labelledby="second-factor-heading second-factor-not-supported"
           data-testid="second-factor-not-supported"
           ref={place}

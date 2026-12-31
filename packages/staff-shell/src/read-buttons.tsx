@@ -1,7 +1,8 @@
 'use client';
 
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
+import { pageReads, useHeld, usePageReads } from './page-reads.js';
 import { useGiven } from './use-announced.js';
 import { takeFocus } from './use-confirm-focus.js';
 
@@ -28,6 +29,17 @@ export function Told({
       {given ? children : null}
     </span>
   );
+}
+
+/**
+ * One press, one time. A key that is held down presses again and again, and a button that keeps the
+ * focus gets every one of them: "Enter" is taken once, until it is let go. ("Space" presses when it is
+ * let go, so it needs nothing.) For a button, a form, or a part of a page with either in it; in a text
+ * of many lines the key still makes lines.
+ */
+export function oncePerPress(event: KeyboardEvent): void {
+  if (event.repeat && event.key === 'Enter' && !(event.target instanceof HTMLTextAreaElement))
+    event.preventDefault();
 }
 
 /** A button that starts a read and keeps its place while that runs. */
@@ -58,6 +70,7 @@ export function ReadButton({
       disabled={off}
       aria-disabled={reading ? true : undefined}
       aria-label={label}
+      onKeyDown={oncePerPress}
       onClick={() => {
         if (!reading) onPress?.();
       }}
@@ -74,7 +87,14 @@ export function ReadButton({
 export function useAskedRead(
   reading: boolean,
   failed: boolean,
-): { readonly press: () => void; readonly answered: object | undefined } {
+): {
+  readonly press: () => void;
+  readonly answered: object | undefined;
+  /** Pressed, and not answered yet. */
+  readonly asked: boolean;
+  /** The answer is no longer about what the page shows. */
+  readonly forget: () => void;
+} {
   const [step, setStep] = useState<'none' | 'pressed' | 'reading'>('none');
   const [answered, setAnswered] = useState<object | undefined>(undefined);
   // a list may tell the page a moment later that it reads, so the end is one that was seen to begin
@@ -89,32 +109,40 @@ export function useAskedRead(
       setAnswered(undefined);
     },
     answered,
+    asked: step !== 'none',
+    forget: () => {
+      setAnswered(undefined);
+    },
   };
 }
 
-/** "Refresh" of a page. */
+/**
+ * "Refresh" of a page. It waits for every read of the page (`page-reads.ts`), also one that starts
+ * after another. When any of them has failed, the notice of that part speaks and nothing is said here.
+ */
 export function RefreshButton({
   busy,
-  failed,
   onRefresh,
   className,
   label,
 }: {
   readonly busy: boolean;
-  /** The last read of the page failed: its own notice says that, and nothing else is said. */
-  readonly failed: boolean;
   readonly onRefresh: () => void;
   readonly className?: string | undefined;
   readonly label?: string | undefined;
 }) {
-  const { press, answered } = useAskedRead(busy, failed);
+  const reads = usePageReads();
+  const [before, setBefore] = useState(0);
+  const going = useHeld(busy || reads.running);
+  const { press, answered, asked } = useAskedRead(going, reads.failures > before);
   return (
     <>
       <ReadButton
-        reading={busy}
+        reading={busy || (asked && going)}
         className={className}
         label={label}
         onPress={() => {
+          setBefore(pageReads().failures);
           press();
           onRefresh();
         }}
@@ -149,15 +177,30 @@ export function MoreButton({
   readonly onMore: () => void;
   readonly children: ReactNode;
 }) {
-  const { press, answered } = useAskedRead(reading, failed);
-  const end = useRef<HTMLParagraphElement>(null);
+  const { press, answered, asked, forget } = useAskedRead(reading, failed);
+  const { running } = usePageReads();
+  const place = useRef<HTMLDivElement>(null);
+  const onEnd = useRef(false);
   const ended = !more && answered !== undefined;
+  const [wasEnded, setWasEnded] = useState(false);
+  if (ended !== wasEnded) setWasEnded(ended);
+  const [wasRunning, setWasRunning] = useState(running);
+  if (running !== wasRunning) setWasRunning(running);
+  // the list has begun anew, or the page is read again: what the last press brought is no news then
+  const readAgain = running && !wasRunning && !asked;
+  if (answered !== undefined && more && (wasEnded || readAgain)) forget();
   useLayoutEffect(() => {
-    if (ended) takeFocus(end.current, { preventScroll: true });
+    // the line had the focus, and now the button is back in its place
+    const back = !ended && onEnd.current;
+    onEnd.current = false;
+    if (ended || back)
+      takeFocus(place.current?.querySelector<HTMLElement>('button, p') ?? null, {
+        preventScroll: true,
+      });
   }, [ended]);
   if (!more && !ended) return null;
   return (
-    <div className="actions">
+    <div className="actions" ref={place}>
       {more ? (
         <ReadButton
           reading={reading}
@@ -170,7 +213,16 @@ export function MoreButton({
           {children}
         </ReadButton>
       ) : (
-        <p className="help" ref={end} tabIndex={-1}>
+        <p
+          className="help"
+          tabIndex={-1}
+          onFocus={() => {
+            onEnd.current = true;
+          }}
+          onBlur={() => {
+            onEnd.current = false;
+          }}
+        >
           {counted ? 'End of the list.' : 'Everything is shown.'}
         </p>
       )}

@@ -20,8 +20,6 @@ import { Loading } from '../blocks';
 /** What a list tells the page: a read in flight, and a refusal that needs the second factor. */
 export interface ListStatus {
   readonly busy: boolean;
-  /** The last read failed; the list says why. */
-  readonly failed?: boolean;
   readonly secondFactor?: { readonly reference: string };
 }
 
@@ -86,10 +84,9 @@ function ListPage<T extends { readonly next_after: string | null }>({
   useEffect(() => {
     onStatus(id, {
       busy,
-      failed: refusal !== undefined,
       ...(secondFactor === undefined ? {} : { secondFactor: { reference: secondFactor } }),
     });
-  }, [id, busy, refusal, secondFactor, onStatus]);
+  }, [id, busy, secondFactor, onStatus]);
 
   // the second factor is asked once, by the page (review L-2)
   const notice =

@@ -572,7 +572,6 @@ export function PaymentList() {
       >
         <RefreshButton
           busy={items.busy}
-          failed={readFailed}
           onRefresh={() => {
             items.refresh();
             cases.refresh();

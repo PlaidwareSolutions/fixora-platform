@@ -236,7 +236,7 @@ export function FlagsScreen() {
         title="Feature flags"
         lead="Which of two versions of the code a request gets while a change is rolled out."
         guard="A flag never grants a permission, records consent or replaces a safety or business rule: those stay on the server whatever a flag says."
-        again={{ what: 'the flags', onClick: refresh, reading, failed: listRefusal !== undefined }}
+        again={{ what: 'the flags', onClick: refresh, reading }}
         aboutTitle="What a flag can and cannot do"
         about={
           <>

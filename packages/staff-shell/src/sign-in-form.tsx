@@ -5,6 +5,7 @@ import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './services.js';
 import { setOut, stayHere } from './arrival.js';
+import { oncePerPress } from './read-buttons.js';
 import { takeFocus } from './use-confirm-focus.js';
 
 /**
@@ -119,6 +120,7 @@ export function SignInForm() {
       )}
       {offers.has('fixture') ? (
         <form
+          onKeyDown={oncePerPress}
           onSubmit={(event) => {
             submit(event, { method: 'fixture', token });
           }}
@@ -144,6 +146,7 @@ export function SignInForm() {
           // a key each: the two steps are two forms, and nothing of the first is kept for the second
           <form
             key="code"
+            onKeyDown={oncePerPress}
             onSubmit={(event) => {
               submit(event, { method: 'email_code', step: 'confirm', code });
             }}
@@ -201,6 +204,7 @@ export function SignInForm() {
         ) : (
           <form
             key="email"
+            onKeyDown={oncePerPress}
             onSubmit={(event) => {
               submit(event, { method: 'email_code', step: 'send', email });
             }}

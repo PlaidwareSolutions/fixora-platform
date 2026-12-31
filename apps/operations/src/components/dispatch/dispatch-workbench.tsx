@@ -329,7 +329,6 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
       >
         <RefreshButton
           busy={busy}
-          failed={readRefusal !== undefined}
           onRefresh={() => {
             shell.retryAccess?.();
             // the case shown is what the server last answered here; Refresh asks it again (P2-3)

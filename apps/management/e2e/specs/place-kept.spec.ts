@@ -14,7 +14,17 @@ import {
   test,
 } from '../fixtures';
 import { ADMIN_ME, GeographyStub } from '../geography-stub';
-import { READ_AGAIN, holdAll, listen, pressHeld, quiet } from '../place-checks';
+import {
+  type LeftOut,
+  READ_AGAIN,
+  eachReadCounts,
+  holdAll,
+  holdKey,
+  listen,
+  pressHeld,
+  quiet,
+  readsOf,
+} from '../place-checks';
 import { POLICY_ADMIN_ME, PoliciesStub } from '../policies-stub';
 import { SCREENS } from '../screens';
 
@@ -54,6 +64,25 @@ const ROWS: readonly Row[] = [
 /** Pages with no "Refresh", and why. */
 const NO_REFRESH: Readonly<Record<string, string>> = {
   '/manage/audit': 'its history is read again by "Show the history"',
+};
+
+/** What the access check reads: "Refresh" may ask that again, and its answer has its own words. */
+const ACCESS = /^\/api\/v1\/(me|manage\/policies)$/;
+
+/** Reads that "Refresh" leaves out, and why. */
+const LEFT_OUT: Readonly<Record<string, readonly LeftOut[]>> = {
+  '/manage/policies/[policyName]': [
+    {
+      match: /\/manage\/markets$/,
+      why: 'only the names of the places; read again when that failed before',
+    },
+  ],
+  '/manage/access': [
+    {
+      match: /\/manage\/users$/,
+      why: 'the button is of the role changes; the list of accounts has its own reads and words',
+    },
+  ],
 };
 
 const NIL = '00000000-0000-4000-8000-000000000000';
@@ -154,6 +183,18 @@ for (const row of ROWS) {
     expect(words).not.toContain(READ_AGAIN);
     await expect(refresh(page)).toBeFocused();
   });
+
+  // the policies list reads only what the access check reads too; the test above fails it
+  if (row.page === '/manage/policies') continue;
+  test(`${row.page}: each read that Refresh repeats counts, and what it leaves out has a reason`, async ({
+    page,
+  }) => {
+    test.slow();
+    expectConsoleErrors(/^Failed to load resource/);
+    const reads = readsOf(page);
+    await enter(page, row.path, row.me, row.handler());
+    await eachReadCounts(page, refresh(page), reads.take(), LEFT_OUT[row.page] ?? [], ACCESS);
+  });
 }
 
 /** Presses by keyboard and lets every read end. */
@@ -193,6 +234,29 @@ test('Find an account by email: keeps its place, and says how many match, none t
   expect((await said()).filter((text) => text === '1 account found.')).toHaveLength(1);
   // the address itself is not read out
   expect((await said()).join(' ')).not.toContain('@');
+});
+
+test('a key that is held down is one press: Refresh, and Find an account by email', async ({
+  page,
+}) => {
+  const as = new AccessStub();
+  await enter(page, '/manage/access', ACCESS_ME, as.handler);
+  const roles = () => as.requestsTo(/role-change-requests/).length;
+  const lookups = () => as.requestsTo(/user-lookups\/email/).length;
+  for (const key of ['Enter', 'Space'] as const) {
+    const before = roles();
+    await refresh(page).focus();
+    await holdKey(page, key);
+    expect(roles(), `${key} held`).toBe(before + 1);
+  }
+  // each lookup is recorded
+  await page.getByLabel('Email address').fill(PERSON_EMAIL);
+  await holdKey(page, 'Enter');
+  expect(lookups(), 'held in the field').toBe(1);
+  await page.getByLabel('Email address').fill(PERSON_EMAIL);
+  await page.getByRole('button', { name: 'Find', exact: true }).focus();
+  await holdKey(page, 'Enter');
+  expect(lookups(), 'held on the button').toBe(2);
 });
 
 test('Show more accounts: keeps its place, and at the end the last line takes the focus', async ({
@@ -277,6 +341,70 @@ test.describe('signing in by keyboard', () => {
     await page.keyboard.type(TOTP_CODE);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 1, name: 'Management' })).toBeFocused();
+  });
+
+  test('a key that is held down sends a code once', async ({ page }) => {
+    expectConsoleErrors(/^Failed to load resource/);
+    const stubs = await stub(page, ADMIN_ME);
+    stubs.handler = new GeographyStub().handler;
+    stubs.requireSecondFactor = true;
+    stubs.totpEnrolled = true;
+    await page.goto('/manage');
+    const asked = (what: string) =>
+      stubs.providerRequests.filter((request) => request.includes(what)).length;
+    await page.getByLabel('Work email').fill('staff@example.test');
+    await holdKey(page, 'Enter');
+    await expect(codeField(page)).toBeFocused();
+    const sent = [...stubs.providerRequests];
+    expect(new Set(sent).size, 'one email').toBe(sent.length);
+    const tries = () => asked('POST /otps/authenticate');
+    stubs.codeFails = true;
+    const triedBefore = tries();
+    await codeField(page).fill('123456');
+    await holdKey(page, 'Enter');
+    await expect(page.locator('main p.error[role="alert"]').first()).toBeVisible();
+    expect(tries(), 'one try of the emailed code').toBe(triedBefore + 1);
+    stubs.codeFails = false;
+    await codeField(page).fill('123456');
+    await page.keyboard.press('Enter');
+    await expect(appCode(page)).toBeFocused();
+    const before = asked('POST /totps/authenticate');
+    await page.keyboard.type('000000');
+    await holdKey(page, 'Enter');
+    await expect(page.getByTestId('second-factor-error')).toBeVisible();
+    expect(asked('POST /totps/authenticate'), 'one try').toBe(before + 1);
+  });
+
+  test('no authenticator can be set up: whoever is led there hears it by the focus, others by an alert', async ({
+    page,
+  }) => {
+    expectConsoleErrors(/^Failed to load resource/);
+    const stubs = await stub(page, ADMIN_ME);
+    stubs.handler = new GeographyStub().handler;
+    stubs.requireSecondFactor = true;
+    stubs.totpEnabled = false;
+    await page.goto('/manage');
+    await signInWithEmailCode(page);
+    const start = page.getByRole('button', { name: 'Set up an authenticator app' });
+    const answer = page.getByTestId('second-factor-not-supported');
+    await start.focus();
+    await page.keyboard.press('Enter');
+    await expect(answer).toBeFocused();
+    await expect(answer).toHaveAttribute('role', 'group');
+
+    await page.reload();
+    await expect(start).toBeVisible();
+    const { said } = await listen(page);
+    const reads = await holdAll(page, (url) => url.pathname.startsWith('/session'));
+    await start.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(reads.asked).toBeGreaterThan(0);
+    const elsewhere = page.getByRole('link', { name: /^Skip to/ });
+    await elsewhere.focus();
+    await reads.letGo();
+    await expect(answer).toHaveAttribute('role', 'alert');
+    await expect(elsewhere).toBeFocused();
+    expect((await said()).filter((text) => text.includes('not available yet'))).toHaveLength(1);
   });
 
   test('no screen of it speaks of a placeholder that is not for release', async ({ page }) => {

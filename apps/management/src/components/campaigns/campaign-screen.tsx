@@ -204,7 +204,6 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
           what: 'the campaign',
           onClick: refresh,
           reading,
-          failed: readRefusal !== undefined,
         }}
       />
       <p className="notice" data-testid="marketing-off">

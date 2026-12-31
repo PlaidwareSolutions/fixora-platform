@@ -1,7 +1,7 @@
 'use client';
 
 import type { PolicyVersionDetailResponse } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, usePageRead } from '@fixora/staff-shell';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
@@ -64,11 +64,17 @@ function useTradeOptions(canRead: boolean, attempt: number): TradeOptions {
     names: new Map(),
     trades_state: 'reading',
   });
+  const [answered, setAnswered] = useState(-1);
+  usePageRead(
+    canRead && deps !== undefined && answered !== attempt,
+    options.trades_state === 'failed',
+  );
   useEffect(() => {
     if (!canRead || deps === undefined) return;
     let live = true;
     void readTrades(deps).then((result) => {
       if (!live) return;
+      setAnswered(attempt);
       if (!result.ok) {
         setOptions((now) => (now.trades === undefined ? { ...now, trades_state: 'failed' } : now));
         return;
@@ -100,11 +106,17 @@ function usePlaceOptions(canRead: boolean, attempt: number): PlaceOptions {
     names: new Map(),
     markets_state: 'reading',
   });
+  const [answered, setAnswered] = useState(-1);
+  usePageRead(
+    canRead && deps !== undefined && answered !== attempt,
+    options.markets_state === 'failed',
+  );
   useEffect(() => {
     if (!canRead || deps === undefined) return;
     let live = true;
     void readMarkets(deps).then((result) => {
       if (!live) return;
+      setAnswered(attempt);
       if (!result.ok) {
         setOptions((now) =>
           now.markets === undefined ? { ...now, markets_state: 'failed' } : now,
@@ -501,7 +513,6 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
             refresh();
           },
           reading,
-          failed: listRefusal !== undefined,
         }}
       />
       {outcome === undefined ? null : (

@@ -236,7 +236,6 @@ export function AnalyticsScreen() {
           what: 'the analytics',
           onClick: refresh,
           reading,
-          failed: readRefusal !== undefined,
         }}
         aboutTitle="When a figure is shown"
         about={

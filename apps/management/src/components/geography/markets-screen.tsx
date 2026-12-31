@@ -255,7 +255,6 @@ export function MarketsScreen() {
           what: 'the markets',
           onClick: refresh,
           reading,
-          failed: listRefusal !== undefined,
         }}
         aboutTitle="What is not here"
         about={
