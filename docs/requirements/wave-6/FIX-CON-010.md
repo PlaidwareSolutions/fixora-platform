@@ -1,6 +1,6 @@
 # FIX-CON-010 - Earnings/payout reporting
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 6 - Commerce  
 **Sequence:** 15 of 17 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`); moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08)  
 **Priority:** P1  
@@ -64,12 +64,12 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 
 Written 2026-12-24 from `docs/implementation/FIX-CON-010-plan.md` section 3, adopted by the lead (OD-W6-20 option A; OD-W3-12 is superseded by the move to Wave 6). Nothing is added to that section.
 
-- [ ] A contractor administrator reads their own company's payouts, in every state, with amounts, newest first and bounded with `has_more`; a company with none recorded gets an empty list.
+- [x] A contractor administrator reads their own company's payouts, in every state, with amounts, newest first and bounded with `has_more`; a company with none recorded gets an empty list.
 - [x] Another company's payouts are never listed, and the answer holds only the named fields.
-- [ ] Only the company's administrator may read it: a technician of the company, another company's administrator, an unknown company, a homeowner and staff are refused (403).
-- [ ] The screen shows the status in words, the amounts and the empty state; a list that could not be read again is shown as not current, with its export withdrawn; there is no payout action.
-- [ ] The CSV holds exactly the rows shown, quoted, with the injection guard.
-- [ ] Browser specs prove it: a mocked one held to the contract (every state, empty, a failed re-read, the refusal, the export file, 360 px, accessibility) and an unmocked one (the administrator, and a technician refused).
+- [x] Only the company's administrator may read it: a technician of the company, another company's administrator, an unknown company, a homeowner and staff are refused (403).
+- [x] The screen shows the status in words, the amounts and the empty state; a list that could not be read again is shown as not current, with its export withdrawn; there is no payout action.
+- [x] The CSV holds exactly the rows shown, quoted, with the injection guard.
+- [x] Browser specs prove it: a mocked one held to the contract (every state, empty, a failed re-read, the refusal, the export file, 360 px, accessibility) and an unmocked one (the administrator, and a technician refused).
 
 **Open, not decided by these criteria:** G-CON-010-1 (whether another role in the company may read the report) and G-CON-010-2 (the export is logged by the client only), both in `docs/execution/wave-6/founder-decisions-needed.md`.
 
@@ -89,4 +89,4 @@ Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is 
 
 ## Definition of Done
 
-As the Wave 2 requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+As the Wave 2 requirement files, with independent review at tier STANDARD (presentation). DONE is set in the completing pull request (owner decision 2026-11-29).

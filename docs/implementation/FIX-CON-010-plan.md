@@ -130,7 +130,7 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 ## 6. Ready to complete (2026-12-24)
 
-**Status:** still IN PROGRESS. FIX-COM-002 and FIX-COM-004 are DONE; FIX-COM-005 is not. Box 2 is ticked (6.1.2), no other box yet. This section is what the completing pull request checks again on the `main` of that day.
+**Status:** DONE in pull request #1371 (2026-12-31). FIX-COM-002, FIX-COM-004 and FIX-COM-005 are DONE. The 6 boxes were checked again on that day against the code and the tests of 6.1 (results in 6.3), and all are ticked. "IN PROGRESS" in older sections describes the day they were written.
 
 **Brought up to date 2026-12-30.** The report is read at `/payouts/v2` and has two more lists than on 2026-12-24 (`unfinished_jobs` and `pay_waiting`, both added by FIX-COM-005). New here: the export holds the rows of these lists too (6.1.1), and the page says "The export holds every row on this page. Only payouts have an amount."
 
@@ -175,6 +175,8 @@ The decision names a third item, `payouts[].with_fixora`: Fixora has this payout
 - A disputed payout reads `HOLD` through the dispute, the win and the wait for a second person, then `RELEASE_PENDING` and onward. A failed payout reads `FAILED`, then `RELEASE_PENDING` again when it is sent again. The proof is a second test in `payout-reads.integration.test.ts`; it covers both reads and is in FIX-TECH-013's pull request, not this one.
 
 ### 6.3 Results
+
+**2026-12-31, in pull request #1371, on the closing of FIX-COM-005:** `workspace:test` 2001 of 2001, architecture 36 and 254, and Commerce, API and route suites (1875, 68 and 143, `payout-reads` among them) on a local copy that also held FIX-TECH-013 and FIX-OPSW-008. Every suite runs again in the CI of this pull request.
 
 **2026-12-31, on `main` at `ec28fb3db`** (option C of G-COM-005-7 included; run again in the completing pull request):
 
@@ -223,7 +225,7 @@ The decision names a third item, `payouts[].with_fixora`: Fixora has this payout
 
 ### 6.5 Not proved, or for someone else
 
-- **Dependencies:** FIX-COM-005 DONE (FIX-COM-002 and FIX-COM-004 are).
+- **Dependencies:** met on 2026-12-31: FIX-COM-002, FIX-COM-004 and FIX-COM-005 are DONE.
 - **No real payout has been read.** Every payout in these tests comes from the scripted stand-in for the provider. Nothing here was shown on Staging or with Stripe. As written on 2026-12-24: no environment composes a provider or has an active fee or release version (G-COM-002-6, OD-W6-05, OD-W6-07, OD-W6-17), so there was none to read.
 - **Allowed, not built:** the company does not see that Fixora is checking a payout (G-CON-010-3). A person at Fixora can have a payout while the page shows only its state.
 - **Open for the lead or the owner:** G-CON-010-1 (who else in a company may read) and G-CON-010-2 (the export is reported by the client only).
