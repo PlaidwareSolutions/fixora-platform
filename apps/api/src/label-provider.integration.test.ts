@@ -126,12 +126,12 @@ describe('FIX-DIAG-013: a label read with the real adapter and a scripted provid
     provider = () => Promise.resolve(reply(READING));
   });
 
-  const read = () =>
+  const read = (principal: Principal = owner, id = propertyId) =>
     a().call({
       operationId: 'readEquipmentLabel',
       method: 'POST',
-      path: `/api/v1/properties/${propertyId}/equipment-label-reads`,
-      principal: owner,
+      path: `/api/v1/properties/${id}/equipment-label-reads`,
+      principal,
       key: randomUUID(),
       body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO },
     });
@@ -170,6 +170,33 @@ describe('FIX-DIAG-013: a label read with the real adapter and a scripted provid
       { answered: { purpose: 'LABEL_READING', cost_micro_usd: 14_300 } },
     ]);
     expect(leaks(before, await lastCall())).toEqual([]);
+  });
+
+  test('without the relation or the consent nothing leaves: no provider call and no record of one', async () => {
+    // a household of their own that never allowed photos: this caller's counters are not the owner's
+    const other = await homeowner(a());
+    const theirs = await createPropertyCall(a(), other.principal, other.householdId);
+    const theirPropertyId = String(theirs.data.property_id);
+    await grantHousehold(a(), theirPropertyId, other.householdId);
+    const calls = () =>
+      a().admin.rows('SELECT count(*)::int AS calls FROM diagnosis.label_read_calls');
+    const before = await calls();
+    const asOther = async (id: string) => {
+      const { status, code } = await read(other.principal, id);
+      return [status, code];
+    };
+    expect(await asOther(propertyId)).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(await asOther(theirPropertyId)).toEqual([403, 'DIAGNOSIS_MEDIA_CONSENT_REQUIRED']);
+    // their consent opens their own home and still not the owner's
+    a().diagnosis.consent.grant(other.userId);
+    expect(await asOther(propertyId)).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(sent).toHaveLength(0);
+    expect(await calls()).toEqual(before);
+
+    // the refusals were about them, not a reader that is down: now their own home is read, once
+    expect(await asOther(theirPropertyId)).toEqual([200, undefined]);
+    expect(sent).toHaveLength(1);
+    expect(await calls()).not.toEqual(before);
   });
 
   test('text in the photo that gives instructions changes nothing outside the output schema', async () => {
