@@ -50,7 +50,15 @@ const NOT_TAKEN: Words = {
   support: HELP,
 };
 
+/** The account exists, and no address can be made for it in this environment: the server offers no step then. */
+const DETAILS_WITHHELD: Words = {
+  title: 'Not open just now',
+  text: 'Your details at our payment provider are not complete yet, and payment setup is not open just now. We will show here when you can go on.',
+  support: 'if you have a question about it.',
+};
+
 export function wordsOf({ state, step }: PaymentSetup): Words {
+  if (state === 'DETAILS_NEEDED' && step === null) return DETAILS_WITHHELD;
   return state === 'BEING_PREPARED' && step === 'START' ? NOT_TAKEN : PAYMENT_SETUP_WORDS[state];
 }
 
