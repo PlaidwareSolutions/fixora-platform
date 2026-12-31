@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { ASK_COPY } from '../../lib/payment/status';
-import { PaymentAskCard } from './payment-ask';
+import { ASK_COPY, NOT_THE_PAYER } from '../../lib/payment/status';
+import { render, testServices } from '../../lib/test-services';
+import { PaymentAskCard, PaymentWay } from './payment-ask';
 
 const REQUEST = '33333333-3333-4333-8333-333333333333';
 const ASKS = Object.keys(ASK_COPY) as (keyof typeof ASK_COPY)[];
@@ -23,6 +24,19 @@ describe('the pages of the work lead to the payment while it waits for the perso
     for (const ask of ['none', 'refused', undefined] as const) {
       expect(renderToStaticMarkup(<PaymentAskCard requestId={REQUEST} ask={ask} />)).toBe('');
     }
+  });
+
+  it('the quiet way: a link for the payer, who can pay for a reader who is refused, nothing while it is read', () => {
+    const { services } = testServices();
+    const way = (ask: Parameters<typeof PaymentWay>[0]['ask']) =>
+      render(services, <PaymentWay requestId={REQUEST} ask={ask} />);
+    expect(way('none')).toContain(`href="/service/${REQUEST}/payment"`);
+    expect(way('refused')).toContain(NOT_THE_PAYER);
+    expect(way('refused')).toContain('(Placeholder)');
+    expect(way('refused')).not.toContain('<a ');
+    expect(way(undefined)).toBe('');
+    // the card has its own button
+    for (const ask of ASKS) expect(way(ask)).toBe('');
   });
 
   it('no sentence says that the work waits for a card, names an amount, or says that a card was charged', () => {

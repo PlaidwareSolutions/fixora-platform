@@ -11,7 +11,7 @@ import {
   statusBody,
   type PaymentOptions,
 } from './fixtures.test-support';
-import { loadPaymentAsk, loadServicePayment } from './load';
+import { loadPaymentAsk, loadPaymentReader, loadServicePayment } from './load';
 import { refreshDelay } from './status';
 
 const C = '12121212-1212-4121-8121-121212121212';
@@ -536,6 +536,19 @@ describe('what the pages of the work say that the payment page waits for', () =>
         expect((await asked({ state, release, raise: null })).said).toBe('none');
       }
     }
+  });
+
+  it('after the work ended: one read says whether this reader is refused, and nothing is asked for', async () => {
+    const reader = async (status: Record<string, number> = {}) => {
+      const { api, calls } = fake({ getPaymentStatus: statusBody(null) }, status);
+      const answer = await loadPaymentReader(api, WO, C);
+      expect(calls.map((call) => call.operation)).toEqual(['getPaymentStatus']);
+      return answer !== 'pending' && answer.ok ? answer.data : answer;
+    };
+    expect(await reader()).toBe('none');
+    for (const code of [403, 404]) expect(await reader({ getPaymentStatus: code })).toBe('refused');
+    expect(await reader({ getPaymentStatus: 500 })).toBe('none');
+    expect(await reader({ getPaymentStatus: 401 })).toMatchObject({ ok: false });
   });
 
   it('a reader who does not pay is refused by the first read; a failed read asks for nothing', async () => {

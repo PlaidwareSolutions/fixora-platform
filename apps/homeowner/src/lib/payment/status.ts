@@ -313,7 +313,7 @@ export const ASK_COPY: Readonly<
 > = Object.freeze({
   card: {
     title: 'Authorize your card for this work',
-    text: 'Your technician confirmed the work and its price. The card provider then holds that amount on your card. A hold is not a charge.',
+    text: 'Your technician confirmed the work and its price. Once you authorize it, the card provider holds that amount on your card. A hold is not a charge.',
     link: 'See the price and authorize',
   },
   another_card: {
@@ -332,6 +332,13 @@ export const ASK_COPY: Readonly<
     link: 'Go to the payment',
   },
 });
+
+/**
+ * To a reader whom the server refuses at the payment: it lets only the person who made the request read a payment and
+ * pay (`getPaymentStatus`, OD-W6-18 A). It says the same whether there is a payment or not. A draft (OD-W6-12).
+ */
+export const NOT_THE_PAYER =
+  'Only the person who asked for this visit can see its payment and pay.';
 
 export type Offer =
   /** No payment exists and the server's current scope carries a price: create it, then authorize. */

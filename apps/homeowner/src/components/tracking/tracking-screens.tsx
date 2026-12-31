@@ -34,8 +34,7 @@ import { requestSteps } from '../../lib/tracking/request-steps';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
 import { RequestFootLinks, RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
-import { PaymentAskCard, usePaymentAsk } from '../payment/payment-ask';
-import { PaymentLink } from '../payment/payment-link';
+import { PaymentAskCard, PaymentWay, usePaymentAsk } from '../payment/payment-ask';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
 import { type CancelNone, CancelRequest } from './cancel-request';
@@ -335,14 +334,15 @@ function ServiceWork({
       ) : null}
       <PaymentAskCard requestId={requestId} ask={ask} />
       {steps}
-      {work?.kind === 'work' && ask === 'none' ? <PaymentLink requestId={requestId} /> : null}
+      {work?.kind === 'work' ? <PaymentWay requestId={requestId} ask={ask} /> : null}
     </>
   );
 }
 
 /**
  * FIX-COM-005 box 4: nobody is on the request now, but its work may have ended after it was started, and
- * then the payment page says what was charged. The way there is shown where a work order existed.
+ * then the payment page says what was charged. The way there is shown where a work order existed, and not to a
+ * reader the server refuses there.
  */
 function EndedWorkPayment({ requestId }: { readonly requestId: string }) {
   const { api } = useServices();
@@ -350,9 +350,10 @@ function EndedWorkPayment({ requestId }: { readonly requestId: string }) {
     (correlationId, signal) => loadServiceWork(api, requestId, correlationId, signal),
     `service-work:${requestId}`,
   );
-  return state.phase === 'success' && state.data.kind === 'work' ? (
-    <PaymentLink requestId={requestId} />
-  ) : null;
+  const work = state.phase === 'success' && state.data.kind === 'work' ? state.data : undefined;
+  // nobody is on the request, so the payment page takes no card, whatever the work order still says
+  const ask = usePaymentAsk(work && { id: work.id, outcome: 'cancelled' });
+  return work === undefined ? null : <PaymentWay requestId={requestId} ask={ask} />;
 }
 
 /**

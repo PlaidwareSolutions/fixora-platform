@@ -461,6 +461,13 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
       await expect(page.getByTestId('payment-start')).toHaveCount(0);
     }
     await checkAccessibility();
+    // the page of the request shows the member the work, no way to that refusal, and who can pay
+    await signIn(page, member);
+    await page.goto(requestPage(job));
+    await expect(page.getByTestId('payment-not-yours')).toHaveText(
+      'Only the person who asked for this visit can see its payment and pay. (Placeholder)',
+    );
+    await expect(page.getByTestId('service-payment-link')).toHaveCount(0);
     expect(asked.filter((path) => path.includes('/payments/'))).toEqual([]);
 
     // the server refuses the same people, whatever a page would send

@@ -256,6 +256,29 @@ async function loadEndedWork(
 /** What the payment page would ask of the person now, for the pages of the work that lead there. */
 export type PaymentAsk = 'card' | 'another_card' | 'new_total' | 'hold_again';
 
+/** A failed read asks for nothing; a refusal says that this reader does not pay. An ended session stays one. */
+function quiet(answer: { readonly ok: false; readonly failure: ApiFailure }) {
+  const kind = classifyFailure(answer.failure);
+  if (kind === 'session_expired') return answer;
+  const data = kind === 'forbidden' || kind === 'not_found' ? 'refused' : 'none';
+  return { ok: true, data } as const;
+}
+
+/** Whether this reader is refused at the payment, where no card can be asked for (the work ended). ONE call. */
+export async function loadPaymentReader(
+  api: Caller,
+  workOrderId: string,
+  correlationId: string,
+  signal?: AbortSignal,
+): Promise<LoadAnswer<'none' | 'refused'>> {
+  const status = await api.call('getPaymentStatus', {
+    params: { workOrderId },
+    correlationId,
+    ...(signal === undefined ? {} : { signal }),
+  });
+  return status.ok ? { ok: true, data: 'none' } : quiet(status);
+}
+
 /**
  * What the payer is asked for on the payment page now, or `none`. ONE call, two while no card was authorized (a
  * confirmed price must exist then). Anything but a clear answer is `none`: the plain way to the payment page stays,
@@ -271,12 +294,6 @@ export async function loadPaymentAsk(
     params: { workOrderId },
     correlationId,
     ...(signal === undefined ? {} : { signal }),
-  };
-  const quiet = (answer: { readonly ok: false; readonly failure: ApiFailure }) => {
-    const kind = classifyFailure(answer.failure);
-    if (kind === 'session_expired') return answer;
-    const data = kind === 'forbidden' || kind === 'not_found' ? 'refused' : 'none';
-    return { ok: true, data } as const;
   };
   const status = await api.call('getPaymentStatus', extra);
   if (!status.ok) return quiet(status);
