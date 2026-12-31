@@ -407,7 +407,11 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
       expect(await references(id)).toEqual([]);
       // announced once, in the item's own transaction (G-COM-002-11 b)
-      expect(world.recorded).toHaveLength(1);
+      // after the request itself (FIX-CON-013 Part 3); the refused repeats announce nothing
+      expect(world.recorded.flatMap(({ facts }) => facts.map((fact) => fact.kind))).toEqual([
+        'PAYEE_SETUP_REQUESTED',
+        'RECONCILIATION_ITEM_OPENED',
+      ]);
     });
 
     test('an answer that disagrees with its call record (PC-9): one item, and no later request records either', async () => {

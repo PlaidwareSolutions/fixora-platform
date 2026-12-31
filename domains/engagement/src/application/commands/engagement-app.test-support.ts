@@ -73,6 +73,8 @@ export interface World {
   readonly answers: Map<string, ContactFactsAnswer | Error>;
   /** The scripted owners: case -> user, request -> user, work order -> request. */
   readonly owners: Map<string, string | Error>;
+  /** Who administers each company (FIX-CON-013 Part 3); absent: nobody. */
+  readonly administrators: Map<string, readonly string[]>;
   /** The worker's clock, which a test moves. */
   now: Date;
   readonly outbox: Outbox;
@@ -98,6 +100,7 @@ export function newWorld(
 ): World {
   const answers = new Map<string, ContactFactsAnswer | Error>();
   const owners = new Map<string, string | Error>();
+  const administrators = new Map<string, readonly string[]>();
   const outbox = options.outbox ?? createOutbox({ contracts });
   const logs = createMemorySink();
   const lookup = (id: string): Promise<string | null> => {
@@ -112,10 +115,12 @@ export function newWorld(
       const owner = await lookup(id);
       return owner === null ? null : { userId: owner === NOBODY_CAN_ANSWER ? null : owner };
     },
+    companyAdministrators: (id) => Promise.resolve(administrators.get(id) ?? []),
     workOrderServiceRequest: lookup,
   };
   // a minute ahead of the database clock, so every instant the commands stamp is after created_at
-  const world = { answers, owners, now: new Date(Date.now() + 60_000), outbox, logs } as World;
+  const now = new Date(Date.now() + 60_000);
+  const world = { answers, owners, administrators, now, outbox, logs } as World;
   const deps = {
     logger: createLogger({
       identity: { service_name: 'fixora-worker', service_version: 't', environment: 'development' },

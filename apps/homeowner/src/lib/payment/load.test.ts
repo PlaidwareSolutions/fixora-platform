@@ -507,6 +507,10 @@ describe('what the pages of the work say that the payment page waits for', () =>
     // the payment page has nothing to authorize then
     expect((await asked(null, { priced: false })).said).toBe('none');
     expect((await asked(null, { current: false })).said).toBe('none');
+    // a change waits for the answer: the server takes no card before it
+    for (const payment of [null, { state: 'CREATED' }, { state: 'AUTH_FAILED' }]) {
+      expect((await asked(payment, { changeWaits: true })).said).toBe('none');
+    }
   });
 
   it('a new total, or a hold that ran out, only while the server lets the person ask', async () => {
