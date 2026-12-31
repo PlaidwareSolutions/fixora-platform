@@ -35,6 +35,7 @@ import {
   isHoldRanOut,
   isToAuthorize,
   nextStep,
+  noCardWhy,
   offerOf,
   paymentWordingShown,
   refreshDelay,
@@ -51,6 +52,7 @@ import {
   type Notice,
   NoticeView,
   RereadingNote,
+  NoCardSection,
   OfferSection,
   PaymentInactive,
   PastPaymentSection,
@@ -441,6 +443,8 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     else void send(target, result.reference);
   }
 
+  const why = noCardWhy(data);
+
   return (
     <>
       {waiting === undefined ? null : (
@@ -530,6 +534,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
               otherCardButton={startButton}
             />
           )}
+          {why === null ? null : <NoCardSection why={why} requestId={requestId} />}
           {entering === undefined && entryOffer === 'unavailable' && offerOf(data) !== 'none' ? (
             // MINOR-4: no card entry here, so nothing is offered and nothing is sent
             <EntryUnavailable />

@@ -363,3 +363,14 @@ Found by walking the journey on a phone: once the technician confirmed the work 
 | PA-6 | Nothing says that the work waits for a card (OD-W6-03: it does not) | A stronger sentence |
 
 This changes D-1 ("it reads nothing") for the time from the confirmed scope on. No contract, route, permission or migration changes. The new sentences are drafts on the OD-W6-12 list. Tests: `load.test.ts`, `payment-ask.test.tsx`, `ho-013-payment-live.spec.ts`.
+
+## 16. No card is asked for where the server takes none (2026-12-30)
+
+Commerce refuses a card for a work order that was cancelled or closed, and while a change waits for the homeowner (`approvedPriceFrom`). The page offered one all the same in two cases that the routes of today reach, both shown on the real server:
+
+- **The work was cancelled and its request still counts as active.** The homeowner declines a change, the technician ends the work, a person confirms it: the work order is `CANCELLED`, the request stays `SCHEDULED`.
+- **A change waits for the answer and no card was given yet.**
+
+`CLOSED` with an active request is not reached today: no route runs `closeWorkOrder`. The same rule covers it.
+
+The page says why (`noCardWhy`, `NO_CARD_COPY`) and leads to the change; the pages of the work ask for nothing. The sentences are drafts on the OD-W6-12 list. Tests: `status.test.ts`, `load.test.ts`, `ho-013-payment-live.spec.ts`.

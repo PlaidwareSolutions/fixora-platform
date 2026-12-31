@@ -5,7 +5,7 @@
 **Sequence:** 17 of 17 (row added 2026-12-30 for the owner's decision of 2026-12-24; see `docs/execution/wave-6/execution-sequence.md`)
 **Priority:** P1
 **Owner:** platform (client)
-**Participating domains:** Commerce, Customer & Identity (one permission)
+**Participating domains:** Commerce, Customer & Identity (one permission; who administers a company), Engagement (the notice)
 **Client applications:** Contractor
 **Dependencies:** FIX-CON-001, FIX-CON-011, FIX-COM-002, FIX-COM-006, FIX-OPSW-008; OD-W6-21 option B
 **Required reading:** `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`; Contractor App Specification; Client Experience Standard; Commerce domain specification (sections 7, 8 and 15 and the amendments about a company's account); ADR-0014, ADR-0019, ADR-0021
@@ -52,7 +52,7 @@ One read (Part 1) and two commands (Part 2), set by the plan.
 
 ## Events Published
 
-None in Parts 1 and 2. The notice of Part 3 needs one.
+None in Parts 1 and 2. Part 3: `PAYEE_SETUP_REQUESTED` version 1 (Commerce), the company and the instant. Engagement takes it and tells every administrator of the company in the app.
 
 ## Events Consumed
 
@@ -93,7 +93,7 @@ As the plan: integration tests of each state and refusal, the authorization matr
 
 ## Open Decisions
 
-Before live keys, not decided here: sign-in strength (G-CON-013-1); the notice to every administrator (Part 3); the final wording.
+Before live keys, not decided here: sign-in strength (G-CON-013-1); the notice to every administrator (Part 3, G-CON-013-2): when, that it cannot be switched off (OD-W7-12), only in the app; a staff screen for notices that could not be made (G-CON-013-4); the final wording.
 
 ## Definition of Done
 

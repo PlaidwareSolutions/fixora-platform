@@ -181,7 +181,7 @@ describe('FIX-ID-002 queries (D4, D16)', () => {
     expect(statements).toEqual([]);
   });
 
-  test('the facade: eight queries, camelCase views, no transaction parameter (AC-11; FIX-ID-005 D9; FIX-ENG-002 D-5; FIX-ID-008 D-5)', async () => {
+  test('the facade: nine queries, camelCase views, no transaction parameter (AC-11; FIX-ID-005 D9; FIX-ENG-002 D-5; FIX-ID-008 D-5)', async () => {
     expect(() => createCustomerIdentityFacade({ database: {} as Database })).toThrow(TypeError);
     const { database } = fakeDatabase(userRows('SUSPENDED'));
     const facade = createCustomerIdentityFacade({ database });
@@ -192,6 +192,7 @@ describe('FIX-ID-002 queries (D4, D16)', () => {
       'getOrganizationMemberships', // FIX-ID-007: organization ids only, no role key
       'getPropertyAccess',
       'isSoleActivePlatformHolder',
+      'listOrganizationAdministrators', // FIX-CON-013 Part 3: user ids only, no role key
       'mayUseVoiceInput', // FIX-ID-010 D-7: asked before every send of a person's speech
       'resolveActor',
     ]);

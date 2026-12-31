@@ -231,6 +231,12 @@ export type CommerceFact =
   // FIX-COM-002 Part 12 (plan P12-D4): a dispute the provider reported, opened or closed
   | { readonly kind: 'DISPUTE_OPENED'; readonly paymentId: string; readonly disputeId: string }
   | { readonly kind: 'DISPUTE_RESOLVED'; readonly paymentId: string; readonly disputeId: string }
+  // FIX-CON-013 Part 3: the one fact without a row of its own; it holds everything the event says
+  | {
+      readonly kind: 'PAYEE_SETUP_REQUESTED';
+      readonly payeeOrganizationId: string;
+      readonly requestedAt: Date;
+    }
   | { readonly kind: 'RECONCILIATION_ITEM_OPENED'; readonly reconciliationItemId: string };
 
 export interface TransitionContext {

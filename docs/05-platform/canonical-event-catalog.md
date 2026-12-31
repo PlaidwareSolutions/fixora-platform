@@ -282,6 +282,7 @@ Use IDs/object references.
 | `PAYOUT_HELD` | `commerce` | v1 | Business fact |
 | `PAYOUT_RELEASED` | `commerce` | v1 | Business fact |
 | `PAYOUT_PAID` | `commerce` | v1 | Business fact |
+| `PAYEE_SETUP_REQUESTED` | `commerce` | v1 | Business fact |
 | `PAYOUT_FAILED` | `commerce` | v1 | Business fact |
 | `RECONCILIATION_EXCEPTION_CREATED` | `commerce` | v1 | Business fact |
 | `MEMBERSHIP_ACTIVATED` | `commerce` | v1 | Business fact |
@@ -635,3 +636,9 @@ Recorded under the owner's standing delegation for specification amendments (202
 Recorded with the Commerce amendment of the same date. The text above is unchanged; this amendment adds to it.
 
 - Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_UNFINISHED_JOB`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED`, `PAY_WAITS_REFUND_PAID` and `PAY_WAITS_REFUND_UNCLEAR`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed; the last one: for a refund that may have been paid, and no other item tells of it. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.
+
+# Amendment 2026-12-30: FIX-CON-013 Part 3 (`PAYEE_SETUP_REQUESTED` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03); plan `docs/implementation/FIX-CON-013-plan.md`. The one change to the tables above is this row beside the other events of Commerce.
+
+- `PAYEE_SETUP_REQUESTED` (owner `commerce`) is registered at version 1: the company and the instant; `CONFIDENTIAL`. Somebody asked for the payment setup of the company or for a new address of it. It carries no name, no setup address, no provider reference and no reason. As every event it names the acting account by id. The worker that consumes it is released before the API that publishes it.
