@@ -20,6 +20,7 @@ import {
   openAll,
   openPanel,
 } from '../fixtures';
+import { comesBack } from '../place-checks';
 
 /**
  * The analytics screens in a real browser (FIX-MGMT-011): what is measured and the state of the
@@ -262,6 +263,33 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
       reason: 'Meaning changed in review',
     });
     await axe(page);
+    expect(analytics.violations).toEqual([]);
+  });
+
+  test('another next version of a metric starts its own step', async ({ page }) => {
+    const analytics = new AnalyticsStub();
+    await enter(page, analytics, `${HOME}/MANUAL_DISPATCHES`);
+    await metricReady(page, 'Manual dispatches');
+    const statement = await review(page, 'define-metric', 'On the reviewed list');
+    await expect(statement).toContainText('This puts into use version 1 of');
+    const reads = analytics.requests.length;
+    await comesBack(page);
+    await expect.poll(() => analytics.requests.length).toBeGreaterThan(reads);
+    await settled(page, READ_ONE);
+    await expect(statement).toBeVisible();
+    await expect(page.locator('#define-metric-reason')).toHaveValue('On the reviewed list');
+    // away from the tab: a colleague put version 1 into use, and version 2 is listed
+    const [first] =
+      analytics.metrics.find((m) => m.metric_key === 'MANUAL_DISPATCHES')?.versions ?? [];
+    if (first === undefined) throw new Error('no version');
+    first.defined_at = '2026-12-02T08:00:00.000Z';
+    analytics.listSecondVersion('MANUAL_DISPATCHES');
+    await comesBack(page);
+    await expect(page.getByTestId('versions').locator('tbody tr')).toHaveCount(2);
+    await expect(statement).toHaveCount(0);
+    await openPanel(page, 'define-metric');
+    await expect(page.locator('#define-metric-reason')).toHaveValue('');
+    expect(analytics.commands()).toEqual([]);
     expect(analytics.violations).toEqual([]);
   });
 
