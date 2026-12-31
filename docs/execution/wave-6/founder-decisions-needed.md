@@ -1694,6 +1694,10 @@ Area: a request for a hold whose lost answer was found later, with more than one
 
 Area: a new hold in place of an earlier one. **Built 2026-12-30 for test money, in force once its pull request is merged** (DM-1 to DM-3 of `docs/implementation/FIX-COM-005-plan.md`): a report that contradicts the provider's own "declined" gets an alert of its own, and nothing more is held or charged until two people settled it. A first hold, a raise, a charge and a refund had this already. **Still needed:** seen once in the sandbox, where possible. Owner: the lead.
 
+### G-COM-005-60 Another hold is reported under the number of a decided request (lead item; raised by the review of #1344, 2026-12-31). **Before live keys.**
+
+Area: requests for a hold that the provider has answered. **Built 2026-12-31 for test money, in force once its pull request is merged** (DM-4 and DM-5 of `docs/implementation/FIX-COM-005-plan.md`): staff get an alert on the payment at once, and nothing more is held or charged until two people settled it. Before, an item without a payment came days later, and nothing waited for it. **Left, rare:** a report that comes in the moment between the saved answer and its use, when the process stops there, is still told by that later item only. Owner: the lead.
+
 ### G-COM-005-49 The order of refund records when the clock is set back (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
 
 Area: what is still owed after refunds that failed, beside refunds made by hand. **Now:** the amount is worked out from the times of the records. After the clock was set back, and in rare mixes of several refunds that fail, the amount shown can be wrong. Test money only; Fixora sends nothing by itself, and staff compare with the provider. **Remedy:** the records of one payment get an order that does not depend on the clock, and the rare mixes are worked out again from it, among them refunds made by hand together with refunds that turn out paid after all (`docs/implementation/FIX-COM-005-plan.md`, RO-21). Owner: the lead.

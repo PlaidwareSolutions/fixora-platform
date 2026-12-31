@@ -2318,11 +2318,10 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
     });
   });
 
-  test('a second hold of the applied request, told of after the end: the regular check tells staff, not the payment (G-COM-005-15)', async () => {
+  test('G-COM-005-60: a second hold of the applied request, told of after the end: an alert on the payment at once, and no new card until two people closed it', async () => {
     const of = await ended();
     const first = (await paymentOf(of.id)).intents.find((i) => i.command === 'AuthorizePayment');
     expect(first?.resolution).toBe('APPLIED');
-    const before = await itemsOf(of.id);
     const reference = `pi_${randomUUID().slice(0, 12)}`;
     await report({
       subject: 'AUTHORIZATION',
@@ -2332,11 +2331,17 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       occurredAt: AT,
       operationId: first?.operation_id ?? '',
     });
+    const alert = async () =>
+      (await paymentOf(of.id)).reconciliation_items.find(
+        (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.status === 'OPEN',
+      );
+    expect(await alert()).toBeDefined();
     for (const hours of [1, 2, 30]) {
       await app.jobs.reconcileProviderFacts({
         now: new Date(Date.now() + hours * 3_600_000),
       });
     }
+    // the regular check opens no second one without a payment
     const told = await inTx((tx) =>
       tx.query(
         `SELECT i.kind, i.status FROM commerce.reconciliation_items i
@@ -2345,9 +2350,21 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
         [reference],
       ),
     );
-    expect(told.rows).toEqual([{ kind: 'UNMATCHED_AUTHORIZATION', status: 'OPEN' }]);
-    // known gap: nothing on the payment says so, and a new card is not stopped
-    expect(await itemsOf(of.id)).toEqual(before);
-    await holdCard(of.job, await newPayment(of.job));
+    expect(told.rows).toEqual([{ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }]);
+    const next = async () => holdCard(of.job, await newPayment(of.job));
+    expect((await appRejection(next())).details).toMatchObject({
+      precondition: 'EARLIER_ANSWER_IN_CONFLICT',
+    });
+    const item = await alert();
+    await inTx((tx) =>
+      closeAlert(app, tx, {
+        actor: person(OTHER_STAFF),
+        paymentId: of.id,
+        reconciliationItemId: item?.id,
+        reason: 'looked at the provider',
+        expectedVersion: item?.version,
+      }),
+    );
+    await next();
   });
 });

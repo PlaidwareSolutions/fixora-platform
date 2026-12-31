@@ -36,6 +36,7 @@ import {
   TEST_FEE_BPS,
   type TestApplication as CommerceApplication,
   approveChange,
+  closeAlert,
   composeFor,
   followUpOf,
   newWorld,
@@ -46,6 +47,7 @@ import {
   sweepLater,
   usd,
 } from './application.test-support.js';
+import { openReconciliation } from './advance.js';
 import { unsettledHoldsOf } from './several-holds.js';
 
 const RAISED = usd(15_000n);
@@ -655,6 +657,163 @@ describe('a lost answer is found, and another hold is named', () => {
       expect((await paymentOf(of.id)).state).toBe('AUTHORIZED');
       expect(await openItems(of)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
       await closeAlone(of, STAFF);
+    });
+  });
+
+  /** The request's one item was opened for another reason, before the call answered for itself. */
+  const openedAs = (of: Asked, kind: 'SWEEP_ADVANCE_FAILED' | 'PROVIDER_NOT_APPLIED') =>
+    inTx(async (tx) => {
+      const runtime = runtimeFor(db(), world, fake.providers);
+      const intent = await runtime.intents.lockIntent(tx, of.ask.operationId);
+      if (intent === undefined) throw new Error('no request');
+      await openReconciliation(runtime, tx, intent, kind, {
+        resolve: false,
+        actor: { type: 'system', id: 'test' },
+      });
+    });
+  const closeAllByTwo = async (of: Asked) => {
+    for (const item of (await paymentOf(of.id)).reconciliation_items) {
+      if (item.status !== 'OPEN') continue;
+      await inTx((tx) =>
+        closeAlert(app, tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.id,
+          reconciliationItemId: item.id,
+          reason: 'looked at the provider',
+          expectedVersion: item.version,
+        }),
+      );
+    }
+  };
+  const chargeOf = async (of: Asked) => {
+    const expectedVersion = await versionOf(of.id);
+    return inTx((tx) =>
+      app.commands.capturePayment(tx, {
+        actor: person(STAFF),
+        paymentId: of.id,
+        expectedVersion,
+        reason: 'the work is done',
+      }),
+    );
+  };
+  const IN_CONFLICT = { precondition: 'EARLIER_ANSWER_IN_CONFLICT' };
+  const conflictsOf = async (of: Asked) =>
+    (await openItems(of)).filter((kind) => kind === 'PROVIDER_ANSWER_CONFLICT').length;
+
+  test.each(['PROVIDER_OUTCOME_UNKNOWN', 'SWEEP_ADVANCE_FAILED', 'PROVIDER_NOT_APPLIED'] as const)(
+    'G-COM-005-59: a new hold is declined while its item is open as %s, and then reported as made: an alert of its own, and nothing more is held',
+    async (kind) => {
+      const of = await ask('replaceAuthorization');
+      if (kind !== 'PROVIDER_OUTCOME_UNKNOWN') await openedAs(of, kind);
+      const { gateway, payouts } = fake.providers;
+      const during = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          replaceAuthorization: async (
+            ...args: Parameters<typeof gateway.replaceAuthorization>
+          ) => {
+            if (kind === 'PROVIDER_OUTCOME_UNKNOWN') await reported(of, of.hold, null);
+            return gateway.replaceAuthorization(...args);
+          },
+        }),
+        payouts,
+      });
+      fake.scripts.replaceAuthorization.script(declined(of.hold));
+      await composeFor(db(), world, during).providerCalls.advance(of.ask);
+      later();
+      expect(await openItems(of)).toContain(kind);
+      await reported(of, of.hold, of.amount);
+      await reported(of, of.hold, of.amount);
+      expect(await conflictsOf(of)).toBe(1);
+      expect((await appRejection(askNewHold(of))).details).toMatchObject(IN_CONFLICT);
+      await closeAllByTwo(of);
+      await askNewHold(of);
+    },
+  );
+
+  test.each(
+    HOLDS.flatMap((operation) =>
+      (['SWEEP_ADVANCE_FAILED', 'PROVIDER_NOT_APPLIED'] as const).map(
+        (kind) => [operation, kind] as const,
+      ),
+    ),
+  )(
+    'G-COM-005-51: %s: another hold is reported without an amount while the item is open as %s: one person does not close it',
+    async (operation, kind) => {
+      const of = await ask(operation);
+      await openedAs(of, kind);
+      const { gateway, payouts } = fake.providers;
+      const during = registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          [operation]: async (...args: never[]) => {
+            await reported(of, of.second, null);
+            return (gateway[operation] as unknown as (...a: never[]) => unknown)(...args);
+          },
+        }),
+        payouts,
+      });
+      fake.scripts[operation].script(made(of.hold, of.amount));
+      await composeFor(db(), world, during).providerCalls.advance(of.ask);
+      later();
+      expect(await requestOf(of)).toMatchObject({ resolution: 'APPLIED' });
+      expect(await openItems(of)).toEqual([kind]);
+      await twoPeopleClose(of);
+      expect(await openItems(of)).toEqual([]);
+    },
+  );
+
+  describe('G-COM-005-60: the call answered, and then another hold is reported under its number', () => {
+    test.each(HOLDS)(
+      '%s, declined: one alert, no other hold until two people closed it',
+      async (operation) => {
+        const of = await ask(operation);
+        fake.scripts[operation].script(declined(of.hold));
+        await app.providerCalls.advance(of.ask);
+        later();
+        await reported(of, of.second, of.amount);
+        await reported(of, of.second, of.amount);
+        expect(await conflictsOf(of)).toBe(1);
+        const next = () => (operation === 'authorize' ? askAnotherCard(of) : askNewHold(of));
+        expect((await appRejection(next())).details).toMatchObject(IN_CONFLICT);
+        if (operation === 'authorize') {
+          await twoPeopleClose(of);
+        } else {
+          // of a new hold each named one is looked at by itself, and two people settle each
+          for (const left of [1, 0]) {
+            await look(of, cancelled(await nextHold(of)));
+            await confirmRead(of, OTHER_STAFF);
+            expect((await paymentOf(of.id)).reported_charge?.holds_to_settle ?? 0).toBe(left);
+          }
+        }
+        expect(await openItems(of)).toEqual([]);
+        await next();
+      },
+    );
+
+    test.each(HOLDS)(
+      '%s, made: one alert, and nothing is charged until two people closed it',
+      async (operation) => {
+        const of = await ask(operation);
+        fake.scripts[operation].script(made(of.hold, of.amount));
+        await app.providerCalls.advance(of.ask);
+        later();
+        await reported(of, of.second, of.amount);
+        expect(await openItems(of)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+        expect((await appRejection(chargeOf(of))).details).toMatchObject(IN_CONFLICT);
+        await twoPeopleClose(of);
+        await chargeOf(of);
+      },
+    );
+
+    test('a report that the other hold was declined tells of nothing', async () => {
+      const of = await ask('authorize');
+      fake.scripts.authorize.script(declined(of.hold));
+      await app.providerCalls.advance(of.ask);
+      later();
+      await reported(of, of.second, null, 'AUTHORIZATION', 'DECLINED');
+      expect(await openItems(of)).toEqual([]);
+      await askAnotherCard(of);
     });
   });
 

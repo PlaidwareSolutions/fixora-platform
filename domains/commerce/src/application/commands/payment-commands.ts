@@ -446,7 +446,8 @@ export interface CapturePaymentInput extends PaymentCommandInput {
 }
 
 /**
- * ADR-0023 RH-14: no charge while a new hold for the payment may still be made. (Once anything says that a
+ * ADR-0023 RH-14: no charge while a new hold for the payment may still be made, or while an open item tells of
+ * another hold beside the one that counts (G-COM-005-60). (Once anything says that a
  * hold of it was charged, also one that a new hold took the place of, the caller refused it already.)
  */
 async function requireOneHold(
@@ -456,8 +457,11 @@ async function requireOneHold(
 ): Promise<void> {
   if (payment.state !== 'AUTHORIZED') return;
   for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
-    if (intent.providerOperation !== 'replaceAuthorization') continue;
+    const isFirst = intent.providerOperation === 'authorize';
+    if (!isFirst && intent.providerOperation !== 'replaceAuthorization') continue;
     const reason = await requestInTheWay(runtime, tx, intent);
+    // of the first hold only an open contradiction counts: the payment is held, so the request itself is settled
+    if (isFirst && reason !== 'EARLIER_ANSWER_IN_CONFLICT') continue;
     if (reason !== undefined) throw precondition(reason);
   }
 }
