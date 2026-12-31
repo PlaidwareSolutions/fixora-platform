@@ -271,7 +271,7 @@ describe('the waitlist view (AC-04, AC-12)', () => {
     expect(markup).toContain('Withdraw my consent');
     expect(markup).toContain(PLACEHOLDER);
   });
-  it('says that an entry was left only when the list no longer holds it', () => {
+  it('says that a ZIP code was left only when the list no longer holds it, under any entry', () => {
     const entry = { waitlist_entry_id: 'w1', postal_code: '99799' } as WaitlistEntryResponse;
     const view = (entries: readonly WaitlistEntryResponse[]) =>
       html(
@@ -279,13 +279,16 @@ describe('the waitlist view (AC-04, AC-12)', () => {
           entries={entries}
           consentGranted
           busy={false}
-          done={{ kind: 'left', entryId: 'w1', zip: '99799' }}
+          done={{ kind: 'left', zip: '99799' }}
           onLeave={noop}
           onWithdraw={noop}
         />,
       );
-    expect(view([])).toMatch(/<p tabindex="-1"[^>]*>You left the waitlist for ZIP/);
-    expect(view([entry])).not.toContain('You left the waitlist');
+    expect(view([])).toMatch(/<p tabindex="-1"[^>]*>You are no longer on the waitlist for ZIP/);
+    expect(view([entry])).not.toContain('You are no longer on the waitlist');
+    const again = { ...entry, waitlist_entry_id: 'w2' };
+    expect(view([again])).not.toContain('You are no longer on the waitlist');
+    expect(view([{ ...again, postal_code: '99798' }])).toContain('You are no longer on');
   });
   it('says so when there are no entries and offers no withdraw without consent', () => {
     const markup = html(

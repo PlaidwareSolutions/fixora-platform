@@ -603,7 +603,7 @@ test('AC-02, AC-03, AC-04, AC-12: out of area, the waitlist needs its own consen
   // the pressed button is gone: what happened takes the focus, so it is heard
   await expect(page.getByTestId('just-left')).toBeFocused();
   await expect(page.getByTestId('just-left')).toHaveText(
-    `You left the waitlist for ZIP ${FIXTURE_ZIPS.uncovered}.`,
+    `You are no longer on the waitlist for ZIP ${FIXTURE_ZIPS.uncovered}.`,
   );
   await checkAccessibility();
   // leaving does not change the consent (AC-04)

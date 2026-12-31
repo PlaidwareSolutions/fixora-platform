@@ -99,7 +99,7 @@ export function WaitlistFlow() {
     setFailure(undefined);
     setDone(undefined);
     const zip = list.find((entry) => entry.waitlist_entry_id === entryId)?.postal_code;
-    if ((await leave(entryId)) && zip !== undefined) setDone({ kind: 'left', entryId, zip });
+    if ((await leave(entryId)) && zip !== undefined) setDone({ kind: 'left', zip });
     reload();
   };
 

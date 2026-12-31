@@ -8,8 +8,7 @@ import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
 
 export type WaitlistDone =
-  | { readonly kind: 'left'; readonly entryId: string; readonly zip: string }
-  | { readonly kind: 'withdrawn' };
+  { readonly kind: 'left'; readonly zip: string } | { readonly kind: 'withdrawn' };
 
 /** `/waitlist`: entries with Leave, and the consent with its separate Withdraw (D7). */
 export function WaitlistView({
@@ -34,9 +33,9 @@ export function WaitlistView({
   useEffect(() => {
     if (document.activeElement === document.body) result.current?.focus();
   }, [done]);
-  // the list decides: an entry that is still in it was not left
+  // the list decides: not said while this ZIP code is in it, also when it was joined again elsewhere
   const left =
-    done?.kind === 'left' && !entries.some((entry) => entry.waitlist_entry_id === done.entryId)
+    done?.kind === 'left' && !entries.some((entry) => entry.postal_code === done.zip)
       ? done.zip
       : undefined;
   return (
@@ -44,7 +43,7 @@ export function WaitlistView({
       <h1 tabIndex={-1}>Your waitlist</h1>
       {left === undefined ? null : (
         <p ref={result} tabIndex={-1} data-testid="just-left">
-          You left the waitlist for ZIP {left}.
+          You are no longer on the waitlist for ZIP {left}.
         </p>
       )}
       {entries.length === 0 ? (
