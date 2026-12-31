@@ -5,6 +5,7 @@ import {
   JOB_FAILURE_OPEN_WITH_SQL,
   READ_OPEN_JOB_FAILURES_SQL,
   RESOLVE_JOB_FAILURE_SQL,
+  RESOLVE_QUIET_JOB_FAILURE_SQL,
   UPSERT_JOB_FAILURE_SQL,
 } from './dispatch-sql.js';
 import { isTransaction } from './guards.js';
@@ -99,6 +100,30 @@ export async function resolveJobFailure(
 ): Promise<boolean> {
   assertTransaction(tx, 'resolveJobFailure');
   const result = await tx.query(RESOLVE_JOB_FAILURE_SQL, [jobType, jobId]);
+  return result.rowCount === 1;
+}
+
+/**
+ * Closes the open record of something that fails and works by turns (G-PROD-006-5): only when nothing failed
+ * for `quietMs`. The caller knows that it works. `true` when it closed.
+ */
+export async function resolveQuietJobFailure(
+  tx: Transaction,
+  input: {
+    readonly jobType: string;
+    readonly jobId: string;
+    readonly quietMs: number;
+  },
+): Promise<boolean> {
+  assertTransaction(tx, 'resolveQuietJobFailure');
+  if (!Number.isSafeInteger(input.quietMs) || input.quietMs < 0) {
+    throw new TypeError('resolveQuietJobFailure: quietMs must be a whole number, not negative');
+  }
+  const result = await tx.query(RESOLVE_QUIET_JOB_FAILURE_SQL, [
+    input.jobType,
+    input.jobId,
+    input.quietMs,
+  ]);
   return result.rowCount === 1;
 }
 

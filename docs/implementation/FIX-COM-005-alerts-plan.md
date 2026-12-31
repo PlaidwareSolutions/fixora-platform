@@ -34,7 +34,7 @@ It changes no amount and no state of a payment or a payout, and it lifts nothing
 | | the payer's customer record at the provider | `RecoverCustomerRecord` | **two**: the other request under that number may have been about money. The request for the record ends with the item, so only when the second person confirms, never with the first step |
 | | a company's account at the provider | `RecoverPayeeAccount` | one, not changed here; two people are the better rule, as for the customer record (G-COM-005-52, before live keys). It closes only once this request ended, or ends with it because the company has its account under another one (`INTENT_OPEN`, `ANSWER_EXPECTED`) |
 | `PROVIDER_OUTCOME_UNKNOWN` | a payout or a hold whose answer is unclear once more after it was settled | `ReconcilePayout`, `ReconcilePayment` | **two** |
-| | the same, when it is the lost answer that came since | none is needed | one: nothing was in doubt after it. Two when another hold is named for the request (FA-8) |
+| | the same, when it is the lost answer that came since | none is needed | one: nothing was in doubt after it. **Two** when it is not clear whose a payout is (G-COM-005-56), or when another hold is named for the request (FA-8) |
 | | a refund or a charge | `ReconcilePayment` | one: closing alone frees no amount and sends nothing |
 | | a customer record or a company's account | `RecoverCustomerRecord`, `RecoverPayeeAccount` | one, only when the request ended or ends with it (`ANSWER_EXPECTED` while an answer may still come) |
 | `APPLY_CONFLICT` | a payout | `ReconcilePayout` | **two** |
@@ -96,7 +96,7 @@ So at least three staff members with these permissions are needed before live mo
 
 One migration (0198): the tables `commerce.item_settlements` (what was stated, and who confirmed it) and `commerce.request_confirmers` (who confirmed what became of a request; rows are only added). Both are CONFIDENTIAL and kept like every Commerce record. One staff operation, `settleReconciliationItemOutside`, with the permission `payment.reconcile` and a sign-in within 15 minutes. Two optional fields that staff read: `outside` on an item, `waits_for_second_person` in the list. No event, state or permission is new. The page has no new screen: the steps are in the item's own place, and the second step says for everybody that another person is needed.
 
-**The rows of the audit of box 4 that this answers:** 1, 2b, 3b, 7b, 11, 15, 18 and 19. Row 17 is answered in section 8. Not answered here: row 4, and the dispute rows.
+**The rows of the audit of box 4 that this answers:** 1, 2b, 3b, 7b, 11, 15, 18 and 19. Row 17 is answered in section 8, row 4 in section 9. Not answered here: the dispute rows.
 
 ## 7. Broken by hand
 
@@ -127,3 +127,18 @@ Two change nothing, because something else holds the same: whoever decided what 
 **A deploy.** Two new tables, an index on the requests, and one more name in the list of checks; an instance of the version before ignores them. It does not count a found payout when it judges a repeat, for the minutes in which both run. An alert that is open already holds the repeat there too, when the payout's own data names the request.
 
 **Broken by hand.** Twenty-four breaks of these rules (seven of them for PL-1, PL-1a, the try kept first, the worker's notes before the comparison and how a found payout is read as a report). Twenty-two make a test fail. Two do not, because each rule holds for a second reason: an answer that names a payout is also on the payout's own record, and two workers at once are also held apart by `found_payouts_once_key`.
+
+## 9. One payout at the provider, named for two payouts of a company (row 4)
+
+A report links a payout at the provider to payout A, and that payout's own data names the request of payout B. Both retries were refused before, but staff were told on one of them only (G-COM-002-20).
+
+| # | Rule | Held by | Proven in `payouts.integration` |
+| --- | --- | --- | --- |
+| TP-1 | Each payout of Fixora that such a report speaks about has one open alert, whichever of its requests is named. A later report joins it, also one that names another request of the same payout. Nothing moves | `tellOfEveryPayout`, `joinOpenConflict` | "each of the two gets one alert ..."; "two payouts at the provider name different requests of one payout ..." |
+| TP-2 | Every request of the payouts that are named is locked before the report is saved, and before staff are told, oldest first. So a send of any of them waits, and two reports never wait for each other | `lockRequestsOfPayout` | "a send of either one waits ..."; "a send and the reports about both of its requests ..." |
+| TP-3 | Whether Fixora's own answer or the report comes first makes no difference: when the two name different payouts, neither is believed, both have an alert and neither may go out again. The same for every request whose own answer names one payout, however many they are. The way out is PN-5 of `docs/implementation/FIX-COM-005-plan.md`: two people confirm the payout for the one it belongs to, for that one only. A second confirmation, for another payout, is refused with `REPORT_DISAGREES`, also when both are made at the same moment | `payoutClaims`, `isRecordedElsewhere` | "its own answer names the payout too ..."; "another payout has it already ..."; "nobody's data says whose it is ..." |
+| TP-4 | A provider payout that one payout of Fixora has on record is never recorded for another one. A report on an open call, the call's own answer, or a lost answer that a person confirms, that names it for another payout moves nothing: it is kept, and a person looks. An applied release has its own provider payout, and the rules refuse any other (`PROVIDER_REFERENCE_MISMATCH`). Two at the same moment are held by the unique key: the later one fails and finds the first when it comes again | `isRecordedElsewhere`, `payouts_provider_reference_key` | "a report (made, paid, failed) joins an open call and names a payout that another one has on record ..."; "the call's own answer ..."; "a report settled a lost answer ..."; "the release was applied, and a report names ..." |
+
+The report itself keeps the alert of the payout that was asked first. The daily look at the provider's list (section 8) does not repeat this: a payout that a report names is told of by that report. No migration, permission, event or screen is new.
+
+**Broken by hand.** Five breaks, each makes a test fail: only the first payout told; a later report opens a second alert; the request that the data names not locked; the requests that the payout is known for not locked; the newest one locked first. Five more, for a payout confirmed for one of two (row 4 review), each makes a test fail too: its lock left out; what two people found in the list not counted; the look for another payout that has it already left out; an open alert looked for under the named request only; the other requests of a payout not locked. And three for TP-4: the look for another payout left out for a report, for the call's own answer, and for a lost answer that a person confirms.

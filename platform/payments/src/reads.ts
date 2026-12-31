@@ -273,8 +273,6 @@ const OPERATION_ID_ONLY: ReadonlySet<PaymentFactSubject> = new Set([
 export interface JoinedAsk {
   readonly ask: PaymentFactAsk;
   readonly row: CallRow | null;
-  /** The object's own data names another request than the call that holds it. */
-  readonly disagrees?: true;
 }
 
 /**
@@ -297,7 +295,7 @@ export async function joinAsk(
   const joined = await joinByKeyOrReference(tx, provider, subject, providerReference, operationId);
   // ADR-0021 SC-5, amendment 2026-12-25: a report whose data disagrees is joined to nothing
   return joined.ask.kind === 'RECORDED' && named !== null && named !== joined.ask.operationId
-    ? { ask: { kind: 'HELD' }, row: null, disagrees: true }
+    ? { ask: { kind: 'HELD' }, row: null }
     : joined;
 }
 
