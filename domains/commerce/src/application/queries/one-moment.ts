@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import { readOnce } from '../commands/read-once.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import type { PaymentFacts, StaffPaymentFacts } from './dto.js';
 import { type StaffPaymentRuntime, readPaymentFacts, readStaffPaymentFacts } from './facts.js';
@@ -72,7 +73,11 @@ export const paymentFactsNow = (
     ...(admit === undefined ? {} : { admit }),
   });
 
-/** `readStaffPaymentFacts` for a query: the items are compared too, because staff decide by them. */
+/**
+ * `readStaffPaymentFacts` for a query: the items are compared too, because staff decide by them. The parts of the page
+ * ask for the same rows many times over, so each read of the page asks for a row once (`readOnce`). What is compared at
+ * the end is always read from the database.
+ */
 export const staffPaymentFactsNow = (
   runtime: StaffPaymentRuntime,
   tx: Transaction,
@@ -81,7 +86,7 @@ export const staffPaymentFactsNow = (
   const itemsOf = (items: StaffPaymentFacts['items']) =>
     items.map((item) => `${item.id} ${String(item.version)}`).join();
   return atOneMoment(runtime, tx, paymentId, {
-    read: () => readStaffPaymentFacts(runtime, tx, paymentId),
+    read: () => readStaffPaymentFacts(runtime, readOnce(tx), paymentId),
     alsoStands: async (facts) =>
       itemsOf(await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId)) ===
       itemsOf(facts.items),
