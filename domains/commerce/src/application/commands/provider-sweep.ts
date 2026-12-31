@@ -76,8 +76,9 @@ import { tellPersonOfUnmatched } from './unmatched-items.js';
  * - still held within the margin: nothing written, the next run tries again;
  * - a dispute reported before its capture was recorded (G-COM-005-2): applied to its payment as a
  *   live report is, on the first run after a capture holds its charge. Until then it is not listed,
- *   and once past the margin each run counts it as awaiting a person (`fact_awaiting_capture`,
- *   after a day `fact_awaiting_unmatched_dispute`, when one item tells a person; the report stays
+ *   and once past the margin each run counts it as awaiting a person
+ *   (`fact_awaiting_unmatched_dispute`) and one item tells a person, because no payout is sent until
+ *   somebody has looked (G-COM-005-7); the report stays
  *   unconcluded and names no item, so closing that item never frees a payout, G-COM-004-9 D-4). A
  *   failure is tried again on later runs; after five, or without a receipt, the payment gets an item;
  * - otherwise (a dispute that names no charge, a call Commerce never asked, held past the margin, no receipt): recorded
@@ -124,8 +125,6 @@ export const RECONCILE_PROVIDER_FACTS_SETTINGS = Object.freeze({
    * once, cannot use them up. It is still tried on every run.
    */
   disputeAttemptSpacingMs: 30 * 60 * 1000,
-  /** G-COM-005-2: after this a dispute whose charge no capture holds is listed for a person. */
-  unmatchedDisputeMs: 24 * 60 * 60 * 1000,
 });
 
 const RUN: AdvanceRun = Object.freeze({ actor: RECONCILE_PROVIDER_FACTS_ACTOR });
@@ -241,17 +240,11 @@ async function sweep(
   }
 
   if (!interrupted) {
-    const olderThan = (ms: number) =>
-      database.transaction((tx) =>
-        runtime.providerEvents.countUnjoinedDisputes(tx, {
-          recordedBefore: new Date(now.getTime() - ms),
-        }),
-      );
-    const unjoined = await olderThan(margin);
-    const unmatched = await olderThan(
-      Math.max(margin, RECONCILE_PROVIDER_FACTS_SETTINGS.unmatchedDisputeMs),
+    const unmatched = await database.transaction((tx) =>
+      runtime.providerEvents.countUnjoinedDisputes(tx, {
+        recordedBefore: new Date(now.getTime() - margin),
+      }),
     );
-    if (unjoined > unmatched) outcomes.fact_awaiting_capture = unjoined - unmatched;
     if (unmatched > 0) outcomes.fact_awaiting_unmatched_dispute = unmatched;
     interrupted = await tellOfUnmatchedDisputes(runtime, run, now, margin, count, codes);
   }
@@ -594,8 +587,8 @@ async function itemOfUnmatched(
 }
 
 /**
- * G-COM-004-9 (plan section 2, row 6): a dispute whose charge no capture holds after a day gets one
- * item. The report itself stays as it is, unconcluded and naming no item. Answers whether the run was
+ * G-COM-004-9 (plan section 2, row 6): a dispute whose charge no capture holds past the margin gets one
+ * item: until a person closes it no payout is sent (G-COM-005-7), so it does not wait longer. The report itself stays as it is, unconcluded and naming no item. Answers whether the run was
  * asked to stop.
  */
 async function tellOfUnmatchedDisputes(
@@ -609,9 +602,7 @@ async function tellOfUnmatchedDisputes(
   const database = requireDatabase(runtime);
   const untold = await database.transaction((tx) =>
     runtime.providerEvents.listUntoldDisputes(tx, {
-      recordedBefore: new Date(
-        now.getTime() - Math.max(margin, RECONCILE_PROVIDER_FACTS_SETTINGS.unmatchedDisputeMs),
-      ),
+      recordedBefore: new Date(now.getTime() - margin),
       limit: run.factBatch ?? RECONCILE_PROVIDER_FACTS_SETTINGS.factBatch,
     }),
   );

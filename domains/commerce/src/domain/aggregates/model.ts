@@ -1011,10 +1011,17 @@ export interface ReconciliationRepository {
   >;
   /**
    * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
-   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
-   * does not count, also while its item is open: it refuses that payment's payout alone.
+   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet and still to come. A report that a payment has since got
+   * does not count, also while its item is open: it refuses that payment's payout alone. While it is true
+   * no payout is released or sent.
    */
   hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
+  /**
+   * G-COM-005-7: a dispute that no payment has leaves nothing to lock, so its report (`REPORT`) and the claim of
+   * a payout (`SEND`) queue here until they commit: the claim sees the report, or was made before it. Reports do
+   * not wait for each other; claims, which are short, do. Taken before every other lock, by both.
+   */
+  lockDisputeReports(tx: Transaction, by: 'REPORT' | 'SEND'): Promise<void>;
   /**
    * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
    * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.

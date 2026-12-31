@@ -759,6 +759,8 @@ async function record(
   if ((await events.loadProviderEvent(tx, provider, eventId)) !== undefined) {
     return Object.freeze({ kind: 'DUPLICATE' });
   }
+  // G-COM-005-7: before any other lock; a payout about to be sent sees this report, or was claimed before it
+  if (fact.subject === 'DISPUTE') await runtime.reconciliation.lockDisputeReports(tx, 'REPORT');
   const ask = fact.ask;
   const intent =
     ask.kind === 'RECORDED' ? await runtime.intents.lockIntent(tx, ask.operationId) : undefined;

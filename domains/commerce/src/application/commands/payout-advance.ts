@@ -593,6 +593,9 @@ async function withholdIfNotEligible(
       // the order matters: what is known refuses for good, before an unanswered read may wait.
       // 1. a known reason
       if (reasons.some((reason) => !UNANSWERED.has(reason))) return 'NOT_ELIGIBLE';
+      // G-COM-005-7: a dispute that no payment has may be about this payout. The request ends, so that staff
+      // can start the payout again once a person has looked at the dispute
+      if (await runtime.reconciliation.hasUnmatchedDispute(tx)) return 'NOT_ELIGIBLE';
       // 2. G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the
       // release, and the same for an item about a refund (G-COM-005-28); asked again later, the same person is still refused, so an open claim or risk
       // question does not keep the request waiting
@@ -752,6 +755,8 @@ async function advanceInContext(
     if (withheld !== undefined) return withheld;
     outcome = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {
+        // G-COM-005-7: before every other lock, as the report of a dispute takes it
+        await runtime.reconciliation.lockDisputeReports(tx, 'SEND');
         // G-COM-002-20: every request of the payout is locked before anything is read. A report about
         // one of them holds its lock until it is saved (`lockRequestsOfHeldReport`), so the checks
         // below see it. Oldest first, as every command that locks more than one
@@ -764,6 +769,7 @@ async function advanceInContext(
         await intentStillOpen((claim) =>
           runtime.releaseIntents.lockReleaseIntent(claim, operationId),
         )(tx);
+        if (await runtime.reconciliation.hasUnmatchedDispute(tx)) throw new SendWithheld();
         // Part 14 (P14-D3): once more in the claim itself, the last moment before the send
         const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
         if (intent !== undefined && (await earlierAnswerInConflict(runtime, tx, intent.payoutId))) {
