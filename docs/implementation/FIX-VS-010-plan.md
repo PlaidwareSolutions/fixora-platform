@@ -213,7 +213,7 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 
 - **Staging:** criterion 2, and the Staging half of criterion 3 (section 8 item 4). Criterion 3 stays open for it.
 - **Payment notices:** the catalogue holds none. Commerce now publishes `PAYMENT_CAPTURED` and `PAYOUT_FAILED` (FIX-COM-004), and Engagement records both as not consumed because no notice exists (`ENGAGEMENT_CONSUMERS_NOT_BUILT`; OD-W7-18 option A). Adding one is an owner decision with customer wording; when it is added, test 0 fails until it is proved.
-- **Wording:** no template is part of the product; staff write each one. Until a template exists for a notice, its event is recorded for a person and the homeowner is not told (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`). The six wordings are needed on Staging before the run.
+- **Wording:** no template is part of the product; staff write each one. Until a template exists for a notice, its event is recorded for a person and the homeowner is not told (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`). The six wordings are needed on Staging before the run (since 2026-12-31 the run needs two of them; see the run sheet).
 - **An unknown answer** still reaches a person through the audit row and the gauge only (section 7), and a resolution is recorded on the Operations case, not on the notice (G-ENG-005-1).
 - **Transient failures to the end of their retries** are proved in the domain (`failures.integration.test.ts`), not through the worker process: the wait is minutes.
 

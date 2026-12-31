@@ -12,13 +12,13 @@ It proves the Staging half of the Wave 7 exit gate: a technician acts, and the h
 
 | Name here | Does |
 | --- | --- |
-| Lead engineer | sets and clears the one variable of leg 3 at the owner's yes, hands over the ids, reads Staging's database and logs (read only), writes the record |
+| Lead engineer | sets and clears, at the owner's yes, the two variables of this run (matching in B8, the drill in leg 3), hands over the ids, reads Staging's database and logs (read only), writes the record |
 | Staff A | `platform_admin` with an authenticator, in the staff script: writes the wordings, starts the drill. **Not the Homeowner's account:** the drill refuses a notice of one's own |
 | Agent | an `ops_agent` with an authenticator, in the Operations app: closes the case |
 | Homeowner | synthetic, with a home that is served |
 | Technician | synthetic and active, with free times on the days that are booked |
 
-No step here needs a second administrator. Giving Agent the role does, when it is not there yet.
+The steps of legs 1 to 3 need no second administrator. The preparation does in two cases: when one of the four dispatch rules is not active (phase 2 of the dispatch run: one administrator writes a rule, another approves it), and when Agent does not have the role yet.
 
 ## Before the session
 
@@ -30,7 +30,8 @@ No step here needs a second administrator. Giving Agent the role does, when it i
 | B4 | The two wordings exist (table below). No screen writes them | the lead reads `engagement.template_versions` |
 | B5 | Agent's role | Agent sees "Notification failures" among the queues |
 | B6 | No case is open in "Notification failures" | the same page. An old one: write it down |
-| B7 | Two requests of the Homeowner can be booked and offered to the Technician: J1 and J2 | the dispatch run's phases 3 to 6; the four dispatch rules are active |
+| B7 | Two requests of the Homeowner can be booked and offered to the Technician: J1 and J2 | the dispatch run's phases 3 to 6; the four dispatch rules are active (if not: its phase 2) |
+| B8 | A booked request is offered. Matching is **off** on Staging unless a session switches it on: at the owner's yes the lead sets `FULFILLMENT_MATCHING_ENABLED` to `true` on `fixora-worker` of **Staging only**, after the rules are active | the worker's start line says `fulfillment_matching: true`. If it cannot be switched on: Staff A offers J1 and J2 by hand (dispatch run, phase 5, "Fallback") |
 
 **The wordings (Staff A, once, each with a sign-in from the last 15 minutes).** `createMessageTemplateVersion`, one body each. 201 is right. A key that has a version already also needs `expected_version`; leave it alone when its text is good.
 
@@ -38,6 +39,8 @@ No step here needs a second administrator. Giving Agent the role does, when it i
 {"template_key": "TECHNICIAN_ASSIGNED", "channel": "IN_APP", "subject": "A technician is assigned", "body": "A technician took your request. Open it to see more. (Placeholder)"}
 {"template_key": "APPOINTMENT_SCHEDULED", "channel": "IN_APP", "subject": "Your visit time is set", "body": "The time of your visit is set. Open it to see more. (Placeholder)"}
 ```
+
+**Two things that look like a fault and are none.** Publishing the results for J1 and J2 announces `DIAGNOSTIC_RESULT_READY`; without a wording for it the worker writes one audit row "needs a person" for each, and no notice. And J2 may be booked from the same result as J1: while J1 is open the page asks, press "Ask for another one as well".
 
 ## The run
 
@@ -59,9 +62,9 @@ Write down the time and the outcome of every row. The worker sends once a minute
 | --- | --- | --- | --- |
 | 1 | Homeowner | "Service updates": "Switch off", "Confirm"; reload | still off |
 | 2 | Technician | **My jobs**, J1, "Set the visit time", choose, "Send this visit time" | "Visit time set. Fixora confirmed it." |
-| 3 | Homeowner | after two minutes open **Notifications**, then the request | no new notice; the request shows the visit time |
+| 3 | Homeowner | after two minutes open **Notifications**, then the request, in both browsers | no new notice in either; the request shows the visit time |
 | 4 | Lead | the notice's row (evidence, below) | `QUEUED`, withheld for `PREFERENCE_NOT_ENABLED`, no attempt |
-| 5 | Homeowner | switch "Service updates" on again; after two minutes open **Notifications** | still only the notice of leg 1: what was held back is not sent later |
+| 5 | Homeowner | switch "Service updates" on again; after two minutes open **Notifications** in both browsers | still only the notice of leg 1: what was held back is not sent later |
 
 ### 3. A notice that fails for good, and a person who closes it
 
@@ -86,14 +89,22 @@ node scripts/staff/staff-call.mjs call failNotificationForDrill --environment st
   --repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for 120 --audit-file <file>
 ```
 
-**When row 6 is not a 200.** Two things are possible after 120 seconds: the Technician was later than that, or the worker sent the notice first. Nothing was changed in either case. Ask the lead which. Not accepted yet: do rows 4 and 5 again. Sent already: J2 cannot be used for the drill any more; cancel it, book another and start at row 2. `ENGAGEMENT_DELIVERY_DRILL_REFUSED` names its reason, for example the wrong customer.
+**When row 6 is not a 200:**
+
+| What the script shows | What it means | Do |
+| --- | --- | --- |
+| still `ENGAGEMENT_DELIVERY_DRILL_NOT_READY` after 120 seconds | no notice waits. The drill changed nothing. The lead looks which it is: J2 not accepted yet; the notice sent already; or a notice withheld or never made (service updates are off, or the wording is missing) | not accepted: rows 4 and 5 again. Sent: as in the next row. Withheld or never made: put that right first, then as in the next row |
+| `VERSION_CONFLICT` (409), at once | the worker sent the notice between the drill's look and its write. The drill changed nothing | J2 cannot be used for the drill any more: cancel it, book another and start at row 2 |
+| no answer, or the connection broke | **unknown:** the failure may have been made | send the same command again with `--idempotency-key` and the key that the script printed; one that was carried out answers the same 200. No new command and no cancelling of J2 before that is clear |
+| `ENGAGEMENT_DELIVERY_DRILL_REFUSED` (422) | it names its reason, for example the wrong customer. Nothing was changed | put the reason right |
 
 ### 4. Closing (also when the session stops early)
 
-1. The lead clears `ENGAGEMENT_DELIVERY_DRILL_RECIPIENT` and waits for the deployment. Staff A sends the command once more, without the two `--repeat` options: 404 `ENGAGEMENT_DELIVERY_DRILL_OFF`.
-2. `apply.mjs verify` reports no difference for `fixora-api`.
-3. The Homeowner cancels J1 and J2, unless another run uses them.
-4. Agent's role ends when no other run needs it. Everyone signs out.
+1. The lead clears `ENGAGEMENT_DELIVERY_DRILL_RECIPIENT` and waits for the deployment. Staff A **signs in again** (the route needs a sign-in from the last 15 minutes) and sends the command once more, without the two `--repeat` options: 404 `ENGAGEMENT_DELIVERY_DRILL_OFF`.
+2. When no offer is open any more, the lead sets `FULFILLMENT_MATCHING_ENABLED` back to `false` on `fixora-worker`; its start line says `fulfillment_matching: false`. The dispatch rules go back as the dispatch run's phase 12 says, when no other run needs them.
+3. `apply.mjs verify` reports no difference for `fixora-api` **and** for `fixora-worker`.
+4. The Homeowner cancels J1 and J2, unless another run uses them.
+5. Agent's role ends when no other run needs it. Everyone signs out.
 
 Nothing is deleted. The requests, the notices and the case stay as synthetic records; list them.
 
@@ -156,5 +167,6 @@ The completed record contains this sentence: "The delivery failure was made on p
 - **Handed on:** notices about payments (none is in the catalogue); campaign messages (FIX-VS-011); notices to technicians (outside the catalogue, OD-W7-18).
 - Commit on Staging: not run
 - Drill switched on from and to (UTC): not run
+- Matching switched on from and to (UTC): not run
 - Browsers and widths: not run
 - Result: not run
