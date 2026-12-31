@@ -296,6 +296,13 @@ import {
   getKeptHoldOptions,
 } from '../application/queries/kept-hold.js';
 import {
+  type OwnPayeeSetupAddressDto,
+  type OwnPayeeSetupInput,
+  type OwnPayeeSetupStartedDto,
+  renewOwnPayeeSetupAddressCommand,
+  startOwnPayeeSetupCommand,
+} from '../application/commands/payee-own-setup.js';
+import {
   type GetPayeeSetupInput,
   type OwnPayeeSetupDto,
   type PayeeSetupDto,
@@ -347,6 +354,7 @@ export {
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
   PAYEE_ONBOARD,
+  PAYEE_ONBOARD_OWN,
   TECHNICIAN_EARNINGS_READ,
   CONTRACTOR_PAYOUT_REPORT_READ,
   type CommercePermission,
@@ -405,6 +413,7 @@ export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 export type { PayeeOnboardingDto, StartPayeeOnboardingInput };
 export type { PayeeOnboardingAddressDto, RenewPayeeOnboardingAddressInput };
 export type { GetPayeeSetupInput, OwnPayeeSetupDto, PayeeSetupDto };
+export type { OwnPayeeSetupAddressDto, OwnPayeeSetupInput, OwnPayeeSetupStartedDto };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
 export {
   BY_FACT,
@@ -725,6 +734,9 @@ export interface CommerceApplication {
     readonly read: (input: GetPayeeSetupInput) => Promise<PayeeSetupDto>;
     /** FIX-CON-013: the same for the company's own administrator, whom the route authorised. */
     readonly readOwn: (contractorId: string) => Promise<OwnPayeeSetupDto>;
+    /** FIX-CON-013 Part 2: the company's administrator starts the setup, or gets another address for it. */
+    readonly startOwn: (input: OwnPayeeSetupInput) => Promise<OwnPayeeSetupStartedDto>;
+    readonly renewOwnAddress: (input: OwnPayeeSetupInput) => Promise<OwnPayeeSetupAddressDto>;
     /** G-COM-002-11 (a): `RenewPayeeOnboardingAddress`, for a company that has its account. */
     readonly renewAddress: (
       input: RenewPayeeOnboardingAddressInput,
@@ -986,6 +998,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         startPayeeOnboardingCommand(onboardingRuntime, input),
       read: (input: GetPayeeSetupInput) => getPayeeSetup(onboardingRuntime, input),
       readOwn: (contractorId: string) => getOwnPayeeSetup(onboardingRuntime, contractorId),
+      startOwn: (input: OwnPayeeSetupInput) => startOwnPayeeSetupCommand(onboardingRuntime, input),
+      renewOwnAddress: (input: OwnPayeeSetupInput) =>
+        renewOwnPayeeSetupAddressCommand(onboardingRuntime, input),
       renewAddress: (input: RenewPayeeOnboardingAddressInput) =>
         renewPayeeOnboardingAddressCommand(onboardingRuntime, input),
     }),
