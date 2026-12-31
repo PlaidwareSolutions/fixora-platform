@@ -83,6 +83,8 @@ A first, cruder B2 (the consumer keyed every notice by a fresh id) turned all si
 
 ## 8. Part 2 checklist (not built here)
 
+**The run sheet is `docs/runbooks/vs-010-staging-run.md` (2026-12-31).** It replaces the list below where they differ: the failure is made with the drill of section 12, two wordings are needed instead of six, and no second administrator.
+
 **Proposed Part 2a, the local browser run in CI (as FIX-VS-004 Part 2a; not built here).** No browser spec is built in Part 1: the requirement's browsers are Part 2's, and the E2E composition (`apps/api/src/test-support/e2e-server.ts`) runs no Engagement consumer and no send job today (FIX-HO-017's live inbox spec delivers through a control route, not from a producer). Part 2a needs test-support only, no product change: the Engagement consumers composed as `fixora-worker` composes them (contact facts and recipients on the decision pool) behind a control switch, as the Fulfillment consumers are (`POST /fulfillment/consumers`), and a control route that runs `SendNotification` once. Its spec: the homeowner switches service notices on in the preferences screen, a reviewer concludes a case (or a technician accepts an offer in the technician app), the dispatcher hands the event to the consumer, the send runs, and the homeowner sees the notice in the inbox; then switches the topic off in the screen and the next notice does not appear.
 
 1. Staging identities (a homeowner, a technician, an `ops_agent` with the second factor), the Staging technician of FIX-VS-003 Part 2b and the policy versions of FIX-VS-004 Part 2.
