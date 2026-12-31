@@ -343,6 +343,11 @@ const BY_DETAIL: Readonly<
         'The company may already have this money',
         'The provider reported a payout to this company that matches none of ours, so paying again could pay twice. Look it up in the provider’s own records. The list of open items shows it under “A payout was reported that matches none of ours”, a few minutes after the report came. When you know what that payout was for, close the item there; another staff member then sends this payout again. If the money was meant for this payout, do not send it again: tell the commerce lead. Nothing was sent.',
       ),
+      UNMATCHED_DISPUTE_OPEN: entry(
+        'refetch',
+        'A dispute that matches no payment comes first',
+        'The provider reported a dispute that Fixora cannot match to a payment. It could be about this payout, so no payout is sent until a person has looked at it. The page Payments shows it under “Reports that match no payment”, about 15 minutes after the report came. Find out at the provider which job it is about, close the item there, and send this payout again. If you cannot find out, ask the commerce lead before you close it. Nothing was sent.',
+      ),
       EARLIER_REFUND_NOT_CHECKED: entry(
         'refetch',
         'Check the earlier refund first',

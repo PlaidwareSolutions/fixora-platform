@@ -463,6 +463,13 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return rows[0]?.found === true;
     },
 
+    async lockDisputeReports(tx: Transaction, by) {
+      const operation = 'lockDisputeReports';
+      assertTransaction(tx, operation);
+      const lock = by === 'REPORT' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock';
+      await tx.query(`SELECT ${lock}(hashtextextended('commerce.dispute-reports', 0))`);
+    },
+
     async lockProviderObject(tx: Transaction, provider, providerReference) {
       const operation = 'lockProviderObject';
       assertTransaction(tx, operation);

@@ -1730,7 +1730,8 @@ test('a dispute that matches no payment: the page and the confirmation warn, and
   await expect(warning).toHaveRole('status');
   await expect(warning).toContainText('matches no payment');
   // the item may not be there yet, or be past the end of the list: the page promises neither
-  await expect(warning).toContainText('can take a day to appear');
+  await expect(warning).toContainText('no payout is sent until a person has looked at it');
+  await expect(warning).toContainText('can take about 15 minutes to appear');
   await expect(warning).toContainText('may not show every item');
   const overflow = () =>
     page.evaluate(() => {

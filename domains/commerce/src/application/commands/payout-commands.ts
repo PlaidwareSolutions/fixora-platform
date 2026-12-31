@@ -166,7 +166,7 @@ export interface StaffPayoutDto extends PayoutDto {
   readonly stuck_step: StuckStep | null;
   /**
    * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
-   * item is open, or not opened yet (that can take a day). False again once a payment has the dispute.
+   * item is open, or not opened yet (that takes some minutes). False again once a payment has the dispute.
    * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
    */
   readonly unmatched_dispute_open: boolean;
@@ -752,6 +752,20 @@ export async function wasSetUpBySender(
   );
 }
 
+/**
+ * G-COM-005-7 (option C, 2026-12-30): while a reported dispute matches no payment, it may be about any payout,
+ * so none is asked for. It ends when a person closes the dispute's item, or a payment gets the dispute. The
+ * claim of the send asks once more, under the lock (`payout-advance.ts`).
+ */
+export async function requireNoUnmatchedDispute(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+): Promise<void> {
+  if (await runtime.reconciliation.hasUnmatchedDispute(tx)) {
+    throw precondition('UNMATCHED_DISPUTE_OPEN');
+  }
+}
+
 /** The ask of a release, a retry and a start again: the same checks, the same record before any call. */
 async function askRelease(
   runtime: PayoutRuntime,
@@ -812,6 +826,7 @@ async function askRelease(
     }
     const refused = await newRequestRefusal(runtime, tx, payout, retried, actor.userId);
     if (refused !== undefined) throw precondition(refused);
+    await requireNoUnmatchedDispute(runtime, tx);
     // eligible means the rule is configured and the company's account answered as active
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(
