@@ -292,14 +292,17 @@ export function createReconciliationRepository(): ReconciliationRepository {
       const operation = 'findOpenItemOfOperation';
       assertTransaction(tx, operation);
       assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
-      assertThat(isCode(kind), operation, 'kind', 'an upper-case code');
+      const kinds = typeof kind === 'string' ? [kind] : kind;
+      assertThat(kinds.every(isCode), operation, 'kind', 'an upper-case code');
       const row = (
         await tx.query<{ id: string } & QueryRow>(
-          `SELECT i.id FROM commerce.reconciliation_items i
-             JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
-            WHERE o.operation_id = $1 AND i.kind = $2 AND i.status = 'OPEN'
-            ORDER BY i.detected_at, i.id LIMIT 1`,
-          [operationId, kind],
+          `SELECT open.id FROM unnest($2::text[]) WITH ORDINALITY AS wanted (kind, place)
+             CROSS JOIN LATERAL (SELECT i.id FROM commerce.reconciliation_items i
+               JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+              WHERE o.operation_id = $1 AND i.kind = wanted.kind AND i.status = 'OPEN'
+              ORDER BY i.detected_at, i.id LIMIT 1) open
+            ORDER BY wanted.place LIMIT 1`,
+          [operationId, kinds],
         )
       ).rows[0];
       return row?.id;

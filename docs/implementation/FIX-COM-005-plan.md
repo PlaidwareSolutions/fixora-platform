@@ -1262,6 +1262,6 @@ Tier HIGH (money). Test money only. No migration, no new permission, no new publ
 
 **Order of the locks.** The requests, the oldest first; then the company (`lockPayoutReports`); then the provider's object, the payment and the item. The steps of two people take the request, the payment and the item, in that order. No provider is called while a lock is held.
 
-**Limits.** An alert from the regular check comes with its next run while at most 100 requests are listed; with more, page by page, 100 in each run. So does the one for a request that only another request's own answer put in doubt: no report comes that could tell of it. The list of that check takes about 2 seconds at 20,000 payouts (G-COM-005-61).
+**Limits.** An alert from the regular check comes with its next run while at most 100 requests are listed; with more, page by page, 100 in each run. So does the one for a request that only another request's own answer put in doubt: no report comes that could tell of it. The list of that check takes about 2 seconds at 20,000 payouts (G-COM-005-61); a page of 100 requests then takes 1 to 2 seconds, because each read of a judgement is done once (`read-once.ts`).
 
 **Broken by hand:** 24 changes to these rules, one at a time; each fails a test.

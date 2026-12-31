@@ -333,11 +333,7 @@ export async function openItemOfRelease(
   tx: Transaction,
   operationId: string,
 ): Promise<string | undefined> {
-  for (const kind of RECONCILIATION_KINDS) {
-    const open = await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind);
-    if (open !== undefined) return open;
-  }
-  return undefined;
+  return runtime.reconciliation.findOpenItemOfOperation(tx, operationId, RECONCILIATION_KINDS);
 }
 
 /**

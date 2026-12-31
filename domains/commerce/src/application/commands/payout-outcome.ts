@@ -31,6 +31,7 @@ import {
   stuckBasis,
   wholeListBasis,
 } from './payout-stuck.js';
+import { readOnce } from './read-once.js';
 import { requireDatabase } from './runtime.js';
 
 /**
@@ -376,9 +377,11 @@ export async function showUndecidedRequest(
       if (shared !== undefined) return undefined;
     }
     if ((await readPaymentCallStanding(tx, operationId))?.answerExpected === true) return undefined;
+    // both read much the same, and a page of these payouts is judged in every run
+    const reading = readOnce(tx);
     if (
-      !(await isPayoutContested(runtime, tx, payout, intent)) &&
-      !(await isOutcomeUndecided(runtime, tx, payout, intent))
+      !(await isPayoutContested(runtime, reading, payout, intent)) &&
+      !(await isOutcomeUndecided(runtime, reading, payout, intent))
     ) {
       return undefined;
     }
