@@ -183,6 +183,11 @@ import {
   createReadPayeeStatusesJob,
 } from '../application/commands/payout-evaluation.js';
 import {
+  type UndecidedPayRun,
+  type UndecidedPaySummary,
+  createTellOfUndecidedPay,
+} from '../application/commands/undecided-pay.js';
+import {
   RECONCILE_ACTIONS,
   type ReconcilePaymentInput,
   type ResolveReconciliationItemData,
@@ -508,6 +513,8 @@ export type {
   PayoutDto,
   PayoutEvaluationRun,
   PayoutEvaluationSummary,
+  UndecidedPayRun,
+  UndecidedPaySummary,
   PayoutFollowUp,
   ReconcilePaymentInput,
   ReconcilePayoutInput,
@@ -856,6 +863,12 @@ export interface CommerceApplication {
      */
     readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
     /**
+     * FIX-COM-005 box 4: opens one item for each payment whose company's pay waits only because an owner's
+     * rule is missing. It asks no provider, pays nothing and decides nothing. `fixora-worker` runs it after
+     * `evaluatePayouts`.
+     */
+    readonly tellOfUndecidedPay: (run?: UndecidedPayRun) => Promise<UndecidedPaySummary>;
+    /**
      * G-COM-002-7: asks the provider about the companies whose waiting payouts lack only that answer.
      * `fixora-worker` runs it on the `payments` queue; it holds a payout for which the answer was the last
      * thing missing, and releases none.
@@ -1147,6 +1160,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       },
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
+      tellOfUndecidedPay: createTellOfUndecidedPay(payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(
         Object.freeze({ ...payoutRuntime, checkFailures: checkFailureRepository }),
       ),
