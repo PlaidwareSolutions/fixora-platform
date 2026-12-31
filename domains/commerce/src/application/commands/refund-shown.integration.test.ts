@@ -29,6 +29,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type World,
   OTHER_STAFF,
   STAFF,
@@ -215,7 +216,7 @@ describe('a refund that the provider shows otherwise', () => {
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,
@@ -865,7 +866,7 @@ describe('a refund that the provider shows otherwise', () => {
     const items = (await paymentOf(of.paymentId)).reconciliation_items;
     const conflict = items.find((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT');
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(OTHER_STAFF),
         paymentId: of.paymentId,
         reconciliationItemId: conflict?.id,
@@ -1304,7 +1305,7 @@ describe('a refund that the provider shows otherwise', () => {
       for (const item of reconciliation_items) {
         if (item.status !== 'OPEN' || item.kind === 'PROVIDER_CALL_NOT_SENT') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId,
             reconciliationItemId: item.id,
@@ -1373,7 +1374,7 @@ describe('a refund that the provider shows otherwise', () => {
         (i) => i.refund_id === instead.refundId,
       );
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: of.paymentId,
           reconciliationItemId: item?.id,

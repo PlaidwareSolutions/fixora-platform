@@ -28,6 +28,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -366,7 +367,7 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
         batch: 1000,
       });
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: id,
           reconciliationItemId: item?.id,
@@ -403,7 +404,7 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     const close = async () => {
       const item = await openItem();
       return inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           ...staff,
           reconciliationItemId: item.id,
           reason: 'checked at the provider',

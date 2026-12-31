@@ -8,6 +8,7 @@ import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import type {
   CustomerPaymentProfileRepository,
   IntentRepository,
+  ItemSettlementRepository,
   KeptHoldRepository,
   OperationRepository,
   PayeeReferenceRepository,
@@ -42,6 +43,7 @@ import type {
   OrganizationMembershipPort,
   PaymentParties,
   PaymentPartiesPort,
+  StaffStandingPort,
   TransitionSink,
   WorkOrderClaimsPort,
   WorkRecordsPort,
@@ -88,6 +90,8 @@ export interface CommerceRuntime {
   readonly unreadableEvents: UnreadableEventRepository;
   /** FIX-COM-005 box 4: what staff decided about a kept hold, and a false report of a charge. */
   readonly keptHolds: KeptHoldRepository;
+  /** FIX-COM-005 box 4: how two people end an alert about money that nothing in Fixora settles. */
+  readonly settlements: ItemSettlementRepository;
   /** The request pool, on which the advance and the queries open their own transactions. */
   readonly database: Database | undefined;
   /** Absent in every deployable until a provider is chosen (OD-W6-17): provider commands refuse. */
@@ -95,6 +99,8 @@ export interface CommerceRuntime {
   readonly approvedScope: ApprovedScopePort | undefined;
   readonly parties: PaymentPartiesPort | undefined;
   readonly memberships: OrganizationMembershipPort | undefined;
+  /** Without it nobody confirms what a colleague stated about an alert. */
+  readonly staffStanding: StaffStandingPort | undefined;
   readonly policy: CommercePolicyPort | undefined;
   /** Whether a problem report about the job is open; without it no kept hold is charged. */
   readonly workOrderClaims: WorkOrderClaimsPort | undefined;

@@ -2,7 +2,7 @@ import { type MoneyWire, toWire } from '@fixora/money';
 import { AppError } from '@fixora/platform-errors';
 import { UNREADABLE_EVENT_ID_PATTERN } from '@fixora/platform-payments';
 
-import type { ItemUnreadableEvent } from '../../domain/aggregates/model.js';
+import type { ItemUnreadableEvent, LaterReports } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { ReconciliationItemStatus } from '../../domain/value-objects/vocabulary.js';
 import {
@@ -11,6 +11,7 @@ import {
   requestInvalid,
   requireDatabase,
 } from '../commands/runtime.js';
+import { type OutsideSettlementDto, outsideOfUnmatched } from './alert-view.js';
 import { UNREADABLE_EVENT_KIND } from '../commands/unreadable-events.js';
 
 /**
@@ -61,6 +62,10 @@ export interface ListedReconciliationItemDto {
    * report that matches nothing (G-COM-002-20, part 3).
    */
   readonly payee_organization_id: string | null;
+  /** Present when two people end the item here: a charge, refund or payout that no payment has. */
+  readonly outside?: OutsideSettlementDto;
+  /** Present when one person stated how the alert ended and another one is still to confirm it. */
+  readonly waits_for_second_person?: true;
   /** That company has its account already, so nothing waits for the request. */
   readonly record_held: boolean;
   /**
@@ -75,6 +80,13 @@ export interface ListedReconciliationItemDto {
     readonly reference: string | null;
     readonly amount: MoneyWire | null;
     readonly occurred_at: string;
+    /** Present when more reports of the same kind about the same record came: what the newest one says. */
+    readonly later?: {
+      readonly count: number;
+      readonly outcome: 'CONFIRMED' | 'DECLINED' | 'UNKNOWN';
+      readonly amount: MoneyWire | null;
+      readonly occurred_at: string;
+    };
   } | null;
 }
 
@@ -83,6 +95,14 @@ export interface ReconciliationItemsDto {
   /** True when more open items exist than the answer lists. */
   readonly truncated: boolean;
 }
+
+const toLater = ({ count, outcome, amount, occurredAt }: LaterReports) =>
+  Object.freeze({
+    count,
+    outcome,
+    amount: amount === null ? null : toWire(amount),
+    occurred_at: occurredAt.toISOString(),
+  });
 
 export async function listReconciliationItems(
   runtime: CommerceRuntime,
@@ -100,6 +120,23 @@ export async function listReconciliationItems(
       listed.flatMap(({ item }) => (item.kind === UNREADABLE_EVENT_KIND ? [item.id] : [])),
       UNREADABLE_EVENTS_SHOWN,
     );
+    const waiting = await runtime.settlements.waiting(
+      tx,
+      listed.map(({ item }) => item.id),
+    );
+    const outside = await outsideOfUnmatched(
+      runtime,
+      tx,
+      listed.map(({ item }) => item),
+      waiting,
+    );
+    const outsideOf = (id: string) => {
+      const found = outside.get(id);
+      return {
+        ...(found === undefined ? {} : { outside: found }),
+        ...(waiting.has(id) ? { waits_for_second_person: true as const } : {}),
+      };
+    };
     return Object.freeze({
       items: Object.freeze(
         listed.map(({ item, payeeOrganizationId, recordHeld, providerRecord }) =>
@@ -113,6 +150,7 @@ export async function listReconciliationItems(
             payment_id: item.paymentId,
             payout_id: item.payoutId,
             payee_organization_id: payeeOrganizationId,
+            ...outsideOf(item.id),
             record_held: recordHeld,
             provider_record:
               providerRecord === null
@@ -121,6 +159,9 @@ export async function listReconciliationItems(
                     reference: providerRecord.reference,
                     amount: providerRecord.amount === null ? null : toWire(providerRecord.amount),
                     occurred_at: providerRecord.occurredAt.toISOString(),
+                    ...(providerRecord.later === null
+                      ? {}
+                      : { later: toLater(providerRecord.later) }),
                   }),
             unreadable_events: Object.freeze(
               events.filter((event) => event.reconciliationItemId === item.id).map(toEvent),

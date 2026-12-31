@@ -29,6 +29,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { providerEventRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -284,7 +285,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,

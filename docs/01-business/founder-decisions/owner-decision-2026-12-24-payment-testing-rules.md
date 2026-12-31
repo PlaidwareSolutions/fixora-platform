@@ -171,6 +171,8 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 
 **Told afterwards.** On 2026-12-24, after choosing them, the lead told the part-owner in the same session, in plain words, that the recommended option had been taken for D, E, the unmatched dispute (a warning) and a payout on which Stripe contradicts itself (a second person), for test money only, and that they can change any of them. No separate answer was given. The homeowner's customer record and D for another reason were not in that message. The lead told the part-owner of those two in a later message the same evening, again with no separate answer given.
 
+**Changed 2026-12-30, for test money: the unmatched dispute is now option C, not B.** While a dispute that Fixora cannot match is open, no payout is released or sent. Recommended option taken under the part-owner's standing instruction, not a separate answer, because the owner's word for closing FIX-COM-005 says that Fixora stops the next payment in such cases. Rules: `docs/implementation/G-COM-004-9-plan.md`, section 4. The row above and the paragraph below are the record of 2026-12-24.
+
 **The unmatched dispute had no recommendation in the register.** The lead recommended B: with A a disputed job could be paid unnoticed, and with C one unknown report would stop every contractor.
 
 **Where the rules are.** D and E: the register, G-COM-005-9. The homeowner's customer record: part B of the amendment to ADR-0019. OD-COM-002-04: its register entry. The unmatched dispute is recorded only here for now; its register entry (G-COM-005-7) changes on the branch that holds it (pull request #772).

@@ -137,6 +137,7 @@ function Decision<T>({
   id,
   reportAs,
   title,
+  review,
   statement,
   valid = true,
   send,
@@ -152,6 +153,8 @@ function Decision<T>({
   /** The closed action name reported (D-10); never an id. */
   readonly reportAs: string;
   readonly title: string;
+  /** Shorter words for the first button, where the title is long. */
+  readonly review?: string | undefined;
   readonly statement: string;
   readonly valid?: boolean;
   readonly send: () => Promise<DispatchResult<T>>;
@@ -175,6 +178,7 @@ function Decision<T>({
     <ActionPanel
       id={id}
       title={title}
+      review={review}
       statement={statement}
       valid={valid}
       action={action}
@@ -601,6 +605,7 @@ function CloseAskedDecision({
       id="close-asked"
       reportAs="close_asked"
       title={CLOSE_ASKED_TITLE}
+      review="Review and confirm: Close as asked"
       statement={`This closes the request at version ${String(version)}, with the reason that the customer asked. No visit is booked and no technician is on it now. Nothing is charged. This step does not touch a hold on the customer’s card: when no work had started, Fixora frees the hold afterwards by itself, and if it cannot, a person at Fixora is told. The customer’s page of the request will say that Fixora closed it, and why. An old work order, if there is one, stays open until it is closed too. It needs a sign-in within the last 15 minutes. It cannot be undone: if the customer changes their mind, they send a new request.`}
       valid={wish === 'asked_to_close' && !waits}
       send={() => closeBecauseAsked(deps, scope, requestId, version)}

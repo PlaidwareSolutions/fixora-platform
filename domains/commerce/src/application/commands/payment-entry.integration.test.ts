@@ -33,6 +33,7 @@ import {
 import { customerReferenceIntentRepository } from '../../infrastructure/repositories/customer-reference-repository.js';
 import { customerPaymentProfileRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -451,7 +452,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     const closeItem = async (paymentId: string) => {
       const [item] = await items(paymentId);
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item?.id,
@@ -603,7 +604,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       const { job, paymentId, item } = await heldPayer();
       const refusal = await appRejection(
         inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId,
             reconciliationItemId: item.id,
@@ -725,7 +726,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
         // a person can close it, and nothing opens again
         for (const item of opened) {
           await inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               paymentId,
               reconciliationItemId: item.id,

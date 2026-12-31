@@ -33,6 +33,7 @@ import {
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { SendWithheld, applyResult, intentStillOpen } from './advance.js';
 import {
+  closeAlert,
   type Job,
   STAFF,
   TEST_FEE_BPS,
@@ -245,7 +246,7 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     const close = async (paymentId: string) => {
       const [item] = await itemsOf(paymentId);
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item?.id,
@@ -397,7 +398,7 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     const { job, paymentId, followUp } = await untaken();
     const [item] = await itemsOf(paymentId);
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId: item?.id,
