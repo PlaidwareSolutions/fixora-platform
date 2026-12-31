@@ -130,6 +130,23 @@ describe('what a payment’s page offers (D-4)', () => {
     );
   });
 
+  it('a report that waits on the list is told with a link, and changes no action', () => {
+    for (const of of [
+      { state: 'CAPTURE_PENDING' as const, intents: [intent()] },
+      { state: 'AUTHORIZED' as const },
+      { state: 'AUTH_FAILED' as const },
+    ]) {
+      const plain = paymentPage(payment(of));
+      const told = paymentPage(payment({ ...of, unmatched_report_open: true }));
+      expect(plain).not.toContain('data-testid="unmatched-report"');
+      expect(told).toContain('data-testid="unmatched-report"');
+      expect(told).toContain('href="/ops/payments"');
+      expect(told).toMatch(/“Tied\s+to no payment”/);
+      // all of the page but that text is the same, actions included
+      expect(told.replace(/<p data-testid="unmatched-report">.*?<\/p>/s, '')).toBe(plain);
+    }
+  });
+
   it('an open request is asked about; an answer a person must confirm is shown and confirmed', () => {
     expect(
       actions(paymentPage(payment({ state: 'CAPTURE_PENDING', intents: [intent()] }))),

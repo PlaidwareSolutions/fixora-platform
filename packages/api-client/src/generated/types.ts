@@ -3844,6 +3844,7 @@ export type StaffPaymentResponse = {
     readonly currency: string;
   } | null;
   readonly recorded_charge: boolean;
+  readonly unmatched_report_open?: true;
   readonly reported_charge: {
     readonly operation_id: string | null;
     readonly read_by_user_id: string | null;

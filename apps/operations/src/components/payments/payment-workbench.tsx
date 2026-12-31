@@ -417,6 +417,16 @@ export function PaymentBody({
       <section className="card" aria-labelledby="items-title" data-section="items">
         <h2 id="items-title">Items for a person</h2>
         <ItemList payment={payment} />
+        {payment.unmatched_report_open === true ? (
+          <p data-testid="unmatched-report">
+            The provider sent a report that names the card hold of this payment. Fixora could not
+            tie it to a request, so it is waiting on the Payments page, under “Open items”, marked
+            “Tied to no payment”.{' '}
+            <Link className="in-text" href="/ops/payments">
+              Open the Payments page
+            </Link>
+          </p>
+        ) : null}
       </section>
       <Requests payment={payment} />
       <KeptHoldDecisions payment={payment} />

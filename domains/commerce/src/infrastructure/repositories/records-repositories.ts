@@ -518,6 +518,34 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return rows[0]?.found === true;
     },
 
+    async hasOpenItemAboutHolds(tx: Transaction, input) {
+      const operation = 'hasOpenItemAboutHolds';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        input.holdReferences.every(isProviderReference),
+        operation,
+        'holdReferences',
+        'opaque provider references',
+      );
+      if (input.holdReferences.length === 0) return false;
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.reconciliation_items i
+             JOIN commerce.provider_events e ON e.id = i.provider_event_id
+             JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+            WHERE i.status = 'OPEN' AND i.payment_id IS NULL AND i.payout_id IS NULL
+              AND i.kind IN ('UNMATCHED_AUTHORIZATION', 'UNMATCHED_CAPTURE', 'UNMATCHED_DISPUTE')
+              AND e.provider = $1
+              AND (e.provider_object_reference = ANY($2::text[])
+                OR f.disputed_reference = ANY($2::text[]))
+         ) AS found`,
+        [input.provider, [...input.holdReferences]],
+      );
+      return rows[0]?.found === true;
+    },
+
     async lockDisputeReports(tx: Transaction, by) {
       const operation = 'lockDisputeReports';
       assertTransaction(tx, operation);

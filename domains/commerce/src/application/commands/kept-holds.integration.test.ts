@@ -3813,6 +3813,129 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     );
   });
 
+  describe('a report that names only the hold waits on the list of unmatched reports', () => {
+    /** The regular check hands a report that joined nothing to a person, ten minutes after it came. */
+    const handOver = () => app.jobs.reconcileProviderFacts({ now: new Date(Date.now() + 660_000) });
+    const listed = async (of: Kept) =>
+      'unmatched_report_open' in (await app.queries.getPaymentAsStaff(of.paymentId));
+    const openItem = async (reference: string) =>
+      (
+        await rows<{ id: string; kind: string; version: number }>(
+          `SELECT i.id, i.kind, i.version FROM commerce.reconciliation_items i
+             JOIN commerce.provider_events e ON e.id = i.provider_event_id
+             JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+            WHERE i.status = 'OPEN' AND i.payment_id IS NULL
+              AND $1 IN (e.provider_object_reference, f.disputed_reference)`,
+          [reference],
+        )
+      )[0];
+    /** What the homeowner and the company are shown. */
+    const outside = async (of: Kept) => {
+      const payer = { kind: 'payer', userId: of.job.payerUserId } as const;
+      return {
+        payment: await app.queries.getPayment(payer, of.paymentId),
+        status: await app.queries.getPaymentStatus(payer, of.job.workOrderId),
+        company: await app.queries.getContractorPayouts(of.job.payeeOrganizationId),
+      };
+    };
+    /** What staff may do with the payment: each command is asked for, and nothing of it is kept. */
+    const allowed = async (of: Kept) => {
+      const undone = new Error('undone');
+      const { version } = await view(of.paymentId);
+      const input = {
+        actor: person(THIRD_STAFF),
+        paymentId: of.paymentId,
+        expectedVersion: version,
+        reason: 'looked at it',
+      };
+      const said: string[] = [];
+      for (const command of ['capturePayment', 'retryDeclinedCapture', 'freeKeptHold'] as const) {
+        const error: unknown = await inTx(async (tx) => {
+          await app.commands[command](tx, input);
+          throw undone;
+        }).catch((thrown: unknown) => thrown);
+        if (error !== undone && !(error instanceof AppError)) throw error;
+        said.push(
+          `${command}: ${error instanceof AppError ? JSON.stringify([error.code, error.details]) : 'allowed'}`,
+        );
+      }
+      const options = await app.queries.getKeptHoldOptions({
+        actor: person(THIRD_STAFF),
+        paymentId: of.paymentId,
+        onePersonAllowed: false,
+      });
+      return { said, free: options.release_refusal, charge: options.charge_refusal };
+    };
+    const declined = async (make: () => Promise<Kept>) => {
+      const of = await make();
+      const decides = (await itemsOf(of.paymentId)).includes('HOLD_NOT_RELEASED');
+      if (decides) await propose(of, 1_000n);
+      const ask = followUpOf(await (decides ? confirm(of) : captureAsk(of.paymentId)));
+      fake.scripts.capture.script(answer('DECLINED', of.hold, null));
+      await app.providerCalls.advance(ask);
+      return of;
+    };
+
+    test.each([
+      ['a charge, after a declined charge', () => declined(() => held()), chargeReported],
+      [
+        'a charge, after a declined charge of a kept hold',
+        () => declined(() => kept()),
+        chargeReported,
+      ],
+      ['a charge, before any was asked for', () => held(), chargeReported],
+      ['a dispute, after a declined charge', () => declined(() => held()), disputeReported],
+    ] as const)(
+      '%s: staff are told where it is until it is closed, and nothing else changes',
+      async (_name, make, news) => {
+        const [of, other] = [await make(), await held()];
+        await news(of);
+        const before = [await outside(of), await allowed(of), await view(of.paymentId)] as const;
+        expect(await listed(of)).toBe(false);
+        await handOver();
+        const item = await openItem(of.hold);
+        expect(item).toBeDefined();
+        expect([await outside(of), await allowed(of)]).toEqual([before[0], before[1]]);
+        // the field is all that the item adds to the page of this payment, and another payment has none
+        expect(await view(of.paymentId)).toEqual({ ...before[2], unmatched_report_open: true });
+        expect(await listed(other)).toBe(false);
+        expect(JSON.stringify(await outside(of))).not.toContain('unmatched_report');
+        await inTx((tx) =>
+          reconciliationRepository.resolveReconciliationItem(tx, {
+            id: item?.id ?? '',
+            version: item?.version ?? 0,
+            resolvedByUserId: STAFF,
+            resolvedAt: new Date(),
+          }),
+        );
+        expect(await view(of.paymentId)).toEqual(before[2]);
+      },
+    );
+
+    test('a report about another hold, or of another provider, is not of this payment', async () => {
+      const of = await declined(() => held());
+      await report({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: `${of.hold}x`,
+        amount: of.job.price,
+        occurredAt: AT,
+      });
+      await handOver();
+      expect(await openItem(`${of.hold}x`)).toBeDefined();
+      expect(await listed(of)).toBe(false);
+      await chargeReported(of);
+      await handOver();
+      const about = (provider: string, holdReferences: readonly string[]) =>
+        inTx((tx) =>
+          reconciliationRepository.hasOpenItemAboutHolds(tx, { provider, holdReferences }),
+        );
+      expect(await about(fake.providers.provider, [of.hold])).toBe(true);
+      expect(await about('another', [of.hold])).toBe(false);
+      expect(await about(fake.providers.provider, [])).toBe(false);
+    });
+  });
+
   describe('news that the hold was charged, while the job goes on (G-COM-005-24)', () => {
     const holdRequestOf = async (of: Kept) =>
       String(

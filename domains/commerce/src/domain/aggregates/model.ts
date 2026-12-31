@@ -1026,6 +1026,14 @@ export interface ReconciliationRepository {
    */
   hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
   /**
+   * Whether an open item that names no payment tells of a report about one of these holds: by the reference of the
+   * hold, or a dispute of its charge. For the staff page only; no command goes by it.
+   */
+  hasOpenItemAboutHolds(
+    tx: Transaction,
+    input: { readonly provider: string; readonly holdReferences: readonly string[] },
+  ): Promise<boolean>;
+  /**
    * G-COM-005-7: a dispute that no payment has leaves nothing to lock, so its report (`REPORT`) and the claim of
    * a payout (`SEND`) queue here until they commit: the claim sees the report, or was made before it. Reports do
    * not wait for each other; claims, which are short, do. Taken before every other lock, by both.

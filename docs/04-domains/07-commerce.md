@@ -1466,3 +1466,9 @@ A report can link a payout at the provider to one payout of Fixora while that pa
 - **Section 8.** `GetPayment`, for the homeowner and for staff, has the optional `hold_ended`, only when the provider's record or the end that it named says that a hold that was not charged is over. Operations offers no charge then. The homeowner's page then no longer says that money is reserved.
 - **What stays open.** What follows a hold that ended (G-COM-006-1). Fixora holds nothing again by itself.
 - **Section 16.** New: `commerce.hold_looks`, what the provider showed of a hold, and what staff were told. CONFIDENTIAL, never changed or deleted.
+
+# Amendment 2026-12-31: staff see that a report about a payment waits on the list (FIX-COM-005; section 8)
+
+**Status: in force for test money only, once its pull request is merged.** No state, command, permission, error code, table or migration is new, and no rule about a charge, a refund or a card hold changes.
+
+- **Section 8.** `GetPayment`, for staff only, has the optional `unmatched_report_open`: an open item that names no payment tells of a provider report about a card hold of this payment, or a dispute of its charge. Present only then, and gone once the item is closed. The staff page says where the report waits, with a link. No command goes by it, and the homeowner and the company see nothing of it.
