@@ -169,7 +169,8 @@ test('FIX-COM-005 box 4: the company sees what was decided about an unfinished j
   );
   await expect(listed.last()).toContainText('Nothing was charged to the homeowner');
   await expect(page.getByTestId('payouts-empty')).toBeVisible();
-  await expect(page.getByTestId('payouts-export')).toHaveCount(0);
+  // the file holds the jobs of this list
+  await expect(page.getByTestId('payouts-export')).toBeVisible();
   await checkAccessibility();
 });
 
@@ -241,12 +242,12 @@ test('AC: the export is a CSV of exactly the rows on screen, every cell quoted',
   expect(lines).toHaveLength(9);
   expect(lines[0]).toBe('"Report as of (UTC)","2026-12-01T14:05:09.000Z"');
   expect(lines[2]).toBe(
-    `"${id(1, '4')}","${id(1, '6')}","Not ready for payout yet","NOT_ELIGIBLE","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
+    `"Payout","${id(1, '4')}","${id(1, '6')}","Not ready for payout yet","NOT_ELIGIBLE","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
   );
   for (const line of lines) expect(line.startsWith('"')).toBe(true);
 });
 
-test('AC: beside other lists the page says that the export holds the payouts only, and it does', async ({
+test('AC: beside other lists the export holds their rows too, by kind and without an amount, and the page says so', async ({
   page,
   checkAccessibility,
 }) => {
@@ -261,16 +262,19 @@ test('AC: beside other lists the page says that the export holds the payouts onl
   await signIn(page);
   await page.goto('/payouts');
   await expect(page.getByTestId('payouts-export-note')).toHaveText(
-    'The export holds your payouts only, not the other jobs listed on this page.',
+    'The export holds every row on this page. Only payouts have an amount.',
   );
   const [file] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Export CSV' }).click(),
   ]);
   const text = readFileSync(await file.path(), 'utf8');
-  expect(text.trimEnd().split('\r\n')).toHaveLength(9);
-  expect(text).not.toContain(id(8, '6'));
-  expect(text).not.toContain(id(9, '6'));
+  const lines = text.trimEnd().split('\r\n');
+  expect(lines).toHaveLength(11);
+  expect(lines.slice(9)).toEqual([
+    `"Pay on hold","","${id(8, '6')}","Waiting for Fixora","","","","2026-11-30T10:00:00.000Z",""`,
+    `"Job that ended unfinished","","${id(9, '6')}","The homeowner was charged","CHARGED","","","2026-11-30T10:00:00.000Z",""`,
+  ]);
   await checkAccessibility();
 });
 

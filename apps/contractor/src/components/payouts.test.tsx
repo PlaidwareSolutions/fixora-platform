@@ -123,9 +123,9 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(markup).toContain('the payout is listed above with its amount');
     expect(markup).toContain('If you expected pay for one of these jobs');
     expect(markup).toContain('href="/support"');
-    // no payout came of it, so there is nothing to export
+    // no payout came of it; the file holds the jobs shown
     expect(markup).toContain(NONE_YET);
-    expect(markup).not.toContain('payouts-export');
+    expect(markup).toContain('data-testid="payouts-export"');
     expect(body({ kind: 'current', report: report([row]) })).not.toContain('unfinished-job');
   });
 
@@ -141,11 +141,11 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(markup).toContain('Your company’s pay for them waits until that is settled.');
     expect(markup).toContain('Nov 30, 2026, 10:00 AM UTC');
     expect(markup.match(/data-testid="pay-waiting-job"/g)).toHaveLength(1);
-    expect(markup).not.toContain('payouts-export');
+    expect(markup).toContain('data-testid="payouts-export"');
     expect(body({ kind: 'current', report: report([row]) })).not.toContain('pay-waiting');
   });
 
-  it('beside other lists the page says that the export holds the payouts only', () => {
+  it('beside other lists the page says that the export holds every row, and where an amount is', () => {
     const waiting = [{ work_order_id: row.work_order_id, since: '2026-11-30T10:00:00.000Z' }];
     const ended = [
       {
@@ -156,11 +156,11 @@ describe('the payouts screen (FIX-CON-010)', () => {
     ];
     for (const lists of [{ pay_waiting: waiting }, { unfinished_jobs: ended }]) {
       expect(body({ kind: 'current', report: report([row], lists) })).toContain(EXPORT_NOTE);
-      // no export is offered, so there is nothing to say about it
-      expect(body({ kind: 'current', report: report([], lists) })).not.toContain(EXPORT_NOTE);
+      // also when they are the only rows
+      expect(body({ kind: 'current', report: report([], lists) })).toContain(EXPORT_NOTE);
       expect(
         body({ kind: 'stale', reason: 'offline', report: report([row], lists) }),
-      ).not.toContain(EXPORT_NOTE);
+      ).not.toContain('payouts-export');
     }
     expect(body({ kind: 'current', report: report([row]) })).not.toContain(EXPORT_NOTE);
   });

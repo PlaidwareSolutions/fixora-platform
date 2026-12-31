@@ -132,7 +132,7 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 **Status:** still IN PROGRESS. FIX-COM-002 and FIX-COM-004 are DONE; FIX-COM-005 is not, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
 
-**Brought up to date 2026-12-30.** The report is read at `/payouts/v2` and has two more lists than on 2026-12-24 (`unfinished_jobs` and `pay_waiting`, both added by FIX-COM-005). New here: beside one of these lists the page says "The export holds your payouts only, not the other jobs listed on this page."
+**Brought up to date 2026-12-30.** The report is read at `/payouts/v2` and has two more lists than on 2026-12-24 (`unfinished_jobs` and `pay_waiting`, both added by FIX-COM-005). New here: the export holds the rows of these lists too (6.1.1), and the page says "The export holds every row on this page. Only payouts have an amount."
 
 **Changed here.** Before, one payout in a state the app did not know made the whole report unreadable: a new server state would have hidden every payout until the app was updated. Now that row reads "Status not known" with its code (D-10).
 
@@ -144,14 +144,21 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 | 2. Never another company's; only the named fields | the payee filter in that SQL; `ContractorPayoutsV2Response` in `openapi.yaml` | the same two suites (exact keys) |
 | 3. The administrator only | migration `0129`; the route's `contractor.payout-report.read` | `apps/api` `contractor-payouts.integration.test.ts`; `commerce-matrix` and `authorization-matrix`; the homeowner's refusal is in `commerce-matrix` and, on `/payouts/v2`, in `vs-007-payment-payout.integration.test.ts` |
 | 4. Words, amounts, empty, "Not current" without export, no payout action | `apps/contractor` `lib/payouts.ts`, `components/payouts.tsx` | `lib/payouts.test.ts`, `components/payouts.test.tsx`, `source-scan.test.ts` |
-| 5. The CSV: the rows shown, quoted, guarded (see 6.1.1) | `csvCell`, `payoutsCsv`; `EXPORT_NOTE` in `components/payouts.tsx` | `lib/payouts.test.ts`; `components/payouts.test.tsx` (the note); the file itself, also beside the other lists, in `con-010-payouts-states.spec.ts` |
+| 5. The CSV: every row shown, quoted, guarded (see 6.1.1) | `csvCell`, `payoutsCsv`, `CSV_KIND`; `EXPORT_NOTE` in `components/payouts.tsx` | `lib/payouts.test.ts` (the rows of all three lists, no amount outside the payouts, the guard for the later lists); `components/payouts.test.tsx` (the note); the file itself, also with the other lists, in `con-010-payouts-states.spec.ts` |
 | 6. Browser proof | | `con-010-payouts-states.spec.ts` (mocked), `con-010-payouts.spec.ts` (unmocked) |
 
-#### 6.1.1 How box 5 is read (open to the reviewer)
+#### 6.1.1 The file holds every row of the page (box 5)
 
-"Exactly the rows shown" was written when the page had one table, the payouts. It is read as **the rows of the payout table**. The two later lists are not payouts: they have no amount and no payout reference, so they have no place in the columns of D-7, and the CSV never held them. The page says so where one of them is shown. If the reviewer reads the box as "every row on the page", it is not met and this requirement stays IN PROGRESS until the file holds the lists too.
+"Exactly the rows shown" was written when the page had one table, the payouts. The file now holds the rows of all three lists, in the order of the page, so the box holds however "the rows shown" is read:
+
+- A first column `Kind` says what a row is: "Payout", "Pay on hold" or "Job that ended unfinished". The columns of D-7 follow unchanged.
+- The last two kinds are no payouts. Their payout reference, amount, currency and recorded time stay empty; `Status changed (UTC)` is the time the page shows for them ("Since", "Decided"). No amount of the homeowner is read or written.
+- Every cell goes through the same quoting and injection guard.
+- The export is offered while the report is current and at least one row is on the page. Before, it needed a payout.
 
 #### 6.1.2 The two later lists
+
+**Box 2 is open.** Its first half holds. Its second half, "only the named fields", does not hold as written: D-6 does not name these two lists. No amount is in them. An owner has to say whether a company may see them.
 
 | List | What it tells | Tests |
 | --- | --- | --- |
@@ -188,7 +195,7 @@ The results of the completing run come first, taken on the final commit. Until t
 | The code not shown beside the unknown words | `components/payouts.test.tsx` |
 | The CSV guard emptied | `lib/payouts.test.ts` |
 | A "Request payout" button | `source-scan.test.ts` |
-| The export note always shown, or never (2026-12-30) | `components/payouts.test.tsx`, each time |
+| The export note always shown, or never (again 2026-12-30, with the new words) | `components/payouts.test.tsx`, each time |
 
 ### 6.5 Not proved, or for someone else
 

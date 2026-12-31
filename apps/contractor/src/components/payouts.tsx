@@ -10,6 +10,7 @@ import { useOrganization } from '../lib/organization';
 import {
   PAYOUT_REPORT_EXPORTED,
   PAYOUT_REPORT_VIEWED,
+  PAY_WAITING_WORDS,
   type PayoutReport,
   type PayoutsDisplay,
   type PayoutsRead,
@@ -47,9 +48,8 @@ export const NONE_YET = 'No payout recorded yet.';
 export const MORE_NOTE =
   'Showing the newest 100 payouts. Older payouts are not listed here or in the export.';
 
-/** Beside the export when the page has other lists too: they are not in the file. */
-export const EXPORT_NOTE =
-  'The export holds your payouts only, not the other jobs listed on this page.';
+/** Beside the export when the page has other lists too: they are in the file, and have no amount. */
+export const EXPORT_NOTE = 'The export holds every row on this page. Only payouts have an amount.';
 
 const STALE_WORDS: Readonly<Record<StaleReason, string>> = Object.freeze({
   offline: 'You are offline, so this report may be out of date.',
@@ -154,7 +154,7 @@ export function PayWaiting({ report }: { readonly report: PayoutReport }) {
         {report.payWaiting.map((job) => (
           <li key={job.workOrderId} data-testid="pay-waiting-job">
             <span className="row-text">
-              <span className="row-title">Waiting for Fixora</span>
+              <span className="row-title">{PAY_WAITING_WORDS}</span>
               <span>
                 Since <time dateTime={job.since}>{job.sinceText}</time>
               </span>
@@ -268,7 +268,8 @@ export function PayoutsBody({
     case 'current':
     case 'stale': {
       const { report } = display;
-      const offersExport = display.kind === 'current' && report.rows.length > 0;
+      const otherRows = report.payWaiting.length + report.unfinishedJobs.length;
+      const offersExport = display.kind === 'current' && report.rows.length + otherRows > 0;
       return (
         <>
           {display.kind === 'stale' ? (
@@ -303,7 +304,7 @@ export function PayoutsBody({
               ) : null}
             </div>
           </div>
-          {offersExport && report.payWaiting.length + report.unfinishedJobs.length > 0 ? (
+          {offersExport && otherRows > 0 ? (
             <p className="help" data-testid="payouts-export-note">
               {EXPORT_NOTE}
             </p>
