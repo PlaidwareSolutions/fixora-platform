@@ -20,6 +20,7 @@ import { type Confirming, confirmHolds } from '../../lib/service-work/confirm';
 import { changeRefreshes, loadServiceChange } from '../../lib/service-work/load';
 import { POLL } from '../../lib/status/polling';
 import { useServiceFunnel } from '../../lib/telemetry/service-funnel';
+import { NextMoneyStep } from '../payment/payment-ask';
 import { Protected } from '../protected';
 import { StateView, type ViewState } from '../state-view';
 import {
@@ -234,6 +235,13 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
           answerButton={(answer) => (element) => {
             buttons.current[answer] = element;
           }}
+        />
+      ) : null}
+      {/* once no change waits for an answer, the money lane says what is asked for next */}
+      {data.kind === 'change' && pendingId === null ? (
+        <NextMoneyStep
+          requestId={requestId}
+          work={{ id: data.workOrderId, outcome: data.view.outcome }}
         />
       ) : null}
       <p className="foot-links">

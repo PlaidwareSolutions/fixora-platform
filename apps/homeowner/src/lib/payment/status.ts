@@ -1,5 +1,5 @@
 import type { ClientSettings } from '../settings';
-import type { ServicePayment } from './load';
+import type { PaymentAsk, ServicePayment } from './load';
 import { howMuchBack, orderOf } from './money';
 import type { ChargedFor, HoldRaise, PaymentState, PaymentView, RaiseView } from './read';
 
@@ -61,7 +61,7 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
   AUTH_FAILED: {
     // also a payment that was held and then ended (G-COM-005-14)
     title: 'No card is authorized',
-    text: 'Fixora holds no amount on your card for this payment. Fixora has recorded no charge. You can try again with a card.',
+    text: 'Fixora holds no amount on your card for this payment. Fixora has recorded no charge.',
     support: true,
   },
   CAPTURE_PENDING: {
@@ -304,6 +304,42 @@ export function undecidedObject(payment: PaymentView): string {
   }[back];
 }
 
+/**
+ * What the pages of the work say while the payment page waits for the person, with the way there. Drafts like every
+ * sentence of the payment page (OD-W6-12). The work does not wait for a card, so nothing here says so.
+ */
+export const ASK_COPY: Readonly<
+  Record<PaymentAsk, { readonly title: string; readonly text: string; readonly link: string }>
+> = Object.freeze({
+  card: {
+    title: 'Authorize your card for this work',
+    text: 'Your technician confirmed the work and its price. Once you authorize it, the card provider holds that amount on your card. A hold is not a charge.',
+    link: 'See the price and authorize',
+  },
+  another_card: {
+    title: 'No card is authorized for this work',
+    text: 'You can try again with the same card or with another one.',
+    link: 'Go to the payment',
+  },
+  new_total: {
+    title: 'The new total is not held on your card yet',
+    text: 'You approved a new total for this work. You can ask the card provider to hold it. A hold is not a charge.',
+    link: 'See the new total',
+  },
+  hold_again: {
+    title: 'The hold on your card has run out',
+    text: 'You can ask the card provider to hold the total again. A hold is not a charge.',
+    link: 'Go to the payment',
+  },
+});
+
+/**
+ * To a reader whom the server refuses at the payment: it lets only the person who made the request read a payment and
+ * pay (`getPaymentStatus`, OD-W6-18 A). It says the same whether there is a payment or not. A draft (OD-W6-12).
+ */
+export const NOT_THE_PAYER =
+  'Only the person who asked for this visit can see its payment and pay.';
+
 export type Offer =
   /** No payment exists and the server's current scope carries a price: create it, then authorize. */
   | 'start'
@@ -328,6 +364,48 @@ export function offerOf(data: ServicePayment): Offer {
   if (data.payment.state === 'CREATED') return 'authorize';
   if (data.payment.state === 'AUTH_FAILED') return 'retry';
   return 'none';
+}
+
+/** What the person can do now, or that there is nothing to do, said below the status. Drafts (OD-W6-12). */
+export const NEXT_COPY = Object.freeze({
+  retry:
+    'You can try again with the same card or with another one. If a card is not accepted, your bank can tell you why.',
+  held: 'For the payment, there is nothing more for you to do now. If your card is charged, this page shows it.',
+  charged: 'For the payment, there is nothing more for you to do.',
+});
+
+/** `null`: another part of the page says what comes next, or nobody can tell yet. */
+export function nextStep(data: ServicePayment): string | null {
+  if (data.kind !== 'payment' || data.payment === null || besideOwed(data)) return null;
+  const { payment, raise } = data;
+  if (offerOf(data) === 'retry') return NEXT_COPY.retry;
+  if (payment.release !== null) return null;
+  const key = copyKey(payment);
+  if (key === 'AUTHORIZED') return raise === null ? NEXT_COPY.held : null;
+  const isOrdinary = differenceWords(payment) === null && payment.unfinishedCharge === null;
+  return key === 'CAPTURED' && isOrdinary ? NEXT_COPY.charged : null;
+}
+
+/** Whether something is still to be authorized. After that the page shows the work and its price. */
+export function isToAuthorize(
+  data: Extract<ServicePayment, { readonly kind: 'payment' }>,
+): boolean {
+  const { payment, raise } = data;
+  if (payment === null || raise !== null) return true;
+  return payment.release === null && ['CREATED', 'AUTH_FAILED'].includes(payment.state);
+}
+
+/**
+ * Whether the page shows what became of a request that was sent at `sent`: then "asked, nothing is confirmed
+ * yet" is no longer true, and the status alone speaks.
+ */
+export function isAnswered(
+  data: ServicePayment,
+  sent: { readonly paymentId: string; readonly version: number },
+): boolean {
+  if (data.kind !== 'payment' || data.payment?.id !== sent.paymentId) return false;
+  if (data.payment.version <= sent.version || data.moving === true) return false;
+  return !data.payment.waiting && data.raise?.standing !== 'WAITING';
 }
 
 export interface RaiseCopy {
