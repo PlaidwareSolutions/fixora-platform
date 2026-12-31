@@ -86,8 +86,10 @@ const EVIDENCE_OF_PAYMENT_SQL = `WITH requests AS (${REQUESTS})
      WHERE look.payment_id = $1
      ORDER BY look.refund_id, ${eventOrderSql('k.kept_no', 'k.created_at')} DESC, k.id) l
   UNION ALL
-  SELECT 'not-taken:' || c.operation_id || ':' || c.nothing_taken || ':' || c.hold_gone FROM (
-    SELECT DISTINCT ON (operation_id) operation_id, nothing_taken, hold_gone
+  SELECT 'not-taken:' || c.operation_id || ':' || c.nothing_taken || ':' || c.hold_gone || ':' || coalesce((
+      SELECT string_agg(h.provider_reference, ' ' ORDER BY h.provider_reference)
+        FROM commerce.not_taken_read_holds h WHERE h.read_id = c.id), '') FROM (
+    SELECT DISTINCT ON (operation_id) id, operation_id, nothing_taken, hold_gone
       FROM commerce.not_taken_reads WHERE payment_id = $1
      ORDER BY operation_id, ${eventOrderSql('kept_no', 'created_at')} DESC, id) c
   UNION ALL

@@ -43,6 +43,7 @@ import {
   seedProfile,
   usd,
   type TestApplication,
+  runtimeFor,
 } from './application.test-support.js';
 import { whileWaiting } from './waiting-request.test-support.js';
 
@@ -621,6 +622,33 @@ describe('an alert about money needs two people', () => {
         outside: { statement: { stands: false } },
       });
       expect(await why(confirm(now, statement))).toBe('STATEMENT_VOID');
+    });
+
+    test('a look at a lost request that finds a cancelled hold where it found none', async () => {
+      const paymentId = await captured();
+      const operationId = await operationOf(paymentId, 'AuthorizePayment');
+      const looked = (shownHolds: readonly string[]) =>
+        inTx((tx) =>
+          runtimeFor(db(), world, fake.providers).intents.recordNotTakenCheck(tx, {
+            id: randomUUID(),
+            paymentId,
+            operationId,
+            readByUserId: STAFF,
+            nothingTaken: true,
+            holdGone: false,
+            startedAt: AT,
+            startedOrder: 1,
+            shownHolds,
+          }),
+        );
+      await looked([]);
+      const item = await itemAbout(paymentId, 'PROVIDER_ANSWER_CONFLICT', operationId);
+      const statement = await state(item);
+      await looked([]);
+      expect((await openItem(paymentId)).outside).toMatchObject({ statement: { stands: true } });
+      await looked(['pi_gone']);
+      expect((await openItem(paymentId)).outside).toMatchObject({ statement: { stands: false } });
+      expect(await why(confirm(item, statement))).toBe('STATEMENT_VOID');
     });
 
     test('nothing happened: the same look twice leaves it standing', async () => {
