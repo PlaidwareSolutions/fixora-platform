@@ -5,8 +5,18 @@ import type {
   SecondFactorOutcome,
   SignInFailureReason,
 } from '@fixora/auth-client';
-import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type RefCallback,
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
+import { isOnTheWay, setOut, useArriveAt } from './arrival.js';
+import { oncePerPress } from './read-buttons.js';
 import { useServices } from './services.js';
 
 /**
@@ -31,7 +41,8 @@ type Step =
   | { readonly kind: 'checking' }
   | { readonly kind: 'unknown' }
   | { readonly kind: 'not_available' }
-  | { readonly kind: 'not_supported' }
+  /** `led`: the person was led on to it and hears it by that; otherwise it says itself. */
+  | { readonly kind: 'not_supported'; readonly led: boolean }
   | { readonly kind: 'enrol_intro'; readonly failure?: Failure }
   | { readonly kind: 'starting' }
   | { readonly kind: 'enrol_code'; readonly enrolment: SecondFactorEnrolment }
@@ -59,6 +70,8 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
     session.offersSecondFactor ? { kind: 'checking' } : { kind: 'not_available' },
   );
   const [codeFailure, setCodeFailure] = useState<Failure | undefined>(undefined);
+  /** The field takes the focus again and says the refusal with it, so no alert says it too. */
+  const [saidByField, setSaidByField] = useState(false);
   /** Bumped on every refused code, so the code field starts empty again (nothing typed is kept). */
   const [attempt, setAttempt] = useState(0);
   const live = useRef(true);
@@ -127,7 +140,9 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
       const status = await session.secondFactorStatus();
       if (!alive()) return;
       setStep(
-        status === 'enrolled' ? { kind: 'challenge', conflict: true } : { kind: 'not_supported' },
+        status === 'enrolled'
+          ? { kind: 'challenge', conflict: true }
+          : { kind: 'not_supported', led: isOnTheWay() },
       );
       return;
     }
@@ -136,6 +151,7 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
 
   const verify = async (from: 'enrol' | 'challenge', code: string): Promise<void> => {
     if (!online()) {
+      setSaidByField(true);
       setCodeFailure('offline');
       setAttempt((value) => value + 1);
       return;
@@ -160,38 +176,53 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
       setStep({ kind: 'enrol_intro', failure: 'expired' });
       return;
     }
+    setSaidByField(isOnTheWay());
     setCodeFailure(outcome.reason);
     setAttempt((value) => value + 1);
     setStep(previous);
   };
+
+  const next = useRef<HTMLElement>(null);
+  const place = useCallback((element: HTMLElement | null) => {
+    next.current = element;
+  }, []);
+  const going = ['checking', 'starting', 'verifying', 'verified'].includes(step.kind);
+  useArriveAt(next, going ? '' : `${step.kind}:${String(attempt)}`);
 
   return (
     <section
       className="second-factor"
       aria-labelledby="second-factor-heading"
       data-step={step.kind}
+      onKeyDown={oncePerPress}
     >
       <StepView
         step={step}
         codeFailure={codeFailure}
+        saidByField={saidByField}
         attempt={attempt}
+        place={place}
         onRetry={() => {
+          setOut();
           void check();
         }}
         onStart={() => {
+          setOut();
           void start();
         }}
         onCancel={() => {
+          setOut();
           setCodeFailure(undefined);
           setStep({ kind: 'enrol_intro' });
         }}
         onCode={(from, code) => {
+          setOut();
           void verify(from, code);
         }}
       />
       <p className="help" data-testid="second-factor-support">
         Lost your authenticator app? Your administrator can reset it after checking who you are
-        (support path). Who to contact: a placeholder, not for release.
+        (support path). Who to contact: the Fixora administrator of your team. (Placeholder)
       </p>
     </section>
   );
@@ -200,7 +231,9 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
 function StepView({
   step,
   codeFailure,
+  saidByField,
   attempt,
+  place,
   onRetry,
   onStart,
   onCancel,
@@ -208,7 +241,10 @@ function StepView({
 }: {
   readonly step: Step;
   readonly codeFailure: Failure | undefined;
+  readonly saidByField: boolean;
   readonly attempt: number;
+  /** What a person who comes from the step before goes on at: a heading, or the field of a code. */
+  readonly place: RefCallback<HTMLElement>;
   readonly onRetry: () => void;
   readonly onStart: () => void;
   readonly onCancel: () => void;
@@ -238,7 +274,7 @@ function StepView({
         <div role="alert">
           <h2 id="second-factor-heading">Your second factor could not be checked</h2>
           <p>The sign-in service did not answer. Try again in a moment.</p>
-          <button type="button" onClick={onRetry}>
+          <button type="button" ref={place} onClick={onRetry}>
             Try again
           </button>
         </div>
@@ -246,7 +282,9 @@ function StepView({
     case 'not_available':
       return (
         <div>
-          <h2 id="second-factor-heading">Setting up a second factor is not available here</h2>
+          <h2 id="second-factor-heading" ref={place}>
+            Setting up a second factor is not available here
+          </h2>
           <p>
             This deployment of the application cannot set up a second factor. Contact your
             administrator.
@@ -255,9 +293,14 @@ function StepView({
       );
     case 'not_supported':
       return (
-        <div role="alert" data-testid="second-factor-not-supported">
+        <div
+          role={step.led ? 'group' : 'alert'}
+          aria-labelledby="second-factor-heading second-factor-not-supported"
+          data-testid="second-factor-not-supported"
+          ref={place}
+        >
           <h2 id="second-factor-heading">Setting up a second factor is not available yet</h2>
-          <p>
+          <p id="second-factor-not-supported">
             The sign-in service does not offer authenticator apps for this environment yet. Nothing
             was set up. Contact your administrator.
           </p>
@@ -266,7 +309,9 @@ function StepView({
     case 'enrol_intro':
       return (
         <div>
-          <h2 id="second-factor-heading">Set up an authenticator app</h2>
+          <h2 id="second-factor-heading" ref={place}>
+            Set up an authenticator app
+          </h2>
           <p>
             Staff accounts need a second sign-in step: a six-digit code from an authenticator app on
             your phone or computer. Setting it up takes a minute.
@@ -284,7 +329,9 @@ function StepView({
     case 'enrol_code':
       return (
         <div>
-          <h2 id="second-factor-heading">Add Fixora to your authenticator app</h2>
+          <h2 id="second-factor-heading" ref={codeFailure === undefined ? place : undefined}>
+            Add Fixora to your authenticator app
+          </h2>
           <ol>
             <li>
               In your authenticator app, add an account by scanning this code or by typing the key.
@@ -327,6 +374,8 @@ function StepView({
             label="Six-digit code from your authenticator app"
             submit="Confirm and continue"
             failure={codeFailure}
+            saidByField={saidByField}
+            field={codeFailure === undefined ? undefined : place}
             onCode={(code) => {
               onCode('enrol', code);
             }}
@@ -351,6 +400,8 @@ function StepView({
             label="Six-digit code from your authenticator app"
             submit="Continue"
             failure={codeFailure}
+            saidByField={saidByField}
+            field={place}
             onCode={(code) => {
               onCode('challenge', code);
             }}
@@ -364,11 +415,15 @@ function CodeForm({
   label,
   submit,
   failure,
+  saidByField,
+  field,
   onCode,
 }: {
   readonly label: string;
   readonly submit: string;
   readonly failure: Failure | undefined;
+  readonly saidByField: boolean;
+  readonly field: RefCallback<HTMLElement> | undefined;
   readonly onCode: (code: string) => void;
 }) {
   const id = useId();
@@ -383,6 +438,7 @@ function CodeForm({
     <form onSubmit={send} noValidate>
       <label htmlFor={`${id}-code`}>{label}</label>
       <input
+        ref={field}
         id={`${id}-code`}
         name="one-time-code"
         inputMode="numeric"
@@ -396,7 +452,12 @@ function CodeForm({
         }}
       />
       {failure === undefined ? null : (
-        <p id={errorId} role="alert" className="error" data-testid="second-factor-error">
+        <p
+          id={errorId}
+          role={saidByField ? undefined : 'alert'}
+          className="error"
+          data-testid="second-factor-error"
+        >
           {FAILURE_COPY[failure]}
         </p>
       )}

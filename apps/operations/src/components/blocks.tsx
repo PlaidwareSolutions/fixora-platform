@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  StateView,
-  focusIsOwed,
-  useAnnounced,
-  useFocusIsOwed,
-  useGiven,
-} from '@fixora/staff-shell';
+import { StateView, focusIsOwed, useFocusIsOwed, useGiven } from '@fixora/staff-shell';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -32,21 +26,10 @@ export interface DoneMessage {
   readonly text: string;
 }
 
-/** What the last command did, announced. */
-export function Done({ message }: { readonly message: DoneMessage }) {
-  const { text } = message;
-  const words = useAnnounced(message);
-  return (
-    <p role="status" className="done" data-testid="done">
-      <span style={words}>{text}</span>
-    </p>
-  );
-}
-
 const inField = (): boolean => document.activeElement?.matches('input, select, textarea') === true;
 
 /**
- * `Done` on the page of one record. The command may have taken its own panel away (a closed case has
+ * What the last command did, announced. The command may have taken its own panel away (a closed case has
  * none), and a person who works by keyboard would be left at the top of the document. So once the
  * record is read again and nothing has the focus, the message takes it. A panel that is still there
  * takes it back, on its button or on its heading (`useConfirmFocus`), and nobody is moved. A panel may
