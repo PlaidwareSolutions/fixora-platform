@@ -119,6 +119,8 @@ details.support {
   margin-top: 0.75rem;
 }
 details.support > summary {
+  /* tall enough to tap beside the next control */
+  padding: 0.25rem 0;
   color: var(--muted);
   font-size: 0.875rem;
   cursor: pointer;
