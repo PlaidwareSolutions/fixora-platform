@@ -451,14 +451,20 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       expect(await refusal(of, () => confirm(of))).toBe('RESOLVED');
     });
 
-    test('a report that names no hold beside a named one: only every hold can be asked about, and nothing ends', async () => {
-      const of = await disagree('SUCCEEDED');
-      await look(of, shows(of, 'DECLINED'));
-      await report(of, { reference: null });
-      await onlyEveryHold(of);
-      expect(await refusal(of, () => confirm(of))).toBe('RESOLVED');
-      expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
-    });
+    test.each([
+      ['with its amount', {}],
+      ['without an amount', { amount: null }],
+    ] as const)(
+      'a report that names no hold beside a named one, %s: only every hold can be asked about, and nothing ends',
+      async (_name, more) => {
+        const of = await disagree('SUCCEEDED');
+        await look(of, shows(of, 'DECLINED'));
+        await report(of, { reference: null, ...more });
+        await onlyEveryHold(of);
+        expect(await refusal(of, () => confirm(of))).toBe('RESOLVED');
+        expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
+      },
+    );
 
     test('the last alert still cannot be closed by hand', async () => {
       const of = await disagree('DECLINED');

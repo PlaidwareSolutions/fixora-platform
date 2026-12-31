@@ -406,6 +406,27 @@ describe('the case as answered (D-1, D-7)', () => {
     );
   });
 
+  it.each([
+    ['TECHNICIAN', '/ops/credentials/', 'Open the technician'],
+    ['CONTRACTOR', '/ops/credentials/companies/', 'Open the company'],
+  ] as const)(
+    'links a %s case to its credentials for a holder of that page’s key only (G-OPS-006-2)',
+    (type, path, words) => {
+      const subject = '0c1d2e3f-4a5b-4c6d-8e7f-000000910301';
+      const base = viewOf('OPEN');
+      const view: OpsCaseViewResponse = {
+        ...base,
+        case: { ...base.case, case_kind: 'CREDENTIAL', subject_type: type, subject_id: subject },
+      };
+      const facts = (permissions: readonly string[]): string =>
+        markupOf(<CaseDetails view={view} userId={ME} />, { permissions }).markup;
+      expect(facts([CREDENTIAL_REVIEW_PERMISSION])).toContain(
+        `<a data-testid="credentials-link" href="${path}${subject}">${words}</a>`,
+      );
+      expect(facts([])).not.toContain('credentials-link');
+    },
+  );
+
   it('links an INCIDENT case to its incident, a route and no call (G-OPS-004-9)', () => {
     const incidentId = '0c1d2e3f-4a5b-4c6d-8e7f-000000910201';
     const base = viewOf('OPEN');

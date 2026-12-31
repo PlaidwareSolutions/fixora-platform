@@ -34,7 +34,7 @@ It changes no amount and no state of a payment or a payout, and it lifts nothing
 | | the payer's customer record at the provider | `RecoverCustomerRecord` | **two**: the other request under that number may have been about money. The request for the record ends with the item, so only when the second person confirms, never with the first step |
 | | a company's account at the provider | `RecoverPayeeAccount` | one, not changed here; two people are the better rule, as for the customer record (G-COM-005-52, before live keys). It closes only once this request ended, or ends with it because the company has its account under another one (`INTENT_OPEN`, `ANSWER_EXPECTED`) |
 | `PROVIDER_OUTCOME_UNKNOWN` | a payout or a hold whose answer is unclear once more after it was settled | `ReconcilePayout`, `ReconcilePayment` | **two** |
-| | the same, when it is the lost answer that came since | none is needed | one: nothing was in doubt after it. **Two** when it is not clear whose a payout is (G-COM-005-56) |
+| | the same, when it is the lost answer that came since | none is needed | one: nothing was in doubt after it. **Two** when it is not clear whose a payout is (G-COM-005-56), or when another hold is named for the request (FA-8) |
 | | a refund or a charge | `ReconcilePayment` | one: closing alone frees no amount and sends nothing |
 | | a customer record or a company's account | `RecoverCustomerRecord`, `RecoverPayeeAccount` | one, only when the request ended or ends with it (`ANSWER_EXPECTED` while an answer may still come) |
 | `APPLY_CONFLICT` | a payout | `ReconcilePayout` | **two** |
