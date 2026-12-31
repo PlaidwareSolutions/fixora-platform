@@ -366,6 +366,7 @@ renameServiceRegion
 renewOwnPayeeSetupAddress
 renewPayeeOnboardingAddress
 repeatPayoutRelease
+reportSignInFailure
 requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload

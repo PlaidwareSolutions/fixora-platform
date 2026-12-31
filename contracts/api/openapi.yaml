@@ -28797,6 +28797,47 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+  /api/v1/auth/sign-in-failures:
+    post:
+      operationId: reportSignInFailure
+      summary: 'Report that a sign-in step failed in the browser'
+      description: 'ReportSignInFailure (G-PROD-006-4): an app says that a step between the browser and the identity provider failed. Three words from closed lists; anything else is AUTH_SIGN_IN_REPORT_INVALID and is neither stored nor logged. No address, code, credential or identifier belongs in it. Anonymous, so it is a hint for staff and proves nothing. A wrong or expired code, a wrong password and a cancelled passkey are not reported. The answer says only that the report arrived.'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInFailureReportRequest'
+      responses:
+        '202':
+          description: 'Received; not verified.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SignInFailureReportResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_SIGN_IN_REPORT_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/support-contact:
     get:
       operationId: getSupportContact
@@ -35693,6 +35734,29 @@ components:
           maxLength: 80
         placeholder:
           type: boolean
+    SignInFailureReportRequest:
+      description: 'What an app says about a failed sign-in step (G-PROD-006-4). send_refused goes only with code_send.'
+      type: object
+      required: [app, step, kind]
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+          enum: [homeowner, contractor, technician]
+        step:
+          type: string
+          enum: [code_send, code_confirm, password, passkey, resume]
+        kind:
+          type: string
+          enum: [unavailable, not_supported, rate_limited, send_refused]
+    SignInFailureReportResponse:
+      type: object
+      required: [received]
+      additionalProperties: false
+      properties:
+        received:
+          type: boolean
+          const: true
     SupportContactResponse:
       type: object
       required: [support_contact]
