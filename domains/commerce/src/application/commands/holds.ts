@@ -84,6 +84,33 @@ export async function namedHolds(
 }
 
 /**
+ * Whether anything but a decline names another hold for this request than the one its call is recorded with
+ * (G-COM-005-51). What became of the recorded one says nothing about that one, so it may stand on the card.
+ */
+export async function isOtherHoldNamed(
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'provider'>,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  const call = await readPaymentCall(tx, intent.operationId);
+  const own = (call !== undefined && 'fact' in call ? call.fact?.providerReference : null) ?? null;
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: holdSubjectOf(intent),
+    operationIds: [intent.operationId],
+    providerReference: null,
+  });
+  const answers = await listOwnAnswers(tx, intent.operationId);
+  const named = [
+    ...reports.filter((report) => report.outcome !== 'DECLINED'),
+    ...answers.filter(({ state }) => state === 'SUCCEEDED' || state === 'PENDING'),
+  ].map((one) => one.providerReference);
+  const shown = await runtime.intents.listShownHolds(tx, intent.operationId);
+  return [...named, ...shown].some((reference) => reference !== null && reference !== own);
+}
+
+/**
  * Every hold of the payment that Fixora knows, the recorded ones first and in their order. The first one was made
  * by the request for a hold; every other recorded one by the applied request for a new hold, which names the row
  * it took the place of: its own row is the next one, because nothing else is recorded in between. A hold that was

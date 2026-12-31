@@ -4,6 +4,7 @@ import {
   type HoldsRead,
   type PaymentProviderFact,
   latestClosedCallRead,
+  listHoldReads,
   listOwnAnswers,
   readPaymentCall,
   readUncomparedAnswer,
@@ -100,7 +101,8 @@ export async function needsEveryHold(
     (await listOwnAnswers(tx, intent.operationId)).some(
       ({ state }) => state === 'SUCCEEDED' || state === 'PENDING',
     ) ||
-    (await reportsOf(runtime, tx, payment, intent)).some(({ outcome }) => outcome === 'CONFIRMED');
+    // one without an amount tells of a hold too (G-COM-005-51)
+    (await reportsOf(runtime, tx, payment, intent)).some(({ outcome }) => outcome !== 'DECLINED');
   // nothing ever told of a hold: whether the request arrived at all is another question (`not-taken.ts`)
   if (!said) return false;
   return (
@@ -222,7 +224,7 @@ type EndedRequest = Pick<
   ProviderCallIntent,
   'operationId' | 'paymentId' | 'providerOperation' | 'resolution' | 'notTakenAt'
 >;
-type EndRecords = Pick<CommerceRuntime, 'providerEvents' | 'intents' | 'payments'>;
+type EndRecords = Pick<CommerceRuntime, 'providerEvents' | 'intents' | 'payments' | 'keptHolds'>;
 
 /**
  * Whether this check showed the hold gone that the request itself made, or every one of them. For a new hold in place
@@ -294,6 +296,13 @@ async function goneAtTheEnd(runtime: EndRecords, tx: Transaction, request: Ended
     );
   const answered = named(await listOwnAnswers(tx, request.operationId));
   const seen = new Set(answered.length > 0 ? answered : named(reports).slice(0, 1));
+  // or each was read by itself, and two people confirmed that it is gone (`several-holds.ts`)
+  const byTwo = new Set(
+    (await runtime.keptHolds.listFalseChargeReads(tx, payment.id)).map((r) => r.providerReadId),
+  );
+  for (const { id, reference, gone } of await listHoldReads(tx, request.operationId)) {
+    if (reference !== null && gone && byTwo.has(id)) seen.add(reference);
+  }
   return { since: read.readOrder, seen, reports };
 }
 

@@ -129,7 +129,7 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     over: {
       readonly subject?: 'AUTHORIZATION' | 'CAPTURE' | 'DISPUTE';
       readonly reference?: string | null;
-      readonly amount?: Money;
+      readonly amount?: Money | null;
       /** The report names no request of Fixora. */
       readonly stray?: true;
     } = {},
@@ -147,7 +147,7 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
         ...(over.subject === 'DISPUTE'
           ? { dispute: { stage: 'OPENED' as const, disputedReference: reference } }
           : {}),
-        amount: over.amount ?? wrong(of),
+        amount: over.amount === undefined ? wrong(of) : over.amount,
         occurredAt: AT,
         ...(over.stray === true || (over.subject ?? 'AUTHORIZATION') !== 'AUTHORIZATION'
           ? {}
@@ -265,6 +265,15 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     ['two holds, in the answer and in a report', twoHolds, bothGone],
     ['two holds, both in reports after a lost answer', twoReports, bothGone],
     ['a hold reported without a reference', withoutReference, (of) => [shown(of, of.hold)]],
+    [
+      'a hold reported without a reference and an amount',
+      async () => {
+        const of = await wronglyHeld();
+        await report(of, { reference: null, amount: null });
+        return of;
+      },
+      (of) => [shown(of, of.hold)],
+    ],
   ])(
     '%s: one person reads, another confirms, and a new card works',
     async (_name, arrange, holds) => {

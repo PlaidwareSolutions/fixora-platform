@@ -979,12 +979,15 @@ Tests: `pending-hold.integration.test.ts`, the two groups named G-COM-005-48. **
 | FA-2 | With two or more holds named, two people settle it: a first hold by the look at every hold of the homeowner; a new hold, or a first hold of which a charge was said, hold by hold (TH-2, TH-3) | What became of one hold says nothing about another |
 | FA-3 | The ordinary confirmation is refused (`REPORT_DISAGREES`) exactly while one of these ways serves the request. It is judged under the locks | A report can come between the look and the confirmation. Nobody is refused without a way out |
 | FA-4 | The staff page says that nobody knows the outcome, and offers the looks. A person's look goes on to the holds | The page offers nothing that the server refuses |
-| FA-5 | An answer of the call's own that was saved and not yet applied is still applied when another hold is named. Only its item stays open, for a person to look at the other hold | It is this request's own answer. The other hold is told of nowhere else |
+| FA-5 | An answer of the call's own that was saved and not yet applied is still applied when another hold is named. Only its item stays open, for two people to look at the other hold (FA-8) | It is this request's own answer. The other hold is told of nowhere else |
 | FA-6 | When a charge or a hold is recorded and its item is closed, a person keeps an item about another hold of the payment that is said to be charged | The closed item may have told of that one too. The confirmation of a read did this already |
+| FA-7 | A report without an amount names a hold too. Whatever is not a decline counts, wherever Fixora asks which objects were named: for a hold, a charge and a refund. About the same object it says nothing new | The provider sends no amount when it cannot say how much is held |
+| FA-8 | While anything but a decline names another hold than the one its call is recorded with, the open item of a request for a hold stops a new card or a new hold, also when the request itself was declined; and one person cannot close it. Two people do, and then a card is taken at once. An ordinary decline stops nothing | That item is all that tells of the other hold |
+| FA-9 | Once two people settled each hold by itself, a new card is taken at once | Each hold was seen gone |
 
 With one named hold one person confirms what was found, as before. The same when a hold was also reported that names no request of Fixora: the regular check gives that report an item of its own. A release that was found done while its hold was said to be charged went to two people already; a test shows it. Requests that ended before this change are not looked for: only test data can be among them.
 
-Tests: `found-answer.integration.test.ts`, in every order in which the answer is found. **Broken by hand, one at a time, and restored: eight,** all caught. One of them is the seventh rule of the section before.
+Tests: `found-answer.integration.test.ts`, in every order in which the answer is found. **Broken by hand, one at a time, and restored: eight,** all caught. One of them is the seventh rule of the section before. For FA-7 to FA-9 (review of #1337): ten more, all caught, also by `closed-charge`, `closed-refund` and `hold-in-doubt.integration.test.ts`.
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 

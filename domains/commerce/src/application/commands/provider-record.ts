@@ -170,6 +170,10 @@ export async function wrongHoldReference(
   const holds = [...answered, ...reported.filter((report) => report.outcome === 'CONFIRMED')];
   const held = holds[0]?.providerReference ?? null;
   if (held === null) return undefined;
+  // one without an amount says nothing about how much is held, but it names a hold (G-COM-005-51)
+  if (reported.some((r) => r.outcome !== 'DECLINED' && r.providerReference !== held)) {
+    return undefined;
+  }
   for (const own of await listOwnAnswers(tx, intent.operationId)) {
     if (own.state !== 'SUCCEEDED' && own.state !== 'PENDING') continue;
     if (own.providerReference !== held) return undefined;
@@ -253,7 +257,7 @@ export async function isHoldUnnamed(
     operationIds: [intent.operationId],
     providerReference: null,
   });
-  if (reports.some((r) => r.outcome === 'CONFIRMED' && r.providerReference === null)) return true;
+  if (reports.some((r) => r.outcome !== 'DECLINED' && r.providerReference === null)) return true;
   return (await listOwnAnswers(tx, intent.operationId)).some(
     (own) =>
       (own.state === 'SUCCEEDED' || own.state === 'PENDING') && own.providerReference === null,
@@ -632,9 +636,10 @@ export async function reportDisagreesWithRead(
   });
   return reports.some((report) => {
     if (report.outcome === 'DECLINED') return report.storedOrder >= input.readOrder;
+    if (report.providerReference !== fact.providerReference) return true;
+    // without an amount it says nothing else about this one
     if (report.outcome !== 'CONFIRMED') return false;
     return (
-      report.providerReference !== fact.providerReference ||
       report.amount?.amountMinor !== fact.amount?.amountMinor ||
       report.amount?.currency !== fact.amount?.currency
     );

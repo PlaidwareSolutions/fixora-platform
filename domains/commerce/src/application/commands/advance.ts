@@ -103,7 +103,7 @@ import {
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
 import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
-import { holdsOf, isAnswerSetAside, makesHold, namedHolds } from './holds.js';
+import { holdsOf, isAnswerSetAside, isOtherHoldNamed, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import { severalHoldsOf } from './several-holds.js';
 import { isUndecidedPayItem } from './undecided-pay-item.js';
@@ -1302,7 +1302,7 @@ export async function applyEstablished(
   const isAboutAnother =
     how?.confirmer === undefined &&
     makesHold(intent) &&
-    new Set(await namedHolds(runtime, tx, before, intent)).size > 1;
+    (await isOtherHoldNamed(runtime, tx, before, intent));
   if (intent.reconciliationItemId !== null && resolver !== undefined && !isAboutAnother) {
     await closeItem(runtime, tx, intent.reconciliationItemId, resolver);
     // the item may have told of another hold of the payment that was said to be charged

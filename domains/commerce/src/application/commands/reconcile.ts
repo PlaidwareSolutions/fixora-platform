@@ -827,9 +827,9 @@ const contradictsSince = (
 ): boolean =>
   report.storedOrder >= readOrder &&
   (report.outcome === 'DECLINED' ||
+    report.providerReference !== fact.providerReference ||
     (report.outcome === 'CONFIRMED' &&
-      (report.providerReference !== fact.providerReference ||
-        report.amount?.amountMinor !== fact.amount?.amountMinor ||
+      (report.amount?.amountMinor !== fact.amount?.amountMinor ||
         report.amount?.currency !== fact.amount?.currency)));
 
 /**

@@ -106,6 +106,9 @@ describe('a lost answer is found, and another hold is named', () => {
   const made = (reference: string, amount: Money) =>
     succeed({ status: 'SUCCEEDED' as const, providerReference: reference, amount, occurredAt: AT });
 
+  const declined = (providerReference: string) =>
+    succeed({ status: 'DECLINED' as const, providerReference, amount: null, occurredAt: AT });
+
   async function ask(operation: Operation): Promise<Asked> {
     const job = seedJob(world);
     await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
@@ -168,13 +171,14 @@ describe('a lost answer is found, and another hold is named', () => {
       'AUTHORIZATION' | 'AUTHORIZATION_REPLACEMENT' | 'AUTHORIZATION_RELEASE' | 'CAPTURE' = SUBJECT[
       of.operation
     ],
+    outcome: 'CONFIRMED' | 'DECLINED' = 'CONFIRMED',
   ) {
     const eventId = `evt_${randomUUID()}`;
     const verified = await verifiedPaymentWebhook(
       eventId,
       paymentWebhookData({
         subject,
-        outcome: 'CONFIRMED',
+        outcome,
         providerReference: hold,
         amount,
         operationId: of.ask.operationId,
@@ -307,6 +311,46 @@ describe('a lost answer is found, and another hold is named', () => {
       }),
     );
   };
+  const openItem = async (of: Asked) => {
+    const [item] = (await paymentOf(of.id)).reconciliation_items.filter((i) => i.status === 'OPEN');
+    if (item === undefined) throw new Error('no open item');
+    return item;
+  };
+  const closeAlone = async (of: Asked, actor: string) => {
+    const item = await openItem(of);
+    return inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(actor),
+        paymentId: of.id,
+        reconciliationItemId: item.id,
+        reason: 'looked at it',
+        expectedVersion: item.version,
+      }),
+    );
+  };
+  /** The one open item is closed by nobody alone, and by two people who looked at the provider. */
+  async function twoPeopleClose(of: Asked, waits?: () => Promise<unknown>) {
+    expect(await refusalOf(closeAlone(of, STAFF))).toBe('OUTSIDE_NEEDS_TWO');
+    const item = await openItem(of);
+    const step = (actor: string, more: Record<string, unknown>) =>
+      inTx((tx) =>
+        app.commands.settleReconciliationItemOutside(tx, {
+          actor: person(actor),
+          reconciliationItemId: item.id,
+          reason: 'looked at both at the provider',
+          expectedVersion: item.version,
+          action: 'STATE',
+          ...more,
+        }),
+      );
+    const stated = await step(STAFF, { finding: 'HOLD_ENDED_AT_PROVIDER' });
+    const statementId = stated.data.reconciliation_item.statement?.id;
+    expect(await refusalOf(step(STAFF, { action: 'CONFIRM', statementId }))).toBe(
+      'SECOND_PERSON_NEEDED',
+    );
+    if (waits !== undefined) await appRejection(waits());
+    await step(OTHER_STAFF, { action: 'CONFIRM', statementId });
+  }
   const askNewHold = async (of: Asked) => {
     const expectedVersion = await versionOf(of.id);
     return inTx((tx) =>
@@ -379,6 +423,52 @@ describe('a lost answer is found, and another hold is named', () => {
         await look(of, found(of));
         expect((await requestOf(of)).provider_answer.needs_confirmation).toBe(true);
         await reported(of, of.second, wrong);
+        return of;
+      },
+    ],
+    [
+      'both are reported without an amount, and a look finds one as declined',
+      async (operation) => {
+        const of = await lost(operation);
+        await reported(of, of.hold, null);
+        await reported(of, of.second, null);
+        await look(of, found(of, 'DECLINED'), ...(operation === 'authorize' ? [] : [NOTHING]));
+        return of;
+      },
+    ],
+    [
+      'only the other one is reported, without an amount, and a look finds one as declined',
+      async (operation) => {
+        const of = await lost(operation);
+        await reported(of, of.second, null);
+        await look(of, found(of, 'DECLINED'), ...(operation === 'authorize' ? [] : [NOTHING]));
+        return of;
+      },
+    ],
+    [
+      'only the other one is reported, without an amount, and a look finds one as asked',
+      async (operation) => {
+        const of = await lost(operation);
+        await reported(of, of.second, null);
+        await look(of, found(of), ...(operation === 'authorize' ? [] : [NOTHING]));
+        return of;
+      },
+    ],
+    [
+      'one is reported as declined and the other one without an amount, and nobody looked',
+      async (operation) => {
+        const of = await lost(operation);
+        await reported(of, of.hold, null, SUBJECT[operation], 'DECLINED');
+        await reported(of, of.second, null);
+        return of;
+      },
+    ],
+    [
+      'one is reported without an amount and the other one as declined, and nobody looked',
+      async (operation) => {
+        const of = await lost(operation);
+        await reported(of, of.second, null);
+        await reported(of, of.hold, null, SUBJECT[operation], 'DECLINED');
         return of;
       },
     ],
@@ -468,14 +558,18 @@ describe('a lost answer is found, and another hold is named', () => {
   );
 
   describe('the process stops after the call answered for itself, and another hold was reported before', () => {
-    async function savedOnly(operation: Operation): Promise<Asked> {
+    async function savedOnly(
+      operation: Operation,
+      answer: 'SUCCEEDED' | 'DECLINED' = 'SUCCEEDED',
+      other: 'hold' | 'second' = 'second',
+    ): Promise<Asked> {
       const of = await ask(operation);
       const { gateway, payouts } = fake.providers;
       const during = registerPaymentProviders({
         gateway: Object.freeze({
           ...gateway,
           [operation]: async (...args: never[]) => {
-            await reported(of, of.second, null);
+            await reported(of, of[other], null);
             // from here on nothing of Commerce can be written
             Object.defineProperty(world, 'now', {
               configurable: true,
@@ -488,7 +582,9 @@ describe('a lost answer is found, and another hold is named', () => {
         }),
         payouts,
       });
-      fake.scripts[operation].script(made(of.hold, of.amount));
+      fake.scripts[operation].script(
+        answer === 'SUCCEEDED' ? made(of.hold, of.amount) : declined(of.hold),
+      );
       const at = new Date(world.now.getTime() + 60_000);
       await expect(composeFor(db(), world, during).providerCalls.advance(of.ask)).rejects.toThrow(
         'the process stopped',
@@ -513,8 +609,101 @@ describe('a lost answer is found, and another hold is named', () => {
           amount: { amount_minor: Number(of.amount.amountMinor) },
         });
         expect(await openItems(of)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+        await twoPeopleClose(of);
+        expect(await openItems(of)).toEqual([]);
       },
     );
+
+    test('authorize: the answer was "declined": the item stays, and another card waits until two people closed it', async () => {
+      const of = await savedOnly('authorize', 'DECLINED');
+      await look(of);
+      expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+      expect(await requestOf(of)).toMatchObject({ resolution: 'APPLIED' });
+      expect(await openItems(of)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+      expect((await appRejection(askAnotherCard(of))).details).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+      await twoPeopleClose(of, () => askAnotherCard(of));
+      expect(await openItems(of)).toEqual([]);
+      await askAnotherCard(of);
+    });
+
+    test('replaceAuthorization: the answer was "declined": each hold is settled by two people', async () => {
+      const of = await savedOnly('replaceAuthorization', 'DECLINED');
+      await look(of);
+      expect(await refusalOf(closeAlone(of, STAFF))).toBe('REQUEST_STUCK');
+      await appRejection(askNewHold(of));
+      for (const left of [1, 0]) {
+        await look(of, cancelled(await nextHold(of)));
+        await confirmRead(of, OTHER_STAFF);
+        expect((await paymentOf(of.id)).reported_charge?.holds_to_settle ?? 0).toBe(left);
+      }
+      expect(await openItems(of)).toEqual([]);
+      await askNewHold(of);
+    });
+
+    test('authorize: the answer was "declined" and only the same hold was reported without an amount: another card is taken at once', async () => {
+      const of = await savedOnly('authorize', 'DECLINED', 'hold');
+      await look(of);
+      expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+      await askAnotherCard(of);
+    });
+
+    test('authorize: the same hold was reported without an amount: one person closes the doubt', async () => {
+      const of = await savedOnly('authorize', 'SUCCEEDED', 'hold');
+      await app.providerCalls.advance(of.ask);
+      expect((await paymentOf(of.id)).state).toBe('AUTHORIZED');
+      expect(await openItems(of)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+      await closeAlone(of, STAFF);
+    });
+  });
+
+  test('authorize: an ordinary "declined": another card is taken at once', async () => {
+    const of = await ask('authorize');
+    fake.scripts.authorize.script(declined(of.hold));
+    await app.providerCalls.advance(of.ask);
+    expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+    expect(await openItems(of)).toEqual([]);
+    await askAnotherCard(of);
+  });
+
+  test('authorize: one hold is reported with another amount and another one without: no look at one of them ends it', async () => {
+    const of = await lost('authorize');
+    await reported(of, of.hold, wrong);
+    await reported(of, of.second, null);
+    expect(await requestOf(of)).toMatchObject({ not_taken: { every_hold: true } });
+    await lookAtAll(of, listed(of, of.hold), listed(of, of.second));
+    expect(await refusalOf(confirmAll(of, STAFF))).toBe('SECOND_PERSON_NEEDED');
+    await confirmAll(of, OTHER_STAFF);
+    await askAnotherCard(of);
+  });
+
+  test.each(HOLDS)(
+    '%s: another hold is reported without an amount after a look showed one gone: that look ends nothing',
+    async (operation) => {
+      const of = await lost(operation);
+      await reported(of, of.hold, wrong);
+      await look(of, NOTHING, cancelled(of.hold));
+      await reported(of, of.second, null);
+      await appRejection(confirmRead(of, OTHER_STAFF));
+      expect(await openItems(of)).not.toEqual([]);
+      expect((await paymentOf(of.id)).state).not.toBe('AUTH_FAILED');
+    },
+  );
+
+  test('authorize: one of the holds was said to be charged: once two people settled each, another card is taken at once', async () => {
+    const of = await lost('authorize');
+    await reported(of, of.hold, wrong);
+    await reported(of, of.second, wrong);
+    await reported(of, of.hold, wrong, 'CAPTURE');
+    for (const left of [1, 0]) {
+      await look(of, ...(left === 1 ? [NOTHING] : []), cancelled(await nextHold(of)));
+      await confirmRead(of, OTHER_STAFF);
+      expect((await paymentOf(of.id)).reported_charge?.holds_to_settle ?? 0).toBe(left);
+    }
+    expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+    expect(await openItems(of)).toEqual([]);
+    await askAnotherCard(of);
   });
 
   test('a charge: one person confirms the charge of the new hold, and an item about the earlier one stays, also when the report named this charge', async () => {
