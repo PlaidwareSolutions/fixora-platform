@@ -52,6 +52,7 @@ import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { stillTellsOfOtherRequest } from './provider-record.js';
 import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
+import { openOwedItems } from './refund-owed-again.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import { isPayeeActive } from './payee-status.js';
@@ -680,6 +681,10 @@ export async function refundPaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
     const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
+    // everything below is read, asked for and closed in one order with what others write (G-COM-005-49)
+    const locked = await runtime.payments.lockPayment(tx, paymentId);
+    if (locked === undefined) throw new Error(`${name}: the payment vanished`);
+    requireExpectedVersion(locked.version, input.expectedVersion);
     // G-COM-005-2, G-COM-002-26: no refund leaves a DISPUTED payment, but for a recorded charge whose disputes
     // have ended (`returnedOf`). This one does not read so, but
     // the provider reported a dispute of it, and that waits to be joined or for a person
@@ -711,15 +716,8 @@ export async function refundPaymentCommand(
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
     const standing = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
-    const covered = await closeOwedRefundItems(
-      runtime,
-      tx,
-      paymentId,
-      (owed) => isRefundCovered(owed, standing, { asking: amount.amountMinor }),
-      actor.userId,
-    );
     const saved = await runtime.payments.savePayment(tx, asked.change);
-    // the save took the payment's lock, under which a record is written too (G-COM-005-40)
+    // a record is written under the payment's lock too (G-COM-005-40)
     await requireNoOutsideRecord(runtime, tx, payment);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
       id: runtime.newId(),
@@ -733,6 +731,15 @@ export async function refundPaymentCommand(
       refundId: refund.id,
       askedByUserId: actor.userId,
     });
+    // after the request, so that an item closed here was closed because this one covers its refund
+    const covered = await closeOwedRefundItems(
+      runtime,
+      tx,
+      paymentId,
+      (owed) => isRefundCovered(owed, standing, { asking: amount.amountMinor }),
+      actor.userId,
+    );
+    await openOwedItems(runtime, tx, paymentId, personActor(actor));
     // FIX-COM-004 D-3: REFUND_REQUESTED in the transaction of the request
     await handOver(runtime, tx, name, [], personActor(actor), [
       { kind: 'REFUND_REQUESTED', paymentId, refundId: refund.id },

@@ -2642,22 +2642,32 @@ describe('a second refund of a payment', () => {
     expect(sent()).toBe(2);
   });
 
-  test('another refund kept before any one read of this one: refused as a conflict, never by a fault', async () => {
+  /** What it was refused with; `null` when it was done. */
+  const settledOf = (work: Promise<unknown>): Promise<string | null> =>
+    work.then(
+      () => null,
+      (error: unknown) => (isAppError(error) ? error.code : String(error)),
+    );
+
+  test('another refund asked for at any one read of this one: one of the two is kept, the other one refused as a conflict, never by a fault', async () => {
     const refusedWith: string[] = [];
+    const first = { other: 0, own: 0 };
     for (let before = 1; ; before += 1) {
       const paymentId = await captured();
       const { version } = await paymentOf(paymentId);
-      const seen = { reads: 0, writes: false, landed: false };
-      const [outcome] = await Promise.allSettled([
+      const seen = { reads: 0, holds: false };
+      let other: Promise<unknown> | undefined;
+      const outcome = await settledOf(
         inTx((tx) => {
           const watched: Transaction = {
             query: async (sql, params) => {
-              // from its first write on, this one holds the payment and nothing can land any more
-              seen.writes ||= !/^\s*SELECT/i.test(sql);
+              // from its first write or its lock on, this one holds the payment, and the other one waits for it
+              seen.holds ||=
+                !/^\s*SELECT/i.test(sql) || /commerce\.payments\b[^;]*FOR UPDATE/i.test(sql);
               seen.reads += 1;
-              if (!seen.writes && seen.reads === before) {
-                seen.landed = true;
-                await askRefund(paymentId, OTHER_STAFF);
+              if (seen.reads === before) {
+                other = settledOf(askRefund(paymentId, OTHER_STAFF));
+                if (!seen.holds) await other;
               }
               return tx.query(sql, params);
             },
@@ -2670,17 +2680,21 @@ describe('a second refund of a payment', () => {
             reason: 'part of the work was not done',
           });
         }),
-      ]);
+      );
       expect((await paymentOf(paymentId)).refunds).toHaveLength(1);
-      if (!seen.landed) break;
-      if (outcome.status !== 'rejected') throw new Error('both refunds were kept');
-      const { reason } = outcome as { reason: unknown };
-      refusedWith.push(isAppError(reason) ? reason.code : String(reason));
+      if (other === undefined) break;
+      const refused = [outcome, await other].filter((one) => one !== null);
+      expect(refused).toHaveLength(1);
+      first[outcome === null ? 'own' : 'other'] += 1;
+      refusedWith.push(...refused.map(String));
     }
-    expect(refusedWith.length).toBeGreaterThan(5);
-    expect(new Set(refusedWith)).toEqual(
-      new Set(['VERSION_CONFLICT', 'COMMERCE_PRECONDITION_NOT_MET']),
-    );
+    // at the reads before the lock, and at those under it
+    expect(first.other).toBeGreaterThan(0);
+    expect(first.own).toBeGreaterThan(5);
+    // the other one can also have been asked for just after this one was kept
+    for (const code of refusedWith) {
+      expect(['VERSION_CONFLICT', 'COMMERCE_PRECONDITION_NOT_MET']).toContain(code);
+    }
   }, 120_000); // a payment of its own for each read of the command
 
   test('a check is kept as it was made', async () => {

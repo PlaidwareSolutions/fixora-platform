@@ -32,7 +32,7 @@ import {
   outsideRoom,
   refundsNotPaidOf,
 } from './refund-cover.js';
-import { coverOwedRefunds } from './refund-owed-again.js';
+import { coverOwedRefunds, openOwedItems } from './refund-owed-again.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -47,6 +47,7 @@ import {
   requestInvalid,
   requireExpectedVersion,
   userActor,
+  personActor,
 } from './runtime.js';
 
 /**
@@ -305,6 +306,7 @@ export async function confirmRefundOutsideCommand(
         )),
       );
     }
+    await openOwedItems(runtime, tx, paymentId, personActor(actor));
     await auditPayment(runtime, tx, {
       actor,
       action: 'payment.refund.outside.confirm',

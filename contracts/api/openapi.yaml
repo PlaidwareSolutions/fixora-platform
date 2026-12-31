@@ -45314,6 +45314,9 @@ components:
         covered_by_hand_amount:
           description: 'G-COM-005-47. Staff only, always beside outside_limit_amount: how much of this refund only refunds that Fixora never asked for cover. The rest of outside_limit_amount is still owed.'
           $ref: '#/components/schemas/PositiveMoney'
+        overpaid_amount:
+          description: 'G-COM-005-49. Staff only, and present only beside not_paid OWED: what the customer already got on this payment beyond what was owed for its other refunds, for example because one of them was paid after all when it had been given back another way. The same amount stands at every refund that is still owed. An older server leaves it out.'
+          $ref: '#/components/schemas/PositiveMoney'
         outside_records:
           description: 'Staff only: every record of money of this refund given back another way, oldest first. WAITING until another staff member confirms it, and while it waits no refund of the payment is asked for or sent (OUTSIDE_RECORD_WAITING); WITHDRAWN when somebody took it back; REPLACED when a newer one was written before anybody decided it.'
           type: array

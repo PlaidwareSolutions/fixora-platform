@@ -1256,15 +1256,38 @@ describe('one refund, not two: news about the first one while a second one waits
       expect(calls()).toBe(before);
     });
 
-    test('the alert is being closed while a second one is asked for: refused; closed first: allowed', async () => {
+    test('the alert is being closed while a second one is asked for: that waits; not closed after all: refused; closed: allowed', async () => {
       const first = await decline(await askRefund(await captured()));
       await report(first, 'CONFIRMED');
-      const closing = await held((beforeCommit) => closeConflict(first, beforeCommit));
-      expect(await appRejection(askRefund(first, TEN, 'NOT_CHECKED'))).toMatchObject(
-        PRECONDITION('EARLIER_ANSWER_IN_CONFLICT'),
-      );
-      await closing.commit();
-      await expect(askRefund(first, TEN)).resolves.toBeDefined();
+      for (const isUndone of [true, false]) {
+        const closing = await held((beforeCommit) =>
+          closeConflict(first, async () => {
+            await beforeCommit();
+            if (isUndone) throw new Error('undone');
+          }).catch((error: unknown) => {
+            if (!isUndone) throw error;
+          }),
+        );
+        let isAnswered = false;
+        const asking = Promise.allSettled([
+          askRefund(first, TEN, isUndone ? 'NOT_CHECKED' : 'CHECKED'),
+        ]).finally(() => {
+          isAnswered = true;
+        });
+        await shortly();
+        // both write under the payment's lock (G-COM-005-49)
+        expect(isAnswered).toBe(false);
+        await closing.commit();
+        const [asked] = await asking;
+        if (isUndone) {
+          expect(asked).toMatchObject({
+            status: 'rejected',
+            reason: PRECONDITION('EARLIER_ANSWER_IN_CONFLICT'),
+          });
+        } else {
+          expect(asked).toMatchObject({ status: 'fulfilled' });
+        }
+      }
     });
 
     test('the second one is being asked for while the report arrives and the alert is closed: not sent', async () => {

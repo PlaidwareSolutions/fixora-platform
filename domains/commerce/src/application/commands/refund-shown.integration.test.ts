@@ -212,9 +212,9 @@ describe('a refund that the provider shows otherwise', () => {
     fake.scripts.listRefunds.script(listed(...refunds));
     return ask(of, actor);
   }
-  async function closeItems(paymentId: string, actor: string): Promise<void> {
+  async function closeItems(paymentId: string, actor: string, only?: Asked): Promise<void> {
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
-      if (item.status !== 'OPEN') continue;
+      if (item.status !== 'OPEN' || item.refund_id !== (only?.refundId ?? item.refund_id)) continue;
       await inTx((tx) =>
         closeAlert(app, tx, {
           actor: person(actor),
@@ -1226,9 +1226,9 @@ describe('a refund that the provider shows otherwise', () => {
 
     test('the one that took its place is closed as not owed: the earlier one is owed again, and once only', async () => {
       const of = await declinedOf(await captured(), 5_000);
-      await closeItems(of.paymentId, OTHER_STAFF);
       const instead = await declinedOf(of.paymentId, 5_000);
       expect(await refundOf(of)).toMatchObject({ covered: true });
+      await closeItems(of.paymentId, OTHER_STAFF, of);
       expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_DECLINED']);
       await closeItems(of.paymentId, OTHER_STAFF);
       expect(await refundOf(instead)).toMatchObject({ not_paid: 'CLOSED' });
@@ -1240,6 +1240,18 @@ describe('a refund that the provider shows otherwise', () => {
       expect(await openKinds(of.paymentId)).toEqual([]);
       expect(await refused(sendAgain(instead))).toEqual(COVERED);
       expect(await givenBack(of)).toBe(5_000);
+    });
+
+    test('G-COM-005-50: a person had closed the earlier one as not owed before: it stays closed when the one that took its place is closed too', async () => {
+      const of = await declinedOf(await captured(), 5_000);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      const instead = await declinedOf(of.paymentId, 5_000);
+      expect(await refundOf(of)).toMatchObject({ covered: true });
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect(await openKinds(of.paymentId)).toEqual([]);
+      for (const one of [of, instead]) {
+        expect(await refundOf(one)).toMatchObject({ not_paid: 'CLOSED' });
+      }
     });
 
     test('two are owed, the smaller one is sent again and paid: all of the other one is still owed, and goes out', async () => {

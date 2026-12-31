@@ -87,8 +87,12 @@ const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_m
   updated_at, (SELECT c.amount_minor::text FROM commerce.refund_confirmations c
     WHERE c.refund_id = refunds.id AND refunds.status = 'COMPLETED'
     ORDER BY c.confirmed_at DESC, c.provider_read_id LIMIT 1) AS confirmed_minor,
-  (SELECT max(t.taken_back_at) FROM commerce.refund_take_backs t
-    WHERE t.refund_id = refunds.id) AS taken_back_at,
+  coalesce(requested_no, (SELECT min(i.asked_no) FROM commerce.provider_call_intents i
+    WHERE i.payment_id = refunds.payment_id AND i.refund_id = refunds.id))::float8 AS requested_order,
+  ended_no::float8 AS ended_order,
+  (SELECT json_build_object('at', t.taken_back_at, 'no', t.confirmed_no)
+     FROM commerce.refund_take_backs t WHERE t.refund_id = refunds.id
+    ORDER BY ${eventOrderSql('t.confirmed_no', 't.taken_back_at')} DESC LIMIT 1) AS taken_back,
   (SELECT ${eventOrderSql('f.recorded_no', 'refunds.created_at')} FROM commerce.found_refund_records f
     WHERE f.refund_id = refunds.id) AS recorded_order,
   EXISTS (SELECT 1 FROM commerce.found_refund_take_backs t
@@ -96,7 +100,7 @@ const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_m
   (SELECT json_agg(json_build_object('id', o.id, 'amount', o.amount_minor::text,
       'currency', o.currency, 'on', to_char(o.given_back_on, 'YYYY-MM-DD'), 'reference', o.reference,
       'by', o.proposed_by_user_id, 'at', o.proposed_at, 'outcome', d.outcome,
-      'decided_by', d.decided_by_user_id, 'decided_at', d.decided_at) ORDER BY o.proposed_at, o.id)
+      'decided_by', d.decided_by_user_id, 'decided_at', d.decided_at, 'decided_no', d.decided_no) ORDER BY o.proposed_at, o.id)
      FROM commerce.refund_outside_records o
      LEFT JOIN commerce.refund_outside_decisions d ON d.record_id = o.id
     WHERE o.refund_id = refunds.id) AS outside`;
@@ -199,6 +203,7 @@ interface OutsideRow {
   readonly outcome: 'CONFIRMED' | 'WITHDRAWN' | null;
   readonly decided_by: string | null;
   readonly decided_at: string | null;
+  readonly decided_no: number | null;
 }
 
 interface RefundRow extends QueryRow {
@@ -213,7 +218,9 @@ interface RefundRow extends QueryRow {
   readonly failed_at: Date | null;
   readonly replaces_refund_id: string | null;
   readonly confirmed_minor: string | null;
-  readonly taken_back_at: Date | null;
+  readonly requested_order: number | null;
+  readonly ended_order: number | null;
+  readonly taken_back: { readonly at: string; readonly no: number | null } | null;
   readonly recorded_order: number | null;
   readonly is_taken_out: boolean;
   readonly outside: readonly OutsideRow[] | null;
@@ -331,6 +338,7 @@ const toOutside = (row: OutsideRow): RefundOutsideRecord => {
     proposedAt: new Date(row.at),
     confirmedByUserId: isConfirmed ? row.decided_by : null,
     confirmedAt: isConfirmed ? decidedAt : null,
+    ...(isConfirmed && row.decided_no !== null ? { confirmedOrder: row.decided_no } : {}),
     withdrawnByUserId: isWithdrawn ? row.decided_by : null,
     withdrawnAt: isWithdrawn ? decidedAt : null,
   });
@@ -346,8 +354,11 @@ const toRefund = (row: RefundRow): Refund =>
     status: row.status,
     providerReference: row.provider_reference,
     requestedAt: row.requested_at,
+    ...(row.requested_order === null ? {} : { requestedOrder: row.requested_order }),
+    ...(row.ended_order === null ? {} : { endedOrder: row.ended_order }),
     completedAt: row.completed_at,
-    ...(row.taken_back_at === null ? {} : { takenBackAt: row.taken_back_at }),
+    ...(row.taken_back === null ? {} : { takenBackAt: new Date(row.taken_back.at) }),
+    ...(typeof row.taken_back?.no === 'number' ? { takenBackOrder: row.taken_back.no } : {}),
     ...(row.recorded_order === null
       ? {}
       : { isFound: true as const, recordedOrder: row.recorded_order }),
@@ -1243,7 +1254,7 @@ export function createPaymentRepository(): PaymentRepository {
       assertThat(isUuid(paymentId), 'listRefunds', 'paymentId', 'a lowercase uuid');
       const { rows } = await tx.query<RefundRow>(
         `SELECT ${REFUND_COLUMNS} FROM commerce.refunds WHERE payment_id = $1
-         ORDER BY requested_at, id`,
+         ORDER BY ${eventOrderSql('requested_no', 'requested_at')}, id`,
         [paymentId],
       );
       return Object.freeze(rows.map(toRefund));

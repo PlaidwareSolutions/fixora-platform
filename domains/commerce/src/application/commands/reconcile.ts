@@ -134,7 +134,12 @@ import {
   isRecordedRefundSaidFailed,
   showsRecordedFailed,
 } from './refund-failed.js';
-import { closeRefundItem, coverOwedRefunds, takeOutRefund } from './refund-owed-again.js';
+import {
+  closeRefundItem,
+  coverOwedRefunds,
+  openOwedItems,
+  takeOutRefund,
+} from './refund-owed-again.js';
 import { refundShownPaid } from './refund-paid.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import {
@@ -1368,6 +1373,8 @@ async function confirmRefundFailed(
   const owed = await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
     actor: personActor(actor),
   });
+  // and what it had given back of others
+  await openOwedItems(runtime, tx, payment.id, personActor(actor));
   await auditPayment(runtime, tx, {
     actor,
     action: 'payment.refund.take-back',
@@ -1605,6 +1612,10 @@ async function confirmRead(
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       actor: personActor(actor),
     });
+  }
+  // paid after all: another one that was closed because this one had its place may be owed (G-COM-005-50)
+  if (intent.providerOperation === 'refund') {
+    await openOwedItems(runtime, tx, payment.id, personActor(actor));
   }
   const after = await runtime.payments.loadPayment(tx, payment.id);
   if (after === undefined) throw new Error('ReconcilePayment: the payment vanished');
@@ -1970,7 +1981,7 @@ async function confirmFoundRefundFailed(
   const { openedItemIds } = await takeOutRefund(
     runtime,
     tx,
-    { paymentId, refundId: look.refundId },
+    { paymentId },
     personActor(actor),
     async () => {
       const saved = await runtime.payments.savePayment(tx, back.change);

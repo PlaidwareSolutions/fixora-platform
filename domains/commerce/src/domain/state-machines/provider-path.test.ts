@@ -734,18 +734,22 @@ describe('second review MJ-1: Fixora and the provider clocks are never compared'
     ).toBe(at);
   });
 
-  test("an applied time before the request (both Fixora's clock) is a programming error", () => {
+  test("G-COM-005-49: a refund is applied also when Fixora's clock was set back since it was asked for", () => {
     const requested = refund(usd(4_000n));
-    expect(() =>
+    const appliedAt = new Date(requested.requestedAt.getTime() - 1);
+    expect(
       completeRefund(payment('CAPTURED'), {
         askedUnder: OPERATION_ID,
-        appliedAt: new Date(requested.requestedAt.getTime() - 1),
+        appliedAt,
         captures: [capture()],
         refunds: [requested],
         refundId: requested.id,
         fact: confirmed({ subject: 'REFUND', amount: usd(4_000n) }),
       }),
-    ).toThrow(TypeError);
+    ).toMatchObject({ completion: { refundId: requested.id, completedAt: appliedAt } });
+  });
+
+  test("an applied time before a dispute was opened (both Fixora's clock) is a programming error", () => {
     expect(() =>
       resolveDispute(payment('DISPUTED'), {
         appliedAt: new Date(dispute().openedAt.getTime() - 1),

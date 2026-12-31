@@ -54,6 +54,7 @@ import {
   tellOfEveryPayout,
 } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
+import { openOwedItems } from './refund-owed-again.js';
 import { paidRefundOf } from './refund-paid.js';
 import { type CommerceRuntime, handOver } from './runtime.js';
 
@@ -414,7 +415,9 @@ export async function onIntentWithPerson(
     intent.providerOperation === 'refund' &&
     fact.outcome !== 'DECLINED' &&
     (linked !== undefined || takenBack);
-  if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
+  if (refundAfterDecline && (await countFailedRefundAgain(runtime, tx, intent))) {
+    await openOwedItems(runtime, tx, intent.paymentId, run.actor);
+  }
   const untaken = contradictsUntaken(intent, linked?.kind, fact);
   // G-COM-005-44: a person confirmed that there is no such hold, and it is reported all the same. The same when the
   // call's own answer was that it took nothing, whatever the open item was opened for: the report says the opposite,

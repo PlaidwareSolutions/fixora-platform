@@ -224,9 +224,17 @@ export interface Refund {
   readonly status: RefundStatus;
   readonly providerReference: string | null;
   readonly requestedAt: Date;
+  /**
+   * When it was asked for, and when it was paid or failed, among everything that is counted (G-COM-005-49). Each is
+   * left out of a row that was written before that was numbered: then only its time is known.
+   */
+  readonly requestedOrder?: EventOrder;
+  readonly endedOrder?: EventOrder;
   readonly completedAt: Date | null;
   /** When two people last took its completion back (G-COM-005-37); left out when they never did. */
   readonly takenBackAt?: Date;
+  /** The same as a number; left out as above. */
+  readonly takenBackOrder?: EventOrder;
   /** Two people recorded it from the provider's list: Fixora never asked for it. Left out for every other one. */
   readonly isFound?: true;
   /** When that record was made, among everything that is counted (G-COM-005-39); only beside `isFound`. */
@@ -262,13 +270,15 @@ export interface RefundOutsideRecord {
   readonly proposedAt: Date;
   readonly confirmedByUserId: string | null;
   readonly confirmedAt: Date | null;
+  /** When that was, among everything that is counted; left out of one that has only its time. */
+  readonly confirmedOrder?: EventOrder;
   readonly withdrawnByUserId: string | null;
   readonly withdrawnAt: Date | null;
 }
 
 export type NewRefundOutsideRecord = Omit<
   RefundOutsideRecord,
-  'confirmedByUserId' | 'confirmedAt' | 'withdrawnByUserId' | 'withdrawnAt'
+  'confirmedByUserId' | 'confirmedAt' | 'confirmedOrder' | 'withdrawnByUserId' | 'withdrawnAt'
 > & { readonly refundId: string };
 
 export interface RefundOutsideDecision {

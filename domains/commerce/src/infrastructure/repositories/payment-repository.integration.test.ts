@@ -737,21 +737,21 @@ describe('FIX-COM-001: the Payment repository', () => {
       expect(await inTx((tx) => repo.listRefunds(tx, payment.id))).toEqual([done.refund]);
     });
 
-    test('completion before the request is refused; a refund of another payment is COMMERCE_REFUND_NOT_FOUND', async () => {
+    test('a completion with an earlier time than the request is kept, and the numbers say what came first; a refund of another payment is COMMERCE_REFUND_NOT_FOUND', async () => {
       const { payment } = await inTx((tx) => createCapturedPayment(tx));
       const { refund, rootVersion } = await inTx((tx) =>
         repo.requestRefund(tx, payment.id, payment.version, { amount: usd(1n), requestedAt: at }),
       );
-      expect(
-        await refusal(
-          inTx((tx) =>
-            repo.completeRefund(tx, payment.id, rootVersion, {
-              refundId: refund.id,
-              completedAt: later(-1),
-            }),
-          ),
-        ),
-      ).toMatchObject({ code: 'COMMERCE_WRITE_REJECTED', constraint: 'refunds_completion_check' });
+      const done = await inTx((tx) =>
+        repo.completeRefund(tx, payment.id, rootVersion, {
+          refundId: refund.id,
+          completedAt: later(-1),
+        }),
+      );
+      expect(done.refund.completedAt).toEqual(later(-1));
+      const [row] = await inTx((tx) => repo.listRefunds(tx, payment.id));
+      expect(row?.requestedOrder).toBeGreaterThan(0);
+      expect(row?.endedOrder).toBeGreaterThan(row?.requestedOrder ?? Infinity);
       const other = await inTx((tx) => createPayment(tx));
       expect(
         (

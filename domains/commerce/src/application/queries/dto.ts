@@ -120,6 +120,8 @@ export interface RefundDto {
   readonly outside_limit_amount?: MoneyWire;
   /** Staff only, beside `outside_limit_amount`: how much of it refunds made by hand cover. */
   readonly covered_by_hand_amount?: MoneyWire;
+  /** Staff only, beside `not_paid` `OWED`: what the customer already got beyond what was owed (G-COM-005-49). */
+  readonly overpaid_amount?: MoneyWire;
 }
 
 export interface GivenBackOutsideDto {
@@ -530,6 +532,8 @@ export interface PaymentFacts {
    * refund made by hand covers something (G-COM-005-47).
    */
   readonly refundsRoomByHand: ReadonlyMap<string, OutsideRoom>;
+  /** What the customer got on this payment beyond all that was owed (`overpaidOf`). */
+  readonly overpaid: Money;
   /** Those of them that refunds gave back that were paid, so that nothing can change it any more by itself. */
   readonly refundsGivenBack: ReadonlySet<string>;
 }
@@ -705,8 +709,11 @@ export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
   const { refundsNotPaid, refundsCovered, refundsStillOwed, refundsGivenBack } = facts;
   const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
   const room = facts.refundsRoomByHand.get(refund.id);
+  const isOwed =
+    refund.status === 'REQUESTED' && !covered && refundsNotPaid.get(refund.id) === 'OWED';
   const records = {
     ...outsideRecords(refund),
+    ...(isOwed && !isZero(facts.overpaid) ? { overpaid_amount: toWire(facts.overpaid) } : {}),
     ...(room === undefined || refund.status !== 'REQUESTED'
       ? {}
       : {

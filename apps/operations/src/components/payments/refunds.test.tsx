@@ -205,6 +205,23 @@ describe('the buttons on the page', () => {
     expect(owed('OWED', 'PROVIDER_DECLINED')).toContain(said);
   });
 
+  it('G-COM-005-49: the customer has more than was owed for another refund: said at the refund, the item and before a new one', () => {
+    const owed = (more: object) =>
+      page({
+        ...closed('DECLINED'),
+        refunds: [refund({ not_paid: 'OWED', ...more })],
+        reconciliation_items: [
+          item({ kind: 'PROVIDER_DECLINED', about: 'PAYMENT', refund_id: REFUND_ID }),
+        ],
+      });
+    const said =
+      'The customer already got $20.00 on this payment beyond what was owed for other refunds. Check that before you give more money back.';
+    const markup = owed({ overpaid_amount: usd(2000) });
+    expect(markup).toContain(`and the customer still has to get it. ${said.slice(0, -1)}`);
+    expect(markup).toContain(`${said} Close it only if the customer is not owed this money`);
+    expect(owed({})).not.toContain('beyond what was owed');
+  });
+
   it('another refund gave the money back: nothing is owed, nothing to send again, and the item says to close it', () => {
     const covered = (more: object) =>
       page({

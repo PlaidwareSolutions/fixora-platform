@@ -315,9 +315,6 @@ describe('G-COM-002-23: a refund is always sent', () => {
     const { id } = await captured();
     const old = await refund(id, 12_000);
     await heldBack(id, followUpOf(old).operationId);
-    const second = await refund(id, 12_000);
-    fake.scripts.refund.script(answer('DECLINED', 're_d', 12_000n));
-    await app.providerCalls.advance(followUpOf(second));
     const retry = async (asked: typeof old) => {
       const { version } = await paymentOf(id);
       await inTx((tx) => seenUnpaid(tx, id));
@@ -333,6 +330,13 @@ describe('G-COM-002-23: a refund is always sent', () => {
     };
     expect(await appRejection(retry(old))).toMatchObject({
       details: { precondition: 'DECLINE_NOT_PROVEN' },
+    });
+    const second = await refund(id, 12_000);
+    fake.scripts.refund.script(answer('DECLINED', 're_d', 12_000n));
+    await app.providerCalls.advance(followUpOf(second));
+    // the second one was asked for in its place
+    expect(await appRejection(retry(old))).toMatchObject({
+      details: { precondition: 'REFUND_COVERED' },
     });
     // the item of the held-back refund is closed first, as staff are told
     const held = await paymentOf(id);
