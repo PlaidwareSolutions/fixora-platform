@@ -87,6 +87,7 @@ export {
 export {
   MAX_WEBHOOK_SOURCE_LENGTH,
   isWebhookSource,
+  readLastWebhookReceipt,
   receiveOnce,
   webhookOperation,
 } from './webhook.js';
@@ -106,3 +107,5 @@ export {
 // G-PLAT-EVT-REDELIVER-1 (plan D-6): the consumer-marker window `consumeOnce` stamps, read once from
 // the registry (`null` while the class is deferred), so an operator's redelivery stays inside it
 export { CONSUMER_MARKER_WINDOW } from './retention.js';
+// G-PROD-006-5: how long a payment receipt is kept, for whoever asks when the last one came
+export { WEBHOOK_RECEIPT_WINDOW } from './retention.js';
