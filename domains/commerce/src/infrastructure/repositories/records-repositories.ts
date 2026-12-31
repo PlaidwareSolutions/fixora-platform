@@ -539,7 +539,14 @@ export function createReconciliationRepository(): ReconciliationRepository {
               AND i.kind IN ('UNMATCHED_AUTHORIZATION', 'UNMATCHED_CAPTURE', 'UNMATCHED_DISPUTE')
               AND e.provider = $1
               AND (e.provider_object_reference = ANY($2::text[])
-                OR f.disputed_reference = ANY($2::text[]))
+                OR f.disputed_reference = ANY($2::text[])
+                -- a later report of the same dispute shares the item, and may be the first to name its charge
+                OR (i.kind = 'UNMATCHED_DISPUTE' AND EXISTS (
+                  SELECT 1 FROM commerce.provider_events le
+                    JOIN commerce.provider_event_facts lf ON lf.provider_event_id = le.id
+                   WHERE le.provider = e.provider AND lf.subject = 'DISPUTE'
+                     AND le.provider_object_reference = e.provider_object_reference
+                     AND lf.disputed_reference = ANY($2::text[]))))
          ) AS found`,
         [input.provider, [...input.holdReferences]],
       );

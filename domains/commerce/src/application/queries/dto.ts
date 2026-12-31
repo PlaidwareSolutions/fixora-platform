@@ -398,8 +398,8 @@ export interface ReportedChargeDto {
 
 export interface StaffPaymentDto extends PaymentDto {
   /**
-   * An open item that names no payment tells of a provider report about a hold of this one: the report named only the
-   * hold. Present only then. It says where to look, and no command goes by it.
+   * An open item that names no payment tells of a provider report that Fixora could not match by itself, and the
+   * report names a recorded hold of this payment, or disputes its charge. Present only then. It says where to look, and no command goes by it.
    */
   readonly unmatched_report_open?: true;
   readonly reported_charge: ReportedChargeDto | null;

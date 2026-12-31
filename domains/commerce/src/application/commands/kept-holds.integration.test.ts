@@ -3813,7 +3813,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     );
   });
 
-  describe('a report that names only the hold waits on the list of unmatched reports', () => {
+  describe('a report that Fixora could not match waits on the list of unmatched reports', () => {
     /** The regular check hands a report that joined nothing to a person, ten minutes after it came. */
     const handOver = () => app.jobs.reconcileProviderFacts({ now: new Date(Date.now() + 660_000) });
     const listed = async (of: Kept) =>
@@ -3911,6 +3911,60 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(await view(of.paymentId)).toEqual(before[2]);
       },
     );
+
+    test('a report that names the hold of another payment for a request does not make it one of this payment', async () => {
+      const owner = await held();
+      const job = seedJob(world);
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+      const paymentId = await newPayment(job);
+      const { version } = await view(paymentId);
+      const ask = followUpOf(
+        await inTx((tx) =>
+          app.commands.authorizePayment(tx, {
+            actor: person(job.payerUserId),
+            paymentId,
+            expectedVersion: version,
+            paymentMethodReference: 'pm_test',
+          }),
+        ),
+      );
+      fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+      await app.providerCalls.advance(ask);
+      await report({
+        subject: 'AUTHORIZATION',
+        outcome: 'CONFIRMED',
+        providerReference: owner.hold,
+        operationId: ask.operationId,
+        amount: job.price,
+        occurredAt: AT,
+      });
+      await chargeReported(owner);
+      await handOver();
+      expect(await openItem(owner.hold)).toBeDefined();
+      expect(await listed(owner)).toBe(true);
+      expect(await listed({ ...owner, job, paymentId })).toBe(false);
+    });
+
+    test('a dispute whose first report did not name the charge: the later one does', async () => {
+      const of = await declined(() => held());
+      const providerReference = `dp_${randomUUID().slice(0, 12)}`;
+      const dispute = (disputedReference: string | null) =>
+        report({
+          subject: 'DISPUTE',
+          outcome: 'CONFIRMED',
+          providerReference,
+          dispute: { stage: 'OPENED', disputedReference },
+          amount: of.job.price,
+          occurredAt: AT,
+        });
+      await dispute(null);
+      await handOver();
+      expect(await openItem(providerReference)).toBeDefined();
+      expect(await listed(of)).toBe(false);
+      await dispute(of.hold);
+      await handOver();
+      expect(await listed(of)).toBe(true);
+    });
 
     test('a report about another hold, or of another provider, is not of this payment', async () => {
       const of = await declined(() => held());

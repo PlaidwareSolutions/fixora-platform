@@ -65969,7 +65969,7 @@
             "type": "boolean"
           },
           "unmatched_report_open": {
-            "description": "FIX-COM-005: an open item that names no payment tells of a provider report about a card hold of this payment, because the report named only the hold. Present only then. It says where staff look (listReconciliationItems); it changes nothing that may be done with the payment.",
+            "description": "FIX-COM-005: an open item that names no payment tells of a provider report that Fixora could not match by itself, and the report names a recorded card hold of this payment, or disputes its charge. Present only then. It says where staff look (listReconciliationItems); it changes nothing that may be done with the payment.",
             "type": "boolean",
             "const": true
           },

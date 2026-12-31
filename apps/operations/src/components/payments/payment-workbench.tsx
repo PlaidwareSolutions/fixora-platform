@@ -416,11 +416,15 @@ export function PaymentBody({
     <Bench facts={<Money payment={payment} />}>
       <section className="card" aria-labelledby="items-title" data-section="items">
         <h2 id="items-title">Items for a person</h2>
-        <ItemList payment={payment} />
+        {/* “None.” would contradict the report below */}
+        {payment.reconciliation_items.length === 0 &&
+        payment.unmatched_report_open === true ? null : (
+          <ItemList payment={payment} />
+        )}
         {payment.unmatched_report_open === true ? (
           <p data-testid="unmatched-report">
-            The provider sent a report that names the card hold of this payment. Fixora could not
-            tie it to a request, so it is waiting on the Payments page, under “Open items”, marked
+            The provider sent a report about this payment’s card hold or its charge, and Fixora
+            could not match it by itself. It waits on the Payments page, under “Open items”, marked
             “Tied to no payment”.{' '}
             <Link className="in-text" href="/ops/payments">
               Open the Payments page

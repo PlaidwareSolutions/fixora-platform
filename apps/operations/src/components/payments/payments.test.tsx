@@ -136,8 +136,9 @@ describe('what a payment’s page offers (D-4)', () => {
       { state: 'AUTHORIZED' as const },
       { state: 'AUTH_FAILED' as const },
     ]) {
-      const plain = paymentPage(payment(of));
-      const told = paymentPage(payment({ ...of, unmatched_report_open: true }));
+      const items = { reconciliation_items: [item()] };
+      const plain = paymentPage(payment({ ...of, ...items }));
+      const told = paymentPage(payment({ ...of, ...items, unmatched_report_open: true }));
       expect(plain).not.toContain('data-testid="unmatched-report"');
       expect(told).toContain('data-testid="unmatched-report"');
       expect(told).toContain('href="/ops/payments"');
@@ -145,6 +146,10 @@ describe('what a payment’s page offers (D-4)', () => {
       // all of the page but that text is the same, actions included
       expect(told.replace(/<p data-testid="unmatched-report">.*?<\/p>/s, '')).toBe(plain);
     }
+    // without an item of its own it does not say “None.” beside the report
+    const bare = paymentPage(payment({ unmatched_report_open: true }));
+    expect(bare).toContain('data-testid="unmatched-report"');
+    expect(bare).not.toContain('data-testid="items-none"');
   });
 
   it('an open request is asked about; an answer a person must confirm is shown and confirmed', () => {

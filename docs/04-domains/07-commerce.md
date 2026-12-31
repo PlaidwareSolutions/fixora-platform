@@ -1471,4 +1471,4 @@ A report can link a payout at the provider to one payout of Fixora while that pa
 
 **Status: in force for test money only, once its pull request is merged.** No state, command, permission, error code, table or migration is new, and no rule about a charge, a refund or a card hold changes.
 
-- **Section 8.** `GetPayment`, for staff only, has the optional `unmatched_report_open`: an open item that names no payment tells of a provider report about a card hold of this payment, or a dispute of its charge. Present only then, and gone once the item is closed. The staff page says where the report waits, with a link. No command goes by it, and the homeowner and the company see nothing of it.
+- **Section 8.** `GetPayment`, for staff only, has the optional `unmatched_report_open`: an open item that names no payment tells of a provider report that Fixora could not match by itself, and the report names a recorded card hold of this payment, or disputes its charge. Present only then, and gone once the item is closed. The staff page says where the report waits, with a link. No command goes by it, and the homeowner and the company see nothing of it.

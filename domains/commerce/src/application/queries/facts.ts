@@ -34,7 +34,7 @@ import {
   isReportToCheck,
   readStandingOf,
 } from '../commands/false-charge.js';
-import { holdsOf, referencesOf } from '../commands/holds.js';
+import { holdsOf } from '../commands/holds.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { holdInDoubt, isNumberOfOtherCharge } from '../commands/provider-record.js';
 import { isPaidSince, isRefundListAsked, listRequestOf } from '../commands/refund-checks.js';
@@ -433,7 +433,10 @@ export async function readStaffPaymentFacts(
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     unmatchedReportOpen: await runtime.reconciliation.hasOpenItemAboutHolds(tx, {
       provider: facts.payment.provider,
-      holdReferences: referencesOf(await holdsOf(runtime, tx, facts.payment)),
+      // recorded holds only: what an answer or a report names for a request may be the hold of another payment
+      holdReferences: facts.authorizations.flatMap(({ providerReference }) =>
+        providerReference === null ? [] : [providerReference],
+      ),
     }),
     splits,
     items,
