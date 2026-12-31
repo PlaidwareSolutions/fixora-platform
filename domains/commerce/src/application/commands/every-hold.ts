@@ -4,6 +4,7 @@ import {
   type HoldsRead,
   type PaymentProviderFact,
   latestClosedCallRead,
+  listHoldReads,
   listOwnAnswers,
   readPaymentCall,
   readUncomparedAnswer,
@@ -16,10 +17,10 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
-import { holdSubjectOf, makesHold, namedHolds, reportsCountFrom } from './holds.js';
+import { holdSubjectOf, leavesOpen, makesHold, namedHolds, reportsCountFrom } from './holds.js';
 import { holdInDoubt, holdReadForGone, isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
-import { unsettledHoldsOf } from './several-holds.js';
+import { severalHoldsOf, unsettledHoldsOf } from './several-holds.js';
 
 /**
  * The way out for a first hold when no single hold can be asked about (FIX-COM-005 box 4; G-COM-005-15): two
@@ -80,13 +81,16 @@ export async function needsEveryHold(
   if (payment?.state !== 'AUTHORIZATION_PENDING') return false;
   const call = await readPaymentCall(tx, intent.operationId);
   if (call?.operation !== 'authorize') return false;
-  // an open one that was answered is settled by that answer. "Pending" settles nothing: with one hold that one is
-  // asked about by its name. With more of them, or with a reported one that names no request, what became of it says
-  // nothing about the others, and the list shows them all (G-COM-005-48)
+  // an open one that was answered is settled by that answer. "Pending" settles nothing, and neither does an answer
+  // that was lost and found later: with one hold that one is asked about by its name, or confirmed as it was found.
+  // With more of them, or with "pending" and a reported one that names no request, what became of it says nothing
+  // about the others, and the list shows them all (G-COM-005-48, G-COM-005-51)
   if (intent.resolution === null && call.status !== 'UNKNOWN') {
-    if (call.status !== 'PENDING') return false;
+    if (!leavesOpen(call)) return false;
     const named = new Set(await namedHolds(runtime, tx, payment, intent));
-    if (named.size < 2 && !(await isStrayHoldReported(runtime, tx, payment, intent))) return false;
+    const isBesideStray = async () =>
+      call.status === 'PENDING' && (await isStrayHoldReported(runtime, tx, payment, intent));
+    if (named.size < 2 && !(await isBesideStray())) return false;
   }
   const doubt = await holdInDoubt(runtime, tx, intent);
   if (doubt === 'NUMBER_USED') return false;
@@ -97,12 +101,35 @@ export async function needsEveryHold(
     (await listOwnAnswers(tx, intent.operationId)).some(
       ({ state }) => state === 'SUCCEEDED' || state === 'PENDING',
     ) ||
-    (await reportsOf(runtime, tx, payment, intent)).some(({ outcome }) => outcome === 'CONFIRMED');
+    // one without an amount tells of a hold too (G-COM-005-51)
+    (await reportsOf(runtime, tx, payment, intent)).some(({ outcome }) => outcome !== 'DECLINED');
   // nothing ever told of a hold: whether the request arrived at all is another question (`not-taken.ts`)
   if (!said) return false;
   return (
     (await holdReadForGone(runtime, tx, intent)) === undefined ||
     isStrayHoldReported(runtime, tx, payment, intent)
+  );
+}
+
+/**
+ * Whether the lost answer to this open request for a hold was found later while more than one hold is named for it
+ * (G-COM-005-51). What was found is about one of them, so no one person confirms it: two people look at every hold,
+ * or at each by itself.
+ */
+export async function isFoundBesideAnother(
+  runtime: Records,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (!makesHold(intent) || intent.resolution !== null) return false;
+  const call = await readPaymentCall(tx, intent.operationId);
+  if (call === undefined || !('fact' in call) || call.fact?.needsConfirmation !== true)
+    return false;
+  if (call.status === 'UNKNOWN') return false;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  return (
+    (await severalHoldsOf(runtime, tx, payment, intent)).length > 0 ||
+    needsEveryHold(runtime, tx, intent)
   );
 }
 
@@ -197,7 +224,7 @@ type EndedRequest = Pick<
   ProviderCallIntent,
   'operationId' | 'paymentId' | 'providerOperation' | 'resolution' | 'notTakenAt'
 >;
-type EndRecords = Pick<CommerceRuntime, 'providerEvents' | 'intents' | 'payments'>;
+type EndRecords = Pick<CommerceRuntime, 'providerEvents' | 'intents' | 'payments' | 'keptHolds'>;
 
 /**
  * Whether this check showed the hold gone that the request itself made, or every one of them. For a new hold in place
@@ -269,6 +296,13 @@ async function goneAtTheEnd(runtime: EndRecords, tx: Transaction, request: Ended
     );
   const answered = named(await listOwnAnswers(tx, request.operationId));
   const seen = new Set(answered.length > 0 ? answered : named(reports).slice(0, 1));
+  // or each was read by itself, and two people confirmed that it is gone (`several-holds.ts`)
+  const byTwo = new Set(
+    (await runtime.keptHolds.listFalseChargeReads(tx, payment.id)).map((r) => r.providerReadId),
+  );
+  for (const { id, reference, gone } of await listHoldReads(tx, request.operationId)) {
+    if (reference !== null && gone && byTwo.has(id)) seen.add(reference);
+  }
   return { since: read.readOrder, seen, reports };
 }
 

@@ -16,7 +16,7 @@ import { type Precondition, precondition } from '../../domain/state-machines/com
 import { tookNothing } from './capture-attempts.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
 import { holdNewsAfterTheEnd } from './every-hold.js';
-import { makesHold } from './holds.js';
+import { isOtherHoldNamed, makesHold } from './holds.js';
 import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
@@ -216,6 +216,7 @@ export async function earlierRequestInTheWay(
       if (!kinds.includes(intent.providerOperation) || intent.operationId === except) continue;
       const reason = await requestInTheWay(runtime, tx, intent);
       if (reason !== undefined) return reason;
+      if (await isOtherHoldOpen(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
       const refund = refunds.find((r) => r.id === intent.refundId);
       // G-COM-005-37: recorded as paid, and the last word is that it failed, whatever became of the alert:
       // staff check it with the provider beside that refund
@@ -259,6 +260,22 @@ export async function earlierRequestInTheWay(
     return 'EARLIER_REQUEST_UNDECIDED';
   }
   return undefined;
+}
+
+/**
+ * Whether another hold than the one this request ended with is named for it, and the item that tells of it is still
+ * open: that one may stand on the card, also when the request itself was declined (G-COM-005-51).
+ */
+async function isOtherHoldOpen(
+  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'payments' | 'intents'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (!makesHold(intent)) return false;
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+  if (!items.some((item) => item.status === 'OPEN')) return false;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  return payment !== undefined && isOtherHoldNamed(runtime, tx, payment, intent);
 }
 
 /** Refuses a new request of this kind while an earlier one is in the way. */
