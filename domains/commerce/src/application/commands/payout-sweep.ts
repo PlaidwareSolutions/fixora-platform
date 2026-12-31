@@ -157,12 +157,19 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
     limit,
     after: LOOKED_AT.get(runtime) ?? null,
   };
+  // no report may ever tell of these; saved answers that cannot be read stop only their own part
+  let sharing: readonly string[] = [];
+  try {
+    sharing = await database.transaction((tx) => listCallsSharingAnswer(tx, 'createPayout'));
+  } catch (error) {
+    count('payout_failed');
+    codes.add(isAppError(error) ? error.code : 'INTERNAL');
+  }
   let page: readonly PayoutReleaseIntent[] = [];
   await show(async (tx) => {
     page = await runtime.releaseIntents.listReleasesOfUnappliedReports(tx, {
       ...unapplied,
-      // no report may ever tell of these
-      alsoOperationIds: await listCallsSharingAnswer(tx, 'createPayout'),
+      alsoOperationIds: sharing,
     });
     return page;
   }, showUndecidedRequest);
