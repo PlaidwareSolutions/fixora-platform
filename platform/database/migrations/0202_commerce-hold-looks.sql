@@ -1,4 +1,4 @@
--- 0201_commerce-hold-looks.sql (G-COM-006-1: a card hold that runs out before the card is charged)
+-- 0202_commerce-hold-looks.sql (G-COM-006-1: a card hold that runs out before the card is charged)
 -- owner: commerce
 --
 -- A card hold lasts only for a while, and how long differs by card. The payment provider keeps the time, and does not

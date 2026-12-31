@@ -147,7 +147,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-005 box 4 (migration 0199): a payout that the provider never reported
         'payout_list_checks',
         'found_payouts',
-        // G-COM-006-1 (migration 0201): what the provider showed of a hold that is not charged yet
+        // G-COM-006-1 (migration 0202): what the provider showed of a hold that is not charged yet
         'hold_looks',
         'request_confirmers',
         // FIX-COM-005 box 2 (migration 0172)
@@ -467,7 +467,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-41: the fee as the provider showed it beside a check (0192), CONFIDENTIAL
     // FIX-COM-005 box 4: what two people settled about an alert outside Fixora, and who confirmed a request (0198), CONFIDENTIAL
     // FIX-COM-005 box 4: the looks at the provider's list of payouts, and what they found (0199), CONFIDENTIAL
-    // G-COM-006-1: the looks at the card holds that are not charged yet (0201), CONFIDENTIAL
+    // G-COM-006-1: the looks at the card holds that are not charged yet (0202), CONFIDENTIAL
     expect(comments).toHaveLength(57);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
