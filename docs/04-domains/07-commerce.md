@@ -1368,6 +1368,15 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
 - **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
 
+# Amendment 2026-12-30: a dispute that matches no payment stops every payout (G-COM-005-7; sections 7 and 17)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** It replaces the warning of 2026-12-24 (`07-commerce-amendments-1.md`), because the owner's word for closing FIX-COM-005 says that Fixora stops the next payment in such cases. Plan: `docs/implementation/G-COM-004-9-plan.md`, section 4. No state, arrow, event, permission, table or migration is new.
+
+- **The rule.** While the provider reported a dispute that no payment has, and nobody has closed its `UNMATCHED_DISPUTE` item, `ReleasePayout`, `RetryFailedPayout`, `RepeatPayoutRelease` and `StartPayoutAgain` refuse with `COMMERCE_PRECONDITION_NOT_MET` and the new detail `UNMATCHED_DISPUTE_OPEN`. It starts with the report and does not wait for the item. A payout is still evaluated and held.
+- **A release already asked for** is not sent. The claim of the send asks again under a lock that the report of every dispute takes too. The request ends with a `PROVIDER_CALL_NOT_SENT` item, and a person starts the payout again once the rule has ended. A send already claimed goes on under the rules it had.
+- **It ends** when a person closes the item, or when a payment gets the dispute; from then on only that payment's payout is refused. A new report about the same dispute starts it again.
+- **Section 17.** The item opens after the sweep's margin of 10 minutes, not after a day. The report still stays unconcluded, so a later capture joins it.
+
 # Amendment 2026-12-30: a company sees how far its own payment setup is (FIX-CON-013; section 8)
 
 **Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, for the owner decision of 2026-12-24 (statement 1, OD-W6-21 option B).** No state, arrow, event, permission or table is new. Starting the setup from the company's side is not in this amendment.

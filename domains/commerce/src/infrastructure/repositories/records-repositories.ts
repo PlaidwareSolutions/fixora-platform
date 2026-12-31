@@ -507,9 +507,19 @@ export function createReconciliationRepository(): ReconciliationRepository {
               EXISTS (SELECT 1 FROM commerce.reconciliation_items i
                 WHERE i.provider_event_id = e.id AND i.kind = 'UNMATCHED_DISPUTE'
                   AND i.status = 'OPEN')
-              OR (f.outcome <> 'DECLINED' AND NOT ${DISPUTE_TOLD}))) AS found`,
+              OR (f.outcome <> 'DECLINED' AND NOT ${DISPUTE_TOLD}
+                -- the sweep concludes a report with the item that tells of it: once that is closed, no other opens
+                AND NOT EXISTS (SELECT 1 FROM commerce.provider_event_fact_sweeps s
+                  WHERE s.provider_event_id = e.id)))) AS found`,
       );
       return rows[0]?.found === true;
+    },
+
+    async lockDisputeReports(tx: Transaction, by) {
+      const operation = 'lockDisputeReports';
+      assertTransaction(tx, operation);
+      const lock = by === 'REPORT' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock';
+      await tx.query(`SELECT ${lock}(hashtextextended('commerce.dispute-reports', 0))`);
     },
 
     async lockProviderObject(tx: Transaction, provider, providerReference) {
