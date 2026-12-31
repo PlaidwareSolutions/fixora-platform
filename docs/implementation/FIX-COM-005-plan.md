@@ -989,6 +989,20 @@ With one named hold one person confirms what was found, as before. The same when
 
 Tests: `found-answer.integration.test.ts`, in every order in which the answer is found. **Broken by hand, one at a time, and restored: eight,** all caught. One of them is the seventh rule of the section before. For FA-7 to FA-9 (review of #1337): ten more, all caught, also by `closed-charge`, `closed-refund` and `hold-in-doubt.integration.test.ts`.
 
+## A new hold that was declined and is reported as made (2026-12-30, G-COM-005-59, its own pull request)
+
+**Tier HIGH, test money only.** Recommended option under the part-owner's standing instruction. No migration, route, event, state or permission.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| DM-1 | A report that a hold was made gets an item of its own (`PROVIDER_ANSWER_CONFLICT`) also while the item that says "declined" is open | That item says the opposite, and it stops neither another card nor the charge |
+| DM-2 | One such item, however often the report comes, and whether the first item is open, closed or being closed | One alert that is true, not several |
+| DM-3 | Its end is the existing one: two people state and confirm what was found at the provider (`FIX-COM-005-alerts-plan.md`). Then another card can be held | No new command |
+
+A first hold, a raise and a refund had the same rule already; `second-request.integration` now shows it for a report that comes before the next request, too. A charge: FIX-COM-005 R-12. A payout, by reading: a report that contradicts an ended request gets its own item, and one that a person already has cannot be sent again meanwhile.
+
+Tests: `replacement-hold.integration`, the group named G-COM-005-59.
+
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 
 Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction; looked at again before live keys.** The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. No migration, state, event, permission or route is new.

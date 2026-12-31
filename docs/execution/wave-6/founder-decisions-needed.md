@@ -1690,6 +1690,10 @@ Area: requests for a hold that are still open. **Now:** one hold says nothing ab
 
 Area: a request for a hold whose lost answer was found later, with more than one hold named. **To be closed before live keys.** Older than G-COM-005-48. Owner of the preparation: the lead. **Built 2026-12-30 for test money, in force once its pull request is merged** (FA-1 to FA-9 of `docs/implementation/FIX-COM-005-plan.md`).
 
+### G-COM-005-59 A new hold that was declined and is reported as made (lead item; found while FIX-COM-005 was closed, 2026-12-30). **Before live keys.**
+
+Area: a new hold in place of an earlier one. **Built 2026-12-30 for test money, in force once its pull request is merged** (DM-1 to DM-3 of `docs/implementation/FIX-COM-005-plan.md`): a report that contradicts the provider's own "declined" gets an alert of its own, and nothing more is held or charged until two people settled it. A first hold, a raise, a charge and a refund had this already. **Still needed:** seen once in the sandbox, where possible. Owner: the lead.
+
 ### G-COM-005-49 The order of refund records when the clock is set back (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
 
 Area: what is still owed after refunds that failed, beside refunds made by hand. **Now:** the amount is worked out from the times of the records. After the clock was set back, and in rare mixes of several refunds that fail, the amount shown can be wrong. Test money only; Fixora sends nothing by itself, and staff compare with the provider. **Remedy:** the records of one payment get an order that does not depend on the clock, and the rare mixes are worked out again from it, among them refunds made by hand together with refunds that turn out paid after all (`docs/implementation/FIX-COM-005-plan.md`, RO-21). Owner: the lead.

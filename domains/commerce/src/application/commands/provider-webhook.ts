@@ -377,6 +377,8 @@ async function freedAfterRefusal(
  * anything but declined after the provider declined it, and one marked failed counts again: staff may
  * have sent it again, or be about to. The same holds for a refund the provider did not take, or that
  * was never sent (G-COM-002-23).
+ * So does a hold reported as made after the provider declined it: the homeowner may give another card
+ * at once (G-COM-005-59).
  */
 export async function onIntentWithPerson(
   runtime: CommerceRuntime,
@@ -409,9 +411,13 @@ export async function onIntentWithPerson(
     (linked !== undefined || takenBack);
   if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
   const untaken = contradictsUntaken(intent, linked?.kind, fact);
-  // G-COM-005-44: a person confirmed that there is no such hold, and it is reported all the same
+  // G-COM-005-44: a person confirmed that there is no such hold, and it is reported all the same. While the item says
+  // that the provider declined it, the report is no part of that item either: it says the opposite, and that item
+  // alone stops neither the next hold nor the charge (G-COM-005-59)
   const heldAfterAll =
-    makesHold(intent) && fact.outcome === 'CONFIRMED' && linked?.status === 'RESOLVED';
+    makesHold(intent) &&
+    fact.outcome === 'CONFIRMED' &&
+    (linked?.status === 'RESOLVED' || linked?.kind === 'PROVIDER_DECLINED');
   if (refundAfterDecline || untaken || heldAfterAll) {
     // several reports of the same hold, or that disagree with the same decline, share one open item
     const shown = await runtime.reconciliation.findOpenItemOfOperation(
@@ -424,6 +430,7 @@ export async function onIntentWithPerson(
   if (
     linked?.status === 'OPEN' &&
     !untaken &&
+    !heldAfterAll &&
     !chargeAfterDecline &&
     !(refundAfterDecline && UNPAID_REFUND_ITEM_KINDS.has(linked.kind))
   ) {
