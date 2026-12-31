@@ -78,6 +78,16 @@ const press = (page: Page, id: string): Promise<void> =>
   panel(page, id)
     .getByRole('button', { name: /^Confirm: / })
     .click();
+/**
+ * Asks the provider, and presses Refresh as the answer says. Refresh works while the question is still being
+ * sent too, but what it reads then is from before it.
+ */
+async function askAndRefresh(page: Page, id: string): Promise<void> {
+  await review(page, id);
+  await press(page, id);
+  await expect(page.getByTestId('done')).toContainText('press Refresh in a moment');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+}
 async function axe(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -285,9 +295,7 @@ test('a hold that was charged instead of freed: read, then recorded, so that it 
   const check = `release-check-${operationId(1)}`;
   const confirm = `release-charge-confirm-${operationId(1)}`;
   await expect(panel(page, confirm)).toHaveCount(0);
-  await review(page, check);
-  await press(page, check);
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await askAndRefresh(page, check);
   const statement = await review(page, confirm);
   await expect(statement).toContainText('It does not give the money back');
   await press(page, confirm);
@@ -305,9 +313,7 @@ for (const shows of ['CHARGED', 'GONE'] as const) {
     ps.requestRead = shows === 'GONE' ? 'DECLINED' : 'NOTHING';
     ps.releaseShows = shows;
     await open(page, ps);
-    await review(page, `release-check-${operationId(1)}`);
-    await press(page, `release-check-${operationId(1)}`);
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await askAndRefresh(page, `release-check-${operationId(1)}`);
     const confirm = `reported-confirm-${operationId(1)}`;
     await expect(panel(page, confirm)).toContainText(
       shows === 'CHARGED' ? '$45.00 was charged on the hold' : 'is gone and was not charged',
@@ -360,9 +366,7 @@ test('a reported charge that was false: one person asks, and another one confirm
   await open(page, ps);
   const check = `reported-check-${operationId(1)}`;
   const confirm = `reported-confirm-${operationId(1)}`;
-  await review(page, check);
-  await press(page, check);
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await askAndRefresh(page, check);
   await refusedToThisPerson(page, confirm, ...ASKED_IT);
   // a colleague had asked instead
   ps.payment(1).reported_charge = {
@@ -412,9 +416,7 @@ for (const shows of ['CHARGED', 'HELD'] as const) {
     await open(page, ps);
     const check = `reported-check-${operation_id}`;
     const confirm = `reported-confirm-${operation_id}`;
-    await review(page, check);
-    await press(page, check);
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await askAndRefresh(page, check);
     await expect(panel(page, confirm)).toContainText(
       shows === 'CHARGED' ? '$45.00 was charged on the hold' : 'still on the card',
     );
@@ -478,9 +480,7 @@ for (const chargeIsFor of ['APPROVED_PRICE', 'OTHER_PAYMENT'] as const) {
     ps.reportedShows = 'CHARGED';
     ps.chargeIsFor = chargeIsFor;
     await open(page, ps);
-    await review(page, `reported-check-${operation_id}`);
-    await press(page, `reported-check-${operation_id}`);
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await askAndRefresh(page, `reported-check-${operation_id}`);
     await refusedToThisPerson(page, `reported-confirm-${operation_id}`, ...ASKED_IT);
     // a colleague had asked instead
     const { reported_charge } = ps.payment(1);
