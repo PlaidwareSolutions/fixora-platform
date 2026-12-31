@@ -73,13 +73,15 @@ As the staff commands of FIX-COM-002 (Part 11) and G-COM-002-11. Staff can still
 
 ## Acceptance Criteria
 
-- [ ] A company administrator sees how far the company's setup is, with the time of the provider's last answer, and never an account number.
-- [ ] The administrator starts the setup, or gets a new address, with a sign-in of the last 15 minutes. The address opens the provider's own page and is not stored, logged or audited.
-- [ ] Repeated, simultaneous, lost and unclear requests never make a second account, also together with a start by staff.
-- [ ] A technician of the company, an administrator of another company, a homeowner and staff are refused on these routes.
-- [ ] Where the setup is withheld or an item about the account is open, the page says so and offers no button.
-- [ ] Browser specs prove it, mocked against the contract and unmocked.
+- [x] A company administrator sees how far the company's setup is, with the time of the provider's last answer, and never an account number.
+- [x] The administrator starts the setup, or gets a new address, with a sign-in of the last 15 minutes. The address opens the provider's own page and is not stored, logged or audited.
+- [x] Repeated, simultaneous, lost and unclear requests never make a second account, also together with a start by staff.
+- [x] A technician of the company, an administrator of another company, a homeowner and staff are refused on these routes.
+- [x] Where the setup is withheld or an item about the account is open, the page says so and offers no button.
+- [x] Browser specs prove it, mocked against the contract and unmocked.
 - [ ] One company finishes the setup in the provider's test mode on Staging.
+
+What proves each ticked box: the plan, section "The acceptance boxes on 2026-12-31".
 
 ## Tests
 
