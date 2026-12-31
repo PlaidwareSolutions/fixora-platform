@@ -1148,6 +1148,13 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       );
       const decisionId = await proposalOf(of.paymentId);
       await withdraw(of);
+      expect(await audited(of.paymentId, 'payment.kept-hold.withdraw-proposal')).toMatchObject([
+        {
+          actor_id: OTHER_STAFF,
+          reason: 'looked at the photo',
+          after_summary: { kept_hold_decision_id: decisionId },
+        },
+      ]);
       expect(
         (await refused(of.paymentId, () => confirm(of, OTHER_STAFF, false, { decisionId })))
           .precondition,
