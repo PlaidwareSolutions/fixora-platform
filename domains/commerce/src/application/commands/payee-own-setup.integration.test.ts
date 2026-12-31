@@ -223,6 +223,38 @@ describe('FIX-CON-013 Part 2: the company sets itself up', () => {
     },
   );
 
+  test('Part 3: every request for the setup is announced, whoever asks and whether or not an address comes; a refused one is not', async () => {
+    const id = company();
+    const announced = () =>
+      world.recorded
+        .flatMap(({ actor, facts }) => facts.map((fact) => ({ by: actor.id, fact })))
+        .filter(({ fact }) => fact.kind === 'PAYEE_SETUP_REQUESTED');
+    const by = (who: string) => ({
+      by: who,
+      fact: { kind: 'PAYEE_SETUP_REQUESTED', payeeOrganizationId: id, requestedAt: world.now },
+    });
+    // the provider does not take it: somebody asked all the same
+    fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+    await appRejection(start(id));
+    expect(announced()).toEqual([by(admin)]);
+    // staff go on with the same request
+    fake.scripts.onboardPayee.script(account('acct_announced'));
+    await staffStart(id);
+    expect(announced()).toHaveLength(2);
+    expect(announced()[1]?.by).not.toBe(admin);
+    // the account exists: a start is refused and announces nothing
+    await appRejection(start(id));
+    expect(announced()).toHaveLength(2);
+    statusIs('PENDING');
+    fake.scripts.createOnboardingAddress.script(address());
+    await renew(id);
+    expect(announced()[2]).toEqual(by(admin));
+    // so does one whose setup is finished
+    statusIs('ACTIVE');
+    await appRejection(renew(id));
+    expect(announced()).toHaveLength(3);
+  });
+
   test('another administrator goes on after the first one: the setup belongs to the company', async () => {
     const id = company();
     fake.scripts.onboardPayee.script(account('acct_two_admins'));

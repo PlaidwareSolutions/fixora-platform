@@ -468,6 +468,11 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
       'Only the person who asked for this visit can see its payment and pay. (Placeholder)',
     );
     await expect(page.getByTestId('service-payment-link')).toHaveCount(0);
+    // the page of a change says it too
+    await page.goto(`${WEB_ORIGIN}/service/${job.requestId}/scope-change`);
+    await expect(page.getByTestId('change-none')).toBeVisible();
+    await expect(page.getByTestId('payment-not-yours')).toBeVisible();
+    await expect(page.getByTestId('payment-ask')).toHaveCount(0);
     expect(asked.filter((path) => path.includes('/payments/'))).toEqual([]);
 
     // the server refuses the same people, whatever a page would send
@@ -507,6 +512,87 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     }
     expect(await holdsAsked(method)).toEqual([]);
     expect(await paymentOf(job)).toMatchObject({ state: 'CREATED', authorizations: [] });
+  });
+
+  test('no card is asked for where the server takes none: while a change waits for the answer, and after the work was cancelled while its request still stands', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    const job = await pricedJob();
+    const staff = await mintPlatformAdmin();
+    const workOf = async () =>
+      data<{ version: number; state: string }>(
+        await api(staff, 'GET', `/manage/work-orders/${job.workOrderId}`),
+        200,
+        'getWorkOrderAsStaff',
+      );
+    const asTechnician = async (path: string, body: object, status: number) => {
+      const { version } = await workOf();
+      data(
+        await api(job.technician, 'POST', `/technician/work-orders/${job.workOrderId}${path}`, {
+          expected_version: version,
+          ...body,
+        }),
+        status,
+        path,
+      );
+    };
+    const createRefused = async () => {
+      const answer = await api(job.owner, 'POST', `/work-orders/${job.workOrderId}/payments`, {});
+      expect([answer.status, answer.body.error?.code]).toEqual([
+        409,
+        'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+      ]);
+    };
+    await asTechnician('/start', {}, 200);
+    await asTechnician(
+      '/scope-changes/v2',
+      {
+        work_description: 'Also replace the trap',
+        price: { lines: [{ kind: 'LABOR', amount: usd(NEW_TOTAL) }], total: usd(NEW_TOTAL) },
+      },
+      201,
+    );
+    await createRefused();
+    await signIn(page, job.owner);
+    await page.goto(requestPage(job));
+    await expect(page.getByTestId('service-payment-link')).toHaveText('Payment for this work');
+    await expect(page.getByTestId('payment-ask')).toHaveCount(0);
+    await page.goto(paymentPage(job));
+    await expect(page.getByTestId('payment-not-now')).toHaveAttribute('data-why', 'change_waits');
+    await expect(page.getByTestId('payment-start')).toHaveCount(0);
+    await checkAccessibility();
+
+    // the homeowner declines, the technician ends the work, a person at Fixora confirms it
+    await page.getByTestId('payment-not-now').getByRole('link').click();
+    await page.getByTestId('change-reject').click();
+    await page.getByTestId('change-confirm-send').click();
+    await expect(page.getByTestId('change-outcome')).toHaveText(
+      'Fixora recorded that you declined the change.',
+    );
+    await asTechnician('/rejection-path', { choice: 'CANCEL' }, 201);
+    data(
+      await api(staff, 'POST', `/manage/work-orders/${job.workOrderId}/rejection-path/confirm`, {
+        expected_version: (await workOf()).version,
+      }),
+      200,
+      'confirmRejectionPath',
+    );
+    expect((await workOf()).state).toBe('CANCELLED');
+    // nothing moves the request: it still counts as active
+    expect(
+      data<{ state: string }>(
+        await api(job.owner, 'GET', `/service-requests/${job.requestId}`),
+        200,
+        'getServiceRequest',
+      ).state,
+    ).toBe('SCHEDULED');
+    await createRefused();
+    await page.goto(paymentPage(job));
+    await expect(page.getByTestId('payment-price-total')).toHaveText('$125.50');
+    await expect(page.getByTestId('payment-not-now')).toHaveAttribute('data-why', 'work_ended');
+    await expect(page.getByTestId('payment-start')).toHaveCount(0);
+    await checkAccessibility();
   });
 
   test('AC-4: a sign-in older than 15 minutes holds nothing: the page asks to sign in again, and the same card is then sent once', async ({
