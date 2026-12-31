@@ -74,8 +74,8 @@ export interface EngagementLookups {
 /** The recipient ports over the providers' reads (D-7); `null` for an unknown record. */
 export function createNoticeRecipients(
   lookups: EngagementLookups,
-  /** Customer & Identity on the decision pool: the homes a person has now. */
-  identity: Pick<CustomerIdentityFacade, 'getPropertyAccess'>,
+  /** Customer & Identity on the decision pool: the homes a person has now, and who administers a company now. */
+  identity: Pick<CustomerIdentityFacade, 'getPropertyAccess' | 'listOrganizationAdministrators'>,
 ): NoticeRecipientsPort {
   return Object.freeze({
     diagnosticCaseOwner: async (id: string) => (await lookups.caseOwner(id)) ?? null,
@@ -90,6 +90,7 @@ export function createNoticeRecipients(
       const { propertyIds } = await identity.getPropertyAccess(requesterUserId);
       return { userId: propertyIds.includes(propertyId) ? requesterUserId : null };
     },
+    companyAdministrators: (id: string) => identity.listOrganizationAdministrators(id),
     workOrderServiceRequest: async (id: string) =>
       (await lookups.workOrderFacts(id))?.serviceRequestId ?? null,
   });

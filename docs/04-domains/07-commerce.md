@@ -1423,12 +1423,19 @@ A report can link a payout at the provider to one payout of Fixora while that pa
 - **Section 8: `GetOwnPayeeSetup`** also answers `next_step`: `START` (no request yet, or one that can be repeated), `ADDRESS` (the account exists and is not finished) or `null`. It is `null` wherever setup is withheld. An offer only: each command checks everything again.
 - **Section 16.** `commerce.payee_setup_people` also records the company's administrator who asked. Where its comments and those of `payee_onboarding_intents` say "staff member", read "the person who asked". Whoever set a company up never releases its payouts, in either order.
 
+# Amendment 2026-12-30: a request for a company's payment setup is announced (FIX-CON-013 Part 3; section 9)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, command, route, permission, error code, table or migration is new.
+
+- **Section 9, Events published.** `PAYEE_SETUP_REQUESTED`, version 1: the company and the instant. No name, setup address, provider reference or reason.
+- **When.** Each time a person is recorded as one who may read the setup address or who settles which account is the company's: `StartOwnPayeeSetup`, `RenewOwnPayeeSetupAddress`, `StartPayeeOnboarding`, `RenewPayeeOnboardingAddress` and `RecoverPayeeAccount` with `CONFIRM` or `REPEAT`. It is written in that transaction, before the provider is asked. A refused request publishes nothing. One that the provider then does not answer is announced all the same.
+
 # Amendment 2026-12-30: whose a payout is, when that is not clear (FIX-COM-005 box 4; G-COM-005-56; sections 7 and 15)
 
 **Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event, permission or table is new.
 
 - **No rule picks one of two names.** When what names a provider payout does not name one request, the report proves nothing about any of them, whatever it says. `RetryFailedPayout`, `StartPayoutAgain`, `RepeatPayoutRelease` and the claim just before a send refuse for each of them.
-- **Each request has its own alert** (`PROVIDER_ANSWER_CONFLICT`), and `ReconcilePayout` is offered for it: one person asks the provider, another one confirms. The answer for the request that the payout belongs to ends it for the others.
+- **Each payout of Fixora that is named has its own alert** (`PROVIDER_ANSWER_CONFLICT`), shared by its requests. `ReconcilePayout` is offered for each request: one person asks the provider, another one confirms. The answer for the request that the payout belongs to ends it for the others.
 - **After a payout was released or paid,** an alert about its request that one person could close before needs two while more than one payout is known for the request. A new report or answer opens it again.
 - **The regular check** opens an alert for a request that waits and has none.
 - The rules in full: PN-1 to PN-9 of `docs/implementation/FIX-COM-005-plan.md`.

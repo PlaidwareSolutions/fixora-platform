@@ -404,6 +404,8 @@ export interface AuthorizedScopeView {
   readonly id: string;
   readonly text: string;
   readonly price: PriceView | null;
+  /** A change waits for the homeowner's answer: until then the server takes no card for this work. */
+  readonly changeWaits?: true;
 }
 
 export type ScopeAnswer =
@@ -430,5 +432,10 @@ export function parseAuthorizedScope(raw: unknown, workOrderId: string): ScopeAn
     if (read === undefined) return { kind: 'unreadable' };
     price = read;
   }
-  return { kind: 'scope', view: Object.freeze({ id, text, price }) };
+  const waits = own(raw, 'pending_change');
+  const changeWaits = waits !== null && waits !== undefined;
+  return {
+    kind: 'scope',
+    view: Object.freeze({ id, text, price, ...(changeWaits ? { changeWaits } : {}) }),
+  };
 }

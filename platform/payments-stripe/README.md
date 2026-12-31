@@ -112,8 +112,8 @@ with a stand-in and cannot see whether a real run took place, so the reviewer as
   payouts, and a hold looked for by the number of its request. One that goes another way fails the run;
   `not reached` does not, with its `reason`: only the cancelled payout may say it, and only when Stripe showed
   each payout as paid after it refused the cancellation. **The cancelled payout was never seen at Stripe**
-  (2026-12-30: one was seen paid, five cancellations were refused), and running it again will probably not
-  change that. Only the adapter's test with prepared answers holds how it is read (G-COM-005-54,
+  (2026-12-30: Stripe had paid every test payout before it could be cancelled), and running it again will
+  probably not change that. Only the adapter's test with prepared answers holds how it is read (G-COM-005-54,
   before live keys).
 - The record holds no id, key, message or address. `fixtures` compares Stripe's answers with
   `src/fixtures/*.json` by field and kind.
