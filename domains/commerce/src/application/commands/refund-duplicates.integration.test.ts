@@ -35,6 +35,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -234,7 +235,7 @@ describe('one refund, not two: news about the first one while a second one waits
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,
@@ -264,7 +265,7 @@ describe('one refund, not two: news about the first one while a second one waits
     );
     for (const { id, version } of unmatched) {
       await inTx((tx) =>
-        app.commands.resolveUnmatchedReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           reconciliationItemId: id,
           reason: 'looked at it',
@@ -1155,7 +1156,7 @@ describe('one refund, not two: news about the first one while a second one waits
         (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT',
       );
       return inTx(async (tx) => {
-        await app.commands.resolveReconciliationItem(tx, {
+        await closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: of.paymentId,
           reconciliationItemId: item?.id,

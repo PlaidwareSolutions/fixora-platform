@@ -255,18 +255,32 @@ export async function main(
       ms: Date.now() - started,
     });
   }
-  const beyond: { case: string; outcome: string; stripe: readonly string[] }[] = [];
+  const beyond: { case: string; outcome: string; reason?: string; stripe: readonly string[] }[] =
+    [];
   for (const one of host.beyond) {
     if (only !== undefined && !only.includes(one.method)) continue;
     let said: string;
+    let reason: string | undefined;
     try {
       const got = await one.run();
-      said = got === one.expected ? 'as expected' : `failed: ${got}, expected ${one.expected}`;
+      if (got === one.notReached?.answer) {
+        // told, and no failure of the run
+        said = 'not reached';
+        ({ reason } = one.notReached);
+      } else {
+        said = got === one.expected ? 'as expected' : `failed: ${got}, expected ${one.expected}`;
+      }
     } catch (error) {
-      said = `failed: ${reasonOf(error)}`;
+      // also one that could not be prepared: only a case that says so may be left out
+      said = `failed: ${error instanceof NotReached ? error.message : reasonOf(error)}`;
     }
-    if (said !== 'as expected') failed += 1;
-    beyond.push({ case: `${one.method}: ${one.name}`, outcome: said, stripe: host.answers() });
+    if (said.startsWith('failed')) failed += 1;
+    beyond.push({
+      case: `${one.method}: ${one.name}`,
+      outcome: said,
+      ...(reason !== undefined && { reason }),
+      stripe: host.answers(),
+    });
   }
   const passed = cases.filter(({ outcome }) => outcome === 'passed');
   const by = (who: MadeBy | '-') => passed.filter((one) => one.madeBy === who).length;

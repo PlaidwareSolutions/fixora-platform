@@ -39,6 +39,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { compareOnResolvedIntent } from './advance.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -58,6 +59,7 @@ import {
   usd,
   seenUnpaid,
   type TestApplication as CommerceApplication,
+  SETTLER,
 } from './application.test-support.js';
 
 /**
@@ -323,7 +325,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId: of.paymentId,
           reconciliationItemId: item.id,
@@ -652,7 +654,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         const item = items.find((i) => i.kind === kind);
         if (item === undefined) throw new Error(`no ${kind}`);
         return inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(OTHER_STAFF),
             paymentId: of.paymentId,
             reconciliationItemId: item.id,
@@ -903,9 +905,12 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
       await closeItems(of, STAFF);
       const readId = await seenPaid(of);
-      expect(await refused(of, () => confirm(of, readId, { actor: STAFF }))).toEqual(
-        notApplicable('SECOND_PERSON_NEEDED'),
-      );
+      // two people ended it, and both judged it
+      for (const actor of [STAFF, SETTLER]) {
+        expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
+          notApplicable('SECOND_PERSON_NEEDED'),
+        );
+      }
       // closing the declined item was no judgement about conflicting answers
       await confirm(of, readId, { actor: OTHER_STAFF });
       expect((await refundOf(of))?.status).toBe('COMPLETED');

@@ -36,6 +36,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/repositories.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -613,7 +614,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         for (const item of (await staffView()).reconciliation_items) {
           if (item.status !== 'OPEN') continue;
           await inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               paymentId: id,
               reconciliationItemId: item.id,
@@ -693,7 +694,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect(await itemsOf()).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
       const [item] = after.reconciliation_items;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: id,
           reconciliationItemId: item?.id,
@@ -754,7 +755,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       const [item] = (await staffView()).reconciliation_items;
       if (item === undefined) throw new Error('no item');
       const closing = inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: id,
           reconciliationItemId: item.id,
@@ -989,7 +990,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     const close = async () => {
       const item = (await staffView()).reconciliation_items.find((i) => i.status === 'OPEN');
       return inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: id,
           reconciliationItemId: item?.id,
@@ -1595,7 +1596,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         for (const item of (await staffView()).reconciliation_items) {
           if (item.status !== 'OPEN') continue;
           const act = inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(OTHER_STAFF),
               paymentId: id,
               reconciliationItemId: item.id,
@@ -1877,7 +1878,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
             for (const item of (await staffView()).reconciliation_items) {
               if (item.status !== 'OPEN' || (left.length > 0 && item.id === notFreed?.id)) continue;
               await inTx((tx) =>
-                app.commands.resolveReconciliationItem(tx, {
+                closeAlert(app, tx, {
                   actor: person(STAFF),
                   paymentId: id,
                   reconciliationItemId: item.id,
