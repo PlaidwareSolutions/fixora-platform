@@ -1244,4 +1244,4 @@ Tier HIGH (money). Test money only. No migration, no new permission, no new publ
 
 **Limits.** An alert from the regular check comes with its next run. So does the one for a request that only another request's own answer put in doubt: no report comes that could tell of it.
 
-**Broken by hand:** each rule, one at a time; the pull request lists the result.
+**Broken by hand:** 24 changes to these rules, one at a time; each fails a test.

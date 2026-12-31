@@ -7931,6 +7931,21 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           for (const { s } of [one, two]) expect(await conflicts(s)).toHaveLength(1);
         });
 
+        test('the same when the report came before the call of the second request: the first one is told when it is joined', async () => {
+          const one = await onceFailed();
+          await failedReport({ operationId: one.operationId, reference: one.unknown });
+          await sweepReports();
+          await closeAll(one.s);
+          const s = await held(one.s.payeeOrganizationId);
+          const followUp = followUpOf(await release(s.payout.id));
+          expect(await say('made', one.unknown, { key: followUp.operationId })).toEqual(HELD);
+          fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+          await app.payoutCalls.advance(followUp);
+          expect(await openOf(one.s)).toEqual([]);
+          await sweepReports();
+          expect(await openOf(one.s)).toEqual([CONFLICT]);
+        });
+
         test('a report that joins the call of the older request holds nothing while it waits for that one', async () => {
           const older = await inFlight();
           const younger = await onceFailed(older.s.payeeOrganizationId);
