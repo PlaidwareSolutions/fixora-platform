@@ -558,29 +558,37 @@ describe('an alert about money needs two people', () => {
     );
 
     test.each([
-      ['the first is told of as paid too', 'FIRST'],
-      ['the second is told of with another amount', 'SECOND'],
+      ['tried again', 'the first is told of as paid too'],
+      ['tried again', 'the second is told of with another amount'],
+      // nothing links these two
+      ['asked for as a new one', 'the first is told of as paid too'],
+      ['asked for as a new one', 'the second is told of with another amount'],
     ] as const)(
-      'a declined refund was tried again by a colleague, and %s: neither who asked for the one nor for the other confirms',
-      async (_name, about) => {
+      'a declined refund was %s by a colleague, and %s: neither who asked for the one nor for the other confirms',
+      async (how, told) => {
         const first = await askRefund(await captured());
         fake.scripts.refund.script(answer('DECLINED', first.reference, null));
         await app.providerCalls.advance(first.ask);
         await look(first, [], FIFTY, 'DECLINED');
         const { version } = await paymentOf(first.paymentId);
-        const retried = await inTx((tx) =>
-          app.commands.retryDeclinedRefund(tx, {
-            actor: person(OTHER_STAFF),
-            paymentId: first.paymentId,
-            refundId: first.refundId,
-            expectedVersion: version,
-            reason: 'once more',
-          }),
-        );
-        const second = { ...first, ask: followUpOf(retried), reference: 're_once_more' };
+        const triedAgain = async (): Promise<Asked> => {
+          const retried = await inTx((tx) =>
+            app.commands.retryDeclinedRefund(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: first.paymentId,
+              refundId: first.refundId,
+              expectedVersion: version,
+              reason: 'once more',
+            }),
+          );
+          return { ...first, ask: followUpOf(retried), reference: 're_once_more' };
+        };
+        const second = await (how === 'tried again'
+          ? triedAgain()
+          : askRefund(first.paymentId, OTHER_STAFF));
         fake.scripts.refund.script(answer('SUCCEEDED', second.reference, FIFTY));
         expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
-        await (about === 'FIRST'
+        await (told === 'the first is told of as paid too'
           ? reported(first, 'CONFIRMED', FIFTY)
           : reported(second, 'CONFIRMED', SIXTY));
         const item = await openItem(first.paymentId);
