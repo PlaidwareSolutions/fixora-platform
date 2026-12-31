@@ -1799,16 +1799,21 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           await waitsForCheck(paymentId);
         });
 
-        test('a check that ever showed more than the reports tell of: nothing is refunded', async () => {
-          for (const seen of [
-            [['', 'OPEN', 700n]],
-            [['', 'LOST', 700n]],
-            [
+        // one test for each case: together they come near the time that one test may take
+        test.each([
+          { name: 'the lost one open again', seen: [['', 'OPEN', 700n]] },
+          { name: 'the lost one alone', seen: [['', 'LOST', 700n]] },
+          {
+            name: 'the lost one won, and one that nobody reported',
+            seen: [
               ['', 'WON', 700n],
               ['_unknown', 'WON', 1n],
             ],
-            [['_2', 'LOST', 51n]],
-          ] as const) {
+          },
+          { name: 'the open one lost, for more', seen: [['_2', 'LOST', 51n]] },
+        ] as const)(
+          'a check that ever showed more than the reports tell of ($name): nothing is refunded',
+          async ({ seen }) => {
             const { paymentId, charge, reference, evt } = await closedReports('CLOSED_LOST', 700n);
             await dispute(`${evt}_2`, {
               reference: `${reference}_2`,
@@ -1827,8 +1832,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             await checkList(paymentId, []);
             expect(await leftAside(paymentId)).toBeNull();
             await waitsForCheck(paymentId);
-          }
-        });
+          },
+        );
       });
 
       test.each(['asked the provider about the dispute', 'closed the item about it'] as const)(
