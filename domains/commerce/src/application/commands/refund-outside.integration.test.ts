@@ -25,6 +25,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import {
   type World,
   OTHER_STAFF,
@@ -37,6 +38,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  settleOpenCaptures,
   usd,
   type TestApplication,
 } from './application.test-support.js';
@@ -1356,6 +1358,74 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
           expect(whole).not.toHaveProperty('still_owed_amount');
           await isOwedAgain(anew, 2_000);
           expect(await refundOf(first)).not.toMatchObject({ not_paid: 'OWED' });
+        });
+
+        test('the company was not paid yet: the item about its pay and the one about this refund never say different things', async () => {
+          await inTx(settleOpenCaptures);
+          const of = await declined();
+          const { paymentId } = of;
+          fake.scripts.getPaymentStatus.script(
+            succeed({
+              found: true,
+              subject: 'CAPTURE',
+              status: 'SUCCEEDED',
+              providerReference: await chargeOf(paymentId),
+              amount: usd(12_550n),
+              occurredAt: AT,
+              processingFee: usd(300n),
+            }),
+          );
+          await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 3_600_000) });
+          await inTx(async (tx) => {
+            const { rows } = await tx.query<{ work_order_id: string }>(
+              'SELECT work_order_id FROM commerce.payments WHERE id = $1',
+              [paymentId],
+            );
+            return consumedFactRepository.recordServiceFact(tx, {
+              kind: 'WORK_COMPLETED',
+              subjectId: randomUUID(),
+              workOrderId: String(rows[0]?.work_order_id),
+              eventId: randomUUID(),
+              occurredAt: AT,
+            });
+          });
+          const PAY = ['PAY_WAITS_REFUND_PAID'];
+          /** What is open after the regular check looked twice. */
+          const afterCheck = async () => {
+            for (let run = 0; run < 2; run += 1) {
+              const { outcomes } = await app.jobs.tellOfUndecidedPay();
+              expect(outcomes.undecided_pay_failed).toBeUndefined();
+            }
+            return openKinds(paymentId);
+          };
+          // nothing was given back: only the refund is owed
+          expect(await afterCheck()).toEqual(['PROVIDER_DECLINED']);
+
+          const hand = byHand(3_000);
+          await look(of, 'DECLINED', { others: [hand] });
+          await recordFound(of);
+          await closeItems(paymentId, THIRD_STAFF, ALERT);
+          expect(await afterCheck()).toEqual([...PAY, 'PROVIDER_DECLINED']);
+          // 20.00 are owed, and the item about the pay is no item of that refund
+          expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(2_000) });
+          await closeItems(paymentId, THIRD_STAFF, ['PROVIDER_DECLINED']);
+          expect(await refundOf(of)).toMatchObject({ not_paid: 'CLOSED' });
+          expect(await refused(closeItems(paymentId, THIRD_STAFF, PAY))).toEqual({
+            reason: 'PAY_UNDECIDED',
+          });
+
+          // the refund made by hand failed: 30.00 are owed again, and nothing was given back any more
+          await takeBack(of, hand);
+          await settled(of, [failed(hand)]);
+          await isOwedAgain(of, 3_000);
+          await closeItems(paymentId, THIRD_STAFF, PAY);
+          expect(await afterCheck()).toEqual(['PROVIDER_DECLINED']);
+
+          // given back another way: nothing is owed, and the pay waits again
+          await propose(of, 3_000, OTHER_STAFF);
+          await confirmOutside(of, THIRD_STAFF);
+          expect(await afterCheck()).toEqual(PAY);
+          expect(await refundOf(of)).toMatchObject({ covered: true });
         });
 
         test('closed before it was recorded: it stays closed', async () => {
