@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { FINDING, findingInWords, isFinding } from '../../lib/payments/outside';
 import { type OutsideStep, settleOutside } from '../../lib/payments/payment-api';
 import { useDraft } from '../../lib/review/use-draft';
-import { when } from '../review/labels';
+import { shortRef, when } from '../review/labels';
 import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
@@ -58,6 +58,7 @@ function StateForm({ context, item, scope, label, children }: Props) {
       id={id}
       reportAs="state_item_outside"
       title={`State how it ended: ${label}`}
+      review={`Review and confirm: State how item ${shortRef(item.id)} ended`}
       statement={`${finding === undefined ? '' : `You state: ${FINDING[finding]}. `}The item stays open until another staff member confirms this. ${CHANGES_NOTHING} ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid && finding !== undefined}
       send={() =>
@@ -127,6 +128,7 @@ function StepForm({
       title={
         confirms ? `Confirm and close the item: ${label}` : `Take the statement back: ${label}`
       }
+      review={`Review and confirm: ${confirms ? 'Confirm and close' : 'Take back the statement on'} item ${shortRef(item.id)}`}
       statement={
         confirms
           ? `You confirm that you looked at the provider yourself and found: ${words ?? ''}. This closes the item under your name and cannot be undone. ${CHANGES_NOTHING} ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`
@@ -148,7 +150,9 @@ function StepForm({
           more="Both of you then count as having judged this doubt: where another person must act next, that is a third colleague."
         />
       ) : (
-        <p className="hint">Only the person who stated it can take it back.</p>
+        <p className="hint">
+          Item {shortRef(item.id)}. Only the person who stated it can take it back.
+        </p>
       )}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>

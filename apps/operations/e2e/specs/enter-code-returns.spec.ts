@@ -47,6 +47,8 @@ interface Screen {
   readonly handler: () => Handler;
   /** The action whose confirmation is refused. */
   readonly action: string;
+  /** The words of its first button, when they are its own. */
+  readonly review?: string;
   /** What is typed before it, by label. */
   readonly typed?: Readonly<Record<string, string>>;
 }
@@ -126,6 +128,7 @@ const SCREENS: readonly Screen[] = [
         s.reviews = [review(1)];
       }),
     action: 'complete',
+    review: 'Complete the review',
   },
   {
     name: 'the credential queue',
@@ -248,7 +251,7 @@ for (const screen of SCREENS) {
     const panel = page.locator(`[data-action="${screen.action}"]`);
     const typed = Object.entries(screen.typed ?? {});
     const confirm = async (): Promise<void> => {
-      await panel.getByRole('button', { name: 'Review and confirm' }).click();
+      await panel.getByRole('button', { name: screen.review ?? 'Review and confirm' }).click();
       await panel.getByRole('button', { name: /^Confirm: / }).click();
     };
     for (const [label, value] of typed) await typeIn(panel.getByLabel(label), value);
