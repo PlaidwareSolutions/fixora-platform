@@ -58,11 +58,15 @@ Set by the plan. Typing is the fallback of every flow in this wave, so no Operat
 
 ## Acceptance Criteria
 
-- [ ] A homeowner adds an item with model and serial number read from a photo, without typing.
-- [ ] An edited value is saved as edited.
-- [ ] Without the media capture consent no camera opens and nothing is sent; the fields still work.
-- [ ] A failed read leaves whatever was already typed.
-- [ ] The screens pass the accessibility baseline, screen reader and keyboard included.
+- [x] A homeowner adds an item with model and serial number read from a photo, without typing.
+  `ho-023-label-photo.spec.ts`, both pages; the read is scripted, everything else is the real API.
+- [x] An edited value is saved as edited.
+  `ho-023-label-photo.spec.ts`, "a corrected one is saved as corrected".
+- [x] Without the media capture consent no camera opens and nothing is sent; the fields still work.
+  `ho-023-label-photo.spec.ts`, "AC-3" (two tests).
+- [x] A failed read leaves whatever was already typed.
+  `ho-023-label-photo.spec.ts`, "AC-4" (two tests: every refusal, and a server that never answers).
+- [ ] The screens pass the accessibility baseline, screen reader and keyboard included. (Open: nobody has listened to the panel with a screen reader. Shown: axe, 390 and 320 pixels, text at 200%, dark, and the whole way with the keyboard alone, "AC-5" in `ho-023-label-photo.spec.ts`.)
 
 ## Tests
 
