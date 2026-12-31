@@ -1,5 +1,7 @@
 # FIXORA
+
 # Domain 7: Commerce
+
 ## Detailed Domain Architecture Specification
 
 **Status:** Implementation architecture specification  
@@ -10,7 +12,6 @@
 **Normative language:** MUST = required; MUST NOT = prohibited; SHOULD = expected default; MAY = optional/evidence-driven.
 
 ---
-
 
 # 1. Mission and Boundary
 
@@ -35,22 +36,22 @@ The domain MUST:
 
 # 3. Owned Entities
 
-| Entity | Schema | Ownership |
-|---|---|---|
-| `Payment` | `commerce` | Authoritative domain entity |
-| `PaymentAuthorization` | `commerce` | Authoritative domain entity |
-| `PaymentCapture` | `commerce` | Authoritative domain entity |
-| `PlatformFee` | `commerce` | Authoritative domain entity |
-| `TechnicianAmount` | `commerce` | Authoritative domain entity |
-| `Refund` | `commerce` | Authoritative domain entity |
-| `Dispute` | `commerce` | Authoritative domain entity |
-| `Payout` | `commerce` | Authoritative domain entity |
-| `PayoutAdjustment` | `commerce` | Authoritative domain entity |
-| `ReconciliationItem` | `commerce` | Authoritative domain entity |
-| `Subscription` | `commerce` | Authoritative domain entity |
-| `Membership` | `commerce` | Authoritative domain entity |
-| `Entitlement` | `commerce` | Authoritative domain entity |
-| `ProviderEvent` | `commerce` | Authoritative domain entity |
+| Entity                            | Schema     | Ownership                   |
+| --------------------------------- | ---------- | --------------------------- |
+| `Payment`                         | `commerce` | Authoritative domain entity |
+| `PaymentAuthorization`            | `commerce` | Authoritative domain entity |
+| `PaymentCapture`                  | `commerce` | Authoritative domain entity |
+| `PlatformFee`                     | `commerce` | Authoritative domain entity |
+| `TechnicianAmount`                | `commerce` | Authoritative domain entity |
+| `Refund`                          | `commerce` | Authoritative domain entity |
+| `Dispute`                         | `commerce` | Authoritative domain entity |
+| `Payout`                          | `commerce` | Authoritative domain entity |
+| `PayoutAdjustment`                | `commerce` | Authoritative domain entity |
+| `ReconciliationItem`              | `commerce` | Authoritative domain entity |
+| `Subscription`                    | `commerce` | Authoritative domain entity |
+| `Membership`                      | `commerce` | Authoritative domain entity |
+| `Entitlement`                     | `commerce` | Authoritative domain entity |
+| `ProviderEvent`                   | `commerce` | Authoritative domain entity |
 | `CustomerPaymentProfileReference` | `commerce` | Authoritative domain entity |
 
 The Data Architecture Specification defines exact columns, keys, indexes and cross-domain reference conventions.
@@ -104,23 +105,23 @@ Every state transition MUST have an explicit command/operation and test. Control
 
 # 7. Command Contract
 
-| Command | Type | Contract |
-|---|---|---|
-| `CreatePayment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `AuthorizePayment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `AdjustAuthorization` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `CapturePayment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `RefundPayment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `RecordProviderEvent` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `OpenDispute` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `ResolveDispute` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| Command                     | Type     | Contract                                                                        |
+| --------------------------- | -------- | ------------------------------------------------------------------------------- |
+| `CreatePayment`             | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `AuthorizePayment`          | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `AdjustAuthorization`       | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CapturePayment`            | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RefundPayment`             | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RecordProviderEvent`       | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `OpenDispute`               | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ResolveDispute`            | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 | `EvaluatePayoutEligibility` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `PlacePayoutHold` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `ReleasePayout` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `RecordPayoutStatus` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `ReconcilePayment` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `CreateMembership` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
-| `CancelMembership` | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `PlacePayoutHold`           | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ReleasePayout`             | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `RecordPayoutStatus`        | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `ReconcilePayment`          | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CreateMembership`          | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
+| `CancelMembership`          | Mutation | Idempotent when externally retryable; validates actor, policy and current state |
 
 Each command handler follows:
 
@@ -138,40 +139,40 @@ authenticate actor
 
 # 8. Query Contract
 
-| Query | Type | Contract |
-|---|---|---|
-| `GetPayment` | Query | Authorized projection/aggregate read |
-| `GetPaymentStatus` | Query | Authorized projection/aggregate read |
-| `GetRefund` | Query | Authorized projection/aggregate read |
-| `GetPayout` | Query | Authorized projection/aggregate read |
-| `GetTechnicianEarnings` | Query | Authorized projection/aggregate read |
+| Query                     | Type  | Contract                             |
+| ------------------------- | ----- | ------------------------------------ |
+| `GetPayment`              | Query | Authorized projection/aggregate read |
+| `GetPaymentStatus`        | Query | Authorized projection/aggregate read |
+| `GetRefund`               | Query | Authorized projection/aggregate read |
+| `GetPayout`               | Query | Authorized projection/aggregate read |
+| `GetTechnicianEarnings`   | Query | Authorized projection/aggregate read |
 | `GetReconciliationStatus` | Query | Authorized projection/aggregate read |
-| `GetMembership` | Query | Authorized projection/aggregate read |
-| `GetEntitlements` | Query | Authorized projection/aggregate read |
+| `GetMembership`           | Query | Authorized projection/aggregate read |
+| `GetEntitlements`         | Query | Authorized projection/aggregate read |
 
 Queries MUST enforce authorization and SHOULD return purpose-built DTOs rather than persistence entities.
 
 # 9. Published Canonical Events
 
-| Event | Initial version | Rule |
-|---|---:|---|
-| `PAYMENT_CREATED` | v1 | Published after authoritative state change where applicable |
-| `PAYMENT_AUTHORIZED` | v1 | Published after authoritative state change where applicable |
-| `PAYMENT_AUTHORIZATION_FAILED` | v1 | Published after authoritative state change where applicable |
-| `PAYMENT_CAPTURED` | v1 | Published after authoritative state change where applicable |
-| `PAYMENT_CAPTURE_FAILED` | v1 | Published after authoritative state change where applicable |
-| `REFUND_REQUESTED` | v1 | Published after authoritative state change where applicable |
-| `REFUND_COMPLETED` | v1 | Published after authoritative state change where applicable |
-| `DISPUTE_OPENED` | v1 | Published after authoritative state change where applicable |
-| `DISPUTE_RESOLVED` | v1 | Published after authoritative state change where applicable |
-| `PAYOUT_ELIGIBLE` | v1 | Published after authoritative state change where applicable |
-| `PAYOUT_HELD` | v1 | Published after authoritative state change where applicable |
-| `PAYOUT_RELEASED` | v1 | Published after authoritative state change where applicable |
-| `PAYOUT_PAID` | v1 | Published after authoritative state change where applicable |
-| `PAYOUT_FAILED` | v1 | Published after authoritative state change where applicable |
-| `RECONCILIATION_EXCEPTION_CREATED` | v1 | Published after authoritative state change where applicable |
-| `MEMBERSHIP_ACTIVATED` | v1 | Published after authoritative state change where applicable |
-| `MEMBERSHIP_CANCELLED` | v1 | Published after authoritative state change where applicable |
+| Event                              | Initial version | Rule                                                        |
+| ---------------------------------- | --------------: | ----------------------------------------------------------- |
+| `PAYMENT_CREATED`                  |              v1 | Published after authoritative state change where applicable |
+| `PAYMENT_AUTHORIZED`               |              v1 | Published after authoritative state change where applicable |
+| `PAYMENT_AUTHORIZATION_FAILED`     |              v1 | Published after authoritative state change where applicable |
+| `PAYMENT_CAPTURED`                 |              v1 | Published after authoritative state change where applicable |
+| `PAYMENT_CAPTURE_FAILED`           |              v1 | Published after authoritative state change where applicable |
+| `REFUND_REQUESTED`                 |              v1 | Published after authoritative state change where applicable |
+| `REFUND_COMPLETED`                 |              v1 | Published after authoritative state change where applicable |
+| `DISPUTE_OPENED`                   |              v1 | Published after authoritative state change where applicable |
+| `DISPUTE_RESOLVED`                 |              v1 | Published after authoritative state change where applicable |
+| `PAYOUT_ELIGIBLE`                  |              v1 | Published after authoritative state change where applicable |
+| `PAYOUT_HELD`                      |              v1 | Published after authoritative state change where applicable |
+| `PAYOUT_RELEASED`                  |              v1 | Published after authoritative state change where applicable |
+| `PAYOUT_PAID`                      |              v1 | Published after authoritative state change where applicable |
+| `PAYOUT_FAILED`                    |              v1 | Published after authoritative state change where applicable |
+| `RECONCILIATION_EXCEPTION_CREATED` |              v1 | Published after authoritative state change where applicable |
+| `MEMBERSHIP_ACTIVATED`             |              v1 | Published after authoritative state change where applicable |
+| `MEMBERSHIP_CANCELLED`             |              v1 | Published after authoritative state change where applicable |
 
 All canonical events use the Fixora event envelope and are written to the outbox in the same transaction as the state change when atomicity matters.
 
@@ -1006,12 +1007,12 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 7: `ReconcilePayment READ`** asks the provider for such a request by the provider's own number of the hold. Nothing is sent again.
 - **Section 7: `CONFIRM`, one person, by the id of the read.** What an answer means goes by what was asked for:
 
-| Asked for | The hold stands with exactly the asked amount | The hold is cancelled or was never completed | The hold was charged |
-| --- | --- | --- | --- |
-| a first hold | recorded as made | the payment ends without a hold, and a new card can be entered | never recorded as a hold; an item stays with a person |
-| a new hold in place of another | recorded as made, and the earlier one is freed | the earlier hold stays, and the new one can be asked for again | the same |
-| a charge | proves nothing: the request waits | the payment ends uncharged | recorded as charged |
-| a release | proves nothing: the request waits | recorded as freed | never recorded as freed: two people settle it |
+| Asked for                      | The hold stands with exactly the asked amount  | The hold is cancelled or was never completed                   | The hold was charged                                  |
+| ------------------------------ | ---------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
+| a first hold                   | recorded as made                               | the payment ends without a hold, and a new card can be entered | never recorded as a hold; an item stays with a person |
+| a new hold in place of another | recorded as made, and the earlier one is freed | the earlier hold stays, and the new one can be asked for again | the same                                              |
+| a charge                       | proves nothing: the request waits              | the payment ends uncharged                                     | recorded as charged                                   |
+| a release                      | proves nothing: the request waits              | recorded as freed                                              | never recorded as freed: two people settle it         |
 
 - **"Never completed" counts as no hold** (ADR-0021: Fixora asks for a hold while the homeowner is not there, and never hands out what would be needed to complete it). Another amount, "not found" and an unreadable answer prove nothing.
 - **The state of the moment decides.** A report, a dispute, a charge or another answer that came between the look and the confirmation refuses it. When the job has ended meanwhile, the recorded hold is freed by the regular check like every other one.
@@ -1403,3 +1404,13 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **The address** is answered once to the administrator who asked, and is never stored, logged or audited. The audit rows are those of the staff commands and say that the company asked. The provider's two return addresses are the Contractor app's `/payouts?setup=back` and `/payouts?setup=expired`; neither proves anything.
 - **Section 8: `GetOwnPayeeSetup`** also answers `next_step`: `START` (no request yet, or one that can be repeated), `ADDRESS` (the account exists and is not finished) or `null`. It is `null` wherever setup is withheld. An offer only: each command checks everything again.
 - **Section 16.** `commerce.payee_setup_people` also records the company's administrator who asked. Where its comments and those of `payee_onboarding_intents` say "staff member", read "the person who asked". Whoever set a company up never releases its payouts, in either order.
+
+# Amendment 2026-12-30: whose a payout is, when that is not clear (FIX-COM-005 box 4; G-COM-005-55; sections 7 and 15)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event, permission or table is new.
+
+- **No rule picks one of two names.** When what names a provider payout does not name one request, the report proves nothing about any of them, whatever it says. `RetryFailedPayout`, `StartPayoutAgain`, `RepeatPayoutRelease` and the claim just before a send refuse for each of them.
+- **Each request has its own alert** (`PROVIDER_ANSWER_CONFLICT`), and `ReconcilePayout` is offered for it: one person asks the provider, another one confirms. The answer for the request that the payout belongs to ends it for the others.
+- **After a payout was released or paid,** an alert about its request that one person could close before needs two while more than one payout is known for the request. A new report or answer opens it again.
+- **The regular check** opens an alert for a request that waits and has none.
+- The rules in full: PN-1 to PN-9 of `docs/implementation/FIX-COM-005-plan.md`.

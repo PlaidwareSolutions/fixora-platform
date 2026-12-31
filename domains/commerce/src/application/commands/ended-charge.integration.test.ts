@@ -47,6 +47,8 @@ import {
   settleOpenCaptures,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
+import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import { payWaitingOf } from '../queries/contractor-payouts.js';
 import { TAKEN_BACK_SETTLES_MS } from './hold-release.js';
 
@@ -1128,6 +1130,68 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       await closeAll(of, 'PAY_WAITS');
       expect(await toldOfPay(of)).toEqual(['PAY_WAITS_CHARGE_DIFFERS:RESOLVED']);
     });
+
+    test.each(['NOT_CHARGED', 'WITHDRAWN', 'none'] as const)(
+      'G-COM-005-56: the item stays while the pay waits, also after a refund (%s)',
+      async (decision) => {
+        const of = await ended();
+        await chargeReported(of);
+        const { price } = of.job;
+        if (decision !== 'none') {
+          const id = randomUUID();
+          await inTx(async (tx) => {
+            const [hold] = await paymentRepository.listAuthorizations(tx, of.id);
+            if (hold === undefined) throw new Error('no hold');
+            await keptHoldRepository.recordDecision(tx, {
+              id,
+              paymentId: of.id,
+              currency: price.currency,
+              charge: {
+                paymentAuthorizationId: hold.id,
+                scopeVersionId: hold.scopeVersionId,
+                held: hold.amount,
+                limit: hold.amount,
+                amount: hold.amount,
+                evidence: { kind: 'VISIT', id: randomUUID() },
+                chargedFor: 'WORK',
+                proposedAuditId: randomUUID(),
+              },
+              proposedByUserId: randomUUID(),
+              proposedAt: AT,
+              decided: false,
+            });
+            if (decision === 'NOT_CHARGED') {
+              const by = { userId: randomUUID(), at: AT, onePersonAllowed: false };
+              expect(await keptHoldRepository.confirmDecision(tx, id, by)).toBe(true);
+            }
+            expect(await keptHoldRepository.endDecision(tx, id, decision, AT)).toBe(true);
+          });
+        }
+        await recordCharge(of, usd(price.amountMinor + 700n));
+        const view = world.scopes.get(of.job.workOrderId);
+        if (view === undefined) throw new Error('no scope');
+        world.scopes.set(of.job.workOrderId, {
+          ...view,
+          workOrderState: 'CANCELLED',
+          workStart: 'STARTED',
+        });
+        await app.jobs.releaseHolds({ now: world.now });
+        expect(await toldOfPay(of)).toEqual([TOLD]);
+        await refund(of, usd(700n), 'PAID');
+        await refund(of, price, 'PAID');
+        expect((await paymentOf(of.id)).state).toBe('REFUNDED');
+        if (decision === 'NOT_CHARGED') {
+          expect(await refused(of, () => closeAll(of, 'PAY_WAITS'))).toEqual(
+            notApplicable('PAY_UNDECIDED'),
+          );
+          expect(await toldOfPay(of)).toEqual([TOLD]);
+          return;
+        }
+        // nothing was decided before: with all of it given back nobody waits
+        await closeAll(of, 'PAY_WAITS');
+        expect(await toldOfPay(of)).toEqual(['PAY_WAITS_CHARGE_DIFFERS:RESOLVED']);
+      },
+    );
 
     test('FIX-COM-005 box 4: a charge beside another payment is told of until all of it was given back', async () => {
       const { of, next } = await besideAnother();

@@ -51,7 +51,7 @@ import {
   type ReconciliationItemStatus,
   isDisputeCheckFinding,
 } from '../../domain/value-objects/vocabulary.js';
-import { amountOf, assertTransaction, insertOne, saveVersioned } from './sql.js';
+import { REQUESTS_NAMED, amountOf, assertTransaction, insertOne, saveVersioned } from './sql.js';
 
 /**
  * The reconciliation item, provider event and customer payment profile repositories (FIX-COM-001
@@ -749,6 +749,10 @@ const FACT_COLUMNS = `f.provider_event_id, f.subject, f.outcome, a.currency,
 const NAMES_REQUEST = (fact: string, request: string): string =>
   `(${request}.operation_id IN (${fact}.ask_operation_id, ${fact}.echoed_operation_id)
     OR ${request}.operation_id::text = ${fact}.named_request)`;
+/** The report names two payout requests: its key's, and another or no clear one in the payout's own data. */
+const NAMES_TWO = (fact: string): string =>
+  `(${fact}.echoed_operation_id IS NOT NULL AND ${fact}.named_request IS NOT NULL
+    AND ${fact}.named_request <> ${fact}.echoed_operation_id::text)`;
 const FACT_FROM = `commerce.provider_event_facts f
   LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = f.provider_event_id`;
 
@@ -1633,10 +1637,14 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly reference: string | null;
           readonly outcome: string;
           readonly held: boolean;
+          readonly names_two: boolean;
+          readonly stored_order: number;
         } & QueryRow
       >(
         // a plain SELECT: the check in the claim of a send runs nothing else
-        `SELECT e.provider_object_reference AS reference, f.outcome, (${held}) IS TRUE AS held
+        `SELECT e.provider_object_reference AS reference, f.outcome, (${held}) IS TRUE AS held,
+                ${NAMES_TWO('f')} AS names_two,
+                ${eventOrderSql('f.stored_no', 'f.created_at')} AS stored_order
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
           WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
@@ -1651,6 +1659,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
             providerReference: row.reference,
             declined: row.outcome === 'DECLINED',
             namedOnly: !row.held,
+            namesTwo: row.names_two,
+            storedOrder: row.stored_order,
           }),
         ),
       );
@@ -1666,11 +1676,13 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly reference: string | null;
           readonly subject: PayoutRequestReport['subject'];
           readonly outcome: PayoutRequestReport['outcome'];
+          readonly names_two: boolean;
         } & QueryRow
       >(
         // a plain SELECT: the check in the claim of a send runs nothing else
         `SELECT COALESCE(r.operation_id, n.operation_id) AS operation_id,
-                e.provider_object_reference AS reference, f.subject, f.outcome
+                e.provider_object_reference AS reference, f.subject, f.outcome,
+                ${NAMES_TWO('f')} AS names_two
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
            LEFT JOIN commerce.payout_release_intents r
@@ -1702,6 +1714,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
             providerReference: row.reference,
             subject: row.subject,
             outcome: row.outcome,
+            namesTwo: row.names_two,
           }),
         ),
       );
@@ -2292,6 +2305,33 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [input.provider, input.providerReference],
       );
       return rows[0]?.operation_id;
+    },
+
+    async payoutClaims(tx: Transaction, input) {
+      const operation = 'payoutClaims';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      // a plain SELECT: the check in the claim of a send runs nothing else
+      const { rows } = await tx.query<
+        { readonly operation_id: string; readonly named_last: number } & QueryRow
+      >(
+        `SELECT r.operation_id, max(${eventOrderSql('f.stored_no', 'f.created_at')}) AS named_last
+           FROM commerce.provider_events e
+           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+          CROSS JOIN LATERAL ${REQUESTS_NAMED('f')} AS n (operation_id)
+           JOIN commerce.payout_release_intents r
+             ON r.operation_id = n.operation_id AND r.provider = e.provider
+          WHERE e.provider = $1 AND e.provider_object_reference = $2
+            AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+          GROUP BY r.operation_id`,
+        [input.provider, input.providerReference],
+      );
+      const orders = rows.map((row) => row.named_last);
+      return Object.freeze({
+        operationIds: Object.freeze(rows.map((row) => row.operation_id)),
+        namedLast: orders.length === 0 ? null : Math.max(...orders),
+      });
     },
 
     async appliedPayoutReferences(tx: Transaction, input) {

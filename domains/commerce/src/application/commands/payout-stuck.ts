@@ -13,6 +13,7 @@ import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { RECONCILIATION_KINDS, closeItem } from './advance.js';
 import { openItemForRelease } from './payout-advance.js';
+import { type Claimed, claimedReports } from './payout-claims.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { requireDatabase } from './runtime.js';
 
@@ -42,13 +43,22 @@ async function namedByOwnAnswers(tx: Transaction, operationId: string): Promise<
   );
 }
 
-export type Reports = Awaited<ReturnType<PayoutRuntime['providerEvents']['payoutReportsOfCall']>>;
+export type Reports = readonly (Awaited<
+  ReturnType<PayoutRuntime['providerEvents']['payoutReportsOfCall']>
+>[number] &
+  Claimed)[];
+
+/** What the reports about a request, and what they prove, are read with. */
+export type ReportRuntime = Pick<
+  PayoutRuntime,
+  'reconciliation' | 'providerEvents' | 'releaseIntents' | 'payoutReviews'
+>;
 
 const undeclinedOf = (reports: Reports): number => reports.filter((one) => !one.declined).length;
 
-/** The payouts the call itself names, and every report about the request. */
+/** The payouts the call itself names, and every report about the request, as it counts for it. */
 export async function reportsOf(
-  runtime: Pick<PayoutRuntime, 'providerEvents'>,
+  runtime: Omit<ReportRuntime, 'reconciliation'>,
   tx: Transaction,
   release: Pick<PayoutReleaseIntent, 'operationId' | 'provider'>,
 ): Promise<{ readonly own: readonly string[]; readonly reports: Reports }> {
@@ -67,7 +77,7 @@ export async function reportsOf(
     operationId,
     providerReferences: own,
   });
-  return { own, reports };
+  return { own, reports: await claimedReports(runtime, tx, release, own, reports) };
 }
 
 /**
@@ -79,6 +89,8 @@ export async function reportsOf(
  * - a report speaks of a payout and names none;
  * - a report that did not fail names the request only in the payout's own data (G-COM-002-20). Such a
  *   report never moves a payout, and a read that left it out could confirm a failure around it;
+ * - a report names two requests, or its payout is named for another request too (G-COM-005-55), whatever it
+ *   says: the account's whole list says whose the payout is;
  * - the call's own answer is not in its record: it was lost, or it contradicted a settled record and is
  *   kept beside it (G-COM-002-13). It may name a payout that this read would not ask about;
  * - an earlier attempt of the call was never answered: it may have made a payout nobody named;
@@ -86,7 +98,7 @@ export async function reportsOf(
  * - the operation id belongs to another request (`PROVIDER_CALL_MISMATCH`): its payout is not ours.
  */
 export async function stuckBasis(
-  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
+  runtime: ReportRuntime,
   tx: Transaction,
   payout: Payout,
   release: PayoutReleaseIntent,
@@ -110,7 +122,7 @@ export const mayMissPayout = (basis: PayoutReadBasis, attempts: number): boolean
 
 /** Every payout named for the request, unless none is or one may exist that nobody named (`stuckBasis`). */
 export async function namedPayoutsOf(
-  runtime: Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>,
+  runtime: ReportRuntime,
   tx: Transaction,
   release: PayoutReleaseIntent,
 ): Promise<PayoutReadBasis | undefined> {
@@ -125,7 +137,7 @@ export async function namedPayoutsOf(
  * payout is one that the list must show.
  */
 export async function wholeListBasis(
-  runtime: Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>,
+  runtime: ReportRuntime,
   tx: Transaction,
   release: PayoutReleaseIntent,
 ): Promise<ListBasis | undefined> {
@@ -141,7 +153,7 @@ export const readsWholeList = (basis: PayoutReadBasis): basis is ListBasis =>
   basis.listedAttempts !== null;
 
 async function whatIsNamed(
-  runtime: Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>,
+  runtime: ReportRuntime,
   tx: Transaction,
   release: PayoutReleaseIntent,
   forWholeList = false,
@@ -155,8 +167,10 @@ async function whatIsNamed(
   const { own, reports } = await reportsOf(runtime, tx, release);
   const references = new Set<string>(own);
   for (const report of reports) {
-    if (report.namedOnly) {
-      if (report.declined) continue;
+    // another request's own call answered with it: that one is read first, and settles whose it is
+    if (report.ofOtherCall && report.doubted) return undefined;
+    if (report.namedOnly || report.doubted) {
+      if (report.declined && !report.doubted) continue;
       if (!forWholeList || report.providerReference === null) return undefined;
       references.add(report.providerReference);
       continue;
@@ -202,7 +216,7 @@ export const readStands = (
  * when it can be read, `null` when it cannot.
  */
 export async function stuckReadStep(
-  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
+  runtime: ReportRuntime,
   tx: Transaction,
   payout: Payout,
   release: PayoutReleaseIntent | undefined,
@@ -216,7 +230,6 @@ export async function stuckReadStep(
   return readStands(read, basis) ? 'CONFIRM_FOUND' : 'ASK_PROVIDER';
 }
 
-type FailureRuntime = Pick<PayoutRuntime, 'reconciliation' | 'providerEvents' | 'payoutReviews'>;
 type EarlierRelease = Pick<
   PayoutReleaseIntent,
   'operationId' | 'payoutId' | 'provider' | 'resolution'
@@ -233,7 +246,7 @@ type EarlierRelease = Pick<
  * also when the request itself was applied (G-COM-005-19).
  */
 export async function payoutFailureConfirmed(
-  runtime: FailureRuntime,
+  runtime: ReportRuntime,
   tx: Transaction,
   release: EarlierRelease,
   itemsAside = false,
@@ -243,7 +256,7 @@ export async function payoutFailureConfirmed(
 
 /** Whether that failure was found on the account's whole payout list: then no payout of it was missed. */
 export async function failureCoversEveryPayout(
-  runtime: FailureRuntime,
+  runtime: ReportRuntime,
   tx: Transaction,
   release: EarlierRelease,
   itemsAside = false,
@@ -257,7 +270,7 @@ export async function failureCoversEveryPayout(
  * else, or an item is open. The payout may have been paid, so nothing is sent again.
  */
 export async function payoutFailureInDoubt(
-  runtime: FailureRuntime,
+  runtime: ReportRuntime,
   tx: Transaction,
   release: EarlierRelease,
   itemsAside = false,
@@ -267,7 +280,7 @@ export async function payoutFailureInDoubt(
 
 /** `undefined`: no read of this request that counts found that it failed. */
 async function failureFound(
-  runtime: FailureRuntime,
+  runtime: ReportRuntime,
   tx: Transaction,
   release: EarlierRelease,
   itemsAside: boolean,
@@ -291,6 +304,7 @@ async function failureFound(
   }
   const { own, reports } = await reportsOf(runtime, tx, release);
   if (undeclinedOf(reports) !== basis.undeclined) return inDoubt;
+  if (reports.some((report) => report.doubted)) return inDoubt;
   // an own answer that landed since may name a payout the read did not ask about
   if (!own.every((reference) => basis.references.includes(reference))) return inDoubt;
   if (wholeList) {

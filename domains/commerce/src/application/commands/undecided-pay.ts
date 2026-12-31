@@ -47,8 +47,22 @@ async function isRecordedPayWaiting(
     const others = await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId);
     if (others.some((o) => !o.besideLive && PAYMENT_STATES_CHARGED.includes(o.state))) return false;
   }
+  // the work of a job that ended was charged by a decision of two people before: that pay still waits, as it does
+  // for a charge that Fixora made itself (G-COM-005-56)
+  if (job === 'ENDED' && (await wasUnfinishedWorkDecided(runtime, tx, payment))) return true;
   // for a job that ended nobody decided what the company gets, and no other item or list says that it waits
   return !(await isGivenBack(runtime, tx, payment));
+}
+
+/** Two people decided to charge the work, whatever became of that charge; nothing later replaced the decision. */
+async function wasUnfinishedWorkDecided(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
+  return (await runtime.keptHolds.listDecisions(tx, payment.id)).some(
+    (d) => d.outcome === 'CHARGE' && d.decidedAt !== null && d.status !== 'OVERTAKEN',
+  );
 }
 
 interface UndecidedPay {

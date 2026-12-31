@@ -3,7 +3,6 @@ import {
   NAMED_REQUEST_UNCLEAR,
   type NamedPayoutRequest,
   type PaymentProviderFact,
-  findCallOfAnswer,
   heldOperationIdOf,
   readPaymentCall,
 } from '@fixora/platform-payments';
@@ -26,6 +25,7 @@ import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { requestsInOrder, requestsOfPayout } from './payout-claims.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
 import { requestOfState } from './payout-outcome.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
@@ -91,13 +91,16 @@ export async function lockPayoutRelease(
 /**
  * G-COM-002-20 (ADR-0021 SC-5, amendment 2026-12-25): the request a report's own data names, kept
  * only when it is a payout request to the company whose provider account sent the report. Anything
- * else is `UNCLEAR`: the data can be edited at the provider.
+ * else is `UNCLEAR`: the data can be edited at the provider. `key` is the request that the report's own key
+ * names: one that names another payout request is kept beside it, and then both are doubted (G-COM-005-55);
+ * beside a key that Fixora does not know, the data is not believed.
  */
 export async function namedRequestToKeep(
   runtime: PayoutRuntime | undefined,
   tx: Transaction,
   provider: string,
   named: NamedPayoutRequest | null,
+  key: string | null,
 ): Promise<string | null> {
   if (named === null) return null;
   if (runtime === undefined || named.request === NAMED_REQUEST_UNCLEAR) {
@@ -109,45 +112,38 @@ export async function namedRequestToKeep(
     tx,
     intent.payeeProviderReferenceId,
   );
-  return payee?.providerPayeeReference === named.account ? named.request : NAMED_REQUEST_UNCLEAR;
+  if (payee?.providerPayeeReference !== named.account) return NAMED_REQUEST_UNCLEAR;
+  if (key !== null && key !== named.request) {
+    const other = await runtime.releaseIntents.loadReleaseIntent(tx, key);
+    if (other?.provider !== provider) return NAMED_REQUEST_UNCLEAR;
+  }
+  return named.request;
 }
 
 /**
- * G-COM-002-20: a payout report that joins no call still speaks about a request when it carries the
- * request's id, when its payout's own data names it, or when its payout is known for one. Those
- * requests are locked until the report is saved, so a send that is being claimed waits and then sees
- * it. In the order the requests were asked, as `lockReleaseRequests` takes them.
+ * G-COM-002-20: a payout report speaks about the request whose call it joins, the one whose id it carries, the
+ * one its payout's own data names, and every other one that its payout is known for (G-COM-005-55). All of them
+ * are locked until the report is saved, so a send that is being claimed waits and then sees it. In the order the
+ * requests were asked, as `lockReleaseRequests` takes them.
  */
-export async function lockRequestsOfHeldReport(
+export async function lockRequestsOfReport(
   runtime: PayoutRuntime,
   tx: Transaction,
   provider: string,
   fact: PaymentProviderFact,
-  named: NamedPayoutRequest | null,
+  named: string | null,
 ): Promise<void> {
-  if (fact.ask.kind !== 'HELD' || !isPayoutFactSubject(fact.subject)) return;
-  const { providerReference } = fact;
+  if (!isPayoutFactSubject(fact.subject)) return;
+  const { ask, providerReference } = fact;
   const ofPayout =
     providerReference === null
-      ? undefined
-      : ((await runtime.providerEvents.findPayoutRequestOfReference(tx, {
-          provider,
-          providerReference,
-        })) ??
-        (await findCallOfAnswer(tx, { provider, operation: 'createPayout', providerReference })));
-  const ofData = named === null || named.request === NAMED_REQUEST_UNCLEAR ? null : named.request;
-  const requests: PayoutReleaseIntent[] = [];
-  for (const operationId of new Set([heldOperationIdOf(fact), ofData, ofPayout])) {
-    if (operationId === null || operationId === undefined) continue;
-    const request = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
-    if (request !== undefined) requests.push(request);
-  }
-  requests.sort(
-    (one, other) =>
-      one.askedAt.getTime() - other.askedAt.getTime() ||
-      one.createdAt.getTime() - other.createdAt.getTime() ||
-      (one.operationId < other.operationId ? -1 : 1),
-  );
+      ? []
+      : (await requestsOfPayout(runtime, tx, { provider, providerReference })).requests;
+  const requests = await requestsInOrder(runtime, tx, [
+    ask.kind === 'RECORDED' ? ask.operationId : heldOperationIdOf(fact),
+    named === NAMED_REQUEST_UNCLEAR ? null : named,
+    ...ofPayout.map((request) => request.operationId),
+  ]);
   for (const { operationId } of requests) {
     await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
   }
