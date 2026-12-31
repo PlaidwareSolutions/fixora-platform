@@ -20,6 +20,8 @@ export function ActionPanel({
   title,
   statement,
   valid,
+  review = `Review and confirm: ${title}`,
+  missing,
   action,
   onReview,
   onConfirm,
@@ -32,6 +34,13 @@ export function ActionPanel({
   readonly statement: string;
   /** The shape checks the contract already requires pass. */
   readonly valid: boolean;
+  /**
+   * The words of the button that shows the statement. They name the action, so that no two buttons of
+   * a page read the same: by default with the title, and a panel may give shorter words of its own.
+   */
+  readonly review?: string | undefined;
+  /** What must still be filled in while the button is off, shown beside it. */
+  readonly missing?: string | undefined;
   readonly action: Pick<
     ActionState<ActionRefusal>,
     'confirming' | 'busy' | 'refusal' | 'setConfirming' | 'clearRefusal'
@@ -95,19 +104,26 @@ export function ActionPanel({
           </div>
         </div>
       ) : (
-        <button
-          ref={trigger}
-          type="button"
-          disabled={disabled || !valid}
-          aria-label={`Review and confirm: ${title}`}
-          onClick={() => {
-            onReview?.();
-            action.clearRefusal();
-            action.setConfirming(true);
-          }}
-        >
-          Review and confirm
-        </button>
+        <>
+          <button
+            ref={trigger}
+            type="button"
+            disabled={disabled || !valid}
+            aria-describedby={missing === undefined ? undefined : `${id}-missing`}
+            onClick={() => {
+              onReview?.();
+              action.clearRefusal();
+              action.setConfirming(true);
+            }}
+          >
+            {review}
+          </button>
+          {missing === undefined ? null : (
+            <p id={`${id}-missing`} className="hint" data-testid={`${id}-missing`}>
+              {missing}
+            </p>
+          )}
+        </>
       )}
       {action.busy ? <Loading>Sending.</Loading> : null}
     </section>

@@ -92,6 +92,7 @@ export function PaymentCommand<T>({
   id,
   reportAs,
   title,
+  review,
   statement,
   valid = true,
   send,
@@ -105,6 +106,8 @@ export function PaymentCommand<T>({
   /** The closed action name reported; never an id. */
   readonly reportAs: string;
   readonly title: string;
+  /** Shorter words for the first button, where the title is long. */
+  readonly review?: string | undefined;
   readonly statement: string;
   readonly valid?: boolean;
   readonly send: () => Promise<PaymentResult<T>>;
@@ -122,6 +125,7 @@ export function PaymentCommand<T>({
     <ActionPanel
       id={id}
       title={title}
+      review={review}
       statement={statement}
       valid={valid}
       action={action}

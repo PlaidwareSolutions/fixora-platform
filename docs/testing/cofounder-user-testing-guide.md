@@ -331,8 +331,8 @@ Not public on any environment. The engineer runs the console on `https://localho
 | O-08 | Open a review | Open a queue row. | Facts, evidence on click (each read is audited), "What you can do" depends on state. | |
 | O-09 | Start review | "Start". | You become the named reviewer. Others see read-only. | |
 | O-10 | Another reviewer's review | As a second staff, open a review someone else started. | Read-only with explanation. | |
-| O-11 | Send back for more evidence | "Send back for more evidence". | Case returns to homeowner as needing more evidence. After 2 returns the server refuses. | |
-| O-12 | Write result | "Write result": recommendation code (from the engineer), optional note. | Result published to the household. **No trade is attached** (KL-3), so it cannot be booked. | |
+| O-11 | Send back for more evidence | Below the result, open "Not enough evidence? Ask the household for more", press "Send back to the household", then "Confirm: Send back for more evidence". | Case returns to homeowner as needing more evidence. After 2 returns the server refuses. | |
+| O-12 | Write result | "Write the result": recommendation code (from the engineer), the trade, optional note; then "Review the result" (beside it stands what is still missing) and "Confirm: Write the result". | Result published to the household. **No trade is attached** (KL-3), so it cannot be booked. | |
 | O-13 | Result not allowed | Try without a usable upload. | Refusal text (no usable media / upload in progress). | |
 | O-14 | Safety close | On a safety-escalated case enter guidance reference and version. | Case closed with guidance. Cannot also be given a result or sent to AI. | |
 | O-15 | Typed drafts kept | Type a note, let the session lapse, sign back in. | Draft kept in memory until sign-out. | |
