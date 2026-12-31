@@ -2,14 +2,14 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type { CommerceRuntime } from './runtime.js';
 
-/** Asking the provider, or sending the same request once more, says nothing about what became of it. */
-const ONLY_ASKS: ReadonlySet<unknown> = new Set(['READ', 'SEND_AGAIN']);
+/** Asking the provider moves no money and says nothing about what became of it. Everything else is a part in it. */
+const ONLY_ASKS: ReadonlySet<unknown> = new Set(['READ']);
 
 /**
- * Runs a command of a person about one request, and keeps who confirmed what became of it (FIX-COM-005 box 4,
- * AL-3). It is the act that is kept, whichever item was open and whatever was confirmed: that the money moved, that
- * it did not, or for which amount. Whoever did that never confirms an alert about the same money. Written in the
- * command's own transaction, so a refused confirmation leaves nothing.
+ * Runs a command of a person about one request, and keeps who confirmed what became of it, or sent it once more
+ * (FIX-COM-005 box 4, AL-3). It is the act that is kept, whichever item was open and whatever was confirmed: that the
+ * money moved, that it did not, or for which amount. Whoever did that never confirms an alert about the same money.
+ * Written in the command's own transaction, so a refused step leaves nothing.
  */
 export async function keepConfirmer<T>(
   runtime: Pick<CommerceRuntime, 'settlements' | 'clock'>,

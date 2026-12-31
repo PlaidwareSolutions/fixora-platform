@@ -1,6 +1,7 @@
 import {
   type Money,
   type MoneyWire,
+  add,
   compare,
   equals,
   isZero,
@@ -40,6 +41,7 @@ import {
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import { isReplacedHoldRelease } from '../commands/capture-attempts.js';
 import type { HoldRaise, HoldReplacement } from '../commands/hold-raise.js';
+import type { OutsideRoom } from '../commands/refund-cover.js';
 import type { OutsideSettlementDto } from './alert-view.js';
 import { type KeptHoldDecisionDto, toKeptHoldDecisionDto } from './kept-hold-dto.js';
 import type { ProviderAnswerDto } from './provider-answer.js';
@@ -111,6 +113,13 @@ export interface RefundDto {
   readonly given_back_outside?: readonly GivenBackOutsideDto[];
   /** Staff only: every such record, oldest first, also the one that waits for a second person. */
   readonly outside_records?: readonly OutsideRecordDto[];
+  /**
+   * Staff only: how much can still be written down as given back another way, when a refund made by hand covers
+   * something of this one (G-COM-005-47).
+   */
+  readonly outside_limit_amount?: MoneyWire;
+  /** Staff only, beside `outside_limit_amount`: how much of it refunds made by hand cover. */
+  readonly covered_by_hand_amount?: MoneyWire;
 }
 
 export interface GivenBackOutsideDto {
@@ -509,6 +518,11 @@ export interface PaymentFacts {
   readonly refundsInQuestion: ReadonlySet<string>;
   /** What is still owed for each of them, once others gave back a part (`amountsStillOwed`). */
   readonly refundsStillOwed: ReadonlyMap<string, Money>;
+  /**
+   * What two people can still write down as given back another way (`outsideRoom`), only for those of them of which a
+   * refund made by hand covers something (G-COM-005-47).
+   */
+  readonly refundsRoomByHand: ReadonlyMap<string, OutsideRoom>;
   /** Those of them that refunds gave back that were paid, so that nothing can change it any more by itself. */
   readonly refundsGivenBack: ReadonlySet<string>;
 }
@@ -683,9 +697,19 @@ export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
 export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
   const { refundsNotPaid, refundsCovered, refundsStillOwed, refundsGivenBack } = facts;
   const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
+  const room = facts.refundsRoomByHand.get(refund.id);
+  const records = {
+    ...outsideRecords(refund),
+    ...(room === undefined || refund.status !== 'REQUESTED'
+      ? {}
+      : {
+          outside_limit_amount: toWire(add(room.owed, room.byHand)),
+          covered_by_hand_amount: toWire(room.byHand),
+        }),
+  };
   const givenBack = {
     ...(refundsGivenBack.has(refund.id) ? { given_back: true as const } : {}),
-    ...outsideRecords(refund),
+    ...records,
   };
   if (refund.status === 'FAILED')
     return Object.freeze({
@@ -705,7 +729,7 @@ export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
           stillOwed: refundsStillOwed.get(refund.id),
           inQuestion: facts.refundsInQuestion.has(refund.id),
         }),
-        ...outsideRecords(refund),
+        ...records,
       });
 }
 

@@ -76,8 +76,8 @@ COMMENT ON TABLE commerce.item_settlements IS 'CONFIDENTIAL: what one staff memb
 COMMENT ON COLUMN commerce.item_settlements.stated_by_user_id IS 'CONFIDENTIAL: the staff member who stated it; never logged.';
 COMMENT ON COLUMN commerce.item_settlements.confirmed_by_user_id IS 'CONFIDENTIAL: the second staff member; never logged.';
 
--- Who confirmed what became of a request for money: a hold, a charge, a release, a refund or a payout. The act
--- itself is kept, because the item that a confirmation closes keeps the kind it was opened with. That person never
+-- Who confirmed what became of a request for money, or sent it once more: a hold, a charge, a release, a refund or a
+-- payout. The act itself is kept, because the item that it closes keeps the kind it was opened with. That person never
 -- confirms an alert about the same money. operation_id is the number of the request, of a payment or of a payout.
 CREATE TABLE commerce.request_confirmers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -96,5 +96,5 @@ CREATE TRIGGER request_confirmers_no_truncate
   BEFORE TRUNCATE ON commerce.request_confirmers
   FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_append_only_change();
 
-COMMENT ON TABLE commerce.request_confirmers IS 'CONFIDENTIAL: which staff member confirmed what became of a request for money, and when (append only).';
-COMMENT ON COLUMN commerce.request_confirmers.confirmed_by_user_id IS 'CONFIDENTIAL: the staff member who confirmed it; never logged.';
+COMMENT ON TABLE commerce.request_confirmers IS 'CONFIDENTIAL: which staff member confirmed what became of a request for money, or sent it once more, and when (append only).';
+COMMENT ON COLUMN commerce.request_confirmers.confirmed_by_user_id IS 'CONFIDENTIAL: the staff member who confirmed it or sent it once more; never logged.';

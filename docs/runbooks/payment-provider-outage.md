@@ -137,6 +137,10 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      the refund is only missing from the list, that proves nothing: tell the commerce lead. The same if the provider
      shows it as paid once more after its record was taken back: nothing in the app ends that.
      Do not make refunds by hand at the provider: they skip the checks of Fixora.
+   - **The customer got both**, a refund made by hand that is recorded, and money another way (G-COM-005-47): check
+     the list again first. Then a person other than the one who checked writes the payment down at the refund that
+     did not go through, and another one confirms it. Do this only if you are sure that these are two payments. The
+     refund made by hand then counts for other money that is owed on this payment, if there is any.
    - **"Was asked for again: see the newer refund"**: the newer one is on its way, or owed itself. If somebody
      closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only
      if the customer is owed nothing at all.

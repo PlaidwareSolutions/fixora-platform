@@ -835,7 +835,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce-request-confirmer',
     'commerce.request_confirmers',
     'CONFIDENTIAL',
-    'Which staff member confirmed what became of a request for a hold, a charge, a release, a refund or a payout, and when. Ids and instants only (no row deleted).',
+    'Which staff member confirmed what became of a request for a hold, a charge, a release, a refund or a payout, or sent it once more, and when. Ids and instants only (no row deleted).',
   ),
   commerceRecord(
     'commerce-refund-check',

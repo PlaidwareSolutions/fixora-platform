@@ -1650,7 +1650,7 @@ Area: refunds and charges, the checks at the provider that people confirm. Wheth
 
 ### G-COM-005-40 A refund that the provider cannot return to the card (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
-Area: refunds, one that the provider does not pay out in the end. The amount stays owed and visible, and an item stays open. **Remedy:** two different people record that it was given back outside the card provider, with the date, the amount and a reference. Fixora moves no money by it, never records more than is owed, and opens an item if the provider reports the refund as paid after all. **Built 2026-12-29 for test money only** (`docs/implementation/FIX-COM-005-plan.md`, RO-1 to RO-16). The page names no way of paying back. **Still open, a question for an owner:** which way is allowed (for example a bank transfer or a check), and who does it. **Also open, engineering:** a refund of which a part was given back another way still counts as a whole when a further refund is checked against the charge. Fixora then refuses more than it must, never less. **The order matters too (raised by the review of #1246, 2026-12-30):** when a refund that Fixora never asked for is recorded first and covers what was owed, money that was also given back another way can no longer be written down. Fixora then believes that less was given back than really was. **Remedy:** both can be recorded in either order. **Deadline:** before live keys. Owner: the lead; the rule is the owner's.
+Area: refunds, one that the provider does not pay out in the end. The amount stays owed and visible, and an item stays open. **Remedy:** two different people record that it was given back outside the card provider, with the date, the amount and a reference. Fixora moves no money by it, never records more than is owed, and opens an item if the provider reports the refund as paid after all. **Built 2026-12-29 for test money only** (`docs/implementation/FIX-COM-005-plan.md`, RO-1 to RO-16). The page names no way of paying back. **Still open, a question for an owner:** which way is allowed (for example a bank transfer or a check), and who does it. **Also open, engineering:** a refund of which a part was given back another way still counts as a whole when a further refund is checked against the charge. Fixora then refuses more than it must, never less. **The order of two records:** G-COM-005-47. **Deadline:** before live keys. Owner: the lead; the rule is the owner's.
 
 ### G-COM-005-41 Fixora's fee stays returned when a refund fails later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
@@ -1678,9 +1678,29 @@ Area: refunds that somebody made at the provider, beside money given back anothe
 
 Area: requests for a hold whose answer was lost and of which nothing ever told. Stripe's word "cancelled" was no proof, so nobody could end such a request, and the homeowner could not enter another card for that job. No money moved, and nothing was held. **Built (recommended option under the standing instruction):** a hold that Stripe shows as cancelled, with nothing received, counts as "keeps nothing on the card" in the way out of G-COM-002-16: two staff members, never before 23 hours have passed. No declined card is counted. The read was tried in Stripe's test mode on 2026-12-30: all 9 checks gave the expected result, and again on `47e913387`. Owner of the preparation: the lead.
 
+### G-COM-005-47 Money given back another way, after a refund made by hand was recorded (lead item; raised by the review of #1246, 2026-12-30; part of G-COM-005-40 before). **Before live keys.**
+
+Area: refunds that somebody made at the provider, beside money given back another way. **Before:** when a refund that Fixora never asked for was recorded first and covered what was owed, money that was also given back another way could not be written down, so Fixora believed that less was given back than really was. **Built 2026-12-30 for test money only, in force once its pull request is merged** (`docs/implementation/FIX-COM-005-plan.md`, RO-17 to RO-21): both can be recorded in either order, by two people, and never above the charge. **What is left:** more than the charge is not recorded (G-COM-005-45). Owner: the lead.
+
 ### G-COM-005-48 Two holds were named for one request that Stripe answered with "pending", and staff can ask about neither (lead item; raised by the review of #1301, 2026-12-30)
 
 Area: requests for a hold that are still open. **Now:** one hold says nothing about the other, so nothing is settled. No money moves and no second hold is asked for, but the homeowner stays blocked, and staff can only look at Stripe and tell the commerce lead. **Remedy:** offer the step that exists for a request whose answer was lost (each hold is asked about by itself, and two people settle it; ADR-0023 RH-16) for an open one that was answered with "pending" too. Owner of the preparation: the lead.
+
+### G-COM-005-49 The order of refund records when the clock is set back (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
+
+Area: what is still owed after refunds that failed, beside refunds made by hand. **Now:** the amount is worked out from the times of the records. After the clock was set back, and in rare mixes of several refunds that fail, the amount shown can be wrong. Test money only; Fixora sends nothing by itself, and staff compare with the provider. **Remedy:** the records of one payment get an order that does not depend on the clock, and the rare mixes are worked out again from it, among them refunds made by hand together with refunds that turn out paid after all (`docs/implementation/FIX-COM-005-plan.md`, RO-21). Owner: the lead.
+
+### G-COM-005-50 When a closed refund opens again (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
+
+Area: the items of refunds that staff closed. **Now:** whether a closed refund opens again does not always follow what staff said about it. Test money only; Fixora sends nothing by itself, and two people settle money that was given back another way. **Remedy:** part of the change for G-COM-005-49. Owner: the lead.
+
+### G-COM-005-52 An item about the setup of a company's account, when its number had carried another request, is ended by one person (lead item; raised by the review of #1318, 2026-12-30). **Before live keys.**
+
+Area: items about a company's account at the provider. **Now:** one staff member ends such an item, while the same item about a customer record needs two. Test money only. **Remedy:** two people here too, with the steps that a report without a payment already has (`docs/implementation/FIX-COM-005-alerts-plan.md`, section 2). Owner: the lead.
+
+### G-COM-005-53 Who had a part in a request before the two-person rule was deployed (lead item; raised by the review of #1318, 2026-12-30). **Before live keys.**
+
+Area: ending an alert about money by two people. **Now:** who confirmed a request or sent it once more is kept from the first deploy of that rule on; for earlier ones partly only the audit record says so. Test money only. **Remedy:** the version with the rule runs in every process before the first live key is set. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

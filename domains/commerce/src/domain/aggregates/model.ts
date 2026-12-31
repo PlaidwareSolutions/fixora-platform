@@ -220,6 +220,8 @@ export interface Refund {
   readonly takenBackAt?: Date;
   /** Two people recorded it from the provider's list: Fixora never asked for it. Left out for every other one. */
   readonly isFound?: true;
+  /** When that record was made, among everything that is counted (G-COM-005-39); only beside `isFound`. */
+  readonly recordedOrder?: EventOrder;
   /**
    * It was recorded from the provider's list, and taken back since (G-COM-005-42): `FAILED` for good, with no
    * request that could be sent again. Left out for every other one.
@@ -361,8 +363,6 @@ export interface FailedFoundLook {
   readonly readByUserId: string;
   /** Who confirmed the record that is to be taken back. */
   readonly recordedByUserId: string;
-  /** When that record was made. */
-  readonly recordedOrder: EventOrder;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
   readonly startedOrder: EventOrder;
@@ -1150,7 +1150,7 @@ export interface ItemSettlementRepository {
       'id' | 'reconciliationItemId' | 'finding' | 'evidence' | 'statedByUserId' | 'statedAt'
     >,
   ): Promise<void>;
-  /** Keeps who confirmed what became of a request for money, for `actorsOf`. */
+  /** Keeps who confirmed what became of a request for money, or sent it once more, for `actorsOf`. */
   recordConfirmer(
     tx: Transaction,
     input: {

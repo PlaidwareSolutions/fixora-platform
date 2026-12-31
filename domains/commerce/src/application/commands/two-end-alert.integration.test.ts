@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_REJECTED, PROVIDER_OUTCOME_UNKNOWN } from '@fixora/platform-adapters';
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
@@ -214,12 +218,17 @@ describe('an alert about money needs two people', () => {
     amount,
   });
   /** A staff member asks the provider for every refund of the payment, and it shows these. */
-  async function look(of: Asked, refunds: readonly Shown[] | 'NOT_WHOLE', amount = FIFTY) {
+  async function look(
+    of: Asked,
+    refunds: readonly Shown[] | 'NOT_WHOLE',
+    amount = FIFTY,
+    status: Status = 'SUCCEEDED',
+  ) {
     fake.scripts.getPaymentStatus.script(
       succeed({
         found: true,
         subject: 'REFUND',
-        status: 'SUCCEEDED',
+        status,
         providerReference: of.reference,
         amount,
         occurredAt: AT,
@@ -498,6 +507,87 @@ describe('an alert about money needs two people', () => {
         const item = await openItem(paymentId);
         const statement = await state(item);
         expect(await why(confirm(item, statement, OTHER_STAFF))).toBe('OWN_ACT');
+        await confirm(item, statement);
+      },
+    );
+
+    test.each(['refund', 'capture'] as const)(
+      'the provider did not take a %s: whoever sent it once more does not confirm an alert about it',
+      async (operation) => {
+        const isRefund = operation === 'refund';
+        const held = await heldBy('YES');
+        const { paymentId } = held;
+        if (isRefund) {
+          fake.scripts.capture.script(answer('SUCCEEDED', held.charge, held.price));
+          await app.providerCalls.advance(await askCharge(paymentId));
+        }
+        const asked = isRefund ? (await askRefund(paymentId)).ask : await askCharge(paymentId);
+        fake.scripts[operation].script(scriptedFailure(PROVIDER_UNAVAILABLE, operation));
+        await app.providerCalls.advance(asked);
+        const { version } = await paymentOf(paymentId);
+        const again = await inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId,
+            operationId: asked.operationId,
+            action: 'SEND_AGAIN',
+            reason: 'it never arrived',
+            expectedVersion: version,
+          }),
+        );
+        const reference = isRefund ? `re_${randomUUID().slice(0, 12)}` : held.charge;
+        fake.scripts[operation].script(
+          answer('SUCCEEDED', reference, isRefund ? FIFTY : held.price),
+        );
+        expect(
+          await app.providerCalls.advance(followUpOf(again), { resolverUserId: OTHER_STAFF }),
+        ).toMatchObject({ kind: 'APPLIED' });
+        await report({
+          subject: isRefund ? 'REFUND' : 'CAPTURE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          amount: isRefund ? SIXTY : FIFTY,
+          occurredAt: AT,
+          operationId: asked.operationId,
+        });
+        const item = await openItem(paymentId);
+        const statement = await state(item);
+        expect(await why(confirm(item, statement, OTHER_STAFF))).toBe('OWN_ACT');
+        await confirm(item, statement);
+      },
+    );
+
+    test.each([
+      ['the first is told of as paid too', 'FIRST'],
+      ['the second is told of with another amount', 'SECOND'],
+    ] as const)(
+      'a declined refund was tried again by a colleague, and %s: neither who asked for the one nor for the other confirms',
+      async (_name, about) => {
+        const first = await askRefund(await captured());
+        fake.scripts.refund.script(answer('DECLINED', first.reference, null));
+        await app.providerCalls.advance(first.ask);
+        await look(first, [], FIFTY, 'DECLINED');
+        const { version } = await paymentOf(first.paymentId);
+        const retried = await inTx((tx) =>
+          app.commands.retryDeclinedRefund(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: first.paymentId,
+            refundId: first.refundId,
+            expectedVersion: version,
+            reason: 'once more',
+          }),
+        );
+        const second = { ...first, ask: followUpOf(retried), reference: 're_once_more' };
+        fake.scripts.refund.script(answer('SUCCEEDED', second.reference, FIFTY));
+        expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
+        await (about === 'FIRST'
+          ? reported(first, 'CONFIRMED', FIFTY)
+          : reported(second, 'CONFIRMED', SIXTY));
+        const item = await openItem(first.paymentId);
+        const statement = await state(item);
+        for (const one of [STAFF, OTHER_STAFF]) {
+          expect(await why(confirm(item, statement, one))).toBe('OWN_ACT');
+        }
         await confirm(item, statement);
       },
     );
