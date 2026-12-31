@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 327 lines below, **26 are met, 285 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 338 lines below, **26 are met, 296 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -355,7 +355,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-6 met, 102 blocking, 6 not checked.
+6 met, 113 blocking, 6 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -473,6 +473,17 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-115 | G-COM-005-47: money given back another way, beside a refund made by hand | Engineering | blocking | Built for test money (#1310). What is left is Z-114 |
 | Z-116 | G-COM-005-49: the order of refund records when the clock is set back | Engineering | blocking | "Before live keys". The amount still owed can read wrong and no alert says so. Fixora asks for no more than the charge, as far as it knows |
 | Z-117 | G-COM-005-50: when a closed refund opens again | Engineering | blocking | "Before live keys", with Z-116. Whether it opens again does not always follow what staff said |
+| Z-118 | G-COM-005-51: a request for a hold whose lost answer was found later, with more than one hold named | Engineering | blocking | Built for test money (#1337): two people settle it. Looked at again before live keys |
+| Z-119 | G-COM-005-52: an item about the setup of a company's account is ended by one person | Engineering | blocking | "Before live keys". No money moves by it. Two people are the better rule, as for a customer record |
+| Z-120 | G-COM-005-53: who had a part in a request before the two-person rule was deployed | Engineering | blocking | "Before live keys". The version with the rule has to run in every process before the first live key is set |
+| Z-121 | G-COM-005-54: a payout that did not pay was never seen in the provider's list | Engineering | blocking | "Before live keys". Still needed: seen once at the provider |
+| Z-122 | G-COM-005-55: one record stands for all companies whose payouts are not compared | Engineering | blocking | "Before live keys". A second company that fails does not show |
+| Z-123 | G-COM-005-56: whose a payout is, when that is not clear | Engineering | blocking | Built for test money (#1349): nothing goes out, each payout has an alert, and two people settle it. Looked at again before live keys |
+| Z-124 | G-COM-005-57: the alert that a company's pay waits, for a job that ended | Engineering | blocking | Built for test money (#1349). Looked at again before live keys |
+| Z-125 | G-COM-005-58: a way out when the provider's data changes after two people have settled a payout | Engineering | blocking | "Before live keys". Nothing is sent and the alert stays open, but staff cannot end it. A rule for two people is needed |
+| Z-126 | G-COM-005-59: a new hold that was declined and is reported as made | Engineering | blocking | Built for test money (#1344): an alert of its own, and two people settle it. Still needed: seen once in the sandbox, where possible |
+| Z-127 | G-COM-005-60: another hold is reported under the number of a decided request | Engineering | blocking | Built for test money (#1344). Left: a report in the moment between a saved answer and its use, when the process stops there, is told later |
+| Z-128 | G-COM-005-61: the checks of payouts read whole tables | Engineering | blocking | "Before live keys". Speed only |
 
 ## 14. Refusals that stay
 

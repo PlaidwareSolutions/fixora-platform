@@ -25,9 +25,14 @@
 ## Consequences (engineering reading)
 
 - The two boxes stay unticked and their wording stays as it is. DONE means here: closed with these two exceptions, not that the boxes are met.
+- Among the problem cases without a command: whose a payout is, when the provider's data changes or several payouts are concerned (G-COM-005-58). Nothing is sent for them, and their alert stays open.
 - Whether the proof at the provider (Z-63) and the owner's answer about giving up a refund (Z-88) belong to the first of the two checks no longer has to be settled for test money. Both stay on the "before live keys" list.
 - A case in which the next payment is not stopped, or nobody is told, and which is not one of the two excepted ones, is not covered by this decision. It is built, or it goes back to the owner.
 - Nothing is approved for real money: no price, limit, wording or rule, and no live key.
+
+## Waiting for an owner's words
+
+Two more cases are put to an owner: one about card holds, one about the amount that is still owed (G-COM-005-38, -49, -50). The words come here as they are given, with their date. Until then this record does not cover them, and FIX-COM-005 is not closed.
 
 ## Follow-ups
 
