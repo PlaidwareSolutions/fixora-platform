@@ -89,7 +89,10 @@ const LEFT_OUT: Readonly<Record<string, readonly LeftOut[]>> = {
   ],
 };
 
-/** Every key a screen of this app asks for, so that no part of a page is hidden for want of one. */
+/**
+ * Every key a screen of this app asks for, so that no part of a page is hidden for want of one. A new key
+ * that is neither in an account of `SCREENS` nor in these modules as `..._PERMISSION` must be added here.
+ */
 const EVERY_KEY: readonly string[] = [
   ...SCREENS.flatMap((row) => keysOf(row.me)),
   ...[access, credentialKeys, caseLink].flatMap((module) =>

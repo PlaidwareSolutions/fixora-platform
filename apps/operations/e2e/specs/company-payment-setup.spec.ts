@@ -12,6 +12,7 @@ import {
   test,
 } from '../fixtures';
 import { PaymentStub, meWith } from '../payment-stub';
+import { holdAll, quiet } from '../place-checks';
 
 /**
  * The start of a company's setup at the payment provider (FIX-OPSW-008; G-COM-002-7; test money only), on
@@ -322,6 +323,58 @@ test('offline the start is off and the reason is kept', async ({ page, context }
   await expect(section(page).getByRole('button', { name: 'Review and confirm' })).toBeEnabled();
   await expect(section(page).getByLabel('Reason (required)')).toHaveValue(REASON);
 });
+
+const button = (page: Page) => section(page).getByRole('button', { name: 'Review and confirm' });
+const comesBack = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+for (const [what, readAgain] of [
+  ['coming back to the browser tab', comesBack],
+  ['Refresh', (page: Page) => page.getByRole('button', { name: 'Refresh' }).click()],
+] as const) {
+  test(`${what}: the start is off until the setup is read again, not only the company`, async ({
+    page,
+  }) => {
+    await enter(page, () => undefined);
+    await section(page).getByLabel('Reason (required)').fill(REASON);
+    await expect(button(page)).toBeEnabled();
+    const setup = await holdAll(page, (url) => url.pathname === PATH);
+    await readAgain(page);
+    await expect.poll(setup.asked).toBe(1);
+    await quiet(page);
+    await expect(button(page)).toBeDisabled();
+    await setup.letGo();
+    await expect(button(page)).toBeEnabled();
+    await expect(section(page).getByLabel('Reason (required)')).toHaveValue(REASON);
+  });
+}
+
+for (const [what, path] of [
+  ['the company', /\/contractors\/[^/]+$/],
+  ['the setup', /\/payees\/[^/]+\/onboarding$/],
+] as const) {
+  test(`${what} cannot be read on coming back: the start is off until it can`, async ({ page }) => {
+    expectConsoleErrors(REFUSED);
+    await enter(page, () => undefined);
+    await section(page).getByLabel('Reason (required)').fill(REASON);
+    await expect(button(page)).toBeEnabled();
+    let failed = 0;
+    const fails = (url: URL): boolean => path.test(url.pathname);
+    await page.route(fails, (route) => {
+      failed += 1;
+      return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+    });
+    await comesBack(page);
+    await expect.poll(() => failed).toBeGreaterThan(0);
+    await quiet(page);
+    await expect(button(page)).toBeDisabled();
+    await page.unroute(fails);
+    await comesBack(page);
+    await expect(button(page)).toBeEnabled();
+  });
+}
 
 test('without the key to start it the section is not there', async ({ page }) => {
   await enter(page, () => undefined, meWith([...permissions, 'payment.staff-read']));
