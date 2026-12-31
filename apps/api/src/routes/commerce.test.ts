@@ -1519,6 +1519,45 @@ describe.each([
     expect(operation('listContractorPayouts').deprecated).toBe(true);
   });
 
+  test('owner decision 2026-12-30: version 2 answers exactly the named fields, at every level', () => {
+    const [answer] = responseSchemas(operation('listContractorPayoutsV2'));
+    const named = (schema: Schema | undefined): Schema => {
+      if (!schema) throw new Error('the published answer has no such part');
+      return resolve(schema);
+    };
+    const envelope = named(answer).properties as Record<string, Schema>;
+    const fieldsOf = (schema: Schema | undefined): string[] => {
+      const { properties, required, additionalProperties } = named(schema);
+      const names = Object.keys(properties as object).sort();
+      // nothing can be added unseen, and nothing named can be missing
+      expect(additionalProperties).toBe(false);
+      expect([...(required as string[])].sort()).toEqual(names);
+      return names;
+    };
+    const lists = named(envelope.data).properties as Record<string, Schema>;
+    const row = (list: string) => named(lists[list]).items as Schema;
+    expect(fieldsOf(envelope.data)).toEqual([
+      'as_of',
+      'contractor_id',
+      'has_more',
+      'pay_waiting',
+      'payouts',
+      'unfinished_jobs',
+    ]);
+    expect(fieldsOf(row('payouts'))).toEqual([
+      'amount',
+      'payout_id',
+      'recorded_at',
+      'status',
+      'status_changed_at',
+      'work_order_id',
+    ]);
+    const amount = resolve(row('payouts')).properties as Record<string, Schema>;
+    expect(fieldsOf(amount.amount)).toEqual(['amount_minor', 'currency']);
+    expect(fieldsOf(row('pay_waiting'))).toEqual(['since', 'work_order_id']);
+    expect(fieldsOf(row('unfinished_jobs'))).toEqual(['decided_at', 'outcome', 'work_order_id']);
+  });
+
   test('the published answer names the amount paid out and no share, fee, payment, provider or reference (D-6)', () => {
     const names = responseSchemas(operation(operationId)).flatMap((schema) =>
       propertyNames(schema),

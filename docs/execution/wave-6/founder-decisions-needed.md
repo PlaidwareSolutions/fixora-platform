@@ -319,6 +319,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **Corrected 2026-12-29: the built answer follows option A again.** FIX-COM-005 had added to the report what the homeowner of an unfinished job was charged and got back. That is not a payout amount of the company, so it was wider than option A. It is gone from the query, the contract and the page (`listContractorPayoutsV2`): the company sees the job, what was decided and the date, and its own payout with its amount if there is one. The owner may widen it again.
 
+**Decided 2026-12-30 (a part-owner):** a company may see `pay_waiting`, `unfinished_jobs` and, once it is built (G-CON-010-3), `payouts[].with_fixora`, with exactly the fields in `docs/01-business/founder-decisions/owner-decision-2026-12-30-company-payout-lists.md`. Never an amount of the customer.
+
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
 
 **Option A confirmed 2026-12-02 (owner, decision card 16:19 UTC).** A staff member starts the provider's hosted onboarding for each contractor company; no contractor screen yet. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. B and C stay open before real payouts.
@@ -526,7 +528,7 @@ Not a founder decision by itself. A payout pays one payee share less the capture
 
 **Seen by technicians since FIX-TECH-013 (on its branch):** while no payout exists, every completed job on `/earnings` reads "No payout recorded yet"; the screen's payout words were tested against payouts built through the repositories only (plan section 0).
 
-**Seen by contractor administrators since FIX-CON-010 (on its branch):** while no payout exists, `/payouts` reads "No payout recorded yet" and offers no export; the amounts, states and the export were tested against payouts built through the repositories and mocked answers only (plan section 0).
+**Seen by contractor administrators since FIX-CON-010 (on its branch):** while no payout exists, `/payouts` reads "No payout recorded yet" and offers no export (since 2026-12-30 it does when another list has a row); the amounts, states and the export were tested against payouts built through the repositories and mocked answers only (plan section 0).
 
 ### G-COM-002-7 No command records a payee's provider reference (lead item, with OD-W6-21; raised by the FIX-COM-002 Part 3 plan, P3-D4)
 
@@ -1772,6 +1774,10 @@ Not a founder decision yet. The Contractor App Specification section 17 asks tha
 ### G-CON-010-2 The payout report's export is logged by the client only (lead item; raised by the FIX-CON-010 plan, D-12)
 
 Not a founder decision. The specification asks that "download/export actions should be logged where appropriate" (section 17). **Now:** the CSV is built in the browser from the current answer; the client reports `payout_report_exported` (name only) and the server's read is not audited (no partner read is). **Remedy, if the lead wants a server record:** an audit row per `listContractorPayouts` read (the FIX-PLAT-009 staff-read pattern), or a server export route that audits; neither changes what the company sees. Owner: the lead.
+
+### G-CON-010-3 A company does not see that Fixora is checking a payout (lead item; allowed by a part-owner 2026-12-30)
+
+Decided, not built. A part-owner allowed that a company sees, yes or no, that Fixora has one of its payouts, so that it does not go on by itself (`docs/01-business/founder-decisions/owner-decision-2026-12-30-company-payout-lists.md`, third item: `payouts[].with_fixora`). **Now:** the page shows the payout's state only, also while a person at Fixora has it. **Remedy:** the field in `listContractorPayoutsV2`, a sentence on the page and in the file, and the tests, in a change of its own with a HIGH review; never why, and no amount. It stays open after FIX-CON-010 is DONE: no criterion asks for it. The same mark for a technician is not covered by that answer. Owner: the lead.
 
 ### G-HO-013-1 No homeowner screen raises the card hold after extra work is approved (lead item; raised 2026-12-25 by the FIX-VS-007 plan, P-2; first noted as H-5 of the FIX-HO-013 plan)
 
