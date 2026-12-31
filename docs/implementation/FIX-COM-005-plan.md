@@ -1003,11 +1003,17 @@ Tests: `found-answer.integration.test.ts`, in every order in which the answer is
 
 **Not changed:** when the first card was declined, the homeowner's other card is held already, and only then the first hold is reported as made, staff get the alert, no further hold is asked for, and the charge of the other card's hold is not stopped (`second-request.integration` "the card is held twice after a person allowed it"). That charge is asked for once and is the right one; the first hold is what staff cancel.
 
+The same goes for a report that comes after staff pressed charge and before the charge is sent: staff get the alert, and that charge still goes out. It is asked for once, for the approved price on the hold that counts. "Nothing more is charged until two people settled it" is about every charge that is asked for after the report.
+
+For a first hold the charge asks only whether two answers about it disagree (`isHoldAnswerInConflict`), and does not read the calls' own table. A send writes to that table, and pressing charge does not wait for it: `payment-after-completion.integration`, group G-COM-002-22, holds this.
+
 One person never closes the item of a request that made a hold while another hold is named for it, whatever the item was opened for (the rest of G-COM-005-51).
 
 A first hold, a raise and a refund had the same rule already; `second-request.integration` now shows it for a report that comes before the next request, too. A charge: FIX-COM-005 R-12. A payout, by reading: a report that contradicts an ended request gets its own item, and one that a person already has cannot be sent again meanwhile.
 
 Tests: `replacement-hold.integration`, the group named G-COM-005-59. **Broken by hand, one at a time, and restored: four,** all caught: the item that says "declined" does not count; the report joins that item; a second report opens a second alert; a repeated decline counts as news.
+
+After the review, for DM-4 and what one person can close (`found-answer.integration`, `ended-charge.integration`), one at a time again: a call that took nothing does not count; the same for one that was refused without a try; the other hold is not told of; the item keeps the rule of the kind it was opened with; the charge does not look at the first hold; an open contradiction does not count. All caught. **Caught by no test: two,** that the item is the one its request is linked to, and that the request was applied. Without either, two people would be asked for more often, never less.
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 

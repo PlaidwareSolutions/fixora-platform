@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_OUTCOME_UNKNOWN } from '@fixora/platform-adapters';
+import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_REJECTED } from '@fixora/platform-adapters';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
@@ -720,6 +720,26 @@ describe('a lost answer is found, and another hold is named', () => {
       });
       fake.scripts.replaceAuthorization.script(declined(of.hold));
       await composeFor(db(), world, during).providerCalls.advance(of.ask);
+      later();
+      expect(await openItems(of)).toContain(kind);
+      await reported(of, of.hold, of.amount);
+      await reported(of, of.hold, of.amount);
+      expect(await conflictsOf(of)).toBe(1);
+      expect((await appRejection(askNewHold(of))).details).toMatchObject(IN_CONFLICT);
+      await closeAllByTwo(of);
+      await askNewHold(of);
+    },
+  );
+
+  test.each(['PROVIDER_NOT_APPLIED', 'SWEEP_ADVANCE_FAILED'] as const)(
+    'G-COM-005-59: the provider refused a new hold without trying it, its item is open as %s, and it is reported as made: an alert of its own, and nothing more is held',
+    async (kind) => {
+      const of = await ask('replaceAuthorization');
+      if (kind !== 'PROVIDER_NOT_APPLIED') await openedAs(of, kind);
+      fake.scripts.replaceAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'replaceAuthorization'),
+      );
+      await app.providerCalls.advance(of.ask);
       later();
       expect(await openItems(of)).toContain(kind);
       await reported(of, of.hold, of.amount);

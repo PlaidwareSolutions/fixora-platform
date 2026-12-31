@@ -36,7 +36,11 @@ import { listMoneyItems } from './customer-items.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
-import { requestInTheWay, requireNoEarlierRequest } from './earlier-requests.js';
+import {
+  isHoldAnswerInConflict,
+  requestInTheWay,
+  requireNoEarlierRequest,
+} from './earlier-requests.js';
 import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
 import {
   isDisputeOnlyReported,
@@ -457,11 +461,15 @@ async function requireOneHold(
 ): Promise<void> {
   if (payment.state !== 'AUTHORIZED') return;
   for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
-    const isFirst = intent.providerOperation === 'authorize';
-    if (!isFirst && intent.providerOperation !== 'replaceAuthorization') continue;
-    const reason = await requestInTheWay(runtime, tx, intent);
     // of the first hold only an open contradiction counts: the payment is held, so the request itself is settled
-    if (isFirst && reason !== 'EARLIER_ANSWER_IN_CONFLICT') continue;
+    if (
+      intent.providerOperation === 'authorize' &&
+      (await isHoldAnswerInConflict(runtime, tx, intent))
+    ) {
+      throw precondition('EARLIER_ANSWER_IN_CONFLICT');
+    }
+    if (intent.providerOperation !== 'replaceAuthorization') continue;
+    const reason = await requestInTheWay(runtime, tx, intent);
     if (reason !== undefined) throw precondition(reason);
   }
 }
