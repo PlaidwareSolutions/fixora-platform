@@ -131,13 +131,14 @@ export type {
 export {
   observeProviderFact,
   readCaptureProcessingFee,
+  readHold,
   readChargeDisputes,
   readAccountPayouts,
   readChargeRefunds,
   readPayeeStatus,
   rejoinPaymentFact,
 } from './reads.js';
-export type { CaptureFeeReading } from './reads.js';
+export type { CaptureFeeReading, HoldReading } from './reads.js';
 export { askOnboardingAddress } from './onboarding-address.js';
 export {
   NAMED_REQUEST_UNCLEAR,

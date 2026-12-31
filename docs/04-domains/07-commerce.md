@@ -265,6 +265,7 @@ Audit payloads summarize change without copying unnecessary sensitive content.
 - `RetryFailedPayout`
 - `SubscriptionRenewalProjection`
 - `ComparePayouts` (amendment 2026-12-30, a payout that the provider never reported)
+- `WatchCardHolds` (amendment 2026-12-31, a card hold that ends before it is charged)
 
 Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
 
@@ -1439,3 +1440,16 @@ A report can link a payout at the provider to one payout of Fixora while that pa
 - **After a payout was released or paid,** an alert about its request that one person could close before needs two while more than one payout is known for the request. A new report or answer opens it again.
 - **The regular check** opens an alert for a request that waits and has none.
 - The rules in full: PN-1 to PN-9 of `docs/implementation/FIX-COM-005-plan.md`.
+
+# Amendment 2026-12-31: a card hold that ends before it is charged (G-COM-006-1; sections 7, 8, 9 and 16)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event or permission is new.
+
+- **The check.** `WatchCardHolds`, a job of the worker, looks once a day at every card hold that stands and is not charged yet, and again when its end or the notice of it is due. The provider's own record says until when it keeps the hold. A hold that is being freed, that was charged, or that a new one took the place of, is not looked at.
+- **Staff are told twice, each once for a hold:** `HOLD_ENDS_SOON` 24 hours before the end (at once when it is learned later), and `HOLD_LAPSED` once the provider's record shows that the hold ended, or still names an end that has passed. The 24 hours are a placeholder and an open question to the owners. One person closes either one. An open one stops no charge, refund, payout or closing.
+- **When the provider names no end,** staff are told by the shortest time it documents for a payment made online, four days and 18 hours. That time never says that a hold ended.
+- **When it cannot look.** A hold that was not shown for two days: the worker's list of failed jobs says so (`commerce-check-card-holds`).
+- **The provider's time takes the place of the seven days** wherever Commerce asks whether a hold is over. The seven days stay where no such time is known. One place needs both to have passed: closing the last alert of a charge that was never sent, which lets a card be entered again without a question to the provider. Two holds must not stand at once.
+- **Section 8.** `GetPayment`, for the homeowner and for staff, has the optional `hold_ended`, only when a hold that was not charged is over. The homeowner's page then no longer says that money is reserved.
+- **What stays open.** What follows a hold that ended (G-COM-006-1). Fixora holds nothing again by itself.
+- **Section 16.** New: `commerce.hold_looks`, what the provider showed of a hold, and what staff were told. CONFIDENTIAL, never changed or deleted.

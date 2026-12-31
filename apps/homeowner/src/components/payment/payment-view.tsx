@@ -19,6 +19,7 @@ import {
   type Offer,
   PAST_COPY,
   OTHER_HOLD_AFTER_CHARGE,
+  RAN_OUT_BESIDE_COPY,
   RAN_OUT_COPY,
   RECORDED_HOLD,
   STATUS_COPY,
@@ -399,7 +400,9 @@ export function StatusSection({
           support: false,
         }
       : ranOut
-        ? RAN_OUT_COPY
+        ? owedBeside
+          ? RAN_OUT_BESIDE_COPY
+          : RAN_OUT_COPY
         : statusCopy(payment, owedBeside);
   const several = payment !== null && payment.holds.length > 1;
   // a raise is the same hold: the bank shows no earlier one then

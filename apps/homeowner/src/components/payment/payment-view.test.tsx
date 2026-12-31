@@ -15,6 +15,7 @@ import {
   BEING_PREPARED,
   NEW_HOLD_WORDS,
   RAISE_COPY,
+  RAN_OUT_BESIDE_COPY,
   RAN_OUT_COPY,
   STATUS_COPY,
   UNFINISHED_COPY,
@@ -814,6 +815,16 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
     expect(html).toContain(RAN_OUT_COPY.title);
     expect(html).toContain('Held until it ran out');
     expect(html).not.toContain(STATUS_COPY.AUTHORIZED.title);
+    const beside = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'AUTHORIZED', holds: [18550], holdEnded: true })}
+        ranOut
+        owedBeside
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(beside).toContain(RAN_OUT_BESIDE_COPY.text);
   });
 
   it('each word of the server, announced, with a button only where a request is allowed', () => {

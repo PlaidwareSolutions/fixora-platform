@@ -147,7 +147,7 @@ const callersOf = (pattern: RegExp): string[] =>
 const COMPOSITION = /^apps\/[a-z-]+\/src\/(composition\/[^/]+\.ts|bootstrap\.ts|main\.ts)$/;
 const REGISTER = /\bregisterPaymentProviders\b/;
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readCaptureProcessingFee|readChargeDisputes|readChargeRefunds|readAccountPayouts|readPayeeStatus|readPaymentCall|rejoinPaymentFact|readPaymentCallStanding|isPaymentCallInLease|isPaymentCallInRepeatWindow|restoreRecordedWebhookFact|settleFromRecordedEvent|readSilentPayout|readPayoutByList|latestSilentPayoutRead|readUncomparedAnswer|markAnswerCompared|listUncomparedAnswers|listOwnAnswers|readClosedCall|latestClosedCallRead|readNothingTaken|paymentCallRepeatableUntil)\b/;
+  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readCaptureProcessingFee|readHold|readChargeDisputes|readChargeRefunds|readAccountPayouts|readPayeeStatus|readPaymentCall|rejoinPaymentFact|readPaymentCallStanding|isPaymentCallInLease|isPaymentCallInRepeatWindow|restoreRecordedWebhookFact|settleFromRecordedEvent|readSilentPayout|readPayoutByList|latestSilentPayoutRead|readUncomparedAnswer|markAnswerCompared|listUncomparedAnswers|listOwnAnswers|readClosedCall|latestClosedCallRead|readNothingTaken|paymentCallRepeatableUntil)\b/;
 const STEPS =
   /\b(claimPaymentCall|dispatchPaymentCall|completePaymentCall|readBoundStatus|joinAsk)\b/;
 const VERIFY = /\bverifyDelivery\b/;

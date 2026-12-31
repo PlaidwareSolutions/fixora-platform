@@ -75,6 +75,8 @@ export const ONE_PERSON_KINDS: ReadonlySet<string> = new Set([
   'PAY_WAITS_DISPUTE_UNSETTLED',
   'PAY_WAITS_REFUND_PAID',
   'PAY_WAITS_REFUND_UNCLEAR',
+  'HOLD_ENDS_SOON',
+  'HOLD_LAPSED',
 ] as const satisfies readonly ReconciliationKind[]);
 
 const PAYOUT_KINDS: ReadonlySet<string> = new Set([

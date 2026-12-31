@@ -36,6 +36,7 @@ import {
   confirmCapture,
   confirmReplacedHoldRelease,
   isHoldLapsed,
+  isHoldLongOver,
   isHoldReplaced,
   latestHold,
   openDispute,
@@ -419,6 +420,37 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
     expect(isHoldLapsed([HELD_1, { ...second, providerReference: 'pi_TEST_1' }], lapsed)).toBe(
       true,
     );
+  });
+
+  test('G-COM-006-1: the time the provider named takes the place of the seven days, sooner or later', () => {
+    const at = (ms: number) => new Date(lapsed.getTime() + ms);
+    const until = (ms: number) => [{ ...HELD_1, holdEndsAt: at(ms) }];
+    const DAY = 24 * 60 * 60 * 1000;
+    expect(isHoldLapsed(until(-DAY), at(-DAY))).toBe(true);
+    expect(isHoldLapsed(until(-DAY), at(-DAY - 1))).toBe(false);
+    expect(isHoldLapsed(until(DAY), at(DAY - 1))).toBe(false);
+    expect(isHoldLapsed(until(DAY), at(DAY))).toBe(true);
+    // a clock that gives no time never says that a hold stands
+    expect(isHoldLapsed(until(DAY), new Date(Number.NaN))).toBe(true);
+    // the provider showed it as ended: before any time
+    expect(isHoldLapsed([{ ...HELD_1, holdEnded: true, holdEndsAt: at(DAY) }], soon)).toBe(true);
+    // what was said of the earlier hold is not said of the one in its place
+    const ended = { ...HELD_1, holdEnded: true, holdEndsAt: at(-DAY) };
+    expect(isHoldLapsed([ended, HELD_2], soon)).toBe(false);
+  });
+
+  test('G-COM-006-1: without a question to the provider, a hold is over only at the later of the two times', () => {
+    const at = (ms: number) => new Date(lapsed.getTime() + ms);
+    const until = (ms: number) => [{ ...HELD_1, holdEndsAt: at(ms) }];
+    expect(isHoldLongOver([HELD_1], at(0))).toBe(true);
+    expect(isHoldLongOver([HELD_1], at(-1))).toBe(false);
+    // sooner than seven days: the seven days count
+    expect(isHoldLongOver(until(-60_000), at(-1))).toBe(false);
+    expect(isHoldLongOver(until(-60_000), at(0))).toBe(true);
+    expect(isHoldLongOver([{ ...HELD_1, holdEnded: true }], at(-1))).toBe(false);
+    // later than seven days: the provider's time counts
+    expect(isHoldLongOver(until(60_000), at(59_999))).toBe(false);
+    expect(isHoldLongOver(until(60_000), at(60_000))).toBe(true);
   });
 });
 

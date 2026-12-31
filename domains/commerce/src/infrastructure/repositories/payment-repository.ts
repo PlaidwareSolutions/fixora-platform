@@ -71,6 +71,10 @@ const PAYMENT_COLUMNS = `id, work_order_id, payer_user_id, payee_organization_id
   beside_live`;
 const AUTHORIZATION_COLUMNS = `id, payment_id, currency, sequence_number, scope_version_id,
   amount_minor::text AS amount_minor, provider_reference, authorized_at, created_at`;
+/** The looks at the hold `a` (G-COM-006-1). A raised hold has more than one row, and one reference. */
+const LOOKS_OF_HOLD = `commerce.hold_looks k
+  JOIN commerce.payment_authorizations o ON o.id = k.payment_authorization_id
+ WHERE o.payment_id = a.payment_id AND o.provider_reference = a.provider_reference`;
 const CAPTURE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor,
   provider_reference, captured_at, created_at`;
 const FEE_COLUMNS = `id, payment_id, currency, payment_capture_id, payment_authorization_id,
@@ -127,6 +131,9 @@ interface AuthorizationRow extends QueryRow {
   readonly provider_reference: string | null;
   readonly authorized_at: Date;
   readonly created_at: Date;
+  /** Only where the looks at the hold are read as well: a row just written has none. */
+  readonly hold_ends_at?: Date | null;
+  readonly hold_ended?: boolean;
 }
 
 interface CaptureRow extends QueryRow {
@@ -255,6 +262,8 @@ const toAuthorization = (row: AuthorizationRow): PaymentAuthorization =>
     providerReference: row.provider_reference,
     authorizedAt: row.authorized_at,
     createdAt: row.created_at,
+    holdEndsAt: row.hold_ends_at ?? null,
+    holdEnded: row.hold_ended === true,
   });
 
 const toCapture = (row: CaptureRow): PaymentCapture =>
@@ -595,8 +604,12 @@ export function createPaymentRepository(): PaymentRepository {
       assertTransaction(tx, 'listAuthorizations');
       assertThat(isUuid(paymentId), 'listAuthorizations', 'paymentId', 'a lowercase uuid');
       const { rows } = await tx.query<AuthorizationRow>(
-        `SELECT ${AUTHORIZATION_COLUMNS} FROM commerce.payment_authorizations
-         WHERE payment_id = $1 ORDER BY sequence_number`,
+        `SELECT ${AUTHORIZATION_COLUMNS},
+                (SELECT k.ends_at FROM ${LOOKS_OF_HOLD} AND k.ends_at IS NOT NULL
+                  ORDER BY k.looked_no DESC LIMIT 1) AS hold_ends_at,
+                EXISTS (SELECT 1 FROM ${LOOKS_OF_HOLD} AND k.shown = 'ENDED') AS hold_ended
+           FROM commerce.payment_authorizations a
+          WHERE payment_id = $1 ORDER BY sequence_number`,
         [paymentId],
       );
       return Object.freeze(rows.map(toAuthorization));

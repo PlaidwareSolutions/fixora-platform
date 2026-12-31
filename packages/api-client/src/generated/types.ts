@@ -3596,6 +3596,7 @@ export type PaymentResponse = {
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
   readonly charge_in_doubt: boolean;
+  readonly hold_ended?: true;
   readonly dispute_return: DisputeReturn;
 };
 
@@ -3836,6 +3837,7 @@ export type StaffPaymentResponse = {
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
   readonly charge_in_doubt: boolean;
+  readonly hold_ended?: true;
   readonly dispute_return: DisputeReturn;
   readonly dispute_left_aside: {
     readonly amount_minor: number;

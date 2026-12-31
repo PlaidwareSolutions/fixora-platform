@@ -118,6 +118,15 @@ describe('what a payment’s page offers (D-4)', () => {
     expect(markup.includes('data-testid="no-action"')).toBe(offered.length === 0);
   });
 
+  it('G-COM-006-1: a hold that ended is not shown as held', () => {
+    const ended = paymentPage(payment({ state: 'AUTHORIZED', hold_ended: true }));
+    expect(ended).toContain('The hold on the card has ended, not charged');
+    expect(ended).not.toContain('Held on the card, not charged');
+    expect(paymentPage(payment({ state: 'AUTHORIZED' }))).toContain(
+      'Held on the card, not charged',
+    );
+  });
+
   it('an open request is asked about; an answer a person must confirm is shown and confirmed', () => {
     expect(
       actions(paymentPage(payment({ state: 'CAPTURE_PENDING', intents: [intent()] }))),

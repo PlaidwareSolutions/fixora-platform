@@ -91,6 +91,8 @@ export const authorization = (
     providerReference: null,
     authorizedAt: T0,
     createdAt: T0,
+    holdEndsAt: null,
+    holdEnded: false,
   });
 
 export const capture = (amount: Money = PRICE_1.amount): PaymentCapture =>

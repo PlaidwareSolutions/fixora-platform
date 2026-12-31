@@ -322,6 +322,8 @@ describe('FIX-COM-004 D-3: the record table', () => {
               providerReference: 'pi_1',
               authorizedAt: at,
               createdAt: at,
+              holdEndsAt: null,
+              holdEnded: false,
             },
           ]),
       },

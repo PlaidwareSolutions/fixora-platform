@@ -1,0 +1,517 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Money } from '@fixora/money';
+import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import type { Transaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  paymentWebhookData,
+  recordTestWebhookReceipt,
+  scriptedFailure,
+  succeed,
+  verifiedPaymentWebhook,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type {
+  CommerceOutbox,
+  CommerceOutboxEventInput,
+  FollowUp,
+} from '../../contracts/application.js';
+import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  type Job,
+  STAFF,
+  TEST_FEE_BPS,
+  type TestApplication,
+  type World,
+  approveChange,
+  closeAlert,
+  composeFor,
+  followUpOf,
+  newWorld,
+  person,
+  seedJob,
+  seedProfile,
+  usd,
+} from './application.test-support.js';
+import { HOLD_ENDS_SOON_NOTICE_MS, WATCH_CARD_HOLDS_SETTINGS } from './hold-looks.js';
+
+/**
+ * G-COM-006-1: a card hold ends at the provider after some days. Staff are told once before, and once when it ended,
+ * on a real PostgreSQL with the scripted provider.
+ */
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const NEW_TOTAL = usd(20_000n);
+
+describe('G-COM-006-1: a card hold that ends before it is charged', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      handle.inTx(work),
+    );
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: TestApplication;
+  let job: Job;
+  let id: string;
+  let hold: string;
+  let madeAt: Date;
+  let appended: CommerceOutboxEventInput[];
+  const outbox: CommerceOutbox = {
+    async append(tx, input) {
+      await tx.query('SELECT 1');
+      appended.push(input);
+      return input;
+    },
+  };
+
+  const compose = (raisesHolds = false) => {
+    fake = createScriptedPaymentProvider({ raisesHolds });
+    app = composeFor(handle.db(), world, fake.providers, { outbox });
+  };
+  const at = (ms: number) => new Date(madeAt.getTime() + ms);
+  const reads = () => fake.scripts.getPaymentStatus;
+  const answered = (reference: string, amount: Money) =>
+    succeed({
+      status: 'SUCCEEDED' as const,
+      providerReference: reference,
+      amount,
+      occurredAt: world.now,
+    });
+  const held = (endsAt?: Date) =>
+    succeed({
+      found: false as const,
+      holdStands: true as const,
+      ...(endsAt === undefined ? {} : { holdEndsAt: endsAt }),
+    });
+  const shown = (status: 'SUCCEEDED' | 'DECLINED') =>
+    succeed({
+      found: true as const,
+      subject: 'CAPTURE' as const,
+      status,
+      providerReference: hold,
+      amount: status === 'SUCCEEDED' ? job.price : null,
+      occurredAt: world.now,
+    });
+  const ended = () => shown('DECLINED');
+  const silent = () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus');
+  /** One run of the check at that time after the hold was made; `answers` are what the provider shows in it. */
+  const watch = async (ms: number, ...answers: readonly unknown[]) => {
+    world.now = at(ms);
+    for (const answer of answers) reads().script(answer as never);
+    const { outcomes } = await app.jobs.watchCardHolds({ now: at(ms) });
+    return outcomes;
+  };
+  const staffView = () => app.queries.getPaymentAsStaff(id);
+  const items = async () =>
+    (await staffView()).reconciliation_items.map((i) => `${i.kind}:${i.status}`);
+  const page = async () => {
+    const { payment } = await app.queries.getPaymentStatus(
+      { kind: 'payer', userId: job.payerUserId },
+      job.workOrderId,
+    );
+    if (payment === null) throw new Error('the job has a payment');
+    return payment;
+  };
+  const seen = () => app.queries.getPayment({ kind: 'payer', userId: job.payerUserId }, id);
+  const closeItem = async (kind: string) => {
+    const item = (await staffView()).reconciliation_items.find((i) => i.kind === kind);
+    return inTx((tx) =>
+      closeAlert(app, tx, {
+        actor: person(STAFF),
+        paymentId: id,
+        reconciliationItemId: item?.id,
+        reason: 'the homeowner knows',
+        expectedVersion: item?.version,
+      }),
+    );
+  };
+
+  async function newPayment(): Promise<string> {
+    const made = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    return made.data.payment.id;
+  }
+  async function holdCard(paymentId: string): Promise<string> {
+    const reference = `pi_${randomUUID()}`;
+    const { version } = await app.queries.getPaymentAsStaff(paymentId);
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId,
+        expectedVersion: version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    fake.scripts.authorize.script(answered(reference, job.price));
+    expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+    return reference;
+  }
+  async function askCharge(): Promise<FollowUp> {
+    const { version } = await staffView();
+    return followUpOf(
+      await inTx((tx) =>
+        app.commands.capturePayment(tx, {
+          actor: person(STAFF),
+          paymentId: id,
+          expectedVersion: version,
+          reason: 'the work is done',
+        }),
+      ),
+    );
+  }
+  async function charge(): Promise<void> {
+    const ask = await askCharge();
+    fake.scripts.capture.script(answered(hold, job.price));
+    expect(await app.providerCalls.advance(ask)).toMatchObject({ kind: 'APPLIED' });
+  }
+  /** The homeowner asks for a hold of what is approved now. */
+  async function askNewHold(answer: { script: (value: never) => void }, reference: string) {
+    const { version } = await page();
+    const asked = await inTx((tx) =>
+      app.commands.adjustAuthorization(tx, {
+        actor: person(job.payerUserId),
+        paymentId: id,
+        expectedVersion: version,
+        scopeVersionId: world.scopes.get(job.workOrderId)?.current?.scopeVersionId,
+      }),
+    );
+    const price = world.scopes.get(job.workOrderId)?.current?.total ?? job.price;
+    answer.script(answered(reference, price) as never);
+    expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+  }
+
+  beforeEach(async () => {
+    // the holds of the tests before this one are not looked at any more
+    await inTx((tx) =>
+      tx.query(
+        `INSERT INTO commerce.hold_looks (payment_authorization_id, shown, looked_at)
+         SELECT id, 'ENDED', now() FROM commerce.payment_authorizations`,
+      ),
+    );
+    world = newWorld();
+    world.now = new Date();
+    madeAt = world.now;
+    world.policies.set('commerce.platform-fee', {
+      version: 1,
+      values: { feeRateBps: TEST_FEE_BPS },
+    });
+    appended = [];
+    compose();
+    job = seedJob(world);
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+    id = await newPayment();
+    hold = await holdCard(id);
+    appended.length = 0;
+  });
+
+  test('looked at once a day: told 24 hours before the end that the provider names, and once more after it', async () => {
+    const end = at(7 * DAY);
+    expect(await watch(HOUR, held(end))).toEqual({ hold_held: 1 });
+    expect(await watch(DAY)).toEqual({});
+    expect(await watch(DAY + 2 * HOUR, held(end))).toEqual({ hold_held: 1 });
+    expect(await watch(6 * DAY - 1, held(end))).toEqual({ hold_held: 1 });
+    expect(await items()).toEqual([]);
+    // the notice is due, although the last look was a moment ago
+    expect(await watch(6 * DAY, held(end))).toEqual({ hold_ends_soon_told: 1 });
+    expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN']);
+    expect(await watch(6 * DAY + HOUR)).toEqual({});
+    expect(await watch(7 * DAY - 1)).toEqual({});
+    // and so is its end
+    expect(await watch(7 * DAY, held(end))).toEqual({ hold_lapsed_told: 1 });
+    expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN', 'HOLD_LAPSED:OPEN']);
+    expect(await watch(30 * DAY)).toEqual({});
+    expect(appended.map((e) => [e.event_type, e.event_version, e.payload])).toEqual(
+      ['HOLD_ENDS_SOON', 'HOLD_LAPSED'].map((kind) => [
+        'fixora.commerce.reconciliation_exception_created',
+        2,
+        expect.objectContaining({ kind, payment_id: id }),
+      ]),
+    );
+    expect(reads().callCount).toBe(5);
+    expect((await staffView()).state).toBe('AUTHORIZED');
+  });
+
+  test('the numbers: a day before, a look a day, again after an hour, four days and 18 hours', () => {
+    expect(HOLD_ENDS_SOON_NOTICE_MS).toBe(DAY);
+    expect(WATCH_CARD_HOLDS_SETTINGS).toEqual({
+      everyMs: DAY,
+      retryMs: HOUR,
+      shortestMs: 4 * DAY + 18 * HOUR,
+      tellAfterMs: 2 * DAY,
+      batch: 50,
+    });
+  });
+
+  test('closed by one person, neither alert comes back', async () => {
+    const end = at(7 * DAY);
+    await watch(6 * DAY, held(end));
+    await closeItem('HOLD_ENDS_SOON');
+    expect(await watch(6 * DAY + 23 * HOUR)).toEqual({});
+    await watch(7 * DAY, held(end));
+    await closeItem('HOLD_LAPSED');
+    expect(await watch(9 * DAY)).toEqual({});
+    expect(await items()).toEqual(['HOLD_ENDS_SOON:RESOLVED', 'HOLD_LAPSED:RESOLVED']);
+  });
+
+  test('first learned when the end is near, or past: told at once, and only what is true', async () => {
+    expect(await watch(HOUR, held(at(20 * HOUR)))).toEqual({ hold_ends_soon_told: 1 });
+    expect(await watch(21 * HOUR, ended())).toEqual({ hold_lapsed_told: 1 });
+    expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN', 'HOLD_LAPSED:OPEN']);
+  });
+
+  test('cancelled at the provider before its time: found by the next look of the day', async () => {
+    await watch(HOUR, held(at(7 * DAY)));
+    expect(await watch(DAY + HOUR + 1, ended())).toEqual({ hold_lapsed_told: 1 });
+    expect(await items()).toEqual(['HOLD_LAPSED:OPEN']);
+  });
+
+  test('two runs at once: each alert once', async () => {
+    const both = async (ms: number, answer: () => unknown) => {
+      world.now = at(ms);
+      reads().script(answer() as never, answer() as never);
+      const runs = await Promise.all([
+        app.jobs.watchCardHolds({ now: at(ms) }),
+        app.jobs.watchCardHolds({ now: at(ms) }),
+      ]);
+      return runs.map((run) => run.outcomes);
+    };
+    const end = at(7 * DAY);
+    await both(6 * DAY, () => held(end));
+    expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN']);
+    reads().reset();
+    await both(7 * DAY, () => held(end));
+    expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN', 'HOLD_LAPSED:OPEN']);
+  });
+
+  describe('the provider names no end', () => {
+    const shortest = WATCH_CARD_HOLDS_SETTINGS.shortestMs;
+
+    test('staff are told by the shortest time it documents, and never that the hold ended', async () => {
+      await watch(3 * DAY + 17 * HOUR, held());
+      expect(await watch(shortest - DAY - 1)).toEqual({});
+      expect(await watch(shortest - DAY, held())).toEqual({ hold_ends_soon_told: 1 });
+      expect(await watch(shortest + DAY, held())).toEqual({ hold_held: 1 });
+      expect(await watch(9 * DAY, held())).toEqual({ hold_held: 1 });
+      expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN']);
+      expect(await watch(11 * DAY, ended())).toEqual({ hold_lapsed_told: 1 });
+    });
+
+    test('a time it named before still counts', async () => {
+      await watch(HOUR, held(at(7 * DAY)));
+      expect(await watch(shortest, held())).toEqual({ hold_held: 1 });
+      expect(await watch(6 * DAY, held())).toEqual({ hold_ends_soon_told: 1 });
+    });
+  });
+
+  describe('the provider does not show it', () => {
+    test.each([
+      ['no answer', silent],
+      ['a refusal', () => scriptedFailure(PROVIDER_REJECTED, 'getPaymentStatus')],
+      ['nothing found', () => succeed({ found: false as const })],
+    ])(
+      '%s: nothing is said of the hold, and it is asked again an hour later',
+      async (_n, answer) => {
+        await watch(6 * DAY, held(at(7 * DAY)));
+        expect(await watch(7 * DAY + HOUR, answer())).toEqual({ hold_not_shown: 1 });
+        expect(await watch(7 * DAY + HOUR + 59 * 60_000)).toEqual({});
+        expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN']);
+        expect(await watch(7 * DAY + 2 * HOUR + 1, held(at(7 * DAY)))).toEqual({
+          hold_lapsed_told: 1,
+        });
+      },
+    );
+
+    test('near its end, silence does not hold back the notice of an end that was named', async () => {
+      await watch(HOUR, held(at(7 * DAY)));
+      expect(await watch(6 * DAY + HOUR, silent())).toMatchObject({ hold_ends_soon_told: 1 });
+    });
+
+    test('counted for the alert about the check after two days, until it is shown', async () => {
+      expect(await watch(HOUR, silent())).toEqual({ hold_not_shown: 1 });
+      expect(await watch(2 * DAY, silent())).toEqual({ hold_not_shown: 1 });
+      expect(await watch(2 * DAY + 2 * HOUR, silent())).toEqual({
+        hold_not_shown: 1,
+        holds_not_shown: 1,
+      });
+      expect(await watch(2 * DAY + 4 * HOUR, held(at(7 * DAY)))).toEqual({ hold_held: 1 });
+    });
+  });
+
+  describe('no alert when nothing is lost', () => {
+    test('charged: at Fixora, or only at the provider so far', async () => {
+      expect(await watch(6 * DAY, shown('SUCCEEDED'))).toEqual({ hold_charged: 1 });
+      await charge();
+      expect(await watch(8 * DAY)).toEqual({});
+      expect(await items()).toEqual([]);
+    });
+
+    test('charged, or freed, while the provider answered: what it said before is not used', async () => {
+      const { gateway, payouts } = fake.providers;
+      const during = (act: () => Promise<unknown>) =>
+        composeFor(
+          handle.db(),
+          world,
+          registerPaymentProviders({
+            gateway: Object.freeze({
+              ...gateway,
+              getPaymentStatus: async (...args: Parameters<typeof gateway.getPaymentStatus>) => {
+                const answer = await gateway.getPaymentStatus(...args);
+                await act();
+                return answer;
+              },
+            }),
+            payouts,
+          }),
+          { outbox },
+        );
+      world.now = at(6 * DAY);
+      reads().script(held(at(7 * DAY)));
+      const { outcomes } = await during(charge).jobs.watchCardHolds({ now: at(6 * DAY) });
+      expect(outcomes).toEqual({ hold_moved: 1 });
+      expect(await items()).toEqual([]);
+    });
+
+    test('being freed: it is not looked at', async () => {
+      await inTx((tx) =>
+        tx.query("UPDATE commerce.payments SET state = 'VOID_PENDING' WHERE id = $1", [id]),
+      );
+      expect(await watch(8 * DAY)).toEqual({});
+    });
+
+    test('said to be charged by a report: two people settle that, and its own item tells them', async () => {
+      const eventId = `evt_${randomUUID()}`;
+      const verified = await verifiedPaymentWebhook(
+        eventId,
+        paymentWebhookData({
+          subject: 'CAPTURE',
+          outcome: 'CONFIRMED',
+          providerReference: hold,
+          amount: job.price,
+          occurredAt: madeAt,
+        }),
+      );
+      await inTx(async (tx) => {
+        await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
+        await app.providerWebhooks.record(
+          tx,
+          await readPaymentWebhook(tx, verified, fake.providers.provider),
+        );
+      });
+      await watch(8 * DAY, ended());
+      expect((await items()).filter((i) => i.startsWith('HOLD_'))).toEqual([]);
+    });
+
+    test('replaced: the hold in its place counts, with a time of its own', async () => {
+      await watch(HOUR, held(at(7 * DAY)));
+      approveChange(world, job, NEW_TOTAL);
+      world.now = at(5 * DAY);
+      const next = `pi_${randomUUID()}`;
+      await askNewHold(fake.scripts.replaceAuthorization, next);
+      expect(await watch(6 * DAY, held(at(12 * DAY)))).toEqual({ hold_held: 1 });
+      expect(fake.sentInputs('getPaymentStatus').at(-1)).toMatchObject({ providerReference: next });
+      expect(await items()).toEqual([]);
+      expect(await watch(11 * DAY, held(at(12 * DAY)))).toEqual({ hold_ends_soon_told: 1 });
+    });
+  });
+
+  test('a raise does not make a hold last longer: the end and the notice stay those of the hold', async () => {
+    compose(true);
+    await watch(HOUR, held(at(7 * DAY)));
+    await watch(6 * DAY, held(at(7 * DAY)));
+    approveChange(world, job, NEW_TOTAL);
+    await askNewHold(fake.scripts.adjustAuthorization, hold);
+    expect((await staffView()).authorizations).toHaveLength(2);
+    expect(await watch(6 * DAY + HOUR)).toEqual({});
+    expect(await watch(7 * DAY, held(at(7 * DAY)))).toEqual({ hold_lapsed_told: 1 });
+    expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN', 'HOLD_LAPSED:OPEN']);
+  });
+
+  test('an open notice stops nothing: the card is charged', async () => {
+    await watch(6 * DAY, held(at(7 * DAY)));
+    await charge();
+    expect((await staffView()).state).toBe('CAPTURED');
+  });
+
+  describe('what follows from the end', () => {
+    test('the homeowner reads that it ended, and may ask for a new hold sooner than after seven days', async () => {
+      await watch(HOUR, held(at(5 * DAY)));
+      expect(await seen()).not.toHaveProperty('hold_ended');
+      world.now = at(5 * DAY);
+      expect(await page()).toMatchObject({
+        state: 'AUTHORIZED',
+        hold_replacement: { reason: 'HOLD_RAN_OUT' },
+      });
+      expect(await seen()).toMatchObject({ state: 'AUTHORIZED', hold_ended: true });
+      expect(await staffView()).toMatchObject({ hold_ended: true });
+      const next = `pi_${randomUUID()}`;
+      await askNewHold(fake.scripts.replaceAuthorization, next);
+      expect(await page()).toMatchObject({ hold_replacement: null });
+      expect(await seen()).not.toHaveProperty('hold_ended');
+    });
+
+    test('kept longer than seven days: it still stands, and no second one is made', async () => {
+      await watch(HOUR, held(at(9 * DAY)));
+      world.now = at(8 * DAY);
+      expect(await page()).toMatchObject({ hold_replacement: null });
+      expect(await seen()).not.toHaveProperty('hold_ended');
+      const again = askNewHold(fake.scripts.replaceAuthorization, 'pi_never');
+      expect((await appRejection(again)).code).toMatch(/^COMMERCE_/);
+      expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+      expect((await staffView()).authorizations).toHaveLength(1);
+    });
+
+    /** The charge was asked for and never sent; its last alert may end the payment once the hold is over. */
+    const neverSent = async () => {
+      const ask = await askCharge();
+      const view = world.scopes.get(job.workOrderId);
+      if (view === undefined) throw new Error('no scope');
+      world.scopes.set(job.workOrderId, { ...view, workOrderState: 'CANCELLED' });
+      await app.providerCalls.advance(ask);
+      world.scopes.set(job.workOrderId, view);
+      expect(fake.scripts.capture.callCount).toBe(0);
+      const open = (await staffView()).reconciliation_items.filter((i) => i.status === 'OPEN');
+      expect(open).toHaveLength(1);
+      return open[0]?.kind ?? '';
+    };
+    const stays = async (kind: string) => {
+      expect((await appRejection(closeItem(kind))).details).toEqual({ reason: 'REQUEST_STUCK' });
+      expect((await staffView()).state).toBe('CAPTURE_PENDING');
+    };
+
+    test('a charge never sent: a hold kept longer than seven days cannot be joined by a second one', async () => {
+      await watch(HOUR, held(at(9 * DAY)));
+      const kind = await neverSent();
+      world.now = at(HOLD_VALIDITY_MS + HOUR);
+      await stays(kind);
+      world.now = at(9 * DAY);
+      await closeItem(kind);
+      expect((await staffView()).state).toBe('AUTH_FAILED');
+      expect(await holdCard(await newPayment())).not.toBe(hold);
+    });
+
+    test('a charge never sent: a hold said to end sooner still waits for the seven days', async () => {
+      await watch(HOUR, held(at(5 * DAY)));
+      const kind = await neverSent();
+      world.now = at(6 * DAY);
+      await stays(kind);
+      world.now = at(HOLD_VALIDITY_MS);
+      await closeItem(kind);
+      expect((await staffView()).state).toBe('AUTH_FAILED');
+    });
+  });
+});

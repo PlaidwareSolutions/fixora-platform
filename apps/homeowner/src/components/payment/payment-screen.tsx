@@ -494,7 +494,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           <ScopeSection scope={data.scope} toAuthorize={isToAuthorize(data)} />
           <StatusSection
             payment={data.payment}
-            ranOut={isHoldRanOut(data.raise)}
+            ranOut={isHoldRanOut(data.raise, data.payment)}
             owedBeside={besideOwed(data)}
             next={nextStep(data)}
             stale={state.stale}

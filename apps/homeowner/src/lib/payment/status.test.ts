@@ -19,6 +19,10 @@ import {
   NEXT_COPY,
   RAISE_COPY,
   STATUS_COPY,
+  RAN_OUT_BESIDE_COPY,
+  RAN_OUT_COPY,
+  pastStanding,
+  isHoldRanOut,
   copyKey,
   isAnswered,
   isToAuthorize,
@@ -96,6 +100,24 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
       'chargeChecking',
     );
     expect(copyKey(view({ state: 'AUTHORIZED', holds: [18550] }))).toBe('AUTHORIZED');
+  });
+
+  it('G-COM-006-1: a hold that ended is nowhere said to be on the card', () => {
+    const held = view({ state: 'AUTHORIZED', holds: [18550] });
+    const ended = view({ state: 'AUTHORIZED', holds: [18550], holdEnded: true });
+    expect([held.holdEnded, ended.holdEnded]).toEqual([false, true]);
+    expect([isHoldRanOut(null, held), isHoldRanOut(null, ended)]).toEqual([false, true]);
+    expect(isHoldRanOut(null, null)).toBe(false);
+    // for work that ended, and as the next step on the page of work that goes on
+    expect([pastStanding(held), pastStanding(ended)]).toEqual(['held', 'ended']);
+    const next = (payment: typeof held) =>
+      nextStep({ kind: 'payment', payment, raise: null, beside: [], earlier: [] } as never);
+    expect([next(held), next(ended)]).toEqual([NEXT_COPY.held, NEXT_COPY.holdEnded]);
+    for (const copy of [RAN_OUT_COPY, RAN_OUT_BESIDE_COPY]) {
+      expect(copy.text).toContain('no longer holds');
+    }
+    // an earlier payment of the same work was charged: "nothing has been charged" would be untrue
+    expect(RAN_OUT_BESIDE_COPY.text).not.toContain('Nothing has been charged');
   });
 
   it('AC-3: a decline says that no charge is recorded, offers a new card and names a person', () => {

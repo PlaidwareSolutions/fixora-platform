@@ -234,7 +234,7 @@ export function pastStanding(payment: PaymentView): PastStanding | null {
   const key = copyKey(payment);
   if (key === 'chargeChecking' || key === 'checking') return 'checking';
   if (key === 'CAPTURE_PENDING') return 'asked';
-  if (key === 'AUTHORIZED') return 'held';
+  if (key === 'AUTHORIZED' && !payment.holdEnded) return 'held';
   const held = payment.release === 'RELEASED' || payment.holds.length > 0;
   return held ? 'ended' : null;
 }
@@ -397,6 +397,8 @@ export const NEXT_COPY = Object.freeze({
     'You can try again with the same card or with another one. If a card is not accepted, your bank can tell you why.',
   held: 'For the payment, there is nothing more for you to do now. If your card is charged, this page shows it.',
   charged: 'For the payment, there is nothing more for you to do.',
+  holdEnded:
+    'You do not need to do anything now. If a new hold is needed, this page asks you for it.',
 });
 
 /** `null`: another part of the page says what comes next, or nobody can tell yet. */
@@ -406,7 +408,10 @@ export function nextStep(data: ServicePayment): string | null {
   if (offerOf(data) === 'retry') return NEXT_COPY.retry;
   if (payment.release !== null) return null;
   const key = copyKey(payment);
-  if (key === 'AUTHORIZED') return raise === null ? NEXT_COPY.held : null;
+  if (key === 'AUTHORIZED') {
+    if (raise !== null) return null;
+    return payment.holdEnded ? NEXT_COPY.holdEnded : NEXT_COPY.held;
+  }
   const isOrdinary = differenceWords(payment) === null && payment.unfinishedCharge === null;
   return key === 'CAPTURED' && isOrdinary ? NEXT_COPY.charged : null;
 }
@@ -564,8 +569,14 @@ export const RAN_OUT_COPY: StatusCopy = Object.freeze({
   text: 'The card provider no longer holds the amount below on your card. Nothing has been charged.',
   support: false,
 });
-export const isHoldRanOut = (raise: RaiseView | null): boolean =>
-  raise?.newHold?.bothMayShow === false;
+/** The same beside an earlier payment that was charged (G-COM-005-16): the words speak of this payment only. */
+export const RAN_OUT_BESIDE_COPY: StatusCopy = Object.freeze({
+  ...RAN_OUT_COPY,
+  text: 'The card provider no longer holds the amount below on your card. This payment has not been charged. An earlier payment for this work was charged; see below.',
+});
+/** The payment says so itself (G-COM-006-1), or the new hold that it offers in place of the one that ran out. */
+export const isHoldRanOut = (raise: RaiseView | null, payment: PaymentView | null): boolean =>
+  payment?.holdEnded === true || raise?.newHold?.bothMayShow === false;
 
 /** D-11: the states in which the server may still move the payment without the person. */
 const MOVING: ReadonlySet<PaymentState> = new Set<PaymentState>([
