@@ -98,6 +98,7 @@ describe('FIX-DIAG-013: the command of the label trial', () => {
     expect(await run([]), said).toBe(0);
     expect(sent).toHaveLength(0);
     expect(said).toContain('Answered by a scripted provider: no accuracy is measured. 14 labels.');
+    expect(said).toContain('| Box 7 is met | NO, this was a rehearsal |');
     expect(await readFile(form, 'utf8')).toBe(before);
     expect(await readdir(folder)).toEqual(['record.md']);
   });

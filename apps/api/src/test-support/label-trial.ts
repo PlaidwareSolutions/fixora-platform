@@ -264,7 +264,12 @@ const seconds = (milliseconds: number) => (milliseconds / 1000).toFixed(1);
 
 /** Markdown with our own words and numbers only: what the provider answered is untrusted text. */
 export function trialReport(
-  run: { readonly reader: string; readonly day: string; readonly commit: string },
+  run: {
+    readonly reader: string;
+    readonly day: string;
+    readonly commit: string;
+    readonly rehearsal?: boolean;
+  },
   result: TrialResult,
 ): string {
   const { reads } = result;
@@ -283,7 +288,7 @@ export function trialReport(
     `| Checksum of the prompt | ${result.promptChecksum} |`,
     `| Labels sent | ${String(reads.length)} of ${String(LABELS_PER_RUN)} |`,
     result.stopped === undefined ? COMPLETE : `| Complete | NO. ${result.stopped} |`,
-    `| Box 7 is met | ${measured(result)} |`,
+    `| Box 7 is met | ${run.rehearsal === true ? 'NO, this was a rehearsal' : measured(result)} |`,
     `| Tokens in, out, as the provider counted them | ${String(result.inputTokens)}, ${String(result.outputTokens)} |`,
     `| Most tokens in for one label | ${String(mostIn)}; the cost limit assumes at most ${String(MAX_INPUT_TOKENS)} |`,
     `| Cost, a call without a count at its highest | ${dollars(result.costMicroUsd)} US dollars |`,
@@ -558,7 +563,12 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
         ? 'a scripted provider: no accuracy is measured'
         : `${result.model}, the ${word} run of the trial`;
     const report = trialReport(
-      { reader, day: startedAt.slice(0, 10), commit: commit ?? 'with changes not committed' },
+      {
+        reader,
+        day: startedAt.slice(0, 10),
+        commit: commit ?? 'with changes not committed',
+        rehearsal: word === undefined,
+      },
       result,
     );
     say(`\n${report}`);
