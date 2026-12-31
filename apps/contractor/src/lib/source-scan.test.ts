@@ -77,6 +77,14 @@ describe('the contractor app source', () => {
     for (const { path, text } of files) {
       expect(text, path).not.toMatch(/startPayeeOnboarding|renewPayeeOnboardingAddress/);
     }
+    // Part 2: one file asks for the provider's address, and it never prints or reports one
+    const starters = files.filter(({ text }) =>
+      /'(startOwnPayeeSetup|renewOwnPayeeSetupAddress)'/.test(text),
+    );
+    expect(starters.map(({ path }) => path.slice(ROOT.length + 1))).toEqual([
+      'components/payment-setup.tsx',
+    ]);
+    expect(starters[0]?.text).not.toMatch(/console\.|reporter|href=\{page|\{page\}/);
   });
 
   it('holds no control to verify, reject or override a credential, and calls no staff route (FIX-CON-005: a contractor administrator cannot override eligibility)', () => {
