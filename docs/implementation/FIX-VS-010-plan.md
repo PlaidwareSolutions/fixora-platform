@@ -83,6 +83,8 @@ A first, cruder B2 (the consumer keyed every notice by a fresh id) turned all si
 
 ## 8. Part 2 checklist (not built here)
 
+**The run sheet is `docs/runbooks/vs-010-staging-run.md` (2026-12-31).** It replaces the list below where they differ: the failure is made with the drill of section 12, two wordings are needed instead of six, and no second administrator.
+
 **Proposed Part 2a, the local browser run in CI (as FIX-VS-004 Part 2a; not built here).** No browser spec is built in Part 1: the requirement's browsers are Part 2's, and the E2E composition (`apps/api/src/test-support/e2e-server.ts`) runs no Engagement consumer and no send job today (FIX-HO-017's live inbox spec delivers through a control route, not from a producer). Part 2a needs test-support only, no product change: the Engagement consumers composed as `fixora-worker` composes them (contact facts and recipients on the decision pool) behind a control switch, as the Fulfillment consumers are (`POST /fulfillment/consumers`), and a control route that runs `SendNotification` once. Its spec: the homeowner switches service notices on in the preferences screen, a reviewer concludes a case (or a technician accepts an offer in the technician app), the dispatcher hands the event to the consumer, the send runs, and the homeowner sees the notice in the inbox; then switches the topic off in the screen and the next notice does not appear.
 
 1. Staging identities (a homeowner, a technician, an `ops_agent` with the second factor), the Staging technician of FIX-VS-003 Part 2b and the policy versions of FIX-VS-004 Part 2.
@@ -211,7 +213,7 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 
 - **Staging:** criterion 2, and the Staging half of criterion 3 (section 8 item 4). Criterion 3 stays open for it.
 - **Payment notices:** the catalogue holds none. Commerce now publishes `PAYMENT_CAPTURED` and `PAYOUT_FAILED` (FIX-COM-004), and Engagement records both as not consumed because no notice exists (`ENGAGEMENT_CONSUMERS_NOT_BUILT`; OD-W7-18 option A). Adding one is an owner decision with customer wording; when it is added, test 0 fails until it is proved.
-- **Wording:** no template is part of the product; staff write each one. Until a template exists for a notice, its event is recorded for a person and the homeowner is not told (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`). The six wordings are needed on Staging before the run.
+- **Wording:** no template is part of the product; staff write each one. Until a template exists for a notice, its event is recorded for a person and the homeowner is not told (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`). The six wordings are needed on Staging before the run (since 2026-12-31 the run needs two of them; see the run sheet).
 - **An unknown answer** still reaches a person through the audit row and the gauge only (section 7), and a resolution is recorded on the Operations case, not on the notice (G-ENG-005-1).
 - **Transient failures to the end of their retries** are proved in the domain (`failures.integration.test.ts`), not through the worker process: the wait is minutes.
 
