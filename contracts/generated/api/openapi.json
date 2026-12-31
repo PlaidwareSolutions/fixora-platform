@@ -66319,7 +66319,7 @@
                           "type": "boolean"
                         },
                         "hold_gone": {
-                          "description": "A raise, or every_hold: the hold itself, or every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.",
+                          "description": "The hold of a raise, the one that a request for a hold made itself (G-COM-005-46), or with every_hold every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again. Not for a new hold in place of an earlier one: the earlier one stays.",
                           "type": "boolean"
                         },
                         "read_at": {

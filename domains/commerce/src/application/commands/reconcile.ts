@@ -111,7 +111,7 @@ import {
 import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { isUndecidedCharge } from './ended-job-charge.js';
-import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
+import { isClosedBeforeNews, isStrayHoldReported, showsOwnHoldGone } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { hasJudged } from './judged.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
@@ -1769,7 +1769,12 @@ async function confirmNeverArrived(
     const ended = endUntakenAuthorization(payment, { basis: 'NOT_TAKEN' });
     await runtime.payments.savePayment(tx, ended.change);
     await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
-  } else if (check.holdGone && payment.state === 'AUTHORIZED') {
+  } else if (
+    // the hold of a raise is the payment's own. A new hold that is gone leaves the earlier one as it was
+    intent.providerOperation === 'adjustAuthorization' &&
+    check.holdGone &&
+    payment.state === 'AUTHORIZED'
+  ) {
     // nothing can be charged on that hold any more, so the homeowner enters a card again (a new payment)
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const ended = endUnchargedPayment(payment, { basis: 'HOLD_GONE', captures });
@@ -1802,7 +1807,7 @@ async function confirmNeverArrived(
       provider_read_at: check.startedAt.toISOString(),
       read_by_user_id: check.readByUserId,
       confirmed_by_user_id: actor.userId,
-      hold_gone: check.holdGone,
+      hold_gone: showsOwnHoldGone(intent, check),
       closed_reconciliation_item_ids: closed.map((i) => i.id).join(' '),
     },
   });
