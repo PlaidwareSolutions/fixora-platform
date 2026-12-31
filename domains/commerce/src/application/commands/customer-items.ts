@@ -23,8 +23,9 @@ export const isHoldEndItem = (item: { readonly kind: string }): boolean =>
   HOLD_END_KINDS.has(item.kind);
 
 /**
- * The items of a payment that say something about its money, open and closed, without those about the end of a hold. An item about the homeowner's customer
- * record at the provider names the payment it was first asked for, and nothing more: it holds back no charge, refund
+ * The items of a payment that say something about its money, open and closed. Two sorts do not. One tells that a card
+ * hold ends: it holds back nothing (G-COM-006-1). The other is about the homeowner's customer record at the provider
+ * and names the payment it was first asked for, and nothing more: it holds back no charge, refund
  * or card, no confirmation about money closes it, and it does not stand in for an item that tells of money. One whose
  * request number had carried another request is kept: that request may have been about money.
  */

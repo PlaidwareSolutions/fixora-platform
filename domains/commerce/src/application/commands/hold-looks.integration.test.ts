@@ -43,6 +43,8 @@ import {
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { paymentRepository } from '../../infrastructure/repositories/repositories.js';
+import { whileWaiting } from './waiting-request.test-support.js';
 import { HOLD_ENDS_SOON_NOTICE_MS, WATCH_CARD_HOLDS_SETTINGS } from './hold-looks.js';
 
 /**
@@ -195,6 +197,14 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
     expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
   }
 
+  /** A job whose approved price is held on the card, from now on the one that these helpers mean. */
+  async function newHold(): Promise<void> {
+    job = seedJob(world);
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+    id = await newPayment();
+    hold = await holdCard(id);
+  }
+
   beforeEach(async () => {
     // the holds of the tests before this one are not looked at any more
     await inTx((tx) =>
@@ -212,10 +222,7 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
     });
     appended = [];
     compose();
-    job = seedJob(world);
-    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
-    id = await newPayment();
-    hold = await holdCard(id);
+    await newHold();
     appended.length = 0;
   });
 
@@ -235,13 +242,13 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
     expect(await watch(7 * DAY, held(end))).toEqual({ hold_lapsed_told: 1 });
     expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN', 'HOLD_LAPSED:OPEN']);
     expect(await watch(30 * DAY)).toEqual({});
-    expect(appended.map((e) => [e.event_type, e.event_version, e.payload])).toEqual(
-      ['HOLD_ENDS_SOON', 'HOLD_LAPSED'].map((kind) => [
-        'fixora.commerce.reconciliation_exception_created',
-        2,
-        expect.objectContaining({ kind, payment_id: id }),
-      ]),
-    );
+    const told = (kind: string): object => ({
+      event_type: 'fixora.commerce.reconciliation_exception_created',
+      event_version: 2,
+      payload: { kind, payment_id: id },
+    });
+    expect(appended).toHaveLength(2);
+    expect(appended).toMatchObject([told('HOLD_ENDS_SOON'), told('HOLD_LAPSED')]);
     expect(reads().callCount).toBe(5);
     expect((await staffView()).state).toBe('AUTHORIZED');
   });
@@ -360,7 +367,7 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
       expect(await items()).toEqual([]);
     });
 
-    test('charged, or freed, while the provider answered: what it said before is not used', async () => {
+    test('charged, or replaced, while the provider answered: what it said before is not used', async () => {
       const { gateway, payouts } = fake.providers;
       const during = (act: () => Promise<unknown>) =>
         composeFor(
@@ -383,6 +390,31 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
       reads().script(held(at(7 * DAY)));
       const { outcomes } = await during(charge).jobs.watchCardHolds({ now: at(6 * DAY) });
       expect(outcomes).toEqual({ hold_moved: 1 });
+      expect(await items()).toEqual([]);
+
+      await newHold();
+      approveChange(world, job, NEW_TOTAL);
+      reads().script(held(at(7 * DAY)));
+      const replaced = during(() =>
+        askNewHold(fake.scripts.replaceAuthorization, `pi_${randomUUID()}`),
+      );
+      expect((await replaced.jobs.watchCardHolds({ now: at(6 * DAY) })).outcomes).toEqual({
+        hold_moved: 1,
+      });
+      expect(await items()).toEqual([]);
+    });
+
+    test('freed at the same moment: the look waits for the payment, and tells nobody', async () => {
+      world.now = at(6 * DAY);
+      reads().script(held(at(7 * DAY)));
+      const { late } = await whileWaiting(inTx, {
+        lock: (tx) => paymentRepository.lockPayment(tx, id),
+        late: () => app.jobs.watchCardHolds({ now: at(6 * DAY) }),
+        waitsIn: "query LIKE '%commerce.payments%'",
+        write: (tx) =>
+          tx.query("UPDATE commerce.payments SET state = 'VOID_PENDING' WHERE id = $1", [id]),
+      });
+      expect((await late).outcomes).toEqual({ hold_moved: 1 });
       expect(await items()).toEqual([]);
     });
 
@@ -444,6 +476,33 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
   test('an open notice stops nothing: the card is charged', async () => {
     await watch(6 * DAY, held(at(7 * DAY)));
     await charge();
+    expect((await staffView()).state).toBe('CAPTURED');
+  });
+
+  test('an open notice stops no second try after a decline', async () => {
+    await watch(6 * DAY, held(at(7 * DAY)));
+    const ask = await askCharge();
+    fake.scripts.capture.script(
+      succeed({
+        status: 'DECLINED' as const,
+        providerReference: hold,
+        amount: null,
+        occurredAt: world.now,
+      }),
+    );
+    await app.providerCalls.advance(ask);
+    expect(await items()).toEqual(['HOLD_ENDS_SOON:OPEN', 'PROVIDER_DECLINED:OPEN']);
+    const { version } = await staffView();
+    const again = await inTx((tx) =>
+      app.commands.retryDeclinedCapture(tx, {
+        actor: person(STAFF),
+        paymentId: id,
+        expectedVersion: version,
+        reason: 'the bank says it is fine now',
+      }),
+    );
+    fake.scripts.capture.script(answered(hold, job.price));
+    expect(await app.providerCalls.advance(followUpOf(again))).toMatchObject({ kind: 'APPLIED' });
     expect((await staffView()).state).toBe('CAPTURED');
   });
 
@@ -509,7 +568,9 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
       const kind = await neverSent();
       world.now = at(6 * DAY);
       await stays(kind);
-      world.now = at(HOLD_VALIDITY_MS);
+      await watch(HOLD_VALIDITY_MS, ended());
+      // the open alert about the end of the hold does not count as one about the charge
+      expect(await items()).toContain('HOLD_LAPSED:OPEN');
       await closeItem(kind);
       expect((await staffView()).state).toBe('AUTH_FAILED');
     });
