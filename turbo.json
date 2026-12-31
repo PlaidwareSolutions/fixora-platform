@@ -63,6 +63,14 @@
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/deploy/railway/**"]
     },
+    "@fixora/platform-payments-stripe#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/deploy/railway/staging.json",
+        "$TURBO_ROOT$/docs/01-business/founder-decisions/owner-decision-2026-12-31-staging-company-account-settings.md"
+      ]
+    },
     "@fixora/domain-marketplace-supply#test": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/implementation/FIX-SUP-*-plan.md"]

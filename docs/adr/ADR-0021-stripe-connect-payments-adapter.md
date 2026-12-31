@@ -217,7 +217,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
   Every value is a sealed environment variable the owner creates per environment (Initial Deployment Specification sections 29 and 32). None is ever in the repository, a manifest, a log or an error.
 - **Live keys are refused.** In Development and Staging the section refuses to load a key with a live prefix (`sk_live_`, `rk_live_`, `pk_live_`), and the adapter refuses a live-mode event (SC-5). OD-W6-09 extends the refusal to every environment until Wave 11: no environment holds a live key until the owner, counsel and the vendor confirmations allow it.
 - **Amendment 2026-12-29: one table for each environment, and no provider in Production.** Recommended option taken under the part-owner's standing instruction; in force with the independent approval of the pull request that adds it. Nothing is switched on.
-  - `PAYMENT_ENVIRONMENTS` (`platform/payments-stripe/src/environments.ts`) says for each environment whether a provider may be selected, which kind of key it takes, and whether onboarding, payouts and raises are on. It is code, never configuration. It replaces the constants `DEPLOYED_PAYEE_ONBOARDING`, `DEPLOYED_PAYOUTS` and `DEPLOYED_HOLD_RAISES`, which were one value for all environments. Every one of the three stays off everywhere.
+  - `PAYMENT_ENVIRONMENTS` (`platform/payments-stripe/src/environments.ts`) says for each environment whether a provider may be selected, which kind of key it takes, and whether onboarding, payouts and raises are on. It is code, never configuration. It replaces the constants `DEPLOYED_PAYEE_ONBOARDING`, `DEPLOYED_PAYOUTS` and `DEPLOYED_HOLD_RAISES`, which were one value for all environments. Every one of the three stays off everywhere. *Since 2026-12-31 onboarding is on in the row of Staging, for test money only (amendment of that date).*
   - Development and Staging take test keys only.
   - **Production may select no provider at all.** With `PAYMENT_PROVIDER=stripe` the API and the worker refuse to start there, with a test key and with a live key. Before this, a test key would have been taken. The rule of the deployment manifests (`unselected` in Production) stays as it was.
   - Opening Production takes these reviewed changes in the payment code: `PRODUCTION_PAYMENT_APPROVAL` names a decision record in `docs/01-business/founder-decisions/`, `LIVE_KEY_ENVIRONMENTS` lists Production, and the webhook check takes live events (SC-5). A test key stays refused there also then.
@@ -339,7 +339,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 ## Amendment 2026-12-29: a company's account is created through Accounts v2 (SC-1, SC-7, SC-8; P2-O4)
 
-**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. **Nothing is switched on:** `DEPLOYED_PAYEE_ONBOARDING` (since the same day the `payeeOnboarding` of each environment, SC-10) stays `null` and payouts stay withheld. Who carries fees and losses stays an owner item (below).
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. **Nothing is switched on:** `DEPLOYED_PAYEE_ONBOARDING` (since the same day the `payeeOnboarding` of each environment, SC-10) stays `null` and payouts stay withheld. *Since 2026-12-31 onboarding is on in the row of Staging, for test money only (amendment of that date).* Who carries fees and losses stays an owner item (below).
 
 - **Why.** Stripe refuses `POST /v1/accounts` for Fixora's sandbox and names `POST /v2/core/accounts` instead. Without this change no company could get an account.
 - **What is sent.** One request with the country, the dashboard, who collects fees, who carries losses, the request for card payments (the company is the seller, FD-11) and `metadata.fixora_operation_id`. Every value but the last two comes from the onboarding setting; none is fixed in the adapter as policy.
@@ -354,7 +354,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **`getPayeeStatus`.** The read stays on v1. Stripe gives a new account that has not signed up the reason `requirements.past_due`; the next amendment says how it is read. Only `ACTIVE` may ever allow a payout.
 - **Webhooks.** Unchanged. Stripe documents that v2 accounts still send v1 events. The new events without an object ("thin") are not subscribed, and the verifier refuses them.
 
-**Who carries fees and losses (owner item, P2-O4; proposed, not decided).** Stripe takes these values once, at creation.
+**Who carries fees and losses (owner item, P2-O4; proposed; since 2026-12-31 taken for Staging and test money only, not decided for real money).** Stripe takes these values once, at creation.
 
 | Setting | What the sandbox answered | What it means |
 | --- | --- | --- |
@@ -370,7 +370,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 ## Amendment 2026-12-29: Stripe never pays a company out by itself, and a new account is "not finished" (SC-2, SC-7; P2-O4)
 
-**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It builds on the amendment about Accounts v2. **Nothing is switched on:** onboarding and payouts stay withheld.
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It builds on the amendment about Accounts v2. **Nothing is switched on:** onboarding and payouts stay withheld. *Since 2026-12-31 onboarding is on in the row of Staging, for test money only (amendment of that date).*
 
 **Example.** A company signs up and earns its first $400. Stripe's default would send it to the bank the next day, before anybody at Fixora released it (OD-W6-07 A). Now the company cannot sign up until Stripe has confirmed that it pays out by hand only.
 
@@ -402,7 +402,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 ## Amendment 2026-12-29: a company is charged for and paid out only while Stripe says its account is active (SC-6, SC-7; G-COM-002-7)
 
-**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It replaces the earlier rule that a recorded account is enough. **Nothing is switched on:** onboarding and payouts stay withheld.
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It replaces the earlier rule that a recorded account is enough. **Nothing is switched on:** onboarding and payouts stay withheld. *Since 2026-12-31 onboarding is on in the row of Staging, for test money only (amendment of that date).*
 
 **Example.** A company began its sign-up at Stripe and never finished it. Before, a homeowner could enter a card for its work, and the payment failed at Stripe. Now Fixora asks Stripe first, asks for no card, says that nothing was charged, and tells a person at Fixora.
 
@@ -528,3 +528,14 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **What the run showed.** A company Stripe does not know (`403`, `account_invalid`) and a wrong key (`401`) were kept as `PROVIDER_OUTCOME_UNKNOWN`. Both came without a request id, as the second run recorded.
 - **The mapping does not change.** Without the id Fixora cannot prove that Stripe itself answered. For a call that changes something, "unclear" is then the safe answer (amendment of 2026-12-24).
 - **What follows.** A withdrawn or wrong key does not show as `PROVIDER_REJECTED`. Whatever watches for a refused key must look at unclear answers too.
+
+## Amendment 2026-12-31: Staging makes company accounts in test mode (SC-10; P2-O4)
+
+**Status: in force for Staging and test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction of 2026-12-31; not a separate answer ([record](../01-business/founder-decisions/owner-decision-2026-12-31-staging-company-account-settings.md)).
+
+- **What changes.** One value: `payeeOnboarding` in the row `staging` of `PAYMENT_ENVIRONMENTS`. Express dashboard, Stripe takes its card fee from the company, Stripe carries losses, country US. The addresses back are the payments page of the company app on Staging.
+- **What stays.** Payouts and raising a hold are withheld everywhere. Development makes no company account. Production may select no provider, and `PRODUCTION_PAYEE_ONBOARDING` is `null`.
+- **It does nothing yet.** `PAYMENT_PROVIDER` is `unselected` on Staging, so no port is composed.
+- **Before a provider is selected on Staging:** a person checks in Stripe's settings that a company can neither change its payout schedule nor pay itself out.
+- **Do not change the values while an onboarding call is unclear** (amendment about Accounts v2, "Never a second account").
+- **For real money the question is asked again.** The written answers of Stripe and counsel (P2-O4) are still owed.

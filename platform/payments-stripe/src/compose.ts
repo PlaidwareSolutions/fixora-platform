@@ -7,8 +7,8 @@ import { PAYMENT_ENVIRONMENTS } from './environments.js';
 /**
  * The two ports of a deployable once `PAYMENT_PROVIDER=stripe` (plan P2-D10), unregistered (the
  * composition root registers them). Payee onboarding, payouts and raising a hold are what the row of
- * `PAYMENT_ENVIRONMENTS` says: withheld everywhere today, by code and never by configuration, so
- * switching the provider on cannot switch them on. An environment that may select no provider gets no
+ * `PAYMENT_ENVIRONMENTS` says, by code and never by configuration, so switching the provider on cannot
+ * switch on more than that: today onboarding in Staging, and nothing else anywhere. An environment that may select no provider gets no
  * port, whatever its settings said.
  */
 export function composeStripePaymentPorts(

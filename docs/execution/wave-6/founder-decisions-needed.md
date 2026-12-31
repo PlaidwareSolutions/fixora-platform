@@ -544,7 +544,8 @@ Not a founder decision. OD-W6-21 option A has a person run the provider's hosted
 - **Options.** (A) Express dashboard; Stripe carries losses and takes its card fee from the company. (B) The same with Stripe's full dashboard. (C) Stripe carries losses and bills the card fee to Fixora, which contradicts OD-W6-05.
 - **Recommendation (engineering).** A. In A and B a company can still give refunds and answer disputes on Stripe's own page.
 - **Before it is switched on.** Commerce reads the account's status at the provider and takes only `ACTIVE` (built, see below). The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
-- **Placeholder until decided (fails closed).** No company account is opened.
+- **Taken for Staging and test money only, 2026-12-31:** option A, the recommended option under the part-owner's standing instruction of that day; not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-31-staging-company-account-settings.md`). **For real money it is still open** and is asked again.
+- **Placeholder until decided (fails closed).** Outside Staging no company account is opened. On Staging none is opened while no provider is selected there.
 
 **The account's status is read, 2026-12-29 (on its branch; ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active").** Recommended option taken under the part-owner's standing instruction. A company is charged for and paid out only on the provider's own recent answer `ACTIVE`. Payouts, card entry and first holds are covered. Refunds, releases of holds, charges and raises never wait for it. Proven against the scripted provider only.
 

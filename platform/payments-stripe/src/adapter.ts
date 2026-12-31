@@ -98,7 +98,7 @@ import {
  * They write nothing, so `findPayees` also answers while onboarding is withheld.
  *
  * **Withheld (fail closed):**
- * - `onboardPayee` and `createOnboardingAddress` until the connected-account configuration is decided (`payeeOnboarding`), which
+ * - `onboardPayee` and `createOnboardingAddress` while the environment has no connected-account configuration (`payeeOnboarding`), which
  *   carries the negative-balance liability and merchant-of-record questions (P2-O4);
  * - `createPayout` and `getPayoutStatus` unless `payouts: 'enabled'` (G-COM-002-8; P2-D10).
  * - `adjustAuthorization`, and the option that asks for it on a first hold, unless `holdRaises: 'enabled'`
@@ -108,9 +108,9 @@ import {
 
 /**
  * How a connected account is created and onboarded (SC-7, OD-W6-21 A; Accounts v2, amendment of
- * 2026-12-29). Not decided: these values carry who pays Stripe's fees, who bears a negative balance
+ * 2026-12-29). Decided for Staging and test money only, not for real money: these values carry who pays Stripe's fees, who bears a negative balance
  * and who is the merchant of record (P2-O4, counsel and Stripe). Stripe takes them once, when the
- * account is created. `null` (every deployable today) refuses `onboardPayee` before any send.
+ * account is created. `null` (every environment but Staging) refuses `onboardPayee` before any send.
  */
 export interface StripePayeeOnboarding {
   /** The Stripe-hosted dashboard the company gets. */
