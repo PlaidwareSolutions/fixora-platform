@@ -235,3 +235,17 @@ The four points of the review of step 5: the words of a full day (D-46), spend l
 - Label suites of `fixora-api`: 39 on PostgreSQL and Redis, 18 without; the limiter's own tests pass; the homeowner's label photo in the browser: 18 passed.
 - Nine rules broken by hand, one at a time, each failing a named test: the look at the home; the count of the home; the count of the person; the day's and the month's money at exactly one call; the month left out; the check at the start; a person's limit equal to everybody's; a remaining number below zero; a count that cannot be read taken as a free place.
 - Not solved: two people who ask for the last place of one home at the same moment. One is refused and has used a place of the day. Giving a place back would need a second atomic step in the counter; a lost answer there could give back a place that was used.
+
+## 13. What is left (2026-12-31)
+
+Read on `main` `2101c4f65`. Six of the seven acceptance boxes are ticked, each on a scripted provider, as the requirement's own test section says ("Provider calls run against fakes in CI"). The seventh is open.
+
+- **Added:** `label-provider.integration.test.ts`, "without the relation or the consent nothing leaves". The refusals were proved with a scripted reader in place of the adapter. Now the real adapter runs and the calls to the provider are counted: a person of another household, and a person without the consent, are refused with no call and no record of one; the same person's own home is read once the consent is there. Broken by hand: with the consent check removed the test fails. The relation is checked twice, by the route and by the domain; with the domain's check removed the route still refuses, so the test passes.
+- **Open, box 7:** the label set is built and counted, and no real provider has read it (section 11, "Not done: part 2").
+
+**What the trial would be, if the owner approves it.** One run is 14 labels and 14 calls to the model of ADR-0016. One call costs at most 0.0704 US dollars by the bounds in `apps/api/src/label-reading/index.ts` (12,000 tokens in, 4,000 out, US only), so one run costs at most 0.99. The provider's public price page still had the prices of our list on 2026-12-31. The built limit refuses the next label before it is sent, and it counts within one run only, because each run has a database of its own; a limit at the provider covers several runs. It runs on one engineer's machine, with the drawn labels only. The command does not exist (D-40) and comes with the approval.
+
+- There is no pass mark, and box 7 asks for none: it asks for the measurement per field and the recorded result, good or bad. How accurate is good enough for real people stays the owner's later decision (OD-W12-10).
+- The set has no label turned sideways, although section 4 says that step 4 has to measure one. To be recorded as not measured, or added with the command.
+
+**When the requirement can be DONE.** Section 4 says that the owner's decisions gate real use "and so DONE". The requirement marks them `live:`, and says that such a decision gates only real use. The two do not agree. Until the owner has answered, this plan keeps the stricter reading: nothing is set DONE.

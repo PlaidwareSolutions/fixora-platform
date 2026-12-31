@@ -77,3 +77,9 @@ Run on 2026-12-26 on one machine. The answer of the label read was scripted in e
 ## Dated note (2026-12-30): the panel moves the focus before the new state is painted
 
 The panel of the label moved the focus to its new heading only after the page had been painted, as the one of the technician app did (dated note in the plan of FIX-TECH-023). A person who tapped a field in between lost it. The focus now moves together with the change, and never away from a field the person has gone on to; the change is then announced, as before.
+
+## Dated note (2026-12-31): the keyboard alone, and a server that never answers
+
+- **Keyboard.** The pages were checked with axe and for where the focus goes, but no test had walked the whole way without a mouse. "AC-5 with the keyboard alone" does: from the first Tab on the page over the permission, back up out of the form, the photo, the found numbers, a correction and the saved item. At every stop the focus has to be visible. It found no fault. Broken by hand: without the focus ring it fails.
+- **Time.** The hard condition of the requirement asks for one request "when it times out"; only a dropped connection and a 503 were counted. "AC-4: a read that never answers" now lets the 15 seconds pass and counts one request. Broken by hand: it fails when both the panel's single attempt and the mark in the contract are gone; removing one of them changes nothing, as section 6 says.
+- **Boxes.** Boxes 1 to 4 are ticked, on a scripted read. Box 5 stays open for one thing: nobody has listened to the panel with a screen reader. The panel is switched off on Staging, so that has to be done on a local build with the scripted answer.
