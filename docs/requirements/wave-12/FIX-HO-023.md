@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DIAG-013, FIX-HO-002, FIX-HO-003, FIX-HO-005, FIX-HOME-002; OD-W12-03, live: OD-W2-09, OD-W12-10
 **Required reading:** Homeowner App Specification; Client Experience Standard; Home Intelligence Domain Specification (`docs/04-domains/02-home-intelligence.md`) section 5 and the fact provenance rules; FD-14 statements 1 and 4; the FIX-HO-002, FIX-HO-003 and FIX-HO-005 records; `docs/execution/wave-12/outline.md`; `docs/execution/wave-12/founder-decisions-needed.md`; `docs/01-business/founder-decisions/owner-decision-2026-12-23-label-reading-and-voice-input.md`
 
-> Added on 2026-12-23 at the owner's request. READY for planning: it has no plan, and its body is a draft the plan may correct. Sections marked "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented here. Review tier: STANDARD proposed.
+> Added on 2026-12-23 at the owner's request. Planned and built: `docs/implementation/FIX-HO-023-plan.md`. Built on made-up answers and switched off everywhere. It stays IN PROGRESS for the last part of the last acceptance box (nobody has listened to the panel with a screen reader) and until FIX-DIAG-013 is DONE. Sections marked "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented here. Review tier: STANDARD proposed.
 
 ## Business Objective
 
