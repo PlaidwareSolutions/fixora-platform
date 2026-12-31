@@ -28,6 +28,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -184,7 +185,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     const item = now.reconciliation_items[0];
     const closing = await appRejection(
       inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: payment.id,
           reconciliationItemId: item?.id,

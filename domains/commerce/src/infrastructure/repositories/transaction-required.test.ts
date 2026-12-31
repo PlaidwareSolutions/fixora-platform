@@ -18,16 +18,18 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
   // FIX-COM-004: the sweep's candidates (one) and the consumed-fact repository (six)
   // FIX-COM-004 Part 2: the provider event's kept fact (record and load, two); the review rounds:
   // an item's operation (record and find, two) and an applied confirmation of an operation (one)
-  test('the walk covers the thirteen repositories and every method', () => {
+  test('the walk covers the fifteen repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'checkFailureRepository',
       'consumedFactRepository',
       'customerPaymentProfileRepository',
       'intentRepository',
+      'itemSettlementRepository',
       'keptHoldRepository',
       'operationRepository',
       'payeeStatusRepository',
       'paymentRepository',
+      'payoutComparisonRepository',
       'payoutOutcomeReviewRepository',
       'payoutRepository',
       'providerEventRepository',
@@ -95,14 +97,17 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // (three)
     // G-COM-005-37: a refund's record taken back, the newest report that it failed, and the items about another
     // refund of the same request (three)
+    // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people, and who confirmed a request (ten)
     // FIX-COM-005 box 4: the payments whose company's pay waits for a rule (one)
     // G-COM-005-21: the decision that the payment's charge was recorded for (one)
     // G-COM-005-42: whether the list shows a recorded refund as failed, and those called paid once more, and
     // who took such a record back (four)
     // G-COM-005-40: money given back outside the provider, written down and confirmed (two)
+    // FIX-COM-005 box 4: the lists of payouts that are due, and what they showed (five)
     // G-COM-005-41: the newest fee the provider showed (one)
     // G-COM-002-27: the charges without a completion
-    expect(entries).toHaveLength(183);
+    // FIX-CON-013: the newest reading of a company's account, to show only (one)
+    expect(entries).toHaveLength(198);
   });
 
   test.each(entries)('$name', async ({ call }) => {
