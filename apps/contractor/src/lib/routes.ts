@@ -16,5 +16,7 @@ export const ROUTES = Object.freeze({
   jobs: '/jobs',
   // FIX-CON-010: the company's payout report (the specification's illustrative `/contractor/payouts`)
   payouts: '/payouts',
+  // FIX-CON-013 Part 3: the administrator's own notices
+  notifications: '/notifications',
   support: '/support',
 });
