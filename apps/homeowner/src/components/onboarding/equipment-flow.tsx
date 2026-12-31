@@ -89,19 +89,16 @@ export function EquipmentFlow() {
   }, [systemNotice]);
   // a success is heard as well: the focus goes to the heading that says what was added, unless the
   // person has gone on to something else since the press
-  const [justAdded, setJustAdded] = useState<string | undefined>(undefined);
+  const [justAdded, setJustAdded] = useState<
+    { readonly text: string; readonly pressedFrom: Element | null } | undefined
+  >(undefined);
   const addedHeading = useRef<HTMLHeadingElement>(null);
-  const pressedFrom = useRef<Element | null>(null);
   useEffect(() => {
     if (justAdded === undefined) return;
     const { activeElement } = document;
-    if (activeElement === document.body || activeElement === pressedFrom.current)
+    if (activeElement === document.body || activeElement === justAdded.pressedFrom)
       addedHeading.current?.focus();
   }, [justAdded]);
-  const pressed = (): void => {
-    pressedFrom.current = document.activeElement;
-    setJustAdded(undefined);
-  };
   // the label photo of one item: a new one after each item that was added
   const [round, setRound] = useState(0);
 
@@ -184,7 +181,8 @@ export function EquipmentFlow() {
 
   const addSystem = async (): Promise<void> => {
     setSystemNotice(undefined);
-    pressed();
+    setJustAdded(undefined);
+    const pressedFrom = document.activeElement;
     const expected = version;
     const outcome = await commands.run(
       'system',
@@ -204,7 +202,7 @@ export function EquipmentFlow() {
     }
     setLastVersion(outcome.data.version);
     setAddedAny(true);
-    setJustAdded(`System added: ${systemLabel(values.systemCategory)}`);
+    setJustAdded({ text: `System added: ${systemLabel(values.systemCategory)}`, pressedFrom });
     recheck();
   };
 
@@ -226,7 +224,8 @@ export function EquipmentFlow() {
 
   const addEquipment = async (): Promise<void> => {
     setEquipmentNotice(undefined);
-    pressed();
+    setJustAdded(undefined);
+    const pressedFrom = document.activeElement;
     setNothingTyped(unfinished !== undefined && pending.length === 0);
     if (errors.model !== undefined || errors.serial !== undefined || systemId === '') return;
     if (unfinished !== undefined && pending.length === 0) return;
@@ -296,7 +295,7 @@ export function EquipmentFlow() {
       item = { ...item, saved: { ...item.saved, [type]: value } };
     }
     startAnother();
-    setJustAdded(`Equipment added: ${equipmentLabel(item.category)}`);
+    setJustAdded({ text: `Equipment added: ${equipmentLabel(item.category)}`, pressedFrom });
     recheck();
   };
 
@@ -350,7 +349,7 @@ export function EquipmentFlow() {
       pending={pending}
       nothingTyped={nothingTyped && pending.length === 0}
       headingRef={heading}
-      justAdded={justAdded}
+      justAdded={justAdded?.text}
       addedRef={addedHeading}
       onDifferentItem={() => {
         restarted.current = true;
