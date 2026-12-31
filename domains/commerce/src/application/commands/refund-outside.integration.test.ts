@@ -1281,7 +1281,7 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
           for (const item of (await paymentOf(whole.paymentId)).reconciliation_items) {
             if (item.refund_id !== other.refundId || item.status !== 'OPEN') continue;
             await inTx((tx) =>
-              app.commands.resolveReconciliationItem(tx, {
+              closeAlert(app, tx, {
                 actor: person(THIRD_STAFF),
                 paymentId: whole.paymentId,
                 reconciliationItemId: item.id,

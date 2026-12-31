@@ -1055,14 +1055,24 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         return { isWhole: true };
       };
 
-      test.each([
+      /** The same 500 seeds for each kind, a few at a time: on a busy machine all of them take longer than one test may. */
+      const BATCH = 25;
+      const batches = [
         { name: 'made by hand only', isAskedAnew: false },
         { name: 'and some asked anew and declined too', isAskedAnew: true },
-      ])('nothing owed is lost, and nothing closed comes back: $name', ({ isAskedAnew }) => {
-        const results = Array.from({ length: 500 }, (_, seed) => run(seed, isAskedAnew));
-        expect(results.flatMap(({ wrong }) => wrong ?? []).slice(0, 5)).toEqual([]);
-        expect(results.filter(({ isWhole }) => !isWhole)).toEqual([]);
-      });
+      ].flatMap((kind) =>
+        Array.from({ length: 500 / BATCH }, (_, index) => ({ ...kind, from: index * BATCH })),
+      );
+      test.each(batches)(
+        'nothing owed is lost, and nothing closed comes back: $name, from seed $from',
+        ({ isAskedAnew, from }) => {
+          const results = Array.from({ length: BATCH }, (_, index) =>
+            run(from + index, isAskedAnew),
+          );
+          expect(results.flatMap(({ wrong }) => wrong ?? []).slice(0, 5)).toEqual([]);
+          expect(results.filter(({ isWhole }) => !isWhole)).toEqual([]);
+        },
+      );
 
       /** What Fixora asked for, in that order. `late`: it was declined, and the provider said then that it was paid. */
       interface Ask {
