@@ -211,6 +211,7 @@ for (const [code, title] of [
   ['EARLIER_REQUEST_UNDECIDED', 'It is not certain what became of an earlier request'],
   ['EARLIER_ANSWER_IN_CONFLICT', 'The provider gave two different answers'],
   ['PAYOUT_REPORT_UNMATCHED', 'The company may already have this money'],
+  ['UNMATCHED_DISPUTE_OPEN', 'A dispute that matches no payment comes first'],
 ] as const) {
   test(`starting again is refused in words (${code}), and what was typed stays`, async ({
     page,

@@ -374,3 +374,5 @@ Commerce refuses a card for a work order that was cancelled or closed, and while
 `CLOSED` with an active request is not reached today: no route runs `closeWorkOrder`. The same rule covers it.
 
 The page says why (`noCardWhy`, `NO_CARD_COPY`) and leads to the change; the pages of the work ask for nothing. The sentences are drafts on the OD-W6-12 list. Tests: `status.test.ts`, `load.test.ts`, `ho-013-payment-live.spec.ts`.
+
+**A page left open follows the news, both ways.** Without a card form it reads every minute and offers the card once the change was answered elsewhere. If it learns of a waiting change, or of the end of the work, while the card form is open or an entered card waits to be sent, the form closes for good and the reason takes its place and its focus: the change may bring another price, so the card is entered anew. Tests: `ho-013-payment-states.spec.ts`, the three "a change ..." cases.
