@@ -233,11 +233,11 @@ async function noticeDue(
   now: Date,
 ): Promise<HoldNotice | null> {
   if (reading.shown === 'CHARGED') return null;
+  // seen as ended before, while a charge was in doubt: the end is told by a look that shows it, and is not "soon"
+  if (reading.shown === 'NOT_SHOWN' && hold.holdEnded) return null;
   const known = (reading.shown === 'HELD' ? reading.endsAt : null) ?? hold.holdEndsAt;
   const isOver =
-    reading.shown === 'ENDED' ||
-    hold.holdEnded ||
-    (reading.shown === 'HELD' && known !== null && known <= now);
+    reading.shown === 'ENDED' || (reading.shown === 'HELD' && known !== null && known <= now);
   const end =
     known?.getTime() ?? holdMadeAt(authorizations, hold) + WATCH_CARD_HOLDS_SETTINGS.shortestMs;
   const notice: HoldNotice | null = isOver

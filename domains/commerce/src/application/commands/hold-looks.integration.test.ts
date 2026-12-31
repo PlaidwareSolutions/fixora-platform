@@ -489,7 +489,9 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
     /** Two people look at the provider: one asks, another one confirms what it showed. */
     const readByTwo = async (answer: unknown, of = 'AuthorizePayment') => {
       const { version, intents } = await staffView();
-      const operationId = intents.find((i) => i.command === of)?.operation_id;
+      const operationId = intents.find(
+        (i) => i.command === of && i.provider_answer.status !== 'NOT_ASKED',
+      )?.operation_id;
       const asked = await inTx((tx) =>
         app.commands.reconcilePayment(tx, {
           actor: person(STAFF),
@@ -556,6 +558,72 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
       expect(await items()).toEqual(['PROVIDER_OUTCOME_UNKNOWN:RESOLVED']);
     });
 
+    describe('after a declined charge', () => {
+      const decline = async () => {
+        const ask = await askCharge();
+        fake.scripts.capture.script(
+          succeed({
+            status: 'DECLINED' as const,
+            providerReference: hold,
+            amount: null,
+            occurredAt: world.now,
+          }),
+        );
+        await app.providerCalls.advance(ask);
+        expect(await items()).toEqual(['PROVIDER_DECLINED:OPEN']);
+      };
+      const askAgain = async () => {
+        const { version } = await staffView();
+        return inTx((tx) =>
+          app.commands.retryDeclinedCapture(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            expectedVersion: version,
+            reason: 'the bank says it is fine now',
+          }),
+        );
+      };
+
+      test('it is not tried again; the item of the decline stays, alone, until two people recorded the charge', async () => {
+        await decline();
+        expect(await watch(DAY, shown('SUCCEEDED'))).toEqual({ hold_charged: 1 });
+        expect((await appRejection(askAgain())).details).toMatchObject({
+          precondition: 'CHARGE_REPORTED',
+        });
+        expect(fake.scripts.capture.callCount).toBe(1);
+        // nobody can click away the only thing that shows it
+        expect((await appRejection(closeItem('PROVIDER_DECLINED'))).details).toEqual({
+          reason: 'REQUEST_STUCK',
+        });
+        expect(await items()).toEqual(['PROVIDER_DECLINED:OPEN']);
+        await readByTwo(shown('SUCCEEDED'), 'CapturePayment');
+        expect((await staffView()).state).toBe('CAPTURED');
+        // the second is the step itself: it asked for the other person, and that person's word closed it
+        expect((await items()).sort()).toEqual([
+          'CONFIRMATION_REQUIRED:RESOLVED',
+          'PROVIDER_DECLINED:RESOLVED',
+        ]);
+      });
+
+      test('seen between the second try and its call: nothing is sent, and one item is open for staff', async () => {
+        await decline();
+        const again = followUpOf(await askAgain());
+        expect(await items()).toEqual(['PROVIDER_DECLINED:RESOLVED']);
+        await watch(DAY, shown('SUCCEEDED'));
+        await app.providerCalls.advance(again);
+        expect(fake.scripts.capture.callCount).toBe(1);
+        const open = (await staffView()).reconciliation_items.filter((i) => i.status === 'OPEN');
+        expect(open.map((item) => item.kind)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+        expect((await appRejection(closeItem(open[0]?.kind ?? ''))).details).toEqual({
+          reason: 'REQUEST_STUCK',
+        });
+        // from there two people record the charge, by a look at the request that was sent
+        await readByTwo(shown('SUCCEEDED'), 'CapturePayment');
+        expect((await staffView()).state).toBe('CAPTURED');
+        expect((await items()).filter((i) => i.endsWith(':OPEN'))).toEqual([]);
+      });
+    });
+
     test('two people found that false: it counts no more, and the end is told although a look saw it before', async () => {
       await watch(DAY, shown('SUCCEEDED'));
       expect(await watch(2 * DAY + 1, ended())).toEqual({ hold_ended: 1 });
@@ -563,7 +631,10 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
       await readByTwo(succeed({ found: false as const, holdStands: true as const }));
       expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
       expect(await items()).toEqual(['PROVIDER_ANSWER_CONFLICT:RESOLVED']);
-      expect(await watch(3 * DAY + 2, ended())).toEqual({ hold_lapsed_told: 1 });
+      // a silent look proves nothing, also when the notice of an end would be due
+      expect(await watch(4 * DAY, silent())).toEqual({ hold_not_shown: 1 });
+      expect((await items()).filter((i) => i.startsWith('HOLD_'))).toEqual([]);
+      expect(await watch(4 * DAY + HOUR + 1, ended())).toEqual({ hold_lapsed_told: 1 });
       expect(await watch(9 * DAY)).toEqual({});
     });
 
