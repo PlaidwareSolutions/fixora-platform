@@ -100,7 +100,10 @@ describe('payment refusals (D-8)', () => {
     ),
   ];
   const unmatched = [
-    ...source('application/commands/unmatched-items.ts').matchAll(/refused\('([A-Z_]+)'\)/g),
+    ...source('application/commands/unmatched-items.ts').matchAll(/notApplicable\('([A-Z_]+)'\)/g),
+  ].map((m) => m[1] ?? '');
+  const outside = [
+    ...source('application/commands/settle-item.ts').matchAll(/notApplicable\('([A-Z_]+)'\)/g),
   ].map((m) => m[1] ?? '');
   const recovery = ['customer-record', 'payee-account', 'record-recovery'].flatMap((name) =>
     [...source(`application/commands/${name}.ts`).matchAll(/notApplicable\('([A-Z_]+)'\)/g)].map(
@@ -112,7 +115,33 @@ describe('payment refusals (D-8)', () => {
   });
   it('the refusals of closing an unmatched report are read from the command', () => {
     // INTENT_OPEN: the item of a company's onboarding request that is still unclear (G-COM-002-11 b)
-    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED', 'ANSWER_EXPECTED', 'INTENT_OPEN']);
+    expect(unmatched).toEqual([
+      'NOT_UNMATCHED',
+      'RESOLVED',
+      'OUTSIDE_NEEDS_TWO',
+      'ONE_PERSON_CLOSES',
+      'ANSWER_EXPECTED',
+      'INTENT_OPEN',
+    ]);
+  });
+  it('the refusals of the two people who end an alert outside Fixora are read from the command', () => {
+    expect([...new Set(outside)].sort()).toEqual([
+      'ALREADY_STATED',
+      'NOT_YOUR_STATEMENT',
+      'OWN_ACT',
+      'SECOND_PERSON_NEEDED',
+      'STATEMENT_REPLACED',
+      'STATEMENT_VOID',
+    ]);
+  });
+  it('nobody is stranded: whoever may not act reads that a third colleague may be needed', () => {
+    for (const [code, field] of [
+      ['COMMERCE_PRECONDITION_NOT_MET', 'precondition'],
+      ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason'],
+    ] as const) {
+      const body = bodyOf(code, { [field]: 'SECOND_PERSON_NEEDED' });
+      expect(body).toMatch(/third colleague; if there is none, tell the commerce lead/);
+    }
   });
   it.each([
     ...listOf(COMMON, 'PRECONDITIONS').map(
@@ -121,7 +150,7 @@ describe('payment refusals (D-8)', () => {
     ...listOf(COMMON, 'AMOUNT_RULES').map(
       (v) => ['COMMERCE_AMOUNT_NOT_ALLOWED', 'rule', v] as const,
     ),
-    ...[...new Set([...applicable, ...unmatched, ...recovery])].map(
+    ...[...new Set([...applicable, ...unmatched, ...outside, ...recovery])].map(
       (v) => ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', v] as const,
     ),
     ...[
@@ -149,7 +178,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(22);
+    expect(applicable).toHaveLength(24);
   });
 
   const bodyOf = (code: string, details: Record<string, string>): string =>

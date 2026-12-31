@@ -263,6 +263,7 @@ Audit payloads summarize change without copying unnecessary sensitive content.
 - `ReleaseEligiblePayouts`
 - `RetryFailedPayout`
 - `SubscriptionRenewalProjection`
+- `ComparePayouts` (amendment 2026-12-30, a payout that the provider never reported)
 
 Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
 
@@ -1390,6 +1391,27 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **The rule.** Wherever this document says that a check must have begun after a report, an answer, another check or a confirmation, one counter of the database decides it and not the clock. When it is not certain, the check does not count and is asked for again.
 - **Rows from before the counter** are older than every numbered one. A check that the version before it keeps while a new one is being deployed proves nothing and has to be made again, but it can end or contradict an earlier one.
 - **What does not change.** The time windows, every state, command, event and permission, and who may do what. Where a payout is sent again (G-COM-005-23), "after" still means the database's clock.
+
+# Amendment 2026-12-30: two people end an alert about money (FIX-COM-005 box 4; sections 7, 8 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record, with one table of every kind of item: `docs/implementation/FIX-COM-005-alerts-plan.md`. No state, arrow, event or permission is new.
+
+- **The rule.** An item that says that money may be in the wrong place is no longer closed by one person: `ResolveReconciliationItem` and `ResolveUnmatchedReconciliationItem` answer `OUTSIDE_NEEDS_TWO`. It ends by the command that settles it, or by the command below. Ordinary items stay one person's.
+- **Section 7, Command contract.** `SettleReconciliationItemOutside` (Mutation; `payment.reconcile`, staff, two factors within 15 minutes, the item's version). `STATE`: one person says what was found and done at the provider, in one of six fixed findings, with a reason. `CONFIRM`: another person, who neither asked for that money nor recorded what became of it, confirms, and the item is `RESOLVED` by that person. `WITHDRAW`: whoever stated it takes it back. News in between, and the loss of the staff role, void a statement. It changes no payment and no payout, and lifts no refusal.
+- **Who judged.** Both people count as having closed the item, wherever this document asks for another person than that one.
+- **Section 8.** Staff see `outside` on an open item that two people end, with the statement that waits and whether it still stands, and `waits_for_second_person` in the list.
+- **Section 16.** New: `commerce.item_settlements`, what was stated, by whom, and who confirmed it; and `commerce.request_confirmers`, who confirmed by `ReconcilePayment` or `ReconcilePayout` what became of a request, or sent it once more. Both CONFIDENTIAL, never deleted, kept like the item. The words of the reason are in the audit record only.
+
+# Amendment 2026-12-30: a payout that the provider never reported (FIX-COM-005 box 4; sections 7, 16 and 17)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-alerts-plan.md`, section 8. No state, arrow, event or permission is new.
+
+- **The rule.** The provider can make a second payout and never tell Fixora. So once a day `ComparePayouts`, a job of the worker, reads the provider's whole list of payouts of every company, until such a look began 35 days and one hour after the last request to pay it. The list begins at the first request not covered so, or before the last whole look when that is earlier, and at most 90 days back. Each payout in it that did not fail has to be named by an answer, a report or a payout of Fixora, and not only as one that failed. Otherwise staff get one alert.
+- **Which alert.** Its own data names a request of that company: `PROVIDER_ANSWER_CONFLICT` on that payout. Otherwise: `UNMATCHED_PAYOUT`, with the company. Two people end either one.
+- **What it holds back.** No payout is sent again as long as the found one is not explained: it counts as a report of the provider that names the request only in the payout's own data, or none (G-COM-002-20).
+- **What it does not do.** It moves nothing and records nothing as paid. It finds such a payout afterwards, up to a day later; it cannot prevent it.
+- **When it cannot look.** No whole list of a company for three days: the worker's list of failed jobs says so (`commerce-check-payout-lists`), until a whole one was read. A list of more than 1,000 payouts is not read to its end.
+- **Section 16.** New: `commerce.payout_list_checks` and `commerce.found_payouts`. CONFIDENTIAL, never changed or deleted.
 
 # Amendment 2026-12-30: the company starts its own payment setup (FIX-CON-013 Part 2; sections 7, 8 and 16)
 

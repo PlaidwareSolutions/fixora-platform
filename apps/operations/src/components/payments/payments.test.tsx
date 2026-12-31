@@ -759,6 +759,18 @@ describe('the lists and the notice', () => {
     expect(shown({ reference: 'plain', amount: null, occurred_at: at })).toContain(
       'Look up at the provider: <code>plain</code>. It names no amount.',
     );
+    // what came after the report that opened the item: nobody states how it ended without having read it
+    const later = { count: 1, outcome: 'CONFIRMED', amount: usd(6000), occurred_at: at };
+    const again = { reference: 'plain', amount: usd(5000), occurred_at: at };
+    expect(shown({ ...again, later })).toContain(
+      'Another report about it came since. It says that it went through: $60.00.',
+    );
+    expect(
+      shown({ ...again, later: { ...later, count: 3, outcome: 'DECLINED', amount: null } }),
+    ).toContain(
+      '3 more reports about it came since. The newest one says that it did not go through, and names no amount.',
+    );
+    expect(shown(again)).not.toContain('came since');
     const nameless = shown({ reference: null, amount: null, occurred_at: at });
     expect(nameless).toContain('names no record');
     expect(nameless).toContain('Search at the provider by the time.');

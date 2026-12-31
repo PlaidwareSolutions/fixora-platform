@@ -49,6 +49,7 @@ import { COMMERCE_SYSTEM_ACTORS, RECONCILE_PROVIDER_FACTS_ACTOR } from './actors
 import { reconcileProviderFactsSweep } from './provider-sweep.js';
 import { createTellOfUndecidedPay } from './undecided-pay.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -330,7 +331,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       // a staff member handles each case and closes its item with a reason
       for (const item of items) {
         const closed = await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId,
             reconciliationItemId: item.id,
@@ -591,7 +592,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       reason = 'handled at the provider',
     ) =>
       inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor,
           paymentId,
           reconciliationItemId: itemId,
@@ -1095,7 +1096,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
   const closeItem = async (paymentId: string) => {
     const [item] = await itemsOf(paymentId);
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId: item?.id ?? '',
@@ -1385,7 +1386,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         if (item.status !== 'OPEN' || item.kind === 'PROVIDER_NOT_APPLIED') continue;
         if (only !== undefined && item.kind !== only) continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(userId),
             paymentId,
             reconciliationItemId: item.id,
@@ -1914,7 +1915,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           for (const item of await itemsOf(paymentId)) {
             if (item.status === 'OPEN' && item.kind === 'PROVIDER_FACT_REFUSED') {
               await inTx((tx) =>
-                app.commands.resolveReconciliationItem(tx, {
+                closeAlert(app, tx, {
                   actor: person(CLOSER),
                   paymentId,
                   reconciliationItemId: item.id,
@@ -2401,7 +2402,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         };
         const closeOf = (paymentId: string, item: { id: string } | undefined) =>
           inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(CLOSER),
               paymentId,
               reconciliationItemId: item?.id ?? '',
@@ -2588,7 +2589,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         );
       const close = (paymentId: string, item: { readonly id: string; readonly version: number }) =>
         inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId,
             reconciliationItemId: item.id,
@@ -3025,7 +3026,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     userId: string = STAFF,
   ) =>
     inTx((tx) =>
-      app.commands.resolveUnmatchedReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(userId),
         reconciliationItemId: item?.id,
         reason: 'looked at the provider: no charge of ours yet',
@@ -3459,7 +3460,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       for (const item of await itemsOf(paymentId)) {
         if (item.status !== 'OPEN' || (kind !== undefined && item.kind !== kind)) continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(userId),
             paymentId,
             reconciliationItemId: item.id,
@@ -4320,7 +4321,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           (one) => one.kind === 'DISPUTE_CLOSED' && one.status === 'OPEN',
         );
         await inTx(async (tx) => {
-          await app.commands.resolveReconciliationItem(tx, {
+          await closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: ready.paymentId,
             reconciliationItemId: item?.id ?? '',

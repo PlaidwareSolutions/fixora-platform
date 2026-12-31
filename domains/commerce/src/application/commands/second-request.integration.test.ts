@@ -29,6 +29,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -121,7 +122,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     for (const item of await itemsOf(paymentId)) {
       if (item.status !== 'OPEN' || (only !== undefined && item.kind !== only)) continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item.id,
@@ -778,7 +779,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       await tx.query('SELECT 1');
       begun();
       await isApplied;
-      await app.commands.resolveReconciliationItem(tx, {
+      await closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId: item?.id ?? '',

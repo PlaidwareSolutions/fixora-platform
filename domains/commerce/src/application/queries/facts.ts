@@ -7,7 +7,7 @@ import {
   paymentCallRepeatableUntil,
 } from '@fixora/platform-payments';
 
-import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
+import type { FalseChargeRead } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
@@ -58,6 +58,7 @@ import type {
   ReportedChargeDto,
   StaffPaymentFacts,
 } from './dto.js';
+import { type AlertViewRuntime, outsideOfPaymentItems } from './alert-view.js';
 import { type ProviderAnswerDto, providerAnswerOf } from './provider-answer.js';
 
 /**
@@ -361,9 +362,7 @@ async function refundsFailedOf(
 /** An engineering bound on the payouts of one payment (it has one per payee share). */
 export const PAYMENT_PAYOUT_LIMIT = 50;
 
-export interface StaffPaymentRuntime extends CommerceRuntime {
-  readonly payoutRecords: PayoutRepository;
-}
+export type StaffPaymentRuntime = AlertViewRuntime;
 
 export async function readStaffPaymentFacts(
   runtime: StaffPaymentRuntime,
@@ -422,6 +421,7 @@ export async function readStaffPaymentFacts(
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,
+    itemsOutside: await outsideOfPaymentItems(runtime, tx, facts.payment, facts.intents, items),
     itemSubjects,
     disputes,
     disputeEvents: new Set(reports.map((report) => report.id)),
