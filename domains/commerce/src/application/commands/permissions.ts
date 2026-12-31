@@ -93,6 +93,14 @@ export const CONTRACTOR_PAYOUT_REPORT_READ = declare({
     "Read the company's own payouts with their amounts and statuses (the contractor administrator; OD-W6-20 A).",
 });
 
+// FIX-CON-013 Part 2 (its identity migration): organization-typed, held by `contractor_admin` only; the staff key
+// `payee.onboard` is another one, because staff act for a company they do not belong to
+export const PAYEE_ONBOARD_OWN = declare({
+  key: 'payee.onboard-own',
+  description:
+    "Start the company's own setup at the payment provider, or get a new address for it (the contractor administrator; owner decision 2026-12-24).",
+});
+
 export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze([
   PAYMENT_READ,
   PAYMENT_CREATE,
@@ -106,4 +114,5 @@ export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze
   PAYEE_ONBOARD,
   TECHNICIAN_EARNINGS_READ,
   CONTRACTOR_PAYOUT_REPORT_READ,
+  PAYEE_ONBOARD_OWN,
 ]);

@@ -113,6 +113,7 @@ async function mock(page: Page, role: string, onPayouts: Handler, seen: string[]
           contractor_id: ORG,
           state: 'READY',
           provider_answered_at: '2026-12-01T13:00:00.000Z',
+          next_step: null,
         },
       });
     }

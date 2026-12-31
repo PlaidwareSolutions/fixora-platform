@@ -363,6 +363,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+renewOwnPayeeSetupAddress
 renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestAccountDeletion
@@ -414,6 +415,7 @@ startComplaintInvestigation
 startCredentialVerification
 startHumanReview
 startMatching
+startOwnPayeeSetup
 startPayeeOnboarding
 startPayoutAgain
 startWork

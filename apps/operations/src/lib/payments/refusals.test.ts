@@ -69,6 +69,8 @@ describe('payment refusals (D-8)', () => {
     'COMMERCE_LIVE_PAYMENT_EXISTS',
     'COMMERCE_REFUND_NOT_FOUND',
     'COMMERCE_DISPUTE_NOT_FOUND',
+    // FIX-CON-013: the staff routes keep their own two codes for what this one says to a company
+    'COMMERCE_PAYEE_SETUP_BEING_PREPARED',
   ]);
   const codes = [
     'domain/errors/commerce-errors.ts',

@@ -80,8 +80,14 @@ export async function needsEveryHold(
   if (payment?.state !== 'AUTHORIZATION_PENDING') return false;
   const call = await readPaymentCall(tx, intent.operationId);
   if (call?.operation !== 'authorize') return false;
-  // an open one that was answered is settled by that answer
-  if (intent.resolution === null && call.status !== 'UNKNOWN') return false;
+  // an open one that was answered is settled by that answer. "Pending" settles nothing: with one hold that one is
+  // asked about by its name. With more of them, or with a reported one that names no request, what became of it says
+  // nothing about the others, and the list shows them all (G-COM-005-48)
+  if (intent.resolution === null && call.status !== 'UNKNOWN') {
+    if (call.status !== 'PENDING') return false;
+    const named = new Set(await namedHolds(runtime, tx, payment, intent));
+    if (named.size < 2 && !(await isStrayHoldReported(runtime, tx, payment, intent))) return false;
+  }
   const doubt = await holdInDoubt(runtime, tx, intent);
   if (doubt === 'NUMBER_USED') return false;
   // something said that one of its holds was charged: each is asked about by itself first (`several-holds.ts`)

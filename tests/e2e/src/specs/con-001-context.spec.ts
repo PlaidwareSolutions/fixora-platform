@@ -219,6 +219,7 @@ test('the to-do list never says that nothing is waiting while a read failed, and
       contractor_id: ORG,
       state: 'READY',
       provider_answered_at: '2026-11-09T15:30:00.000Z',
+      next_step: null,
     },
   };
   let failing = true;

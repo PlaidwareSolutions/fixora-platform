@@ -259,7 +259,21 @@ export const COMMERCE_PAYEE_PAYOUTS_NOT_HELD = defineError({
   owner: OWNER,
 });
 
+/**
+ * FIX-CON-013 Part 2: what the company itself is told while a person at Fixora settles something about its account,
+ * or a setting of the account. It names neither.
+ */
+export const COMMERCE_PAYEE_SETUP_BEING_PREPARED = defineError({
+  code: 'COMMERCE_PAYEE_SETUP_BEING_PREPARED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The payment setup of the company is being prepared. There is nothing to do now.',
+  owner: OWNER,
+});
+
 export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
+  COMMERCE_PAYEE_SETUP_BEING_PREPARED,
   COMMERCE_REQUEST_INVALID,
   COMMERCE_IDEMPOTENCY_MISMATCH,
   COMMERCE_PORT_UNAVAILABLE,
