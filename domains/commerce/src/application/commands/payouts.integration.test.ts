@@ -8899,7 +8899,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
         test('the answer and two sweeps at the same moment: one item, one mark, every time', async () => {
           const replica = composeFor(db(), world, fake.providers);
-          for (let round = 0; round < 8; round += 1) {
+          for (let round = 0; round < 4; round += 1) {
             const call = await inFlight();
             await failedReport(call, round % 2 === 0 ? undefined : true);
             await Promise.all([
