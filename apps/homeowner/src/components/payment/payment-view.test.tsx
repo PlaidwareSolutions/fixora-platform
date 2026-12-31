@@ -69,6 +69,8 @@ function find(node: ReactNode, testId: string): ReactElement<Record<string, unkn
   return find(element.props.children as ReactNode, testId);
 }
 
+const target = { paymentId: PAY, version: 1 };
+
 describe('FIX-HO-013 D-4: what is being authorized', () => {
   it('the scope words and the technician-confirmed price, each line and the total, formatted', () => {
     const html = renderToStaticMarkup(<ScopeSection scope={scope()} />);
@@ -704,7 +706,7 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
   });
 
   it('rule 1: after the 202 the notice says nothing is confirmed; after a return, only Fixora decides', () => {
-    expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'sent' }} />)).toContain(
+    expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'sent', target }} />)).toContain(
       COMMAND_WORDS.sent,
     );
     expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'returned' }} />)).toContain(
@@ -834,7 +836,7 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
   });
 
   it('the notices never say "raised"; an unsettled one never says that nothing was sent', () => {
-    expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'raise_sent' }} />)).toContain(
+    expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'raise_sent', target }} />)).toContain(
       COMMAND_WORDS.raiseSent,
     );
     expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'raise_offline' }} />)).toContain(

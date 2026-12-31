@@ -594,6 +594,62 @@ test('money given back another way is written down by one person, whose own conf
   expect(ps.violations).toEqual([]);
 });
 
+for (const { name, part, above } of [
+  { name: 'covers it', part: undefined, above: true },
+  { name: 'covers a part of it, for what is still owed', part: 1000, above: false },
+  { name: 'covers a part of it, for more than is still owed', part: 1000, above: true },
+]) {
+  test(`G-COM-005-47: a refund made by hand ${name}: both steps say what is owed and what is covered`, async ({
+    page,
+  }) => {
+    const ps = owedRefund({ cents: above ? 4000 : 1000, by: OTHER_STAFF_ID });
+    const payment = ps.payments[0];
+    if (payment === undefined) throw new Error('the stub has one payment');
+    payment.refunds = payment.refunds.map((refund) => ({
+      ...refund,
+      ...(part === undefined
+        ? { not_paid: 'CLOSED' as const, covered: true, given_back: true }
+        : { not_paid: 'OWED' as const, still_owed_amount: usd(part) }),
+      outside_limit_amount: usd(part === undefined ? 4000 : 5000),
+      covered_by_hand_amount: usd(4000),
+    }));
+    await open(page, ps);
+    const both = page.getByTestId(`refund-given-back-both-${REFUND}`);
+    await expect(both).toContainText('already counts for $40.00 of it');
+    if (part !== undefined) await expect(both).toContainText('still has to get $10.00 of it');
+    const say = async (statement: Locator, what: string): Promise<void> => {
+      await expect(statement).toContainText(what);
+      if (above) await expect(statement).toContainText('Go on only if the customer got both');
+      else await expect(statement).not.toContainText('made by hand');
+    };
+    const confirming = await review(page, 'given-back-confirm');
+    await say(
+      confirming,
+      !above
+        ? 'Fixora owes that much less'
+        : part === undefined
+          ? 'the refund made by hand then counts for other money'
+          : 'for what is above $10.00 the refund made by hand then counts for other money',
+    );
+    await axe(page);
+    await page.getByRole('button', { name: 'Go back' }).click();
+    const form = panel(page, 'given-back');
+    await form.getByLabel('Amount the customer got (USD)').fill('60.00');
+    await expect(form).toContainText(`Write $${part === undefined ? '40' : '50'}.00 or less`);
+    await form.getByLabel('Amount the customer got (USD)').fill(above ? '40.00' : '10.00');
+    await form.getByLabel('Day the customer got it').fill('2026-12-22');
+    await form.getByLabel('Reference of that payment').fill('BOOK-17');
+    const proposing = await review(page, 'given-back');
+    await say(
+      proposing,
+      part === undefined ? 'until then no refund' : 'still reads that Fixora owes $10.00',
+    );
+    await axe(page);
+    expect(posts(ps)).toEqual([]);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
 for (const by of [ME_ID, OTHER_STAFF_ID]) {
   test(`a record that waits is withdrawn by ${by === ME_ID ? 'whoever wrote it' : 'a colleague'}, and the refund can be asked for again`, async ({
     page,

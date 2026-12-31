@@ -25,6 +25,7 @@ export function statusBody(
     id?: string;
     raise?: unknown;
     newHold?: unknown;
+    release?: string;
     /** Earlier payments of the same work that were found charged; absent as an older API sends it. */
     beside?: unknown;
   } | null,
@@ -43,6 +44,7 @@ export function statusBody(
             state_changed_at: AT,
             hold_raise: payment.raise ?? null,
             hold_replacement: payment.newHold ?? null,
+            hold_release: payment.release ?? null,
           },
   };
 }

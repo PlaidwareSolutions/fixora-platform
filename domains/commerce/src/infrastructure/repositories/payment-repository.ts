@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, basisPoints, splitFee } from '@fixora/money';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
-import { countedOrNull } from '@fixora/platform-payments';
+import { countedOrNull, eventOrderSql } from '@fixora/platform-payments';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
@@ -85,8 +85,8 @@ const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_m
     ORDER BY c.confirmed_at DESC, c.provider_read_id LIMIT 1) AS confirmed_minor,
   (SELECT max(t.taken_back_at) FROM commerce.refund_take_backs t
     WHERE t.refund_id = refunds.id) AS taken_back_at,
-  EXISTS (SELECT 1 FROM commerce.found_refund_records f
-    WHERE f.refund_id = refunds.id) AS is_found,
+  (SELECT ${eventOrderSql('f.recorded_no', 'refunds.created_at')} FROM commerce.found_refund_records f
+    WHERE f.refund_id = refunds.id) AS recorded_order,
   EXISTS (SELECT 1 FROM commerce.found_refund_take_backs t
     WHERE t.refund_id = refunds.id) AS is_taken_out,
   (SELECT json_agg(json_build_object('id', o.id, 'amount', o.amount_minor::text,
@@ -206,7 +206,7 @@ interface RefundRow extends QueryRow {
   readonly replaces_refund_id: string | null;
   readonly confirmed_minor: string | null;
   readonly taken_back_at: Date | null;
-  readonly is_found: boolean;
+  readonly recorded_order: number | null;
   readonly is_taken_out: boolean;
   readonly outside: readonly OutsideRow[] | null;
   readonly created_at: Date;
@@ -337,7 +337,9 @@ const toRefund = (row: RefundRow): Refund =>
     requestedAt: row.requested_at,
     completedAt: row.completed_at,
     ...(row.taken_back_at === null ? {} : { takenBackAt: row.taken_back_at }),
-    ...(row.is_found ? { isFound: true as const } : {}),
+    ...(row.recorded_order === null
+      ? {}
+      : { isFound: true as const, recordedOrder: row.recorded_order }),
     ...(row.is_taken_out ? { isTakenOut: true as const } : {}),
     ...(row.outside === null ? {} : { outside: Object.freeze(row.outside.map(toOutside)) }),
     failedAt: row.failed_at,
