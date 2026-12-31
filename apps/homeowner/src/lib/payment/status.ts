@@ -349,13 +349,38 @@ export type Offer =
   | 'retry'
   | 'none';
 
+/** Why the server takes no card for this work now, though its price was confirmed (`approvedPriceFrom`). */
+export type NoCardWhy = 'work_ended' | 'change_waits';
+
+/** Drafts (OD-W6-12). */
+export const NO_CARD_COPY: Readonly<Record<NoCardWhy, string>> = Object.freeze({
+  work_ended: 'This work has ended, so no card can be authorized for it any more.',
+  change_waits:
+    'A change to this work waits for your answer. You can authorize your card once you have answered it.',
+});
+
+/**
+ * The request can stay active after its work order was cancelled, and a change can be asked for before a card was
+ * given. Said only where the page would otherwise offer a card.
+ */
+export function noCardWhy(data: ServicePayment): NoCardWhy | null {
+  if (data.kind !== 'payment' || !data.scope?.price || besideOwed(data)) return null;
+  const { payment, scope } = data;
+  const isOpen =
+    payment === null ||
+    (payment.release === null && ['CREATED', 'AUTH_FAILED'].includes(payment.state));
+  if (!isOpen) return null;
+  if (!data.workMoves) return 'work_ended';
+  return scope.changeWaits === true ? 'change_waits' : null;
+}
+
 /**
  * D-5: what the page offers, from the server's state only. The payment reads answer only the
  * request's creator (OD-W6-18 A), so a reader who gets here is the payer; every other precondition
  * is the server's to refuse when the person acts.
  */
 export function offerOf(data: ServicePayment): Offer {
-  if (data.kind !== 'payment') return 'none';
+  if (data.kind !== 'payment' || noCardWhy(data) !== null) return 'none';
   if (data.payment === null) return data.scope?.price ? 'start' : 'none';
   // the server takes no new card for this work until the earlier charge was given back (G-COM-005-16)
   if (besideOwed(data)) return 'none';
@@ -391,6 +416,7 @@ export function isToAuthorize(
   data: Extract<ServicePayment, { readonly kind: 'payment' }>,
 ): boolean {
   const { payment, raise } = data;
+  if (noCardWhy(data) === 'work_ended') return false;
   if (payment === null || raise !== null) return true;
   return payment.release === null && ['CREATED', 'AUTH_FAILED'].includes(payment.state);
 }
@@ -592,5 +618,7 @@ function currentDelay(
   // H-5: the status and the payment are two reads, so the provider may have answered in between. The
   // page shows the status read's word, so while that word is "waiting" it is read again soon
   if (payment.waiting || data.raise?.standing === 'WAITING') return PAYMENT_POLL.waitingMs;
+  // the answer to the change may be given on another page or device
+  if (noCardWhy(data) === 'change_waits') return PAYMENT_POLL.movingMs;
   return isMoving(payment) ? PAYMENT_POLL.movingMs : undefined;
 }
