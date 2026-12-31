@@ -263,6 +263,12 @@ async function confirmRead(
     if (review === undefined) throw notApplicable('READ_REPLACED');
     if (review.readByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
   }
+  // after the requests and before the item, as for a report: of two people who confirm one provider payout for
+  // two payouts of Fixora, the second one sees the first
+  const { provider } = intent;
+  if (fact.providerReference !== null) {
+    await runtime.reconciliation.lockProviderObject(tx, provider, fact.providerReference);
+  }
   const itemId =
     (basis === undefined
       ? await openSilenceItem(runtime, tx, intent)
@@ -301,7 +307,6 @@ async function confirmRead(
   let after = payout;
   if (applied !== undefined) {
     // G-COM-005-55: a provider payout is recorded for one payout of Fixora only
-    const { provider } = intent;
     if (await isRecordedElsewhere(runtime, tx, payout, provider, fact.providerReference)) {
       throw notApplicable('REPORT_DISAGREES');
     }

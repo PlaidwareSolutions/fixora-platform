@@ -1720,6 +1720,10 @@ Area: payouts, the retry of a payout, and the alerts about both. **Built 2026-12
 
 Area: pay that waits for an owner's rule (`PAY_WAITS_CHARGE_DIFFERS`). **Built 2026-12-30 for test money, in force once its pull request is merged** (PN-9 of the same plan). Owner: the lead.
 
+### G-COM-005-58 A way out when the provider's data changes after two people have settled a payout (lead item; raised by the review of row 4, 2026-12-30). **Before live keys.**
+
+Area: payouts, and how staff settle whose a payout is. **Now:** when a later report contradicts what two people confirmed, nothing more is sent for the payouts concerned and their alert stays open; staff cannot end it themselves and tell the commerce lead. Held by a test. **Remedy:** a rule for how two people end it, without a way to pay twice. Owner: the lead.
+
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
 Not a founder decision by itself. Under OD-W6-03 the card is held at on-site scope confirmation and a named staff member captures later; Stripe's card-not-present holds are valid for 7 days (evidence table criterion 2), after which Stripe cancels the PaymentIntent (`payment_intent.canceled`). The port has no subject for a released or lapsed hold, and Commerce has no rule for it (ADR-0021 SC-6, "not mapped yet"). **Placeholder (fails closed):** a hold that lapses creates no fact; a capture attempted on a lapsed hold is refused by Stripe and answered as the port maps it (ADR-0021 SC-8), never as success; every such refusal reaches a person through a reconciliation item (OD-W6-25 A); nothing re-authorizes on its own. **Remedy:** a port subject or outcome for a released hold, a Commerce rule for what follows (re-authorize with the homeowner present, or a person), and the event mapped, decided with Commerce before any environment composes the provider. Owner: the lead.

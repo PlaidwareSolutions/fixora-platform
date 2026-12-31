@@ -7518,7 +7518,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               occurredAt: PROVIDER_TIME,
             }),
           );
-          await app.payoutCalls.advance({ operationId } as PayoutFollowUp);
+          await app.payoutCalls.advance({ operationId });
           await failedReport({ operationId, reference });
           expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
           fake.scripts.createPayout.reset();
@@ -7535,7 +7535,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             now: new Date(world.now.getTime() + 7_200_000),
             batch: 1000,
           });
-        const nothingSent = () => expect(fake.scripts.createPayout.callCount).toBe(0);
+        const nothingSent = () => {
+          expect(fake.scripts.createPayout.callCount).toBe(0);
+        };
         const ask = async (
           { s, operationId }: Party,
           action: 'READ' | 'CONFIRM',
@@ -7558,7 +7560,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         interface Listed {
           readonly reference: string;
           readonly status: 'SUCCEEDED' | 'DECLINED';
-          readonly names: string;
+          readonly names: string | null;
         }
         const shownOf = async ({ s, operationId }: Party) =>
           (await app.queries.getPayoutAsStaff(s.payout.id)).release_requests.find(
@@ -8061,15 +8063,114 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           });
           expect((await payoutNow(one.s.payout.id)).state).toBe('PAID');
           const two = await sameCompany(one);
-          await say('paid', newPayout(), { data: two.operationId, account: accountOf(one.s) });
+          const second = newPayout();
+          await say('made', second, { data: two.operationId, account: accountOf(one.s) });
           await sweepReports();
+          // the list alone says that the payout of the first one is the second one's
           const read = await look(two, [
             { reference: one.reference, status: 'SUCCEEDED', names: two.operationId },
+            { reference: two.reference, status: 'DECLINED', names: two.operationId },
+            { reference: second, status: 'DECLINED', names: two.operationId },
           ]);
-          expect(await reasonFor(ask(two, 'CONFIRM', PEOPLE[1], read?.id))).toMatch(
-            /^(REPORT_DISAGREES|NOTHING_TO_CONFIRM|REPORT_SINCE_READ)$/,
+          expect(read?.found).toBe('PAID');
+          expect(await reasonFor(ask(two, 'CONFIRM', PEOPLE[1], read?.id))).toBe(
+            'REPORT_DISAGREES',
           );
           expect((await payoutNow(two.s.payout.id)).state).toBe('FAILED');
+          expect(await openOf(two.s)).toHaveLength(1);
+          expect(await reasonFor(retry(two.s.payout.id))).toMatch(/^EARLIER_/);
+        });
+
+        /** Two people found the payout for the second request in the provider's list; no report ever named it. */
+        const foundInTheList = async () => {
+          const { one, two, unknown } = await twoRequests();
+          const second = newPayout();
+          await say('made', second, { data: two.operationId, account: accountOf(one.s) });
+          await sweepReports();
+          const list: readonly Listed[] = [
+            { reference: one.reference, status: 'DECLINED', names: one.operationId },
+            { reference: two.reference, status: 'DECLINED', names: two.operationId },
+            { reference: second, status: 'DECLINED', names: two.operationId },
+            { reference: unknown, status: 'SUCCEEDED', names: two.operationId },
+          ];
+          await lookAndConfirm(two, list);
+          expect(await payoutNow(two.s.payout.id)).toMatchObject({
+            state: 'PAID',
+            providerPayoutReference: unknown,
+          });
+          return { one, two, unknown, list };
+        };
+
+        test('only the list ever said whose it was, and a report then says it is the other one’s: it cannot be taken twice, and nothing goes out', async () => {
+          const { one, two, unknown, list } = await foundInTheList();
+          await say('paid', unknown, { key: one.operationId }, { at: 4 });
+          await sweepReports();
+          await sweepReleases();
+          // the list is asked, and not only that payout: it is the second one's
+          const read = await look(
+            one,
+            list.filter(({ reference }) => [one.reference, unknown].includes(reference)),
+          );
+          expect(read?.found).toBe('NOTHING');
+          expect(fake.scripts.getPayoutStatus.callCount).toBe(0);
+          expect(await openOf(one.s)).toHaveLength(1);
+          expect(await reasonFor(retry(one.s.payout.id))).toMatch(/^EARLIER_/);
+          expect((await payoutNow(one.s.payout.id)).state).toBe('FAILED');
+          expect((await payoutNow(two.s.payout.id)).state).toBe('PAID');
+          nothingSent();
+        });
+
+        test('nobody’s data says whose it is, and two are confirmed at the same moment: one takes it, the other one is refused with a reason', async () => {
+          const { one, two, unknown } = await twoRequests();
+          await say('paid', unknown, { key: one.operationId });
+          await say('paid', unknown, { key: two.operationId }, { at: 2 });
+          await sweepReports();
+          const list: readonly Listed[] = [
+            { reference: one.reference, status: 'DECLINED', names: one.operationId },
+            { reference: two.reference, status: 'DECLINED', names: two.operationId },
+            { reference: unknown, status: 'SUCCEEDED', names: null },
+          ];
+          const [ofOne, ofTwo] = [await look(one, list), await look(two, list)];
+          expect([ofOne?.found, ofTwo?.found]).toEqual(['PAID', 'PAID']);
+          const takenOr = async (work: Promise<unknown>) => {
+            const [said] = await Promise.allSettled([work]);
+            return said.status === 'fulfilled' ? 'taken' : reasonFor(work);
+          };
+          const both = await Promise.all([
+            takenOr(ask(one, 'CONFIRM', PEOPLE[1], ofOne?.id)),
+            takenOr(ask(two, 'CONFIRM', PEOPLE[1], ofTwo?.id)),
+          ]);
+          expect(both.filter((said) => said === 'taken')).toHaveLength(1);
+          expect(both.find((said) => said !== 'taken')).toMatch(
+            /^(REPORT_DISAGREES|REPORT_SINCE_READ)$/,
+          );
+          const states = await Promise.all(
+            [one, two].map(async ({ s }) => (await payoutNow(s.payout.id)).state),
+          );
+          expect([...states].sort()).toEqual(['FAILED', 'PAID']);
+          nothingSent();
+        });
+
+        test('two payouts at the provider name different requests of one payout: it has one alert, also with two sweeps at once', async () => {
+          const { one, two, unknown } = await twoRequests();
+          const next = followUpOf(await retry(one.s.payout.id));
+          fake.scripts.createPayout.script(
+            succeed({
+              status: 'DECLINED',
+              providerReference: newPayout(),
+              amount: null,
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          await app.payoutCalls.advance(next);
+          fake.scripts.createPayout.reset();
+          const names = { data: two.operationId, account: accountOf(one.s) };
+          await say('paid', unknown, { key: one.operationId, ...names });
+          await say('paid', newPayout(), { key: next.operationId, ...names });
+          await Promise.all([sweepReports(), sweepReports()]);
+          await sweepReleases();
+          for (const { s } of [one, two]) expect(await openOf(s)).toEqual([CONFLICT]);
+          nothingSent();
         });
 
         test('it is said once more after that: it is open again', async () => {
