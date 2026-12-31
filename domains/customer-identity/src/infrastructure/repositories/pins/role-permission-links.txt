@@ -126,6 +126,7 @@ platform_admin geography.manage
 platform_admin geography.read
 platform_admin job-failure.read
 platform_admin message-template.version.create
+platform_admin notification.delivery-drill
 platform_admin notification.delivery-status.read
 platform_admin ops-case.assign
 platform_admin ops-case.close

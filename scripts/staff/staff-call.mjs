@@ -8,6 +8,7 @@
  *   node scripts/staff/staff-call.mjs call <operationId> --environment <development|staging>
  *        [--param name=value]... [--query name=value]... [--body <json> | --body-file <path>]
  *        [--idempotency-key <uuid>] [--audit-file <path>] [--yes] [--dry-run]
+ *        [--repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for <seconds, at most 120>]
  *
  * Exit codes: 0 the API answered 2xx (or a dry run); 1 the API refused, or no answer came; 2 usage
  * error or a refusal of this script before anything was sent.
@@ -41,6 +42,11 @@
  * A mutation is sent only after the operator types `yes` (or passes `--yes`). When no answer comes
  * the outcome is unknown: repeat the call with the same `--idempotency-key` and the API replays or
  * applies it once.
+ *
+ * ASKING AGAIN. `--repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for <seconds>` is for
+ * `failNotificationForDrill` only: while the notice is not there yet the same call, under the same
+ * idempotency key, is sent once a second. The operator confirms once; every pass has its own two
+ * lines on record. Any other answer, or none, ends it.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync } from 'node:fs';
@@ -412,6 +418,41 @@ function appendAudit(file, record) {
  * Sends one allowed operation as the signed-in staff member and records it. `deps` carries the
  * effects (fetch, clock, identifiers, the audit sink, the confirmation), so the flow is testable.
  */
+/** Between two passes of a repeated call, and the longest a repeated call may run. */
+const REPEAT_EVERY_MS = 1000;
+export const MAX_REPEAT_SECONDS = 120;
+/**
+ * The one operation that may be asked again, and the one answer it is asked again on: the delivery
+ * drill, whose notice does not exist yet (FIX-VS-010 plan section 12). Any other staff change would
+ * go through later, on a state the operator never saw.
+ */
+export const REPEATABLE = Object.freeze({
+  operationId: 'failNotificationForDrill',
+  code: 'ENGAGEMENT_DELIVERY_DRILL_NOT_READY',
+});
+
+/**
+ * `--repeat-on <CODE> --repeat-for <seconds>`: both or neither, and for the pair `REPEATABLE` only.
+ * Any other answer, no answer at all and an unwritten record end the call at once.
+ */
+export function repeatOf({ repeatOn, repeatFor }, operation) {
+  if (repeatOn === undefined && repeatFor === undefined) return null;
+  if (repeatOn === undefined || repeatFor === undefined) {
+    return refuse('STAFF_USAGE', '--repeat-on and --repeat-for go together');
+  }
+  if (operation.operationId !== REPEATABLE.operationId || repeatOn !== REPEATABLE.code) {
+    return refuse(
+      'STAFF_USAGE',
+      `--repeat-on is for ${REPEATABLE.operationId} with ${REPEATABLE.code} only`,
+    );
+  }
+  const seconds = /^[0-9]{1,3}$/.test(repeatFor) ? Number(repeatFor) : 0;
+  if (seconds < 1 || seconds > MAX_REPEAT_SECONDS) {
+    return refuse('STAFF_USAGE', `--repeat-for must be 1 to ${String(MAX_REPEAT_SECONDS)} seconds`);
+  }
+  return Object.freeze({ code: repeatOn, seconds });
+}
+
 export async function runCall(options, deps) {
   const { root, environment, operationId } = options;
   const operations = loadOperations(root);
@@ -431,6 +472,7 @@ export async function runCall(options, deps) {
   if (!UUID.test(idempotencyKey)) {
     return refuse('STAFF_USAGE', '--idempotency-key must be a lower-case UUID');
   }
+  const repeat = repeatOf(options, operation);
   const keys = { idempotencyKey, correlationId: deps.uuid() };
   // built once without the session, so a malformed call is refused before the session is read
   const preview = buildRequest({ operation, origin, params, query, body, token: '-', keys });
@@ -489,56 +531,68 @@ export async function runCall(options, deps) {
     return 2;
   }
 
-  const started = deps.now();
-  const recordOf = (phase, answer) =>
-    auditRecord({
-      phase,
-      at: new Date(started).toISOString(),
-      environment,
-      origin,
-      actorId,
-      operation,
-      path: preview.path,
-      query,
-      body,
-      keys,
-      answer,
-      durationMs: deps.now() - started,
-    });
-  // the intent is on record before anything leaves: with no record, nothing is sent
-  try {
-    deps.audit(recordOf('intent', null));
-  } catch {
-    return refuse('STAFF_AUDIT_UNWRITABLE', 'the audit file cannot be written; nothing was sent');
-  }
+  const until = deps.now() + (repeat?.seconds ?? 0) * 1000;
   let answer;
-  try {
-    answer = await send(buildRequest({ operation, origin, params, query, body, token, keys }));
-  } catch {
-    answer = null;
-  }
-  const outcome = recordOf('outcome', answer);
-  let recorded = true;
-  try {
-    deps.audit(outcome);
-  } catch {
-    // the request was SENT: say so, hand the operator the line that could not be written, go on
-    recorded = false;
-    process.stderr.write(
-      'staff-call WARNING the request was SENT but its outcome was not recorded\n',
-    );
-    deps.print(
-      'SENT, but the outcome line could not be appended to the audit file. Keep this line:',
-    );
-    deps.print(JSON.stringify(outcome));
-  }
-  if (answer === null) {
-    deps.print(
-      operation.method === 'GET'
-        ? 'no answer: the read can be repeated'
-        : `no answer: the outcome is unknown. Repeat with --idempotency-key ${keys.idempotencyKey}`,
-    );
-    return 1;
+  let recorded;
+  // one pass, or one for each second while the API answers the one code the operator named
+  for (;;) {
+    const started = deps.now();
+    const recordOf = (phase, answer) =>
+      auditRecord({
+        phase,
+        at: new Date(started).toISOString(),
+        environment,
+        origin,
+        actorId,
+        operation,
+        path: preview.path,
+        query,
+        body,
+        keys,
+        answer,
+        durationMs: deps.now() - started,
+      });
+    // the intent is on record before anything leaves: with no record, nothing is sent
+    try {
+      deps.audit(recordOf('intent', null));
+    } catch {
+      return refuse('STAFF_AUDIT_UNWRITABLE', 'the audit file cannot be written; nothing was sent');
+    }
+    try {
+      answer = await send(buildRequest({ operation, origin, params, query, body, token, keys }));
+    } catch {
+      answer = null;
+    }
+    const outcome = recordOf('outcome', answer);
+    recorded = true;
+    try {
+      deps.audit(outcome);
+    } catch {
+      // the request was SENT: say so, hand the operator the line that could not be written, go on
+      recorded = false;
+      process.stderr.write(
+        'staff-call WARNING the request was SENT but its outcome was not recorded\n',
+      );
+      deps.print(
+        'SENT, but the outcome line could not be appended to the audit file. Keep this line:',
+      );
+      deps.print(JSON.stringify(outcome));
+    }
+    if (answer === null) {
+      deps.print(
+        operation.method === 'GET'
+          ? 'no answer: the read can be repeated'
+          : `no answer: the outcome is unknown. Repeat with --idempotency-key ${keys.idempotencyKey}`,
+      );
+      return 1;
+    }
+    if (repeat === null || !recorded || answer.errorCode !== repeat.code) break;
+    if (deps.now() + REPEAT_EVERY_MS > until) {
+      deps.print(`still ${repeat.code} after ${String(repeat.seconds)} seconds: stopped`);
+      break;
+    }
+    deps.print(`${repeat.code}: asking again`);
+    await deps.sleep(REPEAT_EVERY_MS);
   }
   deps.print(
     `status: ${String(answer.status)}${answer.errorCode === null ? '' : ` ${answer.errorCode}`}`,
@@ -607,6 +661,7 @@ const USAGE = [
   '       node scripts/staff/staff-call.mjs call <operationId> --environment <development|staging>',
   '            [--param name=value]... [--query name=value]... [--body <json> | --body-file <path>]',
   '            [--idempotency-key <uuid>] [--audit-file <path>] [--yes] [--dry-run]',
+  '            [--repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for <seconds, at most 120>]',
   `The session is read from ${TOKEN_VARIABLE} or a hidden prompt, never from an argument.`,
 ].join('\n');
 
@@ -624,6 +679,8 @@ export async function main(argv, env = process.env) {
         'body-file': { type: 'string' },
         'idempotency-key': { type: 'string' },
         'audit-file': { type: 'string' },
+        'repeat-on': { type: 'string' },
+        'repeat-for': { type: 'string' },
         yes: { type: 'boolean' },
         'dry-run': { type: 'boolean' },
         help: { type: 'boolean' },
@@ -683,6 +740,8 @@ export async function main(argv, env = process.env) {
         queries: values.query,
         bodyText,
         idempotencyKey: values['idempotency-key'],
+        repeatOn: values['repeat-on'],
+        repeatFor: values['repeat-for'],
         yes: values.yes === true,
         dryRun: values['dry-run'] === true,
       },
@@ -690,6 +749,7 @@ export async function main(argv, env = process.env) {
         fetch: globalThis.fetch,
         uuid: randomUUID,
         now: Date.now,
+        sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
         print,
         audit: (record) => appendAudit(auditFile, record),
         confirm: confirmOnTerminal,

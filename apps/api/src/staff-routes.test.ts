@@ -125,6 +125,9 @@ const POWER_ACTIONS = [
   'evaluatePayoutEligibility',
   // FIX-OPS-002 Part 2 D-28 (OD-W8-24 A): executing a manual action runs another domain's command
   'executeOpsManualAction',
+  // FIX-VS-010 plan section 12: it makes a person's message fail on purpose (a test environment only);
+  // accepted under the part-owner's standing instruction of 2026-12-31, recommended option taken
+  'failNotificationForDrill',
   // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
   'freeKeptHold',
   // FIX-ECO-002 D-3

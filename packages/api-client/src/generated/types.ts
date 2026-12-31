@@ -4677,6 +4677,22 @@ export type SuppressionResponse = {
   readonly effective_at: string;
 };
 
+/** The one waiting in-app notice to make fail: the named test customer, the type, the record it is about, and a code that says which run this is (never free text). */
+export type DeliveryDrillRequest = {
+  readonly recipient_user_id: string;
+  readonly notification_type: string;
+  readonly related_record_id: string;
+  readonly reason_code: string;
+};
+
+/** The notice that failed (no person is returned). */
+export type DeliveryDrillResponse = {
+  readonly notification_id: string;
+  readonly notification_type: string;
+  readonly state: "CREATED" | "QUEUED" | "SENT" | "DELIVERED" | "FAILED" | "RETRYING" | "FAILED_FINAL";
+  readonly version: number;
+};
+
 /** A notification's delivery status for staff: state, attempts and outcomes (no provider reference), and whether an answer is awaited or a person is needed. */
 export type NotificationDeliveryStatusResponse = {
   readonly notification_id: string;
@@ -6532,6 +6548,12 @@ export interface OperationTypes {
     readonly query: { readonly after?: string; };
     readonly body: undefined;
     readonly data: NeedsPersonRecordListResponse;
+  };
+  readonly failNotificationForDrill: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: DeliveryDrillRequest;
+    readonly data: DeliveryDrillResponse;
   };
   readonly getNotificationDeliveryStatus: {
     readonly params: { readonly notificationId: string; };
