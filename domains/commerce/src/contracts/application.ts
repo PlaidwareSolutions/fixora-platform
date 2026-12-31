@@ -183,6 +183,11 @@ import {
   createReadPayeeStatusesJob,
 } from '../application/commands/payout-evaluation.js';
 import {
+  type UndecidedPayRun,
+  type UndecidedPaySummary,
+  createTellOfUndecidedPay,
+} from '../application/commands/undecided-pay.js';
+import {
   RECONCILE_ACTIONS,
   type ReconcilePaymentInput,
   type ResolveReconciliationItemData,
@@ -296,6 +301,20 @@ import {
   getKeptHoldOptions,
 } from '../application/queries/kept-hold.js';
 import {
+  type OwnPayeeSetupAddressDto,
+  type OwnPayeeSetupInput,
+  type OwnPayeeSetupStartedDto,
+  renewOwnPayeeSetupAddressCommand,
+  startOwnPayeeSetupCommand,
+} from '../application/commands/payee-own-setup.js';
+import {
+  type GetPayeeSetupInput,
+  type OwnPayeeSetupDto,
+  type PayeeSetupDto,
+  getOwnPayeeSetup,
+  getPayeeSetup,
+} from '../application/queries/payee-setup.js';
+import {
   type PaymentViewer,
   getPayment,
   getPaymentAsStaff,
@@ -340,6 +359,7 @@ export {
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
   PAYEE_ONBOARD,
+  PAYEE_ONBOARD_OWN,
   TECHNICIAN_EARNINGS_READ,
   CONTRACTOR_PAYOUT_REPORT_READ,
   type CommercePermission,
@@ -397,6 +417,8 @@ export type { AlertedCheck, CheckAlertPort, CheckRun, CheckRunEnd, NotedCheck };
 export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 export type { PayeeOnboardingDto, StartPayeeOnboardingInput };
 export type { PayeeOnboardingAddressDto, RenewPayeeOnboardingAddressInput };
+export type { GetPayeeSetupInput, OwnPayeeSetupDto, PayeeSetupDto };
+export type { OwnPayeeSetupAddressDto, OwnPayeeSetupInput, OwnPayeeSetupStartedDto };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
 export {
   BY_FACT,
@@ -491,6 +513,8 @@ export type {
   PayoutDto,
   PayoutEvaluationRun,
   PayoutEvaluationSummary,
+  UndecidedPayRun,
+  UndecidedPaySummary,
   PayoutFollowUp,
   ReconcilePaymentInput,
   ReconcilePayoutInput,
@@ -713,6 +737,13 @@ export interface CommerceApplication {
    */
   readonly payeeOnboarding: {
     readonly start: (input: StartPayeeOnboardingInput) => Promise<PayeeOnboardingDto>;
+    /** How far the setup of a company is, for staff (FIX-OPSW-008). It asks no provider. */
+    readonly read: (input: GetPayeeSetupInput) => Promise<PayeeSetupDto>;
+    /** FIX-CON-013: the same for the company's own administrator, whom the route authorised. */
+    readonly readOwn: (contractorId: string) => Promise<OwnPayeeSetupDto>;
+    /** FIX-CON-013 Part 2: the company's administrator starts the setup, or gets another address for it. */
+    readonly startOwn: (input: OwnPayeeSetupInput) => Promise<OwnPayeeSetupStartedDto>;
+    readonly renewOwnAddress: (input: OwnPayeeSetupInput) => Promise<OwnPayeeSetupAddressDto>;
     /** G-COM-002-11 (a): `RenewPayeeOnboardingAddress`, for a company that has its account. */
     readonly renewAddress: (
       input: RenewPayeeOnboardingAddressInput,
@@ -831,6 +862,12 @@ export interface CommerceApplication {
      * Without the policy and risk ports composed, nothing is eligible.
      */
     readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
+    /**
+     * FIX-COM-005 box 4: opens one item for each payment whose company's pay waits only because an owner's
+     * rule is missing. It asks no provider, pays nothing and decides nothing. `fixora-worker` runs it after
+     * `evaluatePayouts`.
+     */
+    readonly tellOfUndecidedPay: (run?: UndecidedPayRun) => Promise<UndecidedPaySummary>;
     /**
      * G-COM-002-7: asks the provider about the companies whose waiting payouts lack only that answer.
      * `fixora-worker` runs it on the `payments` queue; it holds a payout for which the answer was the last
@@ -972,6 +1009,11 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeOnboarding: Object.freeze({
       start: (input: StartPayeeOnboardingInput) =>
         startPayeeOnboardingCommand(onboardingRuntime, input),
+      read: (input: GetPayeeSetupInput) => getPayeeSetup(onboardingRuntime, input),
+      readOwn: (contractorId: string) => getOwnPayeeSetup(onboardingRuntime, contractorId),
+      startOwn: (input: OwnPayeeSetupInput) => startOwnPayeeSetupCommand(onboardingRuntime, input),
+      renewOwnAddress: (input: OwnPayeeSetupInput) =>
+        renewOwnPayeeSetupAddressCommand(onboardingRuntime, input),
       renewAddress: (input: RenewPayeeOnboardingAddressInput) =>
         renewPayeeOnboardingAddressCommand(onboardingRuntime, input),
     }),
@@ -1118,6 +1160,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       },
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
+      tellOfUndecidedPay: createTellOfUndecidedPay(payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(
         Object.freeze({ ...payoutRuntime, checkFailures: checkFailureRepository }),
       ),

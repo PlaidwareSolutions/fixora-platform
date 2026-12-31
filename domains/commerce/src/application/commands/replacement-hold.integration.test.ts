@@ -22,6 +22,7 @@ import {
   createScriptedPaymentProvider,
   lapseTestPaymentCall,
   paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
@@ -33,6 +34,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { consumedFactRepository } from '../../infrastructure/repositories/repositories.js';
 import {
   type Job,
   type World,
@@ -40,6 +42,8 @@ import {
   STAFF,
   TEST_FEE_BPS,
   approveChange,
+  clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -47,6 +51,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  settleOpenCaptures,
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
@@ -189,11 +194,13 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       'subject' | 'outcome' | 'providerReference' | 'amount' | 'operationId' | 'dispute'
     >,
   ) {
+    const eventId = `evt_${randomUUID()}`;
     const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID()}`,
+      eventId,
       paymentWebhookData({ ...data, occurredAt: new Date() }),
     );
     await inTx(async (tx) => {
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
       await app.providerWebhooks.record(
         tx,
         await readPaymentWebhook(tx, verified, fake.providers.provider),
@@ -247,7 +254,11 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   });
 
   /** It never arrived: one person asks the provider after its time, and another one ends it. */
-  const endedByTwo = async (operationId: string, seen: object = { nothingTaken: true }) => {
+  const endedByTwo = async (
+    operationId: string,
+    seen: object = { nothingTaken: true },
+    gone = false,
+  ) => {
     await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
     const nothing = succeed({ found: false, ...seen } as never);
     // the hold of a raise is looked at once more: for the new amount as well (G-COM-002-16)
@@ -261,7 +272,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     });
     const read = (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
       ?.read;
-    expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
+    expect(read).toMatchObject({ nothing_taken: true, hold_gone: gone });
     expect(
       await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
     ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
@@ -440,6 +451,51 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
     });
 
+    test('it did arrive and is cancelled: two people end it, and the earlier hold stays as it was (G-COM-005-46)', async () => {
+      const { operationId } = await askAndSend(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+      );
+      await endedByTwo(operationId, { holdGone: NEW }, true);
+      expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
+      // kept without the mark that ends a payment: an API of the version before reads that one so
+      const marks = await inTx(async (tx) =>
+        tx.query<{ hold_gone: boolean; nothing_taken: boolean }>(
+          'SELECT hold_gone, nothing_taken FROM commerce.not_taken_reads WHERE operation_id = $1',
+          [operationId],
+        ),
+      );
+      expect(marks.rows).toEqual([{ hold_gone: false, nothing_taken: true }]);
+      await askAndSend(made());
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('ended as cancelled, and reports about that hold follow: only one that says more tells a person (G-COM-005-46)', async () => {
+      const { operationId } = await askAndSend(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+      );
+      await endedByTwo(operationId, { holdGone: NEW }, true);
+      const openItems = async () =>
+        (await staffView()).reconciliation_items.filter((i) => i.status === 'OPEN');
+      const items = await openItems();
+      const tell = (over: object) =>
+        report({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          outcome: 'DECLINED',
+          providerReference: NEW,
+          amount: null,
+          operationId,
+          ...over,
+        } as never);
+      await tell({});
+      await tell({ subject: 'AUTHORIZATION', outcome: 'CONFIRMED', operationId: null });
+      await app.jobs.reconcileProviderFacts({ now: new Date(Date.now() + 3_600_000) });
+      expect(await openItems()).toEqual(items);
+      const next = await askAndSend(made(`pi_next_${randomUUID()}`));
+      expect(next.operationId).not.toBe(operationId);
+      await tell({ outcome: 'CONFIRMED', amount: usd(20_000n) });
+      expect((await openItems()).length).toBe(items.length + 1);
+    });
+
     describe('it never arrived, and a hold is reported (G-COM-005-15)', () => {
       const nothing = succeed({ found: false, nothingTaken: true } as never);
       /** The answer about the new hold is lost, and its time is over. */
@@ -485,6 +541,59 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await look(operationId)).toMatchObject({ nothing_taken: false });
         fake.scripts.listHolds.script(succeed({ complete: true, holds: known } as never));
         expect(await look(operationId)).toMatchObject({ nothing_taken: true, hold_gone: false });
+      });
+
+      test.each([
+        ['', false],
+        [' and the clock was set back between them (G-COM-005-39)', true],
+      ])(
+        'one that names no request is reported after the look%s: that look is not confirmed',
+        async (_what, setBack) => {
+          const operationId = await lost();
+          const read = await look(operationId);
+          if (setBack) await inTx((tx) => clockWasAhead(tx, id));
+          await stray();
+          expect(
+            await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id)),
+          ).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        },
+      );
+
+      test('cancelled by hand, and only that is reported: before the look or after it, two people end it (G-COM-005-46)', async () => {
+        const gone = succeed({ found: false, holdGone: NEW } as never);
+        const first = (await staffView()).intents[0]?.operation_id ?? '';
+        const cancelReported = (providerReference: string) =>
+          report({
+            subject: 'AUTHORIZATION',
+            outcome: 'CONFIRMED',
+            providerReference,
+            amount: null,
+          });
+        const lookGone = async (operationId: string) => {
+          fake.scripts.getPaymentStatus.script(nothing, gone);
+          await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+            resolverUserId: STAFF,
+          });
+          return (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
+            ?.read;
+        };
+        const operationId = await lost();
+        await cancelReported(NEW);
+        const list = (isGone: boolean) =>
+          succeed({
+            complete: true,
+            holds: [inList(OLD, first), { ...inList(NEW, operationId), gone: isGone }],
+          } as never);
+        // the list still shows it as standing
+        fake.scripts.listHolds.script(list(false));
+        expect(await lookGone(operationId)).toMatchObject({ nothing_taken: false });
+        fake.scripts.listHolds.script(list(true));
+        const read = await lookGone(operationId);
+        expect(read).toMatchObject({ nothing_taken: true, hold_gone: true });
+        // the same news once more
+        await cancelReported(NEW);
+        await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+        expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
       });
 
       test('told of after two people ended it: the next new hold waits until a person closed the item', async () => {
@@ -821,7 +930,11 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   /** Box 4 of FIX-COM-005 (ADR-0023 RH-14): two people settle what is said about one of two holds. */
   describe('a doubt about one of the holds ends through a command', () => {
     const OTHER_TOTAL = usd(15_000n);
-    const shown = (status: 'SUCCEEDED' | 'DECLINED', reference: string, amount: Money | null) =>
+    const shown = (
+      status: 'SUCCEEDED' | 'DECLINED' | 'PENDING',
+      reference: string,
+      amount: Money | null,
+    ) =>
       succeed({
         found: true,
         subject: 'CAPTURE',
@@ -1406,6 +1519,24 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
       });
 
+      test('G-COM-005-39: a report that comes after the clock was set back is not older than the read', async () => {
+        const setBack = () => inTx((tx) => clockWasAhead(tx, id));
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        await setBack();
+        await saidCharged(OLD);
+        expect(await refusal(confirm(old))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        // a look made after that report sets it aside, although the first one has the later time
+        await look(old, gone(OLD));
+        await confirm(old);
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false });
+        // and what is said after two people set it aside counts again
+        await setBack();
+        await saidCharged(OLD);
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      });
+
       test('a dispute of the new hold does not stop two people from settling the earlier one', async () => {
         await releaseSaysCharged();
         const old = await oldRequest();
@@ -1529,6 +1660,53 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await openItems()).toEqual([]);
         return { reportRefund, listOnce, asked };
       };
+
+      test('an item about pay that waits for a rule says nothing of the earlier hold either: that one gets an item of its own (FIX-COM-005 box 4)', async () => {
+        // the charges of earlier tests have no payout yet: the run below sees only this one
+        await inTx(settleOpenCaptures);
+        await recordedByHand();
+        // the work is done and its payout waits, so the refund leaves the company's pay to a rule that is missing
+        await inTx((tx) =>
+          consumedFactRepository.recordServiceFact(tx, {
+            kind: 'WORK_COMPLETED',
+            subjectId: randomUUID(),
+            workOrderId: job.workOrderId,
+            eventId: randomUUID(),
+            occurredAt: new Date(world.now.getTime() - 3_600_000),
+          }),
+        );
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'CAPTURE',
+            status: 'SUCCEEDED',
+            providerReference: NEW,
+            amount: NEW_TOTAL,
+            occurredAt: new Date(),
+            processingFee: usd(300n),
+          }),
+        );
+        await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 3_600_000) });
+        await app.jobs.tellOfUndecidedPay();
+        const pay = 'PAY_WAITS_REFUND_PAID:OPEN';
+        expect(await openItems()).toEqual([pay]);
+        await saidCharged(OLD);
+        // the item about the hold is closed in the table: staff can no longer close the last one
+        await inTx((tx) =>
+          tx.query(
+            `UPDATE commerce.reconciliation_items
+                SET status = 'RESOLVED', resolved_by_user_id = $1, resolved_at = detected_at
+              WHERE status = 'OPEN' AND kind NOT LIKE 'PAY_WAITS_%'`,
+            [randomUUID()],
+          ),
+        );
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        expect((await openItems()).sort()).toEqual(['CONFIRMATION_REQUIRED:OPEN', pay]);
+        await confirm(old);
+        expect(await staffView()).toMatchObject({ reported_charge: null });
+        expect(await openItems()).toEqual([pay]);
+      });
 
       test.each(['the refund first', 'the word about the hold first'] as const)(
         'a refund whose record was taken back is called paid, and the hold is in doubt too, %s: one alert stays when the other question ends (G-COM-005-42)',
@@ -2106,6 +2284,64 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
       });
 
+      test('G-COM-005-39: the same after the clock was set back, and a look settles its hold also when an earlier one has the later time', async () => {
+        const setBack = () => inTx((tx) => clockWasAhead(tx, id));
+        await settle(gone(NEW));
+        await look(request, gone(TWIN));
+        await setBack();
+        await twinReported('CAPTURE');
+        expect(await staffView()).toMatchObject({
+          charge_in_doubt: true,
+          reported_charge: { shown: null, holds_to_settle: 2 },
+        });
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        await setBack();
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false, reported_charge: null });
+        expect(await openItems()).toEqual([]);
+      });
+
+      test.each([
+        ['cancelled', null, false],
+        ['held', OTHER_TOTAL, false],
+        ['held, after the clock was set back', OTHER_TOTAL, true],
+      ] as const)(
+        'G-COM-005-44: a report that names only the other hold says %s after the read: the read does not count',
+        async (_what, amount, setBack) => {
+          await look(request, gone(NEW));
+          if (setBack) await inTx((tx) => clockWasAhead(tx, id));
+          await report({
+            subject: 'AUTHORIZATION',
+            outcome: 'CONFIRMED',
+            providerReference: TWIN,
+            amount,
+          });
+          expect((await staffView()).reported_charge).toMatchObject({
+            shown: null,
+            holds_to_settle: 2,
+          });
+          expect(await refusal(confirm(request))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+          await settle(gone(NEW));
+          await settle(gone(TWIN));
+          expect(await staffView()).toMatchObject({
+            charge_in_doubt: false,
+            reported_charge: null,
+          });
+        },
+      );
+
+      test('G-COM-005-39: a look that the version before the counter makes during a deploy settles no hold', async () => {
+        await look(request, gone(NEW));
+        await inTx((tx) => keptByOldVersion(tx, { operationId: request }));
+        await appRejection(confirm(request));
+        expect((await staffView()).reported_charge).toMatchObject({
+          shown: null,
+          holds_to_settle: 2,
+        });
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+      });
+
       test('both are said to be charged and one is gone: what was said about the other still counts', async () => {
         await saidCharged(NEW, OTHER_TOTAL);
         await twinReported('CAPTURE');
@@ -2161,6 +2397,43 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         await appRejection(charge());
         while ((await openItems()).length > 1) await close();
         expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('one is disputed and a look shows it gone: the other one is asked about next and can be settled, and the item stays', async () => {
+        await disputed(TWIN, OTHER_TOTAL);
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        // the disputed one is all that is left: it is asked about again, and is still never confirmed as gone
+        expect((await staffView()).reported_charge).toMatchObject({ holds_to_settle: 1 });
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('the charge of one is still pending: it settles nothing, and the other one is asked about next', async () => {
+        const pending = () => shown('PENDING', NEW, OTHER_TOTAL);
+        expect(await look(request, pending())).toMatchObject([{ providerReference: NEW }]);
+        await appRejection(confirm(request));
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await look(request, pending())).toMatchObject([{ providerReference: NEW }]);
+        expect(await openItems()).not.toEqual([]);
+      });
+
+      test('one is disputed and seen gone, and later its charge is seen pending: the other one still comes next', async () => {
+        await disputed(TWIN, OTHER_TOTAL);
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        const pending = shown('PENDING', TWIN, OTHER_TOTAL);
+        expect(await look(request, pending)).toMatchObject([{ providerReference: TWIN }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+      });
+
+      test('one is gone and waits for the second person: a further look is about that one again, not about the other', async () => {
+        expect(await look(request, gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await look(request, gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        await confirm(request);
+        expect(await look(request, gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
       });
 
       test('one is still on the card: nothing can be confirmed, and the other one is asked about next', async () => {

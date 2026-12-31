@@ -17,13 +17,15 @@ const said = vi.hoisted(() => ({
   uncompared: undefined as { conflict: boolean } | undefined,
   lastShown: null as string | null,
   doubts: [] as string[],
-  own: [] as { state: string; providerReference?: string | null; savedAt?: Date }[],
+  own: [] as { state: string; providerReference?: string | null; savedOrder?: number }[],
   recorded: 'UNKNOWN',
   /** What its number had carried, when that was another kind of request. */
   carried: null as string | null,
   ownAnswer: null as string | null,
   attempts: 1,
   shownPaid: null as string | null,
+  /** What the same read showed of the request for a hold (G-COM-005-44). */
+  holdShown: null as string | null,
   answerExpected: false,
   inRepeatWindow: false,
   until: new Date('2026-12-29T09:00:00.000Z'),
@@ -50,6 +52,7 @@ vi.mock('@fixora/platform-payments', async (original) => ({
         ? undefined
         : {
             finding: 'SUCCEEDED',
+            holdShown: said.holdShown,
             fact: { outcome: 'CONFIRMED', providerReference: said.shownPaid },
             otherRefund: null,
           },
@@ -81,6 +84,8 @@ const asked = vi.hoisted(() => ({ kind: '' }));
 const QUIET = structuredClone(said);
 const OPERATION = 'op-1';
 const READ_AT = new Date('2026-12-29T10:00:00.000Z');
+/** In these tests one number counts the moments: the milliseconds of their time (G-COM-005-39). */
+const READ_ORDER = READ_AT.getTime();
 const tx = {} as Transaction;
 const payment = { id: 'pay-1', provider: 'test' } as Payment;
 type Kind = ProviderCallIntent['providerOperation'];
@@ -91,7 +96,13 @@ let kept: {
   reportAt: Date;
   report: boolean;
   reportOf: string | null;
-  items: { kind: string; status: string; createdAt?: Date; updatedAt?: Date }[];
+  items: {
+    kind: string;
+    status: string;
+    openedOrder?: number;
+    updatedAt?: Date;
+    closedOrder?: number;
+  }[];
   refundChecks: { operationId: string; refundsShown: string }[];
   state: string;
   unknownRefundAt: Date | null;
@@ -118,8 +129,8 @@ beforeEach(() => {
 const runtime = () =>
   ({
     providerEvents: {
-      hasReportOfCall: (_tx: Transaction, _id: string, since?: Date) =>
-        Promise.resolve(kept.report && (since === undefined || kept.reportAt >= since)),
+      hasReportOfCall: (_tx: Transaction, _id: string, since?: number) =>
+        Promise.resolve(kept.report && (since === undefined || kept.reportAt.getTime() >= since)),
       hasReportedRefund: () => Promise.resolve(kept.report),
       hasAppliedConfirmation: () => Promise.resolve(false),
       reportedDeclineReferences: () => Promise.resolve(kept.reportedFailed),
@@ -133,15 +144,16 @@ const runtime = () =>
                   providerReference: kept.reportOf,
                   amount: null,
                   storedAt: kept.reportAt,
+                  storedOrder: kept.reportAt.getTime(),
                 },
               ]
             : [],
         ),
       hasUnplacedHoldReport: () => Promise.resolve(false),
       listRefundChecks: () => Promise.resolve(kept.refundChecks),
-      latestUnplacedRefundReportAt: () => Promise.resolve(kept.unknownRefundAt),
-      latestRefundDeclineAt: (_tx: unknown, of: { providerReference: string }) =>
-        Promise.resolve(kept.reportedFailed.includes(of.providerReference) ? READ_AT : null),
+      latestUnplacedRefundReport: () => Promise.resolve(kept.unknownRefundAt?.getTime() ?? null),
+      latestRefundDecline: (_tx: unknown, of: { providerReference: string }) =>
+        Promise.resolve(kept.reportedFailed.includes(of.providerReference) ? READ_ORDER : null),
     },
     reconciliation: {
       listItemsOfOperation: () => Promise.resolve(kept.items),
@@ -151,7 +163,7 @@ const runtime = () =>
       listIntentsForPayment: () => Promise.resolve([]),
       listShownHolds: () => Promise.resolve([]),
       latestNotTakenCheck: () =>
-        Promise.resolve({ holdGone: true, startedAt: READ_AT, shownHolds: ['pi_seen'] }),
+        Promise.resolve({ holdGone: true, startedOrder: READ_ORDER, shownHolds: ['pi_seen'] }),
     },
     payments: {
       listAuthorizations: () => Promise.resolve([]),
@@ -169,30 +181,32 @@ const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}
     withdrawnAt: null,
     resolution: null,
     notTakenAt: null,
+    notTakenOrder: null,
     updatedAt: READ_AT,
     ...over,
   } as ProviderCallIntent;
 };
 const arrived = (kind: Kind, holdGone = false) =>
   isSaidToHaveArrived(runtime(), tx, payment, request(kind), {
-    startedAt: READ_AT,
+    startedOrder: READ_ORDER,
+    nothingTaken: true,
     holdGone,
     shownHolds: [],
   });
 
 describe('the other charge under the number of a charge said that it charged (G-COM-005-29)', () => {
-  const EARLIER = new Date(READ_AT.getTime() - 1);
+  const EARLIER = READ_ORDER - 1;
   const saidIt = async (
     {
       state = 'SUCCEEDED',
       reference = 'hold-1',
-      savedAt = READ_AT,
-    }: { state?: string; reference?: string | null; savedAt?: Date } = {},
-    since: Date | null = null,
+      savedOrder = READ_ORDER,
+    }: { state?: string; reference?: string | null; savedOrder?: number } = {},
+    since: number | null = null,
     over: Partial<ProviderCallIntent> = {},
   ) => {
     kept.items = [{ kind: 'PROVIDER_CALL_MISMATCH', status: 'RESOLVED' }];
-    said.own = [{ state, providerReference: reference, savedAt }];
+    said.own = [{ state, providerReference: reference, savedOrder }];
     const intent = request('capture', { resolution: 'RECONCILIATION', ...over });
     return isOwnHoldSaidChargedByOther(runtime(), tx, [intent], ['hold-1'], since);
   };
@@ -207,10 +221,12 @@ describe('the other charge under the number of a charge said that it charged (G-
   });
 
   test('two people set aside only what was saved before they looked', async () => {
-    expect(await saidIt({ savedAt: EARLIER }, READ_AT)).toBe(false);
-    expect(await saidIt({ savedAt: READ_AT }, READ_AT)).toBe(true);
-    expect(await saidIt({ savedAt: EARLIER }, null, { notTakenAt: READ_AT })).toBe(false);
-    expect(await saidIt({ savedAt: READ_AT }, null, { notTakenAt: READ_AT })).toBe(true);
+    expect(await saidIt({ savedOrder: EARLIER }, READ_ORDER)).toBe(false);
+    expect(await saidIt({ savedOrder: READ_ORDER }, READ_ORDER)).toBe(true);
+    expect(await saidIt({ savedOrder: EARLIER }, null, { notTakenOrder: READ_ORDER })).toBe(false);
+    expect(await saidIt({ savedOrder: READ_ORDER }, null, { notTakenOrder: READ_ORDER })).toBe(
+      true,
+    );
   });
 });
 
@@ -497,7 +513,11 @@ describe('a request that two people ended is in nobody’s way (NT-7)', () => {
       );
     const before = new Date(READ_AT.getTime() - 1);
     const after = new Date(READ_AT.getTime() + 1);
-    const closed = (updatedAt: Date) => ({ ...CONFLICT, updatedAt });
+    const closed = (updatedAt: Date) => ({
+      ...CONFLICT,
+      updatedAt,
+      closedOrder: updatedAt.getTime() + 1,
+    });
     kept.report = true;
     // the hold that the read showed as gone, whenever it is reported
     for (const at of [before, READ_AT, after]) {
@@ -519,8 +539,9 @@ describe('a request that two people ended is in nobody’s way (NT-7)', () => {
     const checks = (createdAt: Date) => ({
       kind: 'PROVIDER_OUTCOME_UNKNOWN',
       status: 'RESOLVED',
-      createdAt,
+      openedOrder: createdAt.getTime(),
       updatedAt: after,
+      closedOrder: after.getTime() + 1,
     });
     kept.items = [checks(before)];
     expect(await hold()).toBe('EARLIER_REQUEST_UNDECIDED');
@@ -566,5 +587,7 @@ describe('a request that a person confirmed as done from what the provider showe
     said.ownAnswer = 'PENDING';
     said.shownPaid = 'pi_1';
     expect(await inTheWay('authorize')).toBe('EARLIER_REQUEST_UNDECIDED');
+    said.holdShown = 'MADE';
+    expect(await inTheWay('authorize')).toBeUndefined();
   });
 });

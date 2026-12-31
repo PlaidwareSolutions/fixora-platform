@@ -88,6 +88,9 @@ operations:
     - WithdrawRefundOutside
     # Amendment 2026-12-29 (G-HO-013-H5-1; ADR-0023 RH-12): run by Fixora itself, no route
     - ReleaseReplacedHold
+    # Amendment 2026-12-30 (FIX-CON-013 Part 2)
+    - StartOwnPayeeSetup
+    - RenewOwnPayeeSetupAddress
   # Section 8
   queries:
     - GetPayment
@@ -102,6 +105,9 @@ operations:
     - GetContractorPayouts
     # Amendment 2026-12-28 (FIX-COM-005 box 4)
     - GetKeptHoldOptions
+    - GetPayeeSetup
+    # Amendment 2026-12-30 (FIX-CON-013)
+    - GetOwnPayeeSetup
   # Section 16
   jobs:
     - ProcessProviderWebhook

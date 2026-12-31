@@ -130,6 +130,8 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 | The charge was sent more than once and then declined | 23 hours after the first try, one person presses **Check with the provider**. If the page says that the card was not charged, **another** person confirms it with a reason. A third person, or the one who asked, can then charge the card again. If the hold shows as cancelled, press **Confirm that the hold is gone**. In every other case tell the commerce lead (G-COM-005-12) |
 | Nothing proves that the charge took no money: its answer was lost, only a report or the provider's record said declined, or its request number was already used for another request (`PROVIDER_CALL_MISMATCH`) | Open the payment and press **Check with the provider**. If the hold shows as cancelled, press **Confirm that the hold is gone**. The payment ends without a charge, and the homeowner can enter a card again When the number of the charge had already carried another request, the item about that can stay open after the charge is settled: look at the other request at the provider, tell the commerce lead if it charged somebody, then close the item |
 | The provider declined the charge once (`PROVIDER_DECLINED`) | Charge the card again within seven days of the hold. Later, press **Check with the provider** and confirm that the hold is gone |
+| The provider answered "pending" about a hold, a charge or a release, and no report followed | Open the payment and ask the provider about that request. Nothing is sent again. When the page shows what became of it, confirm it there. If it shows nothing clear, ask again later; if it stays so for days, tell the commerce lead. If another hold was named for the same request, the page either looks at every hold of the homeowner at once (from 23 hours after the request) or asks about one hold at a time. A colleague confirms each time. If one of them still stands at the provider, cancel it there first, then ask again |
+| The provider reports a hold as made after a person had confirmed that there is none (`PROVIDER_ANSWER_CONFLICT`) | Fixora did not record this hold and cannot free it. Look at it at the provider. If it is the hold of this homeowner for this job, cancel it at the provider, then close the item: until then no new card is taken for a first hold. **If it belongs to another homeowner, do not cancel it: tell the commerce lead** |
 | The charge was never sent (`PROVIDER_CALL_NOT_SENT`, `WORK_ORDER_NOT_CHARGEABLE`) | Wait until the hold is seven days old, then close the item: that ends the payment, and the homeowner can enter a card again |
 | The provider's own answer and a report about a hold disagree (`PROVIDER_ANSWER_CONFLICT`), or its request number was already used for another request (`PROVIDER_CALL_MISMATCH`) | Look at the hold at the provider. If it is still there and it is the hold of this homeowner for this job, cancel it at the provider. **If it belongs to another homeowner, do not cancel it: tell the commerce lead.** Then press **Check with the provider**. If the page shows that the hold is gone, or that nothing was made, **another** person confirms it with a reason. The payment ends, and the homeowner can enter a card again. If the page offers no check, or nothing can be confirmed, tell the commerce lead (G-COM-005-29) |
 | The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | It cannot be tried again. If the provider shows the card as charged, open the payment, press **Check with the provider**, then **Confirm that the card was charged**. That records the charge |
@@ -158,6 +160,22 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A staff member must close the item,** except after `CheckCaptureAgain` found equal amounts: that closes it in the name of the person who asked.
 - **A payment can have several such items:** the first shows zero, and later ones show a difference. Close what is still open once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
+
+## Fixora does not know how much the company gets (`PAY_WAITS_...`)
+
+The owners have not decided a rule, so no button can pay the company. Nothing went wrong technically, except perhaps with `PAY_WAITS_DISPUTE_UNSETTLED`: there, first find out why the dispute is not settled.
+
+| The item | The missing rule |
+| --- | --- |
+| `PAY_WAITS_CHARGE_DIFFERS` | What the company gets of a charge that two people recorded from the provider |
+| `PAY_WAITS_UNFINISHED_JOB` | How the company is paid for the work that was done before a job ended, after two people charged the customer for it |
+| `PAY_WAITS_DISPUTE_LOST` | Who bears it when the bank decided for the customer |
+| `PAY_WAITS_DISPUTE_UNSETTLED` | Whether the company is paid when the bank's inquiry ended without a decision. It does **not** say that the customer won. Check the disputes at the provider first: the reports may not agree, or the dispute may still be open |
+| `PAY_WAITS_REFUND_PAID` | How much of a refund comes out of the company's pay |
+
+**`PAY_WAITS_REFUND_UNCLEAR` is different: no rule is missing.** A refund may have been paid, and its own items are closed. Press "Check with the provider" at that refund and settle what it shows. If the item still cannot be closed, tell the commerce lead.
+
+Tell the commerce lead that the payment waits for that rule. **Never pay the company outside Fixora:** it could be paid twice. The item cannot be closed (`PAY_UNDECIDED`) while its reason holds, and Fixora does not close it by itself: once the reason is gone, a person closes it. If the reason is gone, for example because a check shows that the dispute was won after all, close it. A charge recorded for a job that ended can be closed once the customer has all of it back. If another reason holds as well, a new item follows by itself.
 
 ## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
 

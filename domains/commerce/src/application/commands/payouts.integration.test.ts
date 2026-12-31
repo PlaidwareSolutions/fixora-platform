@@ -82,6 +82,7 @@ import {
   racedDatabase,
   usd,
   asCarriedOver,
+  keptByOldVersion,
   failingDatabase,
   failingReads,
   pausedAfterAnswer,
@@ -4015,6 +4016,19 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(await why(retry(s.payout.id, STAFF))).toBe('EARLIER_ANSWER_IN_CONFLICT');
           expect(await why(tryClose(s))).toBe('PAYOUT_STUCK');
           expect((await requestShown(s, operationId)).outcome_step).toBe('ASK_PROVIDER');
+          // G-COM-005-39: the clock is set back, and what two people confirm next is still the last word
+          await inTx(async (tx) => {
+            await tx.query('SET LOCAL session_replication_role = replica');
+            await tx.query(
+              `UPDATE commerce.payout_outcome_reviews SET read_at = read_at + interval '1 hour'
+                WHERE payout_id = $1`,
+              [s.payout.id],
+            );
+          });
+          const again = await readAs(s, operationId, { [x]: 'SUCCEEDED' });
+          await settle(s, operationId, 'CONFIRM', OTHER_STAFF, again);
+          expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+          expect((await requestShown(s, operationId)).outcome_step).toBeNull();
         });
 
         test('a report since the read, or a newer read, refuses the confirmation', async () => {
@@ -9176,6 +9190,20 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         },
       );
 
+      test('G-COM-005-39: found failed, and then found paid by the version before the counter during a deploy: nobody confirms the first, and nothing is sent again', async () => {
+        const { s, operationId, reference } = await handedOver();
+        await ask(s.payout.id, operationId, shows('DECLINED', reference));
+        await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+        await inTx((tx) => keptByOldVersion(tx, { operationId }));
+        await refusedBecause(s.payout.id, operationId, 'NOTHING_TO_CONFIRM');
+        await expect(retry(s.payout.id)).rejects.toBeDefined();
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+        // the next question settles it
+        await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+        await reconcile(s.payout.id, operationId, 'CONFIRM');
+        expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+      });
+
       test('an answer that does not count changes nothing, and replaces the one before it', async () => {
         const { s, operationId, reference } = await handedOver();
         for (const [name, answer] of [
@@ -9246,6 +9274,74 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect((await payoutNow(s.payout.id)).state).toBe(state);
         },
       );
+
+      describe('G-COM-005-39: a look that the version before the counter kept during a deploy', () => {
+        const byOldVersion = async (id: string, operationId: string, shown: unknown) => {
+          await ask(id, operationId, shown as Parameters<typeof ask>[2]);
+          await inTx((tx) => keptByOldVersion(tx, { operationId }));
+        };
+        test.each([
+          ['released', 'paid', 'SUCCEEDED', 'DECLINED'],
+          ['released', 'failed', 'DECLINED', 'CONFIRMED'],
+          ['handed over', 'paid', 'SUCCEEDED', 'DECLINED'],
+          ['handed over', 'failed', 'DECLINED', 'CONFIRMED'],
+        ] as const)(
+          'a report that disagrees with it moves nothing, and nobody confirms the look itself (%s, it showed %s)',
+          async (stage, _shown, showed, reported) => {
+            const { s, operationId, reference } =
+              stage === 'released' ? await releasedSilent() : await handedOver();
+            const before = await payoutNow(s.payout.id);
+            await byOldVersion(s.payout.id, operationId, shows(showed, reference));
+            await refusedBecause(s.payout.id, operationId, 'NOTHING_TO_CONFIRM');
+            expect((await report(reference, reported)).disposition).toBe('RECONCILIATION');
+            expect((await payoutNow(s.payout.id)).state).toBe(before.state);
+            expect(movesOf()).toEqual([]);
+          },
+        );
+
+        test.each([
+          ['paid', 'SUCCEEDED', 'DECLINED'],
+          ['failed', 'DECLINED', 'CONFIRMED'],
+        ] as const)(
+          'it does not hide that an earlier look showed the payout %s',
+          async (_shown, showed, reported) => {
+            const { s, operationId, reference } = await releasedSilent();
+            await ask(s.payout.id, operationId, shows(showed, reference));
+            await byOldVersion(s.payout.id, operationId, shows('PENDING', reference));
+            expect((await report(reference, reported)).disposition).toBe('RECONCILIATION');
+            expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+          },
+        );
+
+        test.each([
+          ['the look itself was contradicted', 'released', false, 'DECLINED', 'FAILED'],
+          ['the look itself was contradicted', 'handed over', false, 'SUCCEEDED', 'PAID'],
+          ['an earlier look was contradicted', 'handed over', true, 'DECLINED', 'FAILED'],
+          ['an earlier look was contradicted', 'released', true, 'SUCCEEDED', 'PAID'],
+        ] as const)(
+          '%s: the first fresh look already takes two people, also when it agrees with the report (%s)',
+          async (_name, stage, earlier, fresh, state) => {
+            const { s, operationId, reference } =
+              stage === 'released' ? await releasedSilent() : await handedOver();
+            if (earlier) await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+            const old = earlier ? 'PENDING' : 'SUCCEEDED';
+            await byOldVersion(s.payout.id, operationId, shows(old, reference));
+            expect((await report(reference, 'DECLINED')).disposition).toBe('RECONCILIATION');
+            await ask(s.payout.id, operationId, shows(fresh, reference));
+            await refusedBecause(s.payout.id, operationId, 'SECOND_PERSON_NEEDED');
+            expect(movesOf()).toEqual([]);
+            await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+            expect((await payoutNow(s.payout.id)).state).toBe(state);
+          },
+        );
+
+        test('a newer look whose start is known takes it back', async () => {
+          const { s, operationId, reference } = await releasedSilent();
+          await byOldVersion(s.payout.id, operationId, shows('SUCCEEDED', reference));
+          await ask(s.payout.id, operationId, shows('PENDING', reference));
+          expect((await report(reference, 'DECLINED')).disposition).toBe('APPLIED');
+        });
+      });
 
       test('a paid report of another amount blocks the confirmation of a paid read', async () => {
         const { s, operationId, reference } = await releasedSilent();
@@ -12325,6 +12421,104 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         ]);
         expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
       }
+    });
+
+    describe('FIX-COM-005 box 4: a refund that may have been paid holds the pay, and its own items are closed', () => {
+      /** The items about pay that waits, after two runs of the regular check. */
+      const told = async (s: Seeded) => {
+        for (let run = 0; run < 2; run += 1) {
+          const { outcomes } = await app.jobs.tellOfUndecidedPay();
+          expect(outcomes.undecided_pay_failed).toBeUndefined();
+        }
+        const items = await rows<{ kind: string; status: string }>(
+          `SELECT kind, status FROM commerce.reconciliation_items
+            WHERE payment_id = $1 AND kind LIKE 'PAY_WAITS_%'`,
+          [s.payout.paymentId],
+        );
+        return items.map(({ kind, status }) => `${kind}:${status}`).sort();
+      };
+      const UNCLEAR = 'PAY_WAITS_REFUND_UNCLEAR';
+      const STAYS = { details: { reason: 'PAY_UNDECIDED' } };
+
+      test('nobody could read the answer: one item, that stays; shown as not paid, it can be closed, and the company is paid', async () => {
+        const s = await charged();
+        const refund = await tookNothing(s, 'declined');
+        // its own item tells of it, and closed, the refund holds nothing
+        expect(await told(s)).toEqual([]);
+        await lookedAt(s);
+        expect(await told(s)).toEqual([]);
+        await readRefund(s, refund, { ...shows('SUCCEEDED', 're_a'), amount: null });
+        expect(await told(s)).toEqual([]);
+        await lookedAt(s);
+        expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        await expect(lookedAt(s)).rejects.toMatchObject(STAYS);
+        await readRefund(s, refund, shows('DECLINED', 're_a'));
+        await lookedAt(s);
+        expect(await told(s)).toEqual([`${UNCLEAR}:RESOLVED`]);
+        expect(await reasonsNow(s)).toEqual([]);
+        await paidOnce(s);
+      });
+
+      test('sent more than once: a record that shows one try as not paid ends nothing, and the item stays', async () => {
+        const s = await charged();
+        const refund = await askRefund(s);
+        fake.scripts.refund.script(
+          scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'),
+          refundAnswer('DECLINED'),
+        );
+        for (let run = 0; run < 2; run += 1) {
+          await app.providerCalls.advance({ operationId: refund.operationId, read: false });
+        }
+        // past every command, which keep such a request open
+        await rows(
+          `UPDATE commerce.provider_call_intents SET resolution = 'RECONCILIATION', resolved_at = $2
+            WHERE operation_id = $1 AND resolution IS NULL`,
+          [refund.operationId, world.now],
+        );
+        await lookedAt(s);
+        expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        await readRefund(s, refund, shows('DECLINED', 're_a'));
+        await expect(lookedAt(s)).rejects.toMatchObject(STAYS);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+      });
+
+      test('a refund that is still under way, and a report that names no request: no item, each is told elsewhere', async () => {
+        const under = await charged();
+        // one that took nothing, so that the check looks at this payment at all
+        await withdraw(under, await tookNothing(under, 'never sent'));
+        await askRefund(under);
+        expect(await reasonsNow(under)).toEqual(['REFUND_RECORDED']);
+        expect(await told(under)).toEqual([]);
+        const s = await charged();
+        const refund = await tookNothing(s, 'declined');
+        await lookedAt(s);
+        await reported(refund, { named: false });
+        expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+        expect(await told(s)).toEqual([]);
+        await sweepReports();
+        await closeUnmatched();
+        expect(await reasonsNow(s)).toEqual([]);
+      });
+
+      test('recorded as paid since: the item about the unclear refund can be closed, and the one about its share follows', async () => {
+        const s = await charged();
+        const refund = await tookNothing(s, 'declined');
+        await lookedAt(s);
+        await readRefund(s, refund, { ...shows('SUCCEEDED', 're_a'), amount: null });
+        await lookedAt(s);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        await rows(
+          `UPDATE commerce.refunds SET status = 'COMPLETED', provider_reference = 're_a', completed_at = $2
+            WHERE id = $1`,
+          [refund.refundId, world.now],
+        );
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        await lookedAt(s);
+        expect(await told(s)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN', `${UNCLEAR}:RESOLVED`]);
+      });
     });
 
     test('a refund that waits, is unclear or was paid still refuses, also beside one that took nothing', async () => {

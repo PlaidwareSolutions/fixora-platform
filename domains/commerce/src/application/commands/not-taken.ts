@@ -21,7 +21,7 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
+import { isHoldNewsSince, needsEveryHold, showsOwnHoldGone } from './every-hold.js';
 import { holdInDoubt, isHoldReportedCharged, isHoldUnnamed } from './provider-record.js';
 import { namedHolds } from './holds.js';
 import { paidRefundOf } from './refund-paid.js';
@@ -167,7 +167,7 @@ async function failedAfterAnswer(
     const input = { provider: payment.provider, providerReference };
     if (
       providerReference === shownFailed ||
-      (await runtime.providerEvents.latestRefundDeclineAt(tx, input)) !== null
+      (await runtime.providerEvents.latestRefundDecline(tx, input)) !== null
     ) {
       failed.push(providerReference);
     }
@@ -318,7 +318,7 @@ async function isRefundSaidToHavePaid(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt'>,
+  read: Pick<NotTakenCheck, 'startedOrder'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   const others = recordedForOthers(
@@ -341,8 +341,8 @@ async function isRefundSaidToHavePaid(
     return true;
   }
   // a report of a refund that no request is known for may be about this one
-  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
-  return reported !== null && reported >= read.startedAt;
+  const reported = await runtime.providerEvents.latestUnplacedRefundReport(tx, payment.provider);
+  return reported !== null && reported >= read.startedOrder;
 }
 
 /**
@@ -355,7 +355,7 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone' | 'shownHolds'>,
+  read: Pick<NotTakenCheck, 'startedOrder' | 'nothingTaken' | 'holdGone' | 'shownHolds'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   // that a hold was told of is what the question was about: only what came since the read counts
@@ -367,6 +367,18 @@ export async function isSaidToHaveArrived(
     return isRefundSaidToHavePaid(runtime, tx, payment, intent, read);
   }
   if (await runtime.providerEvents.hasReportOfCall(tx, operationId)) return true;
+  // without the key of its request a new hold is reported as any other: one reported since the read, and that the
+  // read did not show as gone, may be of this request
+  if (
+    intent.providerOperation === 'replaceAuthorization' &&
+    (await runtime.providerEvents.hasUnplacedHoldReport(tx, {
+      provider: payment.provider,
+      since: read.startedOrder,
+      except: read.shownHolds,
+    }))
+  ) {
+    return true;
+  }
   // a hold that is gone keeps nothing, whether the raise was made or not
   const raiseOver = intent.providerOperation === 'adjustAuthorization' && read.holdGone;
   if (!raiseOver && (await closedCallLastShown(tx, operationId)) !== null) return true;
@@ -380,7 +392,8 @@ export async function isSaidToHaveArrived(
   if (items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) return true;
   if (intent.providerOperation === 'authorize') return isHoldReportedCharged(runtime, tx, intent);
   // the hold of a raise is gone, and something says that it was charged before
-  if (read.holdGone && (await isEverSaidCharged(runtime, tx, payment))) return true;
+  if (showsOwnHoldGone(intent, read) && (await isEverSaidCharged(runtime, tx, payment)))
+    return true;
   if (intent.providerOperation !== 'capture') return false;
   const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
     isCaptureAttempt,

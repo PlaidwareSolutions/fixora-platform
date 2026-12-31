@@ -1,6 +1,7 @@
 import type {
   AvailabilityWindow,
   Credential,
+  ServiceProfile,
   ServiceZone,
   Technician,
   TechnicianAggregate,
@@ -23,20 +24,23 @@ import type { TechnicianStatus } from '../../domain/value-objects/vocabulary.js'
  */
 
 export interface TechnicianView extends TechnicianDto {
+  /** When the person started the profile; null while nobody has. */
+  readonly profile_started_at: string | null;
   readonly service_profile_approved: boolean;
 }
 
 export const toTechnicianView = (
   technician: Technician,
-  profileApproved: boolean,
+  profile: ServiceProfile | null,
 ): TechnicianView =>
-  Object.freeze({ ...toTechnicianDto(technician), service_profile_approved: profileApproved });
+  Object.freeze({
+    ...toTechnicianDto(technician),
+    profile_started_at: profile?.createdAt.toISOString() ?? null,
+    service_profile_approved: profile !== null && profile.approvedAt !== null,
+  });
 
 export const toTechnicianViewOf = (aggregate: TechnicianAggregate): TechnicianView =>
-  toTechnicianView(
-    aggregate.technician,
-    aggregate.serviceProfile !== null && aggregate.serviceProfile.approvedAt !== null,
-  );
+  toTechnicianView(aggregate.technician, aggregate.serviceProfile);
 
 export interface TechniciansResponse {
   readonly contractor_id: string;
@@ -415,6 +419,8 @@ export interface TechnicianActivationReviewItem {
   readonly contractor_id: string;
   readonly status: TechnicianStatus;
   readonly status_changed_at: string;
+  readonly created_at: string;
+  readonly profile_started_at: string | null;
   readonly version: number;
   readonly service_profile_approved: boolean;
   readonly background_check_recorded: boolean;

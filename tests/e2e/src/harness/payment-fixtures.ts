@@ -10,6 +10,8 @@ type NextAnswer =
   | {
       readonly answer:
         | 'payee'
+        | 'payee-unavailable'
+        | 'setup-page'
         | 'customer'
         | 'hold-declined'
         | 'hold-unknown'

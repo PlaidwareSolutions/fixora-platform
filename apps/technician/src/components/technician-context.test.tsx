@@ -22,6 +22,8 @@ const context = (
         status_changed_at: '2026-11-02T00:00:00Z',
         version: 3,
         service_profile_approved: false,
+        created_at: '2026-11-01T00:00:00Z',
+        profile_started_at: null,
       },
       contractorName,
     },

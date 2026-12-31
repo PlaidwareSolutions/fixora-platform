@@ -110,3 +110,9 @@ export interface ServiceRequestClosedBeforeWorkPayloadV1 {
   readonly reason_code: 'HOMEOWNER_NOT_REACHED' | 'HOMEOWNER_ASKED';
   readonly closed_at: string;
 }
+
+/** `HOMEOWNER_QUESTION_ASKED` v1 (G-ID-009-4, part 2). */
+export interface HomeownerQuestionAskedPayloadV1 {
+  readonly service_request_id: string;
+  readonly asked_at: string;
+}

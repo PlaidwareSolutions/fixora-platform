@@ -1172,6 +1172,14 @@
           "text": "export const PRICE_NOT_FOR_RELEASE = 'Placeholder price wording, not for release (OD-W6-12).';"
         },
         {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "{text} <Placeholder status=\"not-for-release\" testId=\"payment-ask-not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "{NOT_THE_PAYER} <Placeholder status=\"not-for-release\" testId=\"payment-not-yours-draft\" />"
+        },
+        {
           "file": "apps/homeowner/src/components/payment/payment-view.tsx",
           "text": "{BEING_PREPARED} <Placeholder status=\"not-for-release\" testId=\"payment-not-for-release\" />"
         },
@@ -1182,6 +1190,14 @@
         {
           "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
           "text": "{DECISION_WORDS.explain} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/contractor/src/components/payment-setup.tsx",
+          "text": "{PAYMENT_SETUP_SAFETY} <small data-status=\"not-for-release\">(Placeholder)</small>"
+        },
+        {
+          "file": "apps/contractor/src/lib/to-do.ts",
+          "text": "'Your company can be paid only when it is finished. (Placeholder)',"
         }
       ]
     },

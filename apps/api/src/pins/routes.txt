@@ -177,9 +177,11 @@ getOpsCaseSlaStatus
 getOpsCaseTimeline
 getOrganizationMemberships
 getOverrideHistory
+getOwnPayeeSetup
 getPartner
 getPartnerEntitlements
 getPartnerEntitlementsV2
+getPayeeSetup
 getPayment
 getPaymentAsStaff
 getPaymentStatus
@@ -361,6 +363,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+renewOwnPayeeSetupAddress
 renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestAccountDeletion
@@ -412,6 +415,7 @@ startComplaintInvestigation
 startCredentialVerification
 startHumanReview
 startMatching
+startOwnPayeeSetup
 startPayeeOnboarding
 startPayoutAgain
 startWork

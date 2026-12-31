@@ -5,7 +5,11 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { createMemorySink, runWithContext } from '@fixora/platform-observability';
-import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import {
   type PaymentDisputeStage,
   readPaymentWebhook,
@@ -33,19 +37,25 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
+import { payoutReleaseIntentRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import {
   paymentRepository,
+  payoutOutcomeReviewRepository,
+  payoutRepository,
   providerEventRepository,
   reconciliationRepository,
 } from '../../infrastructure/repositories/repositories.js';
 import { COMMERCE_SYSTEM_ACTORS, RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import { reconcileProviderFactsSweep } from './provider-sweep.js';
+import { createTellOfUndecidedPay } from './undecided-pay.js';
 import {
   type Job,
   type World,
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -1928,6 +1938,440 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         expect(refunds.map((r) => r.not_paid)).toEqual(['OWED']);
       });
 
+      describe('FIX-COM-005 box 4: the pay waits only because a rule is missing', () => {
+        const workDone = (job: Job) =>
+          inTx((tx) =>
+            consumedFactRepository.recordServiceFact(tx, {
+              kind: 'WORK_COMPLETED',
+              subjectId: randomUUID(),
+              workOrderId: job.workOrderId,
+              eventId: randomUUID(),
+              occurredAt: new Date(world.now.getTime() - 3_600_000),
+            }),
+          );
+        /** A charge whose payout is set up and waits; nobody said yet that the work is completed. */
+        async function charged() {
+          await drainCaptures();
+          const job = seedJob(world);
+          const { charge, reference, evt } = refs();
+          const paymentId = await captured(job, charge);
+          fake.scripts.getPaymentStatus.script(captureRead(job, charge));
+          await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 3_600_000) });
+          expect(await payoutOf(paymentId)).toBeDefined();
+          const report = (stage: PaymentDisputeStage, minutes = 0) =>
+            dispute(`${evt}_${stage}`, {
+              reference,
+              charge,
+              stage,
+              amount: job.price,
+              at: new Date(AT.getTime() + minutes * 60_000),
+            });
+          return { job, charge, reference, paymentId, report };
+        }
+        /** What the regular check leaves open about the pay of this payment, after two runs. */
+        async function told(paymentId: string) {
+          for (let run = 0; run < 2; run += 1) {
+            const { outcomes, interrupted } = await app.jobs.tellOfUndecidedPay({ batch: 1 });
+            expect(outcomes.undecided_pay_failed).toBeUndefined();
+            expect(interrupted).toBe(false);
+          }
+          return rows<{ id: string; kind: string; payout_id: string | null; status: string }>(
+            `SELECT id, kind, payout_id, status FROM commerce.reconciliation_items
+              WHERE payment_id = $1 AND kind LIKE 'PAY_WAITS_%' ORDER BY detected_at, id`,
+            [paymentId],
+          );
+        }
+        const kindsTold = async (paymentId: string) =>
+          (await told(paymentId)).map((i) => `${i.kind}:${i.status}`);
+        const closeTold = async (paymentId: string) => {
+          const open = (await told(paymentId)).find((i) => i.status === 'OPEN');
+          return inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(CLOSER),
+              paymentId,
+              reconciliationItemId: open?.id ?? '',
+              expectedVersion: 1,
+              reason: 'looked at with the commerce lead',
+            }),
+          );
+        };
+        const stays = async (paymentId: string) => {
+          expect((await appRejection(closeTold(paymentId))).details).toEqual({
+            reason: 'PAY_UNDECIDED',
+          });
+        };
+
+        test('a refund was paid before the company was: one item that names the payout and stays; it moves nothing', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          expect(await told(paymentId)).toEqual([]);
+          await refund(paymentId, 500n);
+          const before = await app.queries.getPaymentAsStaff(paymentId);
+          const payout = await payoutOf(paymentId);
+          expect(await told(paymentId)).toEqual([
+            {
+              id: expect.any(String) as unknown,
+              kind: 'PAY_WAITS_REFUND_PAID',
+              payout_id: payout?.id,
+              status: 'OPEN',
+            },
+          ]);
+          await stays(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          expect(await payoutOf(paymentId)).toEqual(payout);
+          expect(await app.queries.getPaymentAsStaff(paymentId)).toEqual({
+            ...before,
+            reconciliation_items: expect.any(Array) as unknown,
+          });
+          // the whole charge given back answers the question no more than a part of it
+          await refund(paymentId, job.price.amountMinor - 500n);
+          expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('REFUNDED');
+          await stays(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+        });
+
+        test('nobody said that the work is completed: another question, so no item before the completion is on record', async () => {
+          const { job, paymentId } = await charged();
+          await refund(paymentId, 500n);
+          expect(await told(paymentId)).toEqual([]);
+          await workDone(job);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+        });
+
+        test('a refund that was only asked for, or declined, is none that was paid; the item stops no second try of one', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          const retry = await declinedRefund(paymentId);
+          expect(await told(paymentId)).toEqual([]);
+          await inTx((tx) => seenUnpaid(tx, paymentId));
+          fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID()}`, usd(500n)));
+          expect(await app.providerCalls.advance(followUpOf(await retry()))).toMatchObject({
+            kind: 'APPLIED',
+          });
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          const second = await declinedRefund(paymentId);
+          await inTx((tx) => seenUnpaid(tx, paymentId));
+          fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID()}`, usd(500n)));
+          expect(await app.providerCalls.advance(followUpOf(await second()))).toMatchObject({
+            kind: 'APPLIED',
+          });
+        });
+
+        /** The money of a declined refund, given back another way: what the first person records, then the second. */
+        async function givenBackOutside(paymentId: string) {
+          await declinedRefund(paymentId);
+          await inTx((tx) => seenUnpaid(tx, paymentId));
+          const seen = async () => {
+            const { version, refunds } = await app.queries.getPaymentAsStaff(paymentId);
+            return { version, refund: refunds.at(-1) };
+          };
+          const by = async (staff: string) => ({
+            actor: person(staff),
+            paymentId,
+            refundId: (await seen()).refund?.id,
+            expectedVersion: (await seen()).version,
+            reason: 'the card could not take it',
+          });
+          const asked = await by(STAFF);
+          await inTx((tx) =>
+            app.commands.proposeRefundOutside(tx, {
+              ...asked,
+              amount: { amount_minor: 500, currency: 'USD' },
+              givenBackOn: world.now.toISOString().slice(0, 10),
+              reference: 'TEST-REF 17',
+            }),
+          );
+          return async () => {
+            const confirmed = await by(OTHER_STAFF);
+            const recordId = (await seen()).refund?.outside_records?.at(-1)?.id;
+            await inTx((tx) => app.commands.confirmRefundOutside(tx, { ...confirmed, recordId }));
+          };
+        }
+
+        test('money of a declined refund that was given back another way is told once two people recorded it', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          const confirm = await givenBackOutside(paymentId);
+          // one person's word counts for nothing
+          expect(await told(paymentId)).toEqual([]);
+          await confirm();
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          await stays(paymentId);
+        });
+
+        test('one person recorded such money, and a dispute was won since: the payment is looked at, and nobody is told', async () => {
+          const { job, paymentId, report } = await charged();
+          await workDone(job);
+          await givenBackOutside(paymentId);
+          await report('OPENED');
+          await report('CLOSED_WON', 1);
+          await closeDisputes(paymentId);
+          expect(await told(paymentId)).toEqual([]);
+          expect(
+            await inTx((tx) =>
+              payoutRepository.listPaymentsWithUndecidedPay(tx, {
+                waiting: ['NOT_ELIGIBLE', 'HOLD'],
+                toldBy: ['PAY_WAITS_REFUND_PAID'],
+                limit: 500,
+              }),
+            ),
+          ).toContain(paymentId);
+        });
+
+        test('the only refund is reported as failed afterwards: its cause is gone, and the item can be closed', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          const asked = followUpOf(await askRefund(paymentId, 500n));
+          const refundReference = `re_${randomUUID().slice(0, 12)}`;
+          fake.scripts.refund.script(answer('SUCCEEDED', refundReference, usd(500n)));
+          await app.providerCalls.advance(asked);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          await stays(paymentId);
+          const verified = await verifiedPaymentWebhook(
+            `evt_${randomUUID()}`,
+            paymentWebhookData({
+              subject: 'REFUND',
+              outcome: 'DECLINED',
+              providerReference: refundReference,
+              amount: usd(500n),
+              occurredAt: new Date(AT.getTime() + 60_000),
+              operationId: asked.operationId,
+            }),
+          );
+          await inTx(async (tx) =>
+            app.providerWebhooks.record(
+              tx,
+              await readPaymentWebhook(tx, verified, fake.providers.provider),
+            ),
+          );
+          await closeTold(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:RESOLVED']);
+        });
+
+        test('another refund whose answer was lost turns out as paid: it waits for a second person on an item of its own', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          await refund(paymentId, 500n);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          const asked = followUpOf(await askRefund(paymentId, 600n));
+          fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+          await app.providerCalls.advance(asked);
+          fake.scripts.getPaymentStatus.script(
+            succeed({
+              found: true as const,
+              subject: 'REFUND' as const,
+              status: 'SUCCEEDED' as const,
+              providerReference: `re_${randomUUID().slice(0, 12)}`,
+              amount: usd(600n),
+              occurredAt: AT,
+            }),
+          );
+          const { version } = await app.queries.getPaymentAsStaff(paymentId);
+          const read = await inTx((tx) =>
+            app.commands.reconcilePayment(tx, {
+              actor: person(STAFF),
+              paymentId,
+              operationId: asked.operationId,
+              action: 'READ',
+              reason: 'was it paid',
+              expectedVersion: version,
+            }),
+          );
+          await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+          const { intents } = await app.queries.getPaymentAsStaff(paymentId);
+          const [told_] = await told(paymentId);
+          expect(told_?.status).toBe('OPEN');
+          const own = intents.find((i) => i.operation_id === asked.operationId);
+          expect(own?.reconciliation_item_id).toEqual(expect.any(String));
+          expect(own?.reconciliation_item_id).not.toBe(told_?.id);
+        });
+
+        test('the bank decided for the homeowner: told once the items of the dispute are closed', async () => {
+          const { job, paymentId, report } = await charged();
+          await workDone(job);
+          await report('OPENED');
+          await report('CLOSED_LOST', 1);
+          // a person still has the dispute
+          expect(await told(paymentId)).toEqual([]);
+          await closeDisputes(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_LOST:OPEN']);
+          await stays(paymentId);
+        });
+
+        test('the bank decided for Fixora, and a refund was asked for and never paid: no rule is missing, and nobody is told', async () => {
+          const { job, paymentId, report } = await charged();
+          await workDone(job);
+          const asked = await askRefund(paymentId, 500n);
+          await report('OPENED');
+          await app.providerCalls.advance(followUpOf(asked));
+          await report('CLOSED_WON', 1);
+          await closeDisputes(paymentId);
+          expect(await told(paymentId)).toEqual([]);
+        });
+
+        test('an inquiry of the bank ended without a decision: the payout stays refused, and one item says so, never that it was lost', async () => {
+          const { job, reference, paymentId, report } = await charged();
+          await workDone(job);
+          await report('OPENED');
+          await report('CLOSED_OTHER', 1);
+          expect(await told(paymentId)).toEqual([]);
+          await closeDisputes(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_UNSETTLED:OPEN']);
+          await stays(paymentId);
+          // the provider's own list says the same: only a win lets the payout go
+          await checkList(paymentId, [[reference, 'OTHER', job.price.amountMinor]]);
+          await closeDisputes(paymentId, 'DISPUTE_CLOSED');
+          await stays(paymentId);
+          expect(await checkList(paymentId, [[reference, 'WON', job.price.amountMinor]])).toBe(
+            'ALL_WON',
+          );
+          await closeTold(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_UNSETTLED:RESOLVED']);
+        });
+
+        test.each([
+          ['is still open', []],
+          ['was won, and a report dated after it does not agree', ['CLOSED_WON', 'UPDATED']],
+        ] as const)(
+          'the items are closed and the dispute %s: the payout is refused, so one item stays',
+          async (_name, after) => {
+            const { job, paymentId, report } = await charged();
+            await workDone(job);
+            await report('OPENED');
+            for (const [i, stage] of after.entries()) await report(stage, i + 1);
+            await closeDisputes(paymentId);
+            expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_UNSETTLED:OPEN']);
+            await stays(paymentId);
+            // the bank decides for the homeowner after all: the first item stays the only one until it is closed
+            if (after.length > 0) return;
+            await report('CLOSED_LOST', 5);
+            await closeDisputes(paymentId, 'DISPUTE_CLOSED');
+            await closeTold(paymentId);
+            expect((await kindsTold(paymentId)).sort()).toEqual([
+              'PAY_WAITS_DISPUTE_LOST:OPEN',
+              'PAY_WAITS_DISPUTE_UNSETTLED:RESOLVED',
+            ]);
+          },
+        );
+
+        test('both hold: the lost dispute is told alone, and the refund follows once a check shows that nothing was lost', async () => {
+          const { job, reference, paymentId, report } = await charged();
+          await workDone(job);
+          const asked = await askRefund(paymentId, 500n);
+          await report('OPENED');
+          await app.providerCalls.advance(followUpOf(asked));
+          await report('CLOSED_LOST', 1);
+          await closeDisputes(paymentId);
+          // as two people record it from the provider's record: the refund had been paid as well
+          await rows(
+            `UPDATE commerce.refunds SET status = 'COMPLETED', completed_at = clock_timestamp() + interval '1 day', provider_reference = 're_both'
+              WHERE payment_id = $1`,
+            [paymentId],
+          );
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_LOST:OPEN']);
+          await stays(paymentId);
+          expect(await checkList(paymentId, [[reference, 'WON', job.price.amountMinor]])).toBe(
+            'ALL_WON',
+          );
+          // the first one is still open: no second one beside it
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_DISPUTE_LOST:OPEN']);
+          await closeTold(paymentId);
+          expect((await kindsTold(paymentId)).sort()).toEqual([
+            'PAY_WAITS_DISPUTE_LOST:RESOLVED',
+            'PAY_WAITS_REFUND_PAID:OPEN',
+          ]);
+          await stays(paymentId);
+        });
+
+        test('a dispute check holds the payout back: that has its own item, and the refund adds none', async () => {
+          const { job, reference, paymentId, report } = await charged();
+          await workDone(job);
+          await refund(paymentId, 500n);
+          await report('OPENED');
+          await closeDisputes(paymentId);
+          expect(await checkList(paymentId, [[reference, 'LOST', 700n]])).toBe('LOST');
+          expect((await itemsOf(paymentId)).filter((i) => i.status === 'OPEN')).toMatchObject([
+            { kind: 'SWEEP_ADVANCE_FAILED' },
+          ]);
+          expect(await told(paymentId)).toEqual([]);
+        });
+
+        test('the refund was told first, and a later check shows a lost dispute: that opens its own item all the same', async () => {
+          const { job, reference, paymentId, report } = await charged();
+          await workDone(job);
+          await refund(paymentId, 500n);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          await report('OPENED');
+          // the item of the pay stays; the one of the report is closed
+          await closeDisputes(paymentId, 'PROVIDER_FACT_REFUSED');
+          const open = async () =>
+            (await itemsOf(paymentId)).filter((i) => i.status === 'OPEN').map((i) => i.kind);
+          expect(await open()).toEqual(['PAY_WAITS_REFUND_PAID']);
+          expect(await checkList(paymentId, [[reference, 'LOST', 700n]])).toBe('LOST');
+          expect((await open()).sort()).toEqual(['PAY_WAITS_REFUND_PAID', 'SWEEP_ADVANCE_FAILED']);
+          // once, also when the check says so again
+          expect(await checkList(paymentId, [[reference, 'LOST', 700n]])).toBe('LOST');
+          expect(await open()).toHaveLength(2);
+        });
+
+        test('two workers look at the same moment: one item', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          await refund(paymentId, 500n);
+          let runs: Promise<unknown> = Promise.resolve();
+          await inTx(async (tx) => {
+            await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [paymentId]);
+            runs = Promise.all([app.jobs.tellOfUndecidedPay(), app.jobs.tellOfUndecidedPay()]);
+            // both have read which payments to look at, and wait for this one
+            await vi.waitFor(async () => {
+              await tx.query('SELECT pg_stat_clear_snapshot()');
+              const { rows: waits } = await tx.query(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
+              );
+              expect(waits).toHaveLength(2);
+            }, 20_000);
+          });
+          await runs;
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+        });
+
+        test('a run that is stopped goes on from there, and one payment that fails keeps no other from being told', async () => {
+          const first = await charged();
+          await workDone(first.job);
+          await refund(first.paymentId, 500n);
+          const second = await charged();
+          await workDone(second.job);
+          await refund(second.paymentId, 500n);
+          const ids = [first.paymentId, second.paymentId].sort();
+          const real = runtimeFor(db(), world, fake.providers);
+          const job = createTellOfUndecidedPay({
+            ...real,
+            payoutRecords: payoutRepository,
+            consumedFacts: consumedFactRepository,
+            releaseIntents: payoutReleaseIntentRepository,
+            payoutReviews: payoutOutcomeReviewRepository,
+            riskHolds: undefined,
+            reconciliation: {
+              ...real.reconciliation,
+              createReconciliationItem: (tx, item) =>
+                item.paymentId === ids[0]
+                  ? Promise.reject(new Error('connection terminated'))
+                  : real.reconciliation.createReconciliationItem(tx, item),
+            },
+          });
+          expect(await job({ shouldStop: () => true })).toEqual({
+            examined: 0,
+            outcomes: {},
+            interrupted: true,
+          });
+          const { outcomes } = await job();
+          expect(outcomes).toMatchObject({ undecided_pay_failed: 1 });
+          expect(outcomes.undecided_pay_item_pay_waits_refund_paid).toBeGreaterThanOrEqual(1);
+          expect(await kindsTold(ids[0] ?? '')).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          expect(await kindsTold(ids[1] ?? '')).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+        });
+      });
+
       describe('the payout of a payment whose dispute only a check shows', () => {
         /** A payout that waits for release; then a report that the rules refuse, and its item is closed. */
         async function heldPayout() {
@@ -3455,6 +3899,31 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         expect(await first).toBe('ALL_WON');
         expect(await shown(ready)).toMatchObject({ finding: 'LOST' });
         await refused(ready);
+      });
+      test('G-COM-005-39: the clock is set back: the newer check is the latest, and a report after it is news', async () => {
+        const ready = await inDoubt();
+        await check(ready, listed([ready.reference, 'WON']));
+        await inTx((tx) => clockWasAhead(tx, ready.paymentId));
+        expect(await check(ready, listed([ready.reference, 'LOST']))).toBe('LOST');
+        expect(await shown(ready)).toMatchObject({ finding: 'LOST' });
+        await refused(ready);
+
+        const other = await inDoubt();
+        await check(other, listed([other.reference, 'WON']));
+        await inTx((tx) => clockWasAhead(tx, other.paymentId));
+        await other.report('UPDATED', CLOSED_AT + 30);
+        await closeAll(other.paymentId);
+        await refused(other);
+      });
+      test('G-COM-005-39: a check that the version before the counter makes during a deploy ends the one before it, and allows nothing itself', async () => {
+        const ready = await inDoubt();
+        for (const result of ['LOST', 'WON'] as const) {
+          await check(ready, listed([ready.reference, 'WON']));
+          await check(ready, listed([ready.reference, result]));
+          await inTx((tx) => keptByOldVersion(tx, ready));
+          expect(await shown(ready)).toMatchObject({ finding: 'NOT_READ', allows_payout: false });
+          await refused(ready);
+        }
       });
       test.each([
         ['open', 'UPDATED', 'same'],

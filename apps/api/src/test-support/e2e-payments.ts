@@ -1,6 +1,12 @@
 import { money } from '@fixora/money';
+import { PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
-import { createScriptedPaymentProvider, fail, succeed } from '@fixora/platform-payments/testing';
+import {
+  createScriptedPaymentProvider,
+  fail,
+  scriptedFailure,
+  succeed,
+} from '@fixora/platform-payments/testing';
 import { isRecord } from '@fixora/shared-types';
 
 /**
@@ -86,6 +92,19 @@ export function createE2ePayments(): E2ePayments {
         );
         return { reference: payeeReference };
       }
+      // FIX-CON-013: the provider still needs details, and gives another address where they are entered
+      case 'setup-page': {
+        fake.scripts.getPayeeStatus.script(succeed({ status: 'PENDING', occurredAt }));
+        const page = reference('page');
+        fake.scripts.createOnboardingAddress.script(
+          succeed({ url: `https://provider.example/onboard/${page}`, expiresAt }),
+        );
+        return { reference: page };
+      }
+      case 'payee-unavailable':
+        // the provider surely did not take the call, so the same request can be sent again
+        fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+        return { reference: '' };
       case 'customer': {
         const customerReference = reference('cus');
         fake.scripts.createCustomerReference.script(succeed({ customerReference, occurredAt }));
