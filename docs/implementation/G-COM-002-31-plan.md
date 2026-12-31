@@ -20,12 +20,13 @@ G-COM-002-20 part 3 is another matter: a report that names no request at all.
 
 ## 3. Decisions
 
-- **C-1. Three checks, one record each, on the existing "Job failures" list** of the Operations app (`platform.job_failures`). A reconciliation item does not fit: it is about one payment.
+- **C-1. Three checks (four since 2026-12-30), one record each, on the existing "Job failures" list** of the Operations app (`platform.job_failures`). A reconciliation item does not fit: it is about one payment.
 
   | Job type staff see | It means |
   | --- | --- |
   | `commerce-check-payment-requests` | The check of open requests, saved answers and payouts broke, ran out of time, or found something it could neither do nor hand to a person |
   | `commerce-check-provider-reports` | The same for the provider's reports and the payouts to set up, or the queue did not take the job |
+  | `commerce-check-payout-lists` (since 2026-12-30, FIX-COM-005 box 4) | No whole list of a company's payouts was read for three days (`PAYOUTS_NOT_COMPARED`) |
   | `commerce-check-provider-answers` | The provider answered no question at all (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`): a wrong key, or one payment it refuses |
 
 - **C-2. Five counted failures in a row, 30 minutes apart, so two hours at the earliest.** These are `disputeAttempts` and `disputeAttemptSpacingMs`, which already decide it for one dispute and one payout. No new number. Recommended option, taken under the part-owner's standing instruction. It is not one of the alert limits OD-W11-22 leaves open, and it sends no message to anybody.

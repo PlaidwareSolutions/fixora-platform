@@ -44,6 +44,18 @@ export const holdSubjectOf = (
     ? 'AUTHORIZATION_REPLACEMENT'
     : 'AUTHORIZATION';
 
+/**
+ * Whether what is recorded of the call of an open request leaves the request open: its answer was lost, it is
+ * "pending", or it was found later, by a look or in a report, so that a person must confirm it. An answer of the
+ * call's own settles the request (G-COM-005-48, G-COM-005-51).
+ */
+export const leavesOpen = (
+  call: NonNullable<Awaited<ReturnType<typeof readPaymentCall>>>,
+): boolean =>
+  call.status === 'UNKNOWN' ||
+  call.status === 'PENDING' ||
+  ('fact' in call && call.fact?.needsConfirmation === true);
+
 /** Every hold that an answer to this request, a report about it, or a list that staff asked for names. */
 export async function namedHolds(
   runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
@@ -69,6 +81,33 @@ export async function namedHolds(
     }),
     ...(await runtime.intents.listShownHolds(tx, intent.operationId)),
   ];
+}
+
+/**
+ * Whether anything but a decline names another hold for this request than the one its call is recorded with
+ * (G-COM-005-51). What became of the recorded one says nothing about that one, so it may stand on the card.
+ */
+export async function isOtherHoldNamed(
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'provider'>,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  const call = await readPaymentCall(tx, intent.operationId);
+  const own = (call !== undefined && 'fact' in call ? call.fact?.providerReference : null) ?? null;
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: holdSubjectOf(intent),
+    operationIds: [intent.operationId],
+    providerReference: null,
+  });
+  const answers = await listOwnAnswers(tx, intent.operationId);
+  const named = [
+    ...reports.filter((report) => report.outcome !== 'DECLINED'),
+    ...answers.filter(({ state }) => state === 'SUCCEEDED' || state === 'PENDING'),
+  ].map((one) => one.providerReference);
+  const shown = await runtime.intents.listShownHolds(tx, intent.operationId);
+  return [...named, ...shown].some((reference) => reference !== null && reference !== own);
 }
 
 /**

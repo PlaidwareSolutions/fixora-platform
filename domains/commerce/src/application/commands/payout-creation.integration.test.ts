@@ -21,6 +21,7 @@ import { useTestDatabase } from '../../infrastructure/repositories/commerce.test
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
+  closeAlert,
   STAFF,
   TEST_FEE_BPS,
   type World,
@@ -369,7 +370,7 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
       for (const item of await fullItemsOf(seeded)) {
         if (item.status !== 'OPEN') continue;
         await inContext((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: seeded.paymentId,
             reconciliationItemId: item.id,

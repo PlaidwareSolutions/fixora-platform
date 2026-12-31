@@ -21,7 +21,7 @@ import {
   useStaff,
   useTimeline,
 } from '../../lib/cases/use-case-data';
-import { INCIDENT_READ_PERMISSION } from '../../lib/access';
+import { CREDENTIAL_REVIEW_PERMISSION, INCIDENT_READ_PERMISSION } from '../../lib/access';
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { readableCode } from '../../lib/words';
@@ -128,6 +128,19 @@ export function CaseFacts({ view, userId }: DetailsProps) {
                 Your account cannot open this incident. Under &apos;Assign to a staff member&apos;,
                 choose a person marked Platform admin, and tell them yourself: no message is sent.
               </span>
+            </>
+          ) : null}
+          {(c.subject_type === 'TECHNICIAN' || c.subject_type === 'CONTRACTOR') &&
+          permissions?.includes(CREDENTIAL_REVIEW_PERMISSION) ? (
+            // G-OPS-006-2: a route, no call; the record's page checks its own key
+            <>
+              {' '}
+              <Link
+                href={`/ops/credentials/${c.subject_type === 'CONTRACTOR' ? 'companies/' : ''}${encodeURIComponent(c.subject_id)}`}
+                data-testid="credentials-link"
+              >
+                {c.subject_type === 'CONTRACTOR' ? 'Open the company' : 'Open the technician'}
+              </Link>
             </>
           ) : null}
           {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (
