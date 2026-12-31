@@ -288,6 +288,7 @@ If the provider reports something new about the same record later, you get a new
 1. Open the payout named in the item at Stripe. Read which request its data names (`fixora_operation_id`), and find the Fixora payout that has this request.
 2. On that Fixora payout press "Ask the provider". A second colleague confirms what it shows. Do this one first.
 3. Then look at the other payouts that have such an item. If one still offers "Ask the provider", do the same there. If not, two colleagues close its item with what they found.
-4. If Stripe shows nothing useful, or names a request that Fixora does not have, leave the items open and tell the commerce lead. Do not press "close" to get rid of them: the regular check opens them again.
+4. Confirm a payout at Stripe for one Fixora payout only. If a confirmation is refused because the provider's report says something else, ask the provider again. If it is refused again, another Fixora payout has this payout already: leave the item open and tell the commerce lead.
+5. If Stripe shows nothing useful, or names a request that Fixora does not have, leave the items open and tell the commerce lead. Do not press "close" to get rid of them: the regular check opens them again.
 
 A hold that Stripe ended by itself after about 7 days opens no item. You find out when a charge of it is refused.

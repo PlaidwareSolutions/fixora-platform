@@ -2361,7 +2361,12 @@ export function createProviderEventRepository(): ProviderEventRepository {
            UNION ALL
            SELECT l.operation_id, ${FOUND_ORDER} FROM commerce.found_payouts l
              JOIN commerce.reconciliation_items i ON i.id = l.reconciliation_item_id
-            WHERE l.provider = $1 AND l.provider_reference = $2) n
+            WHERE l.provider = $1 AND l.provider_reference = $2
+           UNION ALL
+           -- found for it in the provider's list and confirmed by two people, when no report ever named it. It is no
+           -- news, so it is older than every report
+           SELECT v.operation_id, 0 FROM commerce.payout_outcome_reviews v
+            WHERE v.paid_reference = $2 AND v.finding = 'PAID' AND v.confirmed_at IS NOT NULL) n
            JOIN commerce.payout_release_intents r
              ON r.operation_id = n.operation_id AND r.provider = $1
           GROUP BY r.operation_id`,

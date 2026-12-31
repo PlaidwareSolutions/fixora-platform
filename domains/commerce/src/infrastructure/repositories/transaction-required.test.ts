@@ -108,7 +108,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-002-20: every request that a provider payout is named for (one)
     // G-COM-002-27: the charges without a completion
     // FIX-CON-013: the newest reading of a company's account, to show only (one)
-    expect(entries).toHaveLength(199);
+    // G-COM-005-55: whose a payout is, and the reports that were not applied to a request
+    expect(entries).toHaveLength(201);
   });
 
   test.each(entries)('$name', async ({ call }) => {
