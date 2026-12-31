@@ -30,13 +30,26 @@ Requirement: `docs/requirements/wave-6/FIX-CON-013.md`. Decision: `docs/01-busin
 - **D-12, the page.** One button, one request per press, never repeated by itself. The window moves to the address at once; only `https` is accepted, and the address is not shown, kept or reported. After any other end the page says what came of it and reads the state again.
 - **D-13, the way back.** The provider sends the person to `/payouts?setup=back` or `/payouts?setup=expired`. Neither proves anything: the page shows the last stored answer. These addresses belong to `payeeOnboarding`; no environment value changes here.
 
-## Part 3: a notice to every administrator (not built)
+## Part 3: a notice to every administrator
 
-Needs an event and approved wording.
+Taken for test money under the part-owner's standing instruction; D-14 to D-17 stay open for the owner before live keys (G-CON-013-2). Steps a to c are the server side. **Until step d, the notice list of the Contractor app, no page of a company shows the notice.**
+
+- **D-14, when.** At every request for the setup or for a new address, staff included, and when staff confirm which account is the company's or ask for it again. That is each place where a person is recorded as one who never releases the company's payouts (`recordSetupPerson`), so no way is forgotten. It is announced before the provider answers: somebody asked, also when no address came.
+- **D-15, not switchable, by its type.** FIX-ENG-002 and FIX-ENG-003 ask for the person's preference before every notice, and no notice is essential while OD-W7-12 is open. This one type is an exception, named once in `delivery-rules.ts`: no choice made means "off", so the warning would otherwise reach almost nobody. A staff suppression, a refused consent and a closed or suspended account still stop it. Every other type needs the preference. The owner decides with OD-W7-12 whether it stays.
+- **D-16, in the app only.** No email and no text message.
+- **D-17, the words.** A template that staff write and activate, key `PAYEE_SETUP_REQUESTED`, in-app. No text is in the code, and without a template no notice is made. Draft: "Somebody asked to start or continue the payment setup of your company. If you did not expect this, contact Fixora. (Placeholder)".
+- **D-18, the event.** `PAYEE_SETUP_REQUESTED` version 1 (Commerce): the company and the instant, in the transaction of the request. As every event it names the acting account by id; nothing else about a person.
+- **D-19, who gets it.** Engagement asks Customer & Identity `ListOrganizationAdministrators` when it writes the notice: the active administrators of that very company at that moment, the one who asked included. One notice for each person and event, also when the event comes again.
+- **D-20, the right to read it.** No new right and no migration. Every account gets the homeowner role when it is made, and that role carries the two notice rights. They answer a person their own notices only. A link of those rights to `contractor_admin` would do nothing, because notice rights count only on a role for the whole platform, and widening that check is not part of this work.
+- **D-21, an administrator who lost that role, or no administrator at all.** Recorded for the named engineer among the Engagement records (`docs/runbooks/account-erasure.md`), with the number of people and never who. No staff screen shows these records (G-CON-013-4).
+- **D-22, the Homeowner app.** An administrator can open it with the same account. It shows the plain text, without a link, and counts it as unread like any other notice. Leaving it out would need a filter in the server's list and count, and would hide the warning.
+
+**Release order: the new `fixora-worker` before the new `fixora-api`**, and the worker is not rolled back below it while that API runs. An older worker refuses the event and no notice is made; how to repair it is in `docs/runbooks/staff-script.md`.
 
 ## Open before live keys
 
 - **G-CON-013-1.** Sign-in strength for a company's own payment setup; to be decided before live keys.
-- **G-CON-013-2.** The notice of Part 3.
+- **G-CON-013-2.** The notice of Part 3: when it is made, that it cannot be switched off (OD-W7-12), that it stays in the app, and its words.
 - **G-CON-013-3.** Limits for the company's own payment setup.
+- **G-CON-013-4.** A staff screen for notices that could not be made, so that a person hears of a company nobody could be told about.
 - The wording.

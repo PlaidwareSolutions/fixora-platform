@@ -314,7 +314,9 @@ export async function loadPaymentAsk(
   const scope = await api.call('getCurrentScope', extra);
   if (!scope.ok) return quiet(scope);
   const read = parseAuthorizedScope(scope.data, workOrderId);
-  if (read.kind === 'unreadable' || !read.view?.price) return { ok: true, data: 'none' };
+  if (read.kind === 'unreadable' || !read.view?.price || read.view.changeWaits === true) {
+    return { ok: true, data: 'none' };
+  }
   const isRefusedCard = parsed.kind === 'payment' && parsed.state === 'AUTH_FAILED';
   return { ok: true, data: isRefusedCard ? 'another_card' : 'card' };
 }

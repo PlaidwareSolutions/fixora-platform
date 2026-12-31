@@ -14,6 +14,8 @@ import {
   BEING_PREPARED,
   CHECKING_ALONE_TEXT,
   DIFFERENCE_COPY,
+  NO_CARD_COPY,
+  type NoCardWhy,
   type Offer,
   PAST_COPY,
   OTHER_HOLD_AFTER_CHARGE,
@@ -465,6 +467,28 @@ const OFFER_WORDS: Readonly<Record<Exclude<Offer, 'none'>, string>> = Object.fre
   authorize: 'Enter your card',
   retry: 'Try again with a card',
 });
+
+/** In place of the offer: why no card is asked for now, with the way to what comes first. */
+export function NoCardSection({
+  why,
+  requestId,
+}: {
+  readonly why: NoCardWhy;
+  readonly requestId: string;
+}) {
+  return (
+    <section data-testid="payment-not-now" data-why={why}>
+      <p>{NO_CARD_COPY[why]}</p>
+      {why === 'change_waits' ? (
+        <p>
+          <Link href={ROUTES.serviceScopeChange(requestId)} className="button">
+            See the change
+          </Link>
+        </p>
+      ) : null}
+    </section>
+  );
+}
 
 /** The one offer the server's state allows, with what it does. */
 export function OfferSection({
