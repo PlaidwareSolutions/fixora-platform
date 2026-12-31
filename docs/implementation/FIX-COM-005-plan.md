@@ -114,15 +114,15 @@ HR = `hold-release.integration`, RH = `replacement-hold.integration`. The rows o
 
 | Area | Register | What is still possible |
 | --- | --- | --- |
-| Card holds | ADR-0023, G-COM-005-24, G-HO-013-H5-1 | Two holds on one card for a time: by design while a new one takes the place of an earlier one, or when the first is made late. Fixora asks to charge one of them only |
-| Refunds | G-COM-005-13, point 1 (Z-63) | The provider pays a refund that it had declined, after another one went out |
+| Card holds | ADR-0023, G-COM-005-24, G-HO-013-H5-1 | Two holds on one card for a time: by design while a new one takes the place of an earlier one, or when the first is made late. Fixora asks to charge one of them only. When a second hold is there already and only then the first one is reported as made, staff get an alert, and the charge of the second one is not stopped: `second-request.integration` "the card is held twice after a person allowed it: a late conflict about the first does not stop the charge" |
+| Refunds | G-COM-005-13, point 1 (Z-63) | The provider pays a refund that it had declined, after the money went back in another way or with another refund. The customer can then have more than they paid; staff are told |
 | Payouts | G-COM-002-20 | A payout that was reported failed is reported paid after it was sent again |
 
 Whether the run at the provider (Z-63) and the owner's answer about giving up a refund (Z-88) belong to this box had two answers in this file. It no longer has to be settled for test money: the box is not met either way, and both stay on the list.
 
 **What Fixora does in the cases that are not met.** It stops the next payment, and staff see an alert. Two cases are excepted, and the owner named both: a card hold that runs out before anybody charges it (G-COM-006-1), and a refund that is unclear while no payment to the company waits.
 
-**Open beside the boxes, before live keys.** In rare mixes of refunds that failed, the amount that is still owed can read wrong, and no alert says so (G-COM-005-38, -49, -50). Fixora sends nothing by itself then and never gives back more than the charge. No box promises otherwise.
+**Open beside the boxes, before live keys.** In rare mixes of refunds that failed, the amount that is still owed can read wrong, and no alert says so (G-COM-005-38, -49, -50). Fixora sends nothing by itself then, and refuses to ask for more than the charge, as far as it knows at that moment. No box promises otherwise.
 
 ## Box 4: the endings of each kind of exception
 

@@ -465,12 +465,12 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-108 | G-COM-005-20: a request whose own answer and the provider's record name different amounts | Engineering | blocking | "Blocks live keys". Built for test money: two people settle a charge and a refund. Still needed: the sandbox proof |
 | Z-109 | G-COM-005-35: what Fixora learns when a company's bank account changes later | Engineering | blocking | To be decided with the sandbox run before payouts are switched on |
 | Z-110 | G-COM-005-36: how many card setups and refused cards one person may have | Owner (OD-SEC-002-01); then engineering | blocking | No limit is set, and none is assumed |
-| Z-111 | G-COM-005-38: two refunds for different reasons can read as one | Engineering | blocking | Due before live keys. The amount still owed can read wrong and no alert says so. Never more than the charge is given back |
+| Z-111 | G-COM-005-38: two refunds for different reasons can read as one | Engineering | blocking | Due before live keys. The amount still owed can read wrong and no alert says so. Fixora asks for no more than the charge, as far as it knows |
 | Z-112 | G-COM-005-39: records whose order rests on the clock | Engineering | blocking | Built for test money for the order of refunds and checks (#1290). Still needed: the lead's look at the other places that order by time |
 | Z-113 | G-COM-005-43: the list of waiting pay reads every given-back charge of a company | Engineering | blocking | "Before live keys". Speed only |
 | Z-114 | G-COM-005-45: more was given back than Fixora can record | Engineering | blocking | "Before live keys". Refunds and the payout stay held, and staff see the refund. The customer's total reads too low |
 | Z-115 | G-COM-005-47: money given back another way, beside a refund made by hand | Engineering | blocking | Built for test money (#1310). What is left is Z-114 |
-| Z-116 | G-COM-005-49: the order of refund records when the clock is set back | Engineering | blocking | "Before live keys". The amount still owed can read wrong and no alert says so. Never more than the charge is given back by Fixora |
+| Z-116 | G-COM-005-49: the order of refund records when the clock is set back | Engineering | blocking | "Before live keys". The amount still owed can read wrong and no alert says so. Fixora asks for no more than the charge, as far as it knows |
 | Z-117 | G-COM-005-50: when a closed refund opens again | Engineering | blocking | "Before live keys", with Z-116. Whether it opens again does not always follow what staff said |
 
 ## 14. Refusals that stay
