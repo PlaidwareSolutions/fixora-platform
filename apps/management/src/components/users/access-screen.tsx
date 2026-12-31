@@ -231,8 +231,8 @@ function UserList({
 }
 
 /**
- * The way on when the email lookup finds nobody. The lookup compares with the contact address a person
- * saved (FIX-ID-009 D-7), so no match does not say that there is no account. The number is the
+ * The way on when the email lookup finds nobody. The lookup compares with a contact address the
+ * person saved (FIX-ID-009 D-7), so no match does not say that there is no account. The number is the
  * `user_id` of the person's own data copy (FIX-ID-006 Part C), the one place that shows them the whole number.
  */
 function FindByNumber() {
@@ -240,7 +240,8 @@ function FindByNumber() {
     <div className="help" data-testid="no-account-help">
       <p>
         The person can still have an account: this search may not know the email they sign in with.
-        Check the address for a typing mistake. If it is right, find the account by its number:
+        Check the address for a typing mistake; capital letters count too. If it is right, find the
+        account by its number:
       </p>
       <ol>
         <li>
@@ -253,11 +254,13 @@ function FindByNumber() {
           “user_id”. They send you only that number, not the file.
         </li>
         <li>
-          In the list “Accounts” on this page, open the account that starts with the same eight
-          characters. Compare the whole number at the top of its page before you change anything.
+          In the list “Accounts” on this page, choose “Any status” and “Any role or none”. The list
+          is in the order of the numbers: press “Show more accounts” until you see the one that
+          starts with the same eight characters. Open it and compare the whole number at the top of
+          its page before you change anything.
         </li>
       </ol>
-      <p>If the app offers no copy, ask an engineer to find the account.</p>
+      <p>If no copy can be made there, ask an engineer to find the account.</p>
     </div>
   );
 }
