@@ -2,9 +2,15 @@
 
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
 import type { DraftStore } from '@fixora/staff-shell';
+import { type ReactNode, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import { CODE_PATTERN, MAX_NOTE_LENGTH, guidanceVersionOf } from '../../lib/review/bodies';
+import {
+  CODE_PATTERN,
+  CODE_RULE,
+  MAX_NOTE_LENGTH,
+  guidanceVersionOf,
+} from '../../lib/review/bodies';
 import { type Refusal, type ReviewStep, reviewRefusal } from '../../lib/review/refusals';
 import {
   type ReviewDeps,
@@ -48,6 +54,8 @@ export interface ActionProps {
 /** The last command of this page: whether its answer is still awaited, and the same request once more. */
 export interface LastSend {
   readonly running: boolean;
+  /** The command, by the name its report uses. */
+  readonly command: string;
   /** Sends the same body under the same key: what was applied is answered, not applied twice. */
   readonly again: () => void;
 }
@@ -66,7 +74,7 @@ function useReviewAction(
   ): void {
     const again = (): void => {
       props.onNotice(undefined);
-      props.onSend({ running: true, again });
+      props.onSend({ running: true, command: name, again });
       void action.run(name, call, {
         onOk: (data, replayed) => {
           props.onSend(undefined);
@@ -74,7 +82,7 @@ function useReviewAction(
         },
         onRefusal: (answer) => {
           const refusal = reviewRefusal(answer, step);
-          props.onSend({ running: false, again });
+          props.onSend({ running: false, command: name, again });
           props.onNotice(refusal);
           if (refusal.effect === 'second_factor') props.onBlock(refusal);
           else if (refusal.effect === 'refetch') props.onRefetch();
@@ -102,6 +110,24 @@ const TEXT_FIELDS = [
 /** Whether the person typed something for this review that is still kept. */
 export const hasTyped = (drafts: Pick<DraftStore, 'get'>, reviewId: string): boolean =>
   TEXT_FIELDS.some((field) => (drafts.get(`review-${reviewId}:${field}`) ?? '').trim() !== '');
+
+/** A field the button waits for: what it is called, whether it is empty, whether it can be used. */
+type Awaited = readonly [name: string, empty: boolean, usable: boolean];
+
+/** What the button waits for, in words; nothing when it waits for nothing. */
+const stillMissing = (...fields: readonly Awaited[]): string | undefined => {
+  const waiting = fields.filter(([, , usable]) => !usable);
+  const names = (empty: boolean): string =>
+    waiting
+      .filter((field) => field[1] === empty)
+      .map(([name]) => name)
+      .join(' and ');
+  const said = [
+    names(true) === '' ? undefined : `fill in: ${names(true)}`,
+    names(false) === '' ? undefined : `correct: ${names(false)}`,
+  ].filter((part) => part !== undefined);
+  return said.length === 0 ? undefined : `To go on, ${said.join('; ')}.`;
+};
 
 const applied = (replayed: boolean): string =>
   replayed ? ' This request had already been applied; nothing was applied twice.' : '';
@@ -186,6 +212,11 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
     <ActionPanel
       id="safety-close"
       title="Close with safety guidance"
+      review="Close the case for safety"
+      missing={stillMissing(
+        ['the guidance reference', guidanceId === '', CODE_PATTERN.test(guidanceId)],
+        ['the guidance version', guidanceVersion === '', version !== undefined],
+      )}
       statement={closeStatement(props.heldForPerson === true)}
       valid={CODE_PATTERN.test(guidanceId) && version !== undefined}
       action={action}
@@ -216,7 +247,7 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
         label="Guidance reference (capital letters, digits, underscore)"
         value={guidanceId}
         invalid={guidanceId !== '' && !CODE_PATTERN.test(guidanceId)}
-        error="Use capital letters, digits and underscores only."
+        error={CODE_RULE}
         onChange={setGuidanceId}
       />
       <CheckedField
@@ -247,6 +278,16 @@ export function ConcludeAction(props: ActionProps) {
     <ActionPanel
       id="conclude"
       title="Write the result"
+      review="Review the result"
+      missing={stillMissing(
+        ['the recommendation code', code === '', CODE_PATTERN.test(code)],
+        // a kept answer waits for the list too: nothing in it is known to be wrong before that
+        [
+          'the trade the household can book',
+          trade === '' || trades === undefined,
+          tradeAnswered(trades, trade),
+        ],
+      )}
       statement={`The household will see a preliminary result that a person wrote. It is not confirmed by a technician and carries no price. ${tradeStatement(trade)} This cannot be undone.`}
       valid={
         CODE_PATTERN.test(code) && tradeAnswered(trades, trade) && notes.length <= MAX_NOTE_LENGTH
@@ -281,19 +322,14 @@ export function ConcludeAction(props: ActionProps) {
         Type the recommendation code your engineering lead gave you. The approved list cannot be
         shown here; a code that is not approved is refused for invited users.
       </p>
-      <div className="field">
-        <label htmlFor="rec-code">Recommendation code (capital letters, digits, underscore)</label>
-        <input
-          id="rec-code"
-          value={code}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={code !== '' && !CODE_PATTERN.test(code)}
-          onChange={(event) => {
-            setCode(event.target.value);
-          }}
-        />
-      </div>
+      <CheckedField
+        id="rec-code"
+        label="Recommendation code (capital letters, digits, underscore)"
+        value={code}
+        invalid={code !== '' && !CODE_PATTERN.test(code)}
+        error={CODE_RULE}
+        onChange={setCode}
+      />
       <TradeChoice trades={trades} trade={trade} onChange={setTrade} />
       {showScope ? (
         <>
@@ -336,6 +372,56 @@ const timesSentBack = (times: number): string =>
       ? 'It has been sent back once already.'
       : `It has been sent back ${String(times)} times already.`;
 
+/**
+ * An action that ends the review another way than the one above it, folded so that it is not pressed
+ * by mistake. Something begun in it is never hidden: it is open when typed text is kept, and when its
+ * command was the last one of this page, also after the code screen or when the review changed
+ * meanwhile. It opens by itself when it becomes the way on.
+ */
+export function OtherWay({
+  entry,
+  summary,
+  fields,
+  used,
+  wayOn = false,
+  children,
+}: {
+  readonly entry: HumanReviewQueueEntry;
+  readonly summary: string;
+  readonly fields: readonly (typeof TEXT_FIELDS)[number][];
+  /** Its command was the last one sent from this page. */
+  readonly used: boolean;
+  /** Nothing above it can be done: there is no other action for it to be mistaken for. */
+  readonly wayOn?: boolean;
+  readonly children: ReactNode;
+}) {
+  const { drafts } = useServices();
+  const [open, setOpen] = useState(
+    () =>
+      wayOn ||
+      used ||
+      fields.some((field) => (drafts.get(`${scope(entry)}:${field}`) ?? '').trim() !== ''),
+  );
+  const [wasWayOn, setWasWayOn] = useState(wayOn);
+  if (wayOn !== wasWayOn) {
+    setWasWayOn(wayOn);
+    if (wayOn) setOpen(true);
+  }
+  return (
+    <details
+      className="fold"
+      data-only={wayOn ? '' : undefined}
+      open={open}
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+      }}
+    >
+      <summary>{summary}</summary>
+      {children}
+    </details>
+  );
+}
+
 export function SendBackAction(props: ActionProps) {
   const { entry, deps } = props;
   const action = useReviewAction(props, REVIEW_COMPLETED_REPORTS);
@@ -344,6 +430,7 @@ export function SendBackAction(props: ActionProps) {
     <ActionPanel
       id="send-back"
       title="Send back for more evidence"
+      review="Send back to the household"
       statement={`The case goes back to the household for more evidence, and the safety check runs again at the next submit. ${timesSentBack(entry.evidence_returns_used)} Fixora refuses a return beyond its limit. This cannot be undone.`}
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
@@ -394,6 +481,7 @@ export function CompleteAction(props: ActionProps) {
     <ActionPanel
       id="complete"
       title="Complete as result ready"
+      review="Complete the review"
       statement="The review ends with the outcome result ready and the case moves to result ready. Whether the household then sees a result depends on the result being published; this action writes none. This cannot be undone."
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
