@@ -469,6 +469,13 @@ export function createCommerceWorker(deps: {
           error_code: isAppError(error) ? error.code : 'INTERNAL',
         });
       }
+      // noted before the comparison: one slow list may use up the time of the job
+      const run = {
+        outcomes: { ...summary.outcomes, ...payouts.outcomes },
+        ended: endOf(summary.interrupted || payouts.interrupted, deps.signal?.aborted === true),
+      };
+      await note('PROVIDER_REPORTS', run);
+      await note('PROVIDER_ANSWERS', run);
       // FIX-COM-005 box 4: last, and within the same bound, the provider's lists of payouts are compared with
       // what Fixora knows; a payout that nobody reported is told to staff
       try {
@@ -489,12 +496,6 @@ export function createCommerceWorker(deps: {
       } catch (error) {
         await note('PAYOUT_LISTS', { error });
       }
-      const run = {
-        outcomes: { ...summary.outcomes, ...payouts.outcomes },
-        ended: endOf(summary.interrupted || payouts.interrupted, deps.signal?.aborted === true),
-      };
-      await note('PROVIDER_REPORTS', run);
-      await note('PROVIDER_ANSWERS', run);
     },
     async onExhausted(job: EventJob, error: unknown): Promise<void> {
       deps.logger.error('commerce payments job failed; the next slot runs again', {

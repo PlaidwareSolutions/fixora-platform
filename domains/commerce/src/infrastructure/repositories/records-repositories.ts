@@ -1704,10 +1704,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
           WHERE f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
             AND (e.payout_id = $1 OR r.operation_id IS NOT NULL OR n.operation_id IS NOT NULL)
          UNION ALL
-         -- one that only the provider's whole list showed (FIX-COM-005 box 4), by when it was made
+         -- one that only the provider's whole list showed (FIX-COM-005 box 4), by when it was made:
+         -- as the provider's own reports of one that was made and of one that was paid
          SELECT l.operation_id, l.provider_reference,
                 CASE l.shown WHEN 'SUCCEEDED' THEN 'PAYOUT_PAID' ELSE 'PAYOUT_RELEASE' END,
-                l.shown, l.provider_occurred_at, l.created_at, l.id
+                'CONFIRMED', l.provider_occurred_at, l.created_at, l.id
            FROM commerce.found_payouts l
            JOIN commerce.payout_release_intents i ON i.operation_id = l.operation_id
           WHERE i.payout_id = $1) known
