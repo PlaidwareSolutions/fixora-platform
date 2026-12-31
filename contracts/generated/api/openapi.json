@@ -64012,6 +64012,14 @@
               }
             }
           },
+          "outside_limit_amount": {
+            "description": "G-COM-005-47. Staff only, and present only when a refund that Fixora never asked for covers something of this one: how much can still be written down as given back another way, what is still owed included. The customer may have got both. Absent otherwise: then still_owed_amount, or amount, is the limit while not_paid is OWED. An older server leaves it out.",
+            "$ref": "#/components/schemas/PositiveMoney"
+          },
+          "covered_by_hand_amount": {
+            "description": "G-COM-005-47. Staff only, always beside outside_limit_amount: how much of this refund only refunds that Fixora never asked for cover. The rest of outside_limit_amount is still owed.",
+            "$ref": "#/components/schemas/PositiveMoney"
+          },
           "outside_records": {
             "description": "Staff only: every record of money of this refund given back another way, oldest first. WAITING until another staff member confirms it, and while it waits no refund of the payment is asked for or sent (OUTSIDE_RECORD_WAITING); WITHDRAWN when somebody took it back; REPLACED when a newer one was written before anybody decided it.",
             "type": "array",

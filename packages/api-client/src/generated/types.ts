@@ -3520,6 +3520,8 @@ export type RefundResponse = {
     readonly amount: PositiveMoney;
     readonly given_back_on: string;
   }>;
+  readonly outside_limit_amount?: PositiveMoney;
+  readonly covered_by_hand_amount?: PositiveMoney;
   readonly outside_records?: ReadonlyArray<{
     readonly id: string;
     readonly standing: "WAITING" | "CONFIRMED" | "WITHDRAWN" | "REPLACED";
