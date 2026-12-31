@@ -311,10 +311,12 @@ export function KeptHoldForms(props: FormProps) {
     return (
       <>
         <ProposalFacts options={options} proposal={proposal} />
+        {/* keyed by the proposal: a confirmation belongs to the proposal it was opened for */}
         {/* who may confirm is no reason to hide the step (D-9): the server refuses whoever proposed it */}
         {proposal.confirm_refusal === null ||
         proposal.confirm_refusal === 'SECOND_PERSON_NEEDED' ? (
           <ConfirmForm
+            key={`confirm:${decisionId}`}
             context={context}
             payment={payment}
             decisionId={decisionId}
@@ -328,7 +330,12 @@ export function KeptHoldForms(props: FormProps) {
             testId="kept-hold-no-confirm"
           />
         )}
-        <WithdrawForm context={context} payment={payment} decisionId={decisionId} />
+        <WithdrawForm
+          key={`withdraw:${decisionId}`}
+          context={context}
+          payment={payment}
+          decisionId={decisionId}
+        />
       </>
     );
   }

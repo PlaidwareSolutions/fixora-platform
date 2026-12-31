@@ -178,6 +178,56 @@ for (const [what, readAgain] of [
   });
 }
 
+const replaceProposal = (ps: PaymentStub): void => {
+  const [earlier] = ps.payment(1).kept_hold_decisions;
+  if (!earlier?.charge) throw new Error('no proposal');
+  ps.payment(1).kept_hold_decisions = [
+    { ...earlier, status: 'WITHDRAWN', ended_at: '2026-12-21T10:05:00.000Z' },
+    {
+      ...earlier,
+      id: operationId(71),
+      proposed_at: '2026-12-21T10:06:00.000Z',
+      charge: { ...earlier.charge, amount: usd(9000) },
+    },
+  ];
+};
+
+for (const [id, other] of [
+  ['kept-hold-confirm', 'kept-hold-withdraw'],
+  ['kept-hold-withdraw', 'kept-hold-confirm'],
+] as const) {
+  test(`${id}: another proposal starts its own confirmation, and the same one keeps the open step`, async ({
+    page,
+  }) => {
+    const ps = proposed();
+    await open(page, ps);
+    const facts = page.getByTestId('kept-hold-proposal');
+    const reason = (form: string): Locator => panel(page, form).getByLabel('Reason (required)');
+    const statement = await review(page, id);
+    await reason(other).fill(REASON);
+    const read = page.waitForResponse((answer) => new URL(answer.url()).pathname === OPTIONS);
+    await comesBack(page);
+    await read;
+    await quiet(page);
+    await expect(facts).toContainText('$45.00');
+    await expect(statement).toBeVisible();
+    await expect(reason(id)).toHaveValue(REASON);
+    await expect(reason(other)).toHaveValue(REASON);
+    // away from the tab: the proposal is taken back and another one is made
+    replaceProposal(ps);
+    await comesBack(page);
+    await expect(facts).toContainText('$90.00');
+    await expect(statement).toHaveCount(0);
+    await expect(reason(id)).toHaveValue('');
+    await expect(reason(other)).toHaveValue('');
+    await expect(
+      panel(page, id).getByRole('button', { name: 'Review and confirm' }),
+    ).toBeDisabled();
+    expect(posts(ps)).toEqual([]);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
 test('what can be decided could not be read again: said in the panel, the decision is off, and it recovers', async ({
   page,
 }) => {
