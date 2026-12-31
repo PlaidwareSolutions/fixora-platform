@@ -567,4 +567,4 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 
 **Recorded with the change of G-ID-009-6 (`docs/execution/wave-8/founder-decisions-needed.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
 
-- **Section 8, Query Contract.** `FindUsersByEmail` finds users by an exact stored email address that is `VERIFIED`. `RevealUserContactDetails` still answers every stored address, each with its state.
+- **Section 8, `FindUsersByEmail` and `RevealUserContactDetails`.** The first finds users by an exact stored email address whose state is verified. The second still answers every stored address, each with its state.
