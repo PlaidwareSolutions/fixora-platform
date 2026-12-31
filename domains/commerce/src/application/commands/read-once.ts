@@ -10,7 +10,13 @@ const PLAIN_READ =
  * The same transaction for a judgement that only reads: a statement that it already ran, with the same values, is
  * answered from memory. The parts of such a judgement ask for the same few rows again and again (whose a payout is,
  * what was reported about it), and a check that looks at a page of payouts then sends most of its statements twice or
- * more. Use it only under the locks of what is judged, and never for a decision that follows a write.
+ * more.
+ *
+ * Under READ COMMITTED a second read could have seen what somebody committed in between. Here the answer is as old as
+ * the first read, as if the judgement had ended a moment earlier. That is enough only for the regular check of
+ * payouts: it holds the locks of the payout's requests, all it can do is open an alert, and the next run judges
+ * again. Never use it where money is sent, released, asked for again or confirmed. The memory belongs to one call
+ * inside one transaction, and ends with it.
  */
 export function readOnce(tx: Transaction): Transaction {
   const seen = new Map<string, Promise<unknown>>();
