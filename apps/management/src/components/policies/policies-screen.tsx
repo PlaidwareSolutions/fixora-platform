@@ -91,7 +91,13 @@ export function PoliciesScreen() {
       <ScreenHead
         title="Policies"
         lead="The rules the service follows. Open one to see which version applies now."
-        again={{ what: 'the policies', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the policies',
+          onClick: refresh,
+          reading,
+          failed:
+            state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined),
+        }}
         aboutTitle="How a policy changes"
         about={
           <p data-testid="policy-not-config">

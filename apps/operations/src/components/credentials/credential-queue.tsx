@@ -1,5 +1,6 @@
 'use client';
 
+import { MoreButton } from '@fixora/staff-shell';
 import type { TechnicianActivationReviewResponse } from '@fixora/api-client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -23,6 +24,7 @@ import type { DecisionContext } from './decision-forms';
 import { TECHNICIAN_STATUS } from './labels';
 import { CompanyLink, TechnicianLink } from './names';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
 
@@ -84,25 +86,15 @@ function OpenById() {
         event.preventDefault();
       }}
     >
-      <div className="field">
-        <label htmlFor="open-technician">
-          Technician reference (for a technician not in this queue, for example an active one)
-        </label>
-        <input
-          id="open-technician"
-          value={value}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={value !== '' && !valid}
-          aria-describedby="open-technician-hint"
-          onChange={(event) => {
-            setValue(event.target.value);
-          }}
-        />
-        <p id="open-technician-hint" className="hint">
-          The full reference, as the technician or company screen shows it.
-        </p>
-      </div>
+      <CheckedField
+        id="open-technician"
+        label="Technician reference (for a technician not in this queue, for example an active one)"
+        value={value}
+        invalid={value !== '' && !valid}
+        error={NOT_AN_IDENTIFIER}
+        hint="The full reference, as the technician or company screen shows it."
+        onChange={setValue}
+      />
       {valid ? (
         <Link
           href={`/ops/credentials/${trimmed}`}
@@ -152,7 +144,7 @@ export function CredentialQueue() {
         title="Credential review"
         lead="Technicians waiting for a check by staff, oldest first."
       >
-        <RefreshButton busy={busy} onRefresh={refresh} />
+        <RefreshButton busy={busy} failed={listRefusal !== undefined} onRefresh={refresh} />
       </PageHead>
       {offline ? (
         <OfflineNotice>The queue is read again when you are back online.</OfflineNotice>
@@ -216,18 +208,15 @@ export function CredentialQueue() {
               ))}
             </Records>
           )}
-          {state.data.nextAfter === null ? null : (
-            <p>
-              <button
-                type="button"
-                className="secondary"
-                onClick={more}
-                disabled={moreBusy || busy || offline}
-              >
-                Show more
-              </button>
-            </p>
-          )}
+          <MoreButton
+            more={state.data.nextAfter !== null}
+            reading={moreBusy || busy}
+            failed={moreRefusal !== undefined}
+            off={offline}
+            onMore={more}
+          >
+            Show more
+          </MoreButton>
           {moreRefusal === undefined ? null : (
             <CredentialNotice refusal={moreRefusal} reads="unsaid" />
           )}

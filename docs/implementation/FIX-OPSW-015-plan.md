@@ -262,3 +262,16 @@ Not changed: the payment pages write dates as "2026-12-21 10:00 UTC", the others
 ## Dated note (2026-12-30): one way to write a time
 
 Owner's standing instruction of 2026-12-30 for the staff screens: every staff screen shows the time of the person's own computer, with the short name of its zone ("Dec 21, 2026, 4:00 AM CST"); the UTC time is the title of the element. One helper of the staff shell writes it for both apps (`packages/staff-shell/src/when.tsx`). What is sent to the server and what is stored stay UTC. The two forms named at the end of section 11 are gone, on the payment pages too. There a time inside a sentence has no title with the UTC time yet.
+
+## 12. Place kept, told once (2026-12-31)
+
+Every page of both staff apps was walked by keyboard with slow answers, in Chromium and WebKit, for what a person hears and where the focus is after each press. No screen reader was used; that stays the person's part (item 7). Repaired in both apps where it applied:
+
+- **"Refresh" lost the focus, and nothing said that the page was read again.** A button that is `disabled` while it reads drops the focus. None of the buttons that read is now: while it reads it says so (`aria-disabled`) and a press does nothing. After a pressed refresh a screen reader is told once "This page was read again."; after one that failed, only the page's own notice speaks. A read that the page makes by itself says nothing. One set of buttons in the staff shell for both apps (`read-buttons.tsx`).
+- **What takes the place of a pressed control.** A chosen filter takes the focus of its link, and the number of cases is told. "Next page" and "First page" lead to the name of their list. "Send to review" leads to its result, with the link to the review. "Show more" keeps its place; when nothing is left, a line that says so has the focus.
+- **"Find an account by email" (Management)** keeps its place and tells how many accounts match, also when none does.
+- **Signing in.** The next step takes the focus: the field for the emailed code, the field or the heading of the second factor, and then the name of the page. After a refused authenticator code the field has the focus again and says why. Whoever moved anywhere meanwhile is not called back, and a page that opens without a press moves nobody (`arrival.ts`). Only the focus and what is announced changed: what is sent, the limits and the words about a sent code are the same, for every address.
+- **A case that was being read again said for a moment that it "could not be read again".** "Reading" was counted as "failed". It is now only said when a read failed.
+- **A reference that is not whole** is refused in words in "Open a technician" and "Open a request". Who to contact is written as the real text with "(Placeholder)".
+
+`place-kept.spec.ts` in both apps holds this in Chromium: every page with "Refresh" three times (told once, a person who moved on, a refresh that fails), then each of the other controls and the steps of the sign-in. A page without "Refresh" has its reason written there. The payment pages changed only in the shared button; no action of theirs changed.

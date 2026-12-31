@@ -122,6 +122,7 @@ export function RecordPage<T>({
       >
         <RefreshButton
           busy={busy && valid}
+          failed={readRefusal !== undefined}
           onRefresh={() => {
             shell.retryAccess?.();
             refresh();

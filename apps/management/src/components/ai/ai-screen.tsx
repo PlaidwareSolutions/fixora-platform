@@ -292,7 +292,12 @@ export function AiScreen() {
         title="AI versions"
         lead="The model, the prompt and the rules the diagnosis analysis runs as, and every change of them."
         guard="Whatever versions run, a person still reviews the result where review is required and the fixed safety rules still apply."
-        again={{ what: 'the versions', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the versions',
+          onClick: refresh,
+          reading,
+          failed: readRefusal !== undefined,
+        }}
         aboutTitle="How a version changes, and what is not here"
         about={
           <>

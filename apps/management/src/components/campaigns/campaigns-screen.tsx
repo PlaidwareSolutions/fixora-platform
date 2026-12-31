@@ -5,7 +5,7 @@ import type {
   GrowthCampaignListResponse,
   GrowthCampaignSummary,
 } from '@fixora/api-client';
-import { StateView, When } from '@fixora/staff-shell';
+import { StateView, When, MoreButton } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -143,20 +143,16 @@ function Campaigns({ first }: { readonly first: GrowthCampaignListResponse }) {
           reference={refusal.reference}
         />
       )}
-      {next === null ? null : (
-        <p className="actions">
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => {
-              more(next);
-            }}
-          >
-            Show older campaigns
-          </button>
-        </p>
-      )}
+      <MoreButton
+        more={typeof next === 'string'}
+        reading={busy}
+        failed={refusal !== undefined}
+        onMore={() => {
+          if (typeof next === 'string') more(next);
+        }}
+      >
+        Show older campaigns
+      </MoreButton>
       {older === undefined ? null : (
         <p className="help" data-testid="older-shown">
           Older campaigns are shown until the list is read again; it then starts from the newest.
@@ -291,7 +287,12 @@ export function CampaignsScreen() {
       <ScreenHead
         title="Campaigns"
         lead="Reminders of the seasonal maintenance of a home: information only, with no offer and no discount."
-        again={{ what: 'the campaigns', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the campaigns',
+          onClick: refresh,
+          reading,
+          failed: readRefusal !== undefined,
+        }}
         aboutTitle="How a campaign is approved"
         about={
           <p data-testid="governed">

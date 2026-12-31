@@ -431,7 +431,7 @@ export function PricingScreen() {
         title="Lowest job prices"
         lead="The least a technician may charge for a job. A lower price is refused, and the technician sees the lowest one."
         guard={`These are example amounts for testing ${PLACEHOLDER_MARK}. Nobody has approved a real price yet, and the live service does not accept these.`}
-        again={{ what: 'the prices', onClick: refresh, disabled: reading }}
+        again={{ what: 'the prices', onClick: refresh, reading, failed: listRefusal !== undefined }}
         aboutTitle="How a price changes"
         about={
           <>

@@ -4,6 +4,7 @@ import type { SignInFailureReason, SignInOutcome, SignInRequest } from '@fixora/
 import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './services.js';
+import { setOut, stayHere } from './arrival.js';
 import { takeFocus } from './use-confirm-focus.js';
 
 /**
@@ -34,6 +35,7 @@ export function SignInForm() {
   const [token, setToken] = useState('');
   const [codeSent, setCodeSent] = useState(false);
   const codeField = useRef<HTMLInputElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLButtonElement>(null);
   const [notSent, setNotSent] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -41,6 +43,17 @@ export function SignInForm() {
   /** The code itself was refused: only then is a new one offered. */
   const [refused, setRefused] = useState(false);
   const [sentAgain, setSentAgain] = useState(false);
+
+  /** The button that sent the form: it is off while that runs, and loses the focus. */
+  const pressed = useRef<HTMLElement | null>(null);
+  /** A new object when a step ended here, or another one of this form came. */
+  const [here, setHere] = useState<object | undefined>(undefined);
+  // the next field when there is one, else the button; nobody who has moved on is called back
+  useEffect(() => {
+    if (here === undefined) return;
+    const next = pressed.current?.isConnected === true ? pressed.current : undefined;
+    takeFocus(next ?? codeField.current ?? emailField.current);
+  }, [here]);
 
   // a button that was off while it was sending has lost the focus, and can take it again only now
   useEffect(() => {
@@ -68,10 +81,18 @@ export function SignInForm() {
     return outcome;
   }
 
-  const submit = (request: () => SignInRequest) => (event: SyntheticEvent<HTMLFormElement>) => {
+  const submit = (event: SyntheticEvent<HTMLFormElement>, request: SignInRequest): void => {
     event.preventDefault();
-    void run(request()).then((outcome) => {
+    const { submitter } = event.nativeEvent as SubmitEvent;
+    pressed.current = submitter;
+    // the page or the second step that follows takes the focus; it may be there before the answer is
+    setOut();
+    void run(request).then((outcome) => {
       if (outcome.kind === 'code_sent') setCodeSent(true);
+      if (outcome.kind === 'code_sent' || outcome.kind === 'failed') {
+        stayHere();
+        setHere({});
+      }
     });
   };
 
@@ -97,7 +118,11 @@ export function SignInForm() {
         </p>
       )}
       {offers.has('fixture') ? (
-        <form onSubmit={submit(() => ({ method: 'fixture', token }))}>
+        <form
+          onSubmit={(event) => {
+            submit(event, { method: 'fixture', token });
+          }}
+        >
           <label htmlFor={`${idPrefix}-fixture-token`}>Test sign-in token (development only)</label>
           <input
             id={`${idPrefix}-fixture-token`}
@@ -116,7 +141,13 @@ export function SignInForm() {
       ) : null}
       {offers.has('email_code') ? (
         codeSent ? (
-          <form onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}>
+          // a key each: the two steps are two forms, and nothing of the first is kept for the second
+          <form
+            key="code"
+            onSubmit={(event) => {
+              submit(event, { method: 'email_code', step: 'confirm', code });
+            }}
+          >
             <label htmlFor={`${idPrefix}-code`}>The code we emailed you</label>
             <input
               ref={codeField}
@@ -160,6 +191,7 @@ export function SignInForm() {
                   setFailure(undefined);
                   setRefused(false);
                   setSentAgain(false);
+                  setHere({});
                 }}
               >
                 Use a different email
@@ -167,9 +199,15 @@ export function SignInForm() {
             </p>
           </form>
         ) : (
-          <form onSubmit={submit(() => ({ method: 'email_code', step: 'send', email }))}>
+          <form
+            key="email"
+            onSubmit={(event) => {
+              submit(event, { method: 'email_code', step: 'send', email });
+            }}
+          >
             <label htmlFor={`${idPrefix}-email`}>Work email</label>
             <input
+              ref={emailField}
               id={`${idPrefix}-email`}
               name="email"
               type="email"

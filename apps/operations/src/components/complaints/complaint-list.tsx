@@ -272,6 +272,13 @@ export function ComplaintList() {
         {shown || waiting.allowed || mayReadProblems ? (
           <RefreshButton
             busy={busy || waiting.busy || (mayReadProblems && problems.busy)}
+            failed={
+              listRefusal !== undefined ||
+              (mayReadProblems && problems.failed === true) ||
+              (waiting.allowed &&
+                (waiting.state.phase === 'failed' ||
+                  (waiting.state.phase === 'ready' && waiting.state.stale !== undefined)))
+            }
             onRefresh={() => {
               if (shown) refresh();
               setTick((value) => value + 1);

@@ -108,6 +108,7 @@ export function RecordScreen<T>({
       >
         <RefreshButton
           busy={busy}
+          failed={listRefusal !== undefined}
           onRefresh={() => {
             shell.retryAccess?.();
             refresh();

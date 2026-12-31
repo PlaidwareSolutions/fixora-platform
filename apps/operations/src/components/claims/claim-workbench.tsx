@@ -220,6 +220,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
       >
         <RefreshButton
           busy={busy}
+          failed={readRefusal !== undefined}
           onRefresh={() => {
             shell.retryAccess?.();
             refresh();

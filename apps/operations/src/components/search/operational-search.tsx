@@ -1,5 +1,6 @@
 'use client';
 
+import { ReadButton } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { type SyntheticEvent, useEffect, useState } from 'react';
 
@@ -122,12 +123,14 @@ export function OperationalSearch() {
               setAnswer(undefined);
             }}
           />
-          <button
-            type="submit"
-            disabled={busy || offline || deps === undefined || text.trim().length === 0}
+          <ReadButton
+            submit
+            className=""
+            reading={busy}
+            off={offline || deps === undefined || text.trim().length === 0}
           >
             {busy ? 'Searching' : 'Search'}
-          </button>
+          </ReadButton>
         </div>
         <p id="ops-search-hint" className="help">
           Searching by email needs the email search permission and matches the address exactly as

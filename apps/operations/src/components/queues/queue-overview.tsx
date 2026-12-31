@@ -1,7 +1,7 @@
 'use client';
 
 import type { StatusStreamEvent, StreamingApiClient } from '@fixora/api-client';
-import { PageTitle } from '@fixora/staff-shell';
+import { PageTitle, RefreshButton } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -270,13 +270,13 @@ export function QueueOverview({
           <p className="lead">What is waiting for a person now.</p>
         </div>
         {showQueues || showReviews ? (
-          <button
-            className="secondary"
-            type="button"
-            // never `disabled`: the home reads by itself, and that would drop the focus (G-OPS-004-10 D-7)
-            aria-disabled={reading}
-            onClick={() => {
-              if (reading) return;
+          <RefreshButton
+            busy={reading}
+            failed={
+              (showQueues && refusalIn(queues.state) !== undefined) ||
+              (showReviews && refusalIn(reviews.state) !== undefined)
+            }
+            onRefresh={() => {
               if (showQueues) {
                 // the review count is read with the queues
                 queues.refresh();
@@ -285,9 +285,7 @@ export function QueueOverview({
                 reviews.refresh();
               }
             }}
-          >
-            Refresh
-          </button>
+          />
         ) : null}
       </div>
       {showReviews ? <SafetyAnswerNotice state={reviews.state} readAt={reviews.readAt} /> : null}

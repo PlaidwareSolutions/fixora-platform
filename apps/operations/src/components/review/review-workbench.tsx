@@ -1,6 +1,7 @@
 'use client';
 
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
+import { hasJustArrived } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -114,7 +115,7 @@ export function LastStep({
  * button of the command that was refused for it, or to the page's heading when there is none to press.
  */
 function focusAfterCode(command: string): void {
-  if (!nothingFocused()) return;
+  if (!nothingFocused() && !hasJustArrived()) return;
   // the take-over is the start operation, in a panel of its own
   const panels = command === 'start' ? ['start', 'take-over'] : [command.replace('_', '-')];
   for (const panel of panels) {
@@ -251,6 +252,9 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
       >
         <RefreshButton
           busy={busy}
+          failed={
+            state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined)
+          }
           onRefresh={() => {
             shell.retryAccess?.();
             setLeft(undefined);

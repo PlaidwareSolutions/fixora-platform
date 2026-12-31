@@ -500,7 +500,8 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
             if (options.trades_state === 'failed') setTradesAttempt((n) => n + 1);
             refresh();
           },
-          disabled: reading,
+          reading,
+          failed: listRefusal !== undefined,
         }}
       />
       {outcome === undefined ? null : (

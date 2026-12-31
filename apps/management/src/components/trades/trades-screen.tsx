@@ -200,7 +200,7 @@ export function TradesScreen() {
         title="Trades and skills"
         lead="The kinds of work the service knows, and the skills under each."
         guard="A trade or skill is a code. Once created it can only be retired, never renamed or deleted."
-        again={{ what: 'the trades', onClick: refresh, disabled: reading }}
+        again={{ what: 'the trades', onClick: refresh, reading, failed: listRefusal !== undefined }}
         aboutTitle="How codes work"
         about={
           <p data-testid="codes-only">

@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 
 import { TestVersionNote } from './about-app.js';
+import { useArriveOnPage } from './arrival.js';
 import { useServices, useSessionState } from './services.js';
 import { type GateOutcome, gate } from './gate.js';
 import { useAccess } from './use-access.js';
@@ -50,6 +51,7 @@ export function GateView({
 }) {
   const { profile } = useServices();
   const { ShellFrame, SessionNotice } = profile;
+  useArriveOnPage(outcome.kind === 'shell');
   if (outcome.kind === 'shell') {
     return (
       <ShellFrame

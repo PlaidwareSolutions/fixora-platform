@@ -251,7 +251,12 @@ export function MarketsScreen() {
       <ScreenHead
         title="Markets"
         lead="Where the service runs: each market, its service regions and the ZIP codes they cover."
-        again={{ what: 'the markets', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the markets',
+          onClick: refresh,
+          reading,
+          failed: listRefusal !== undefined,
+        }}
         aboutTitle="What is not here"
         about={
           <>

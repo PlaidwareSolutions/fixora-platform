@@ -1,5 +1,6 @@
 'use client';
 
+import { ReadButton, Told } from '@fixora/staff-shell';
 import type { PolicyDecisionResponse } from '@fixora/api-client';
 import { useState } from 'react';
 
@@ -33,7 +34,7 @@ export function DecisionLookup() {
   const valid = UUID.test(typed);
 
   const look = (): void => {
-    if (deps === undefined || !valid) return;
+    if (deps === undefined || !valid || busy) return;
     setBusy(true);
     void readDecision(deps, typed).then((result) => {
       setBusy(false);
@@ -80,13 +81,9 @@ export function DecisionLookup() {
           The identifier from the record that names the decision, for example a block or a log line.
         </p>
         <div className="actions">
-          <button
-            type="submit"
-            className="secondary"
-            disabled={!valid || busy || deps === undefined}
-          >
+          <ReadButton submit reading={busy} off={!valid || deps === undefined}>
             Show the decision
-          </button>
+          </ReadButton>
         </div>
       </form>
       {busy ? <p role="status">Reading the decision.</p> : null}
@@ -96,6 +93,9 @@ export function DecisionLookup() {
           copy={policyCopy(answer.refusal.id)}
           reference={answer.refusal.reference}
         />
+      ) : null}
+      {answer?.kind === 'decision' ? (
+        <Told answer={answer}>The decision is shown below.</Told>
       ) : null}
       {answer?.kind === 'decision' ? <DecisionView decision={answer.decision} /> : null}
     </section>

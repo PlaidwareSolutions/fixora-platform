@@ -568,7 +568,12 @@ export function PartnersScreen() {
         title="Partners and integrations"
         lead="The companies connected to Fixora, what each is told, and how it is connected."
         guard="No secret is entered or shown here. Only the scripted test partner exists: create no real partner."
-        again={{ what: 'the partners', onClick: refreshAll, disabled: reading }}
+        again={{
+          what: 'the partners',
+          onClick: refreshAll,
+          reading,
+          failed: listRefusal !== undefined,
+        }}
         aboutTitle="About secrets"
         about={
           <p data-testid="no-secrets">

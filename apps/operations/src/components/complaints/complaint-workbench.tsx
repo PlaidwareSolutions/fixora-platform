@@ -197,6 +197,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
       >
         <RefreshButton
           busy={busy}
+          failed={readRefusal !== undefined}
           onRefresh={() => {
             shell.retryAccess?.();
             refresh();

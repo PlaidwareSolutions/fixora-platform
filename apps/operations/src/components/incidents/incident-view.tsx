@@ -45,6 +45,7 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
       >
         <RefreshButton
           busy={busy}
+          failed={readRefusal !== undefined}
           onRefresh={() => {
             shell.retryAccess?.();
             refresh();

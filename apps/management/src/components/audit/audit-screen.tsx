@@ -1,6 +1,6 @@
 'use client';
 
-import { TwiceNote, clockText, twiceText, utcText } from '@fixora/staff-shell';
+import { TwiceNote, clockText, twiceText, utcText, MoreButton } from '@fixora/staff-shell';
 import type { AuditEventListResponse, RevealedAuditEventResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
@@ -385,20 +385,16 @@ function AuditList({
           ))}
         </div>
       )}
-      {typeof next === 'string' ? (
-        <div className="actions">
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => {
-              more(next);
-            }}
-          >
-            Show older entries
-          </button>
-        </div>
-      ) : null}
+      <MoreButton
+        more={typeof next === 'string'}
+        reading={busy}
+        failed={refusal !== undefined}
+        onMore={() => {
+          if (typeof next === 'string') more(next);
+        }}
+      >
+        Show older entries
+      </MoreButton>
     </div>
   );
 }

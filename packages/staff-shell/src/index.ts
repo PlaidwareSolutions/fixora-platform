@@ -71,6 +71,8 @@ export {
   whenText,
 } from './when.js';
 export { StateView } from './state-view.js';
+export { MoreButton, ReadButton, RefreshButton, Told, useAskedRead } from './read-buttons.js';
+export { hasJustArrived } from './arrival.js';
 export { useAnnounced, useGiven } from './use-announced.js';
 export {
   focusIsOwed,

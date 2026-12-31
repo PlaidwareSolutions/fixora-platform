@@ -452,6 +452,7 @@ export function ExceptionLists() {
   const onStatus = useCallback((id: string, status: ListStatus) => {
     setStatuses((previous) => ({ ...previous, [id]: status }));
   }, []);
+  const anyFailed = Object.values(statuses).some((s) => s.failed === true);
   const anyBusy = Object.values(statuses).some((s) => s.busy);
   const secondFactor = Object.values(statuses).find(
     (s) => s.secondFactor !== undefined,
@@ -473,7 +474,7 @@ export function ExceptionLists() {
         title="Service exceptions"
         lead="Records a person must look at. Nothing can be changed on this page."
       >
-        <RefreshButton busy={anyBusy} onRefresh={readAgain} />
+        <RefreshButton busy={anyBusy} failed={anyFailed} onRefresh={readAgain} />
       </PageHead>
       <details className="more">
         <summary>How a record is resolved</summary>
