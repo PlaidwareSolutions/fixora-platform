@@ -231,9 +231,10 @@ function UserList({
 }
 
 /**
- * The way on when the email lookup finds nobody. The lookup compares with the verified
- * contact addresses that people saved (FIX-ID-009 D-7, G-ID-009-6), so no match does not say that there is no account. The number is the
- * `user_id` of the person's own data copy (FIX-ID-006 Part C), the one place that shows them the whole number.
+ * The way on when the email lookup finds nobody. The lookup compares with the verified contact
+ * addresses that people saved (FIX-ID-009 D-7, G-ID-009-6), so no match does not say that there is
+ * no account. The number is the `user_id` of the person's own data copy (FIX-ID-006 Part C), the one
+ * place that shows them the whole number.
  */
 function FindByNumber() {
   return (
