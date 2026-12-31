@@ -50,7 +50,10 @@ import { getDeliveryAddress } from '../application/queries/contact-addresses.js'
 import { assertWordingVersion } from '../application/commands/command-support.js';
 import { getEffectiveConsent, mayUseVoiceInput } from '../application/queries/consents.js';
 import { resolveActor } from '../application/queries/current-user.js';
-import { getOrganizationMemberships } from '../application/queries/organization.js';
+import {
+  getOrganizationMemberships,
+  listOrganizationAdministrators,
+} from '../application/queries/organization.js';
 import { getPropertyAccess } from '../application/queries/property-access.js';
 
 /** The internal actor behind a verified identity; `status` is the account status as a string. */
@@ -122,6 +125,11 @@ export interface CustomerIdentityFacade {
   isSoleActivePlatformHolder(userId: string, permissionKey: string): Promise<boolean>;
   /** `GetOrganizationMemberships` for another domain (FIX-ID-007): organization ids only, no role key. */
   getOrganizationMemberships(userId: string): Promise<OrganizationMembershipsView>;
+  /**
+   * `ListOrganizationAdministrators` for Engagement (FIX-CON-013 Part 3): the user ids of who administers this
+   * company now, no role key. Read when a notice is written, never kept.
+   */
+  listOrganizationAdministrators(organizationId: string): Promise<readonly string[]>;
   /** `GetContactFacts` for Engagement (FIX-ENG-002): channel and topic keys as Customer & Identity stores them. */
   getContactFacts(
     userId: string,
@@ -175,6 +183,8 @@ export function createCustomerIdentityFacade(
         organizationIds: Object.freeze(memberships.memberships.map((m) => m.organization_id)),
       });
     },
+    listOrganizationAdministrators: (organizationId: string) =>
+      listOrganizationAdministrators(database, organizationId),
     async getContactFacts(
       userId: string,
       request: { readonly channel: string; readonly topic: string },
