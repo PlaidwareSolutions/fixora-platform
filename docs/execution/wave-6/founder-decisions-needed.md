@@ -595,6 +595,8 @@ Example: Stripe pays a contractor, then the bank sends the money back. Staff ask
 
 **Question for the owner (it changes condition 6, so it is not built).** May a staff member confirm a read that **started after** the disagreeing report was recorded? Such a read is the provider's newer word. **Likely remedy: yes**, under the same people, reason and sign-in rules, with both the report and the read named in the audit.
 
+**Built 2026-12-29 for test money (#1135):** two people settle such a payout from the provider's own record, also one that was recorded as paid or failed (`docs/01-business/founder-decisions/owner-decision-2026-12-29-payout-outcome-by-two-people.md`; G-COM-005-19). The question above is answered that way for test money only. **The owner confirms the rule before live keys.**
+
 ### G-COM-002-13 A provider answer that contradicts a report can be lost, and a second payout sent (lead item; raised by the review of pull request #762). **Blocks live keys.**
 
 Not a founder decision. Example: a report says a contractor's payout failed. Stripe's own answer to the same request then says it was made. FIX-COM-002 Part 14 tells a person and holds the retry, but Commerce compares the two only once, in a step after the answer is saved. The review reproduced three ways to lose that comparison. Each ended with a second payout and no item:
