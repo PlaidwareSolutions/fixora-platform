@@ -149,6 +149,7 @@ import {
   engagementUnsubscribeSection,
 } from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
+import { watchRefusedReports } from './composition/refused-reports.js';
 import { watchProviderReads } from './composition/provider-read-alert.js';
 import {
   composeDiagnosis,
@@ -811,25 +812,29 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 ],
               }
             : {}),
+          // G-PROD-006-5: a refused report is counted, and staff are told where that is certain
           // FIX-COM-006 Part 2 (P2-D10, P2-D11): `/webhooks/payments/stripe`, only with the provider;
           // the signature is verified before any statement (ADR-0019 PC-8), then Commerce records it
           ...(payments === undefined
             ? {}
             : {
-                payments: payments.webhook(
-                  commerce.providerWebhooks.recorder,
-                  database,
-                  // G-COM-002-7: an account the provider reports as changed is asked about again
-                  commerce.payeeStatus.askAfterReport,
-                  // G-COM-006-3: an event acknowledged and not applied, by its type and id only
-                  (event) => {
-                    logger.info('payment webhook acknowledged, not applied', {
-                      provider: event.provider,
-                      event_type: event.eventType,
-                      event_id: event.eventId,
-                      reason: event.reason,
-                    });
-                  },
+                payments: watchRefusedReports(
+                  payments.webhook(
+                    commerce.providerWebhooks.recorder,
+                    database,
+                    // G-COM-002-7: an account the provider reports as changed is asked about again
+                    commerce.payeeStatus.askAfterReport,
+                    // G-COM-006-3: an event acknowledged and not applied, by its type and id only
+                    (event) => {
+                      logger.info('payment webhook acknowledged, not applied', {
+                        provider: event.provider,
+                        event_type: event.eventType,
+                        event_id: event.eventId,
+                        reason: event.reason,
+                      });
+                    },
+                  ),
+                  { database, logger, telemetry },
                 ),
               }),
           // FIX-COM-002: the Commerce payment routes (a provider only with PAYMENT_PROVIDER=stripe)

@@ -257,3 +257,14 @@ export const LIST_UNCOMPARED_RECORDS_SQL = `SELECT a.operation_id::text AS opera
 /** A record the provider listed for a call that is settled with another one; once per reference. */
 export const KEEP_LISTED_RECORD_SQL =
   "INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) SELECT c.operation_id, 1 + GREATEST(c.attempt, (SELECT max(k.attempt) FROM platform.payment_call_answers k WHERE k.operation_id = c.operation_id)), 'SUCCEEDED', true, $2 FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.state = 'SUCCEEDED' AND c.provider_reference IS DISTINCT FROM $2 AND NOT EXISTS (SELECT 1 FROM platform.payment_call_answers k WHERE k.operation_id = c.operation_id AND k.provider_reference = $2)";
+
+/**
+ * G-PROD-006-5: whether an accepted call (`$1` provider, `$2` operations) was answered `$4` minutes ago or
+ * earlier and no report was accepted since it was claimed (`$3`, the order of the last one). What came first is
+ * asked of the two numbers (G-COM-005-39). A call from before the numbers has none and is not waited for: its
+ * report may have none either. The next call has one, so a report that stays away is seen then.
+ * `$5` and `$6` are the window receipts are kept for: an older call may have had a report that is no longer
+ * known. A release of a hold that had already ended changed nothing at the provider, so no report follows it.
+ */
+export const REPORT_OVERDUE_SQL =
+  "SELECT EXISTS (SELECT 1 FROM platform.payment_provider_calls WHERE provider = $1 AND operation = ANY($2::text[]) AND state IN ('SUCCEEDED', 'PENDING') AND settled_by IN ('ANSWER', 'READ') AND hold_already_ended IS NOT TRUE AND answered_at <= clock_timestamp() - make_interval(mins => $4::int) AND claimed_no > COALESCE($3::bigint, 0) AND ($5::int IS NULL OR created_at > (now() AT TIME ZONE 'UTC' - make_interval(years => $5::int, days => $6::int)) AT TIME ZONE 'UTC')) AS overdue";
