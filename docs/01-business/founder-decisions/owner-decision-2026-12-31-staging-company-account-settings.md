@@ -11,7 +11,9 @@
 
 ## Engineering's reading of the instruction
 
-It covers a limit that touches only test money or Staging, with made-up data and a clear recommendation. The recommendation stands in ADR-0021 since 2026-12-29. The provider takes these settings once for each account. On Staging that binds nobody: a test company can be made again with other settings.
+The instruction excepts "founder, legal or commercial values that are not decided", and who carries an account below zero and who pays the fee are such values (P2-O4). It then says that a marked demo value on the test site is not such a value. The values below are exactly that: **test values for Staging, not an answer to P2-O4.**
+
+The recommendation stands in ADR-0021 since 2026-12-29. The provider takes these settings once for each account. On Staging that binds nobody: a test company can be made again with other settings.
 
 ## Decision
 
@@ -34,6 +36,7 @@ A company's account on Staging is made with these settings:
 ## What it does not do
 
 - **It switches nothing on by itself.** While no payment provider is selected on Staging, no company can start a setup. Selecting one is a change of its own.
+- **What becomes possible once a provider is selected on Staging.** A company that Stripe reports as active can then receive card entry, holds, charges and refunds, all in test money; a charge also needs an active fee version. Until now a missing company account was one of the things that stopped them. Because payouts stay withheld, the test money stays on the company's test account.
 - **Payouts and raising a card hold stay withheld** on Staging as everywhere.
 - **Production stays closed**: no provider may be selected there, and its own setting for company accounts stays empty.
 

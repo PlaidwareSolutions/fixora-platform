@@ -3,8 +3,10 @@
 **Owner:** commerce with platform (FIX-PROD-006). **Record:** `docs/implementation/FIX-PROD-006-plan.md`,
 section 7. **Applies to:** an environment with `PAYMENT_PROVIDER=stripe`. **There is none today:** every
 environment is set to `unselected`, no live provider is connected, live keys are refused in every
-environment, and setting up companies, paying them and raising a hold are withheld by code
-(`PAYMENT_ENVIRONMENTS`): such a request is refused before anything is sent, also when the provider works. So a
+environment, and paying companies and raising a hold are withheld by code everywhere
+(`PAYMENT_ENVIRONMENTS`): such a request is refused before anything is sent, also when the provider works.
+Setting up companies is withheld in the same way everywhere but on Staging. **On Staging it is on since
+2026-12-31, for test money:** once a provider is selected there, a setup that fails can be a sign of an outage. So a
 refused **higher hold** is no sign of an outage today: approved extra work is held with a new hold instead
 (G-HO-013-H5-2). Production refuses to
 start with a provider at all. This guide says what the merged code would do. **Last drilled:** never (FIX-PROD-004).
