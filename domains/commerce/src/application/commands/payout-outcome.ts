@@ -18,7 +18,7 @@ import { contestOf } from './payout-claims.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
 import { mayAskAboutPayout, reportDisagreesWithStanding } from './payout-silence.js';
-import { isProvenUnpaid, undecidedRequests } from './payout-start-again.js';
+import { isProvenUnpaid, lockReleaseRequests, undecidedRequests } from './payout-start-again.js';
 import {
   type ListBasis,
   isStuck,
@@ -356,11 +356,26 @@ export async function showUndecidedRequest(
   operationId: string,
 ): Promise<string | undefined> {
   return requireDatabase(runtime).transaction(async (tx) => {
-    const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
-    if (intent === undefined) throw new Error('payout sweep: the intent vanished');
-    const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
-    if (payout === undefined) throw new Error('payout sweep: the intent names no payout');
+    const found = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+    if (found === undefined) throw new Error('payout sweep: the intent vanished');
+    // the requests of a payout share one open conflict (`tellOfEveryPayout`), so all of them are locked
+    await lockReleaseRequests(runtime, tx, found.payoutId);
+    const requests = await runtime.releaseIntents.listReleaseIntents(tx, found.payoutId);
+    const intent = requests.find((request) => request.operationId === operationId);
+    const payout = await runtime.payoutRecords.loadPayout(tx, found.payoutId);
+    if (intent === undefined || payout === undefined) {
+      throw new Error('payout sweep: the intent names no payout');
+    }
     if ((await openItemOfRelease(runtime, tx, operationId)) !== undefined) return undefined;
+    for (const other of requests) {
+      const kind = 'PROVIDER_ANSWER_CONFLICT';
+      const shared = await runtime.reconciliation.findOpenItemOfOperation(
+        tx,
+        other.operationId,
+        kind,
+      );
+      if (shared !== undefined) return undefined;
+    }
     if ((await readPaymentCallStanding(tx, operationId))?.answerExpected === true) return undefined;
     if (
       !(await isPayoutContested(runtime, tx, payout, intent)) &&

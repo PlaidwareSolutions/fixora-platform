@@ -108,8 +108,13 @@ with a stand-in and cannot see whether a real run took place, so the reviewer as
 - Stripe may pay a test payout before it can be read or cancelled. The two cases that need one still on its way
   are then `ALTERED`.
 - `beyond` lists checks that are not cases of the suite and are never counted as such: a wrong key, an unknown
-  company, refunds of charges without a fee, Fixora's fee beside the refunds, and a hold looked for by the number of
-  its request. One that goes another way fails the run.
+  company, refunds of charges without a fee, Fixora's fee beside the refunds, a cancelled payout in the list of
+  payouts, and a hold looked for by the number of its request. One that goes another way fails the run;
+  `not reached` does not, with its `reason`: only the cancelled payout may say it, and only when Stripe showed
+  each payout as paid after it refused the cancellation. **The cancelled payout was never seen at Stripe**
+  (2026-12-30: one was seen paid, five cancellations were refused), and running it again will probably not
+  change that. Only the adapter's test with prepared answers holds how it is read (G-COM-005-54,
+  before live keys).
 - The record holds no id, key, message or address. `fixtures` compares Stripe's answers with
   `src/fixtures/*.json` by field and kind.
 - **It leaves test objects behind:** about seven new test companies, some customers, charges, holds, refunds and

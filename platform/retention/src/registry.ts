@@ -820,6 +820,18 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'How an alert about money ended outside Fixora: what one staff member found, in fixed words, and which second one confirmed it. Ids, codes, a digest and instants only: the reason in staff words is in the audit record (no row deleted).',
   ),
   commerceRecord(
+    'commerce-payout-list-check',
+    'commerce.payout_list_checks',
+    'CONFIDENTIAL',
+    "When the payment provider's list of payouts of a company's account was last read, and whether to its end: ids and an instant only (no row deleted).",
+  ),
+  commerceRecord(
+    'commerce-found-payout',
+    'commerce.found_payouts',
+    'CONFIDENTIAL',
+    "A payout in the payment provider's list that nothing in Fixora names: the provider's own reference, its amount, when it was made, and the item that told staff of it (no row deleted).",
+  ),
+  commerceRecord(
     'commerce-request-confirmer',
     'commerce.request_confirmers',
     'CONFIDENTIAL',

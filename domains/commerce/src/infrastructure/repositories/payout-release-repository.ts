@@ -615,7 +615,8 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
             AND NOT EXISTS (
               SELECT 1 FROM commerce.reconciliation_item_operations o
                 JOIN commerce.reconciliation_items i ON i.id = o.reconciliation_item_id
-               WHERE o.operation_id = r.operation_id AND i.status = 'OPEN')
+               WHERE i.status = 'OPEN' AND (o.operation_id = r.operation_id
+                  OR (i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.payout_id = r.payout_id)))
           ORDER BY r.operation_id
           LIMIT $3`,
         [input.reportedBefore, input.after, input.limit, [FAILED, RELEASED, PAID]],

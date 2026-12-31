@@ -3,6 +3,7 @@ import {
   NAMED_REQUEST_UNCLEAR,
   type NamedPayoutRequest,
   type PaymentProviderFact,
+  findCallOfAnswer,
   heldOperationIdOf,
   readPaymentCall,
 } from '@fixora/platform-payments';
@@ -25,7 +26,7 @@ import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { requestsInOrder, requestsOfPayout } from './payout-claims.js';
+import { requestsInOrder } from './payout-claims.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
 import { requestOfState } from './payout-outcome.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
@@ -120,11 +121,42 @@ export async function namedRequestToKeep(
   return named.request;
 }
 
+interface Release {
+  readonly intent: PayoutReleaseIntent;
+  readonly payout: Payout;
+}
+
+/**
+ * Every request that this provider payout is known for: a report, the provider's list or an own answer names both.
+ * With `more`, those too. They are locked in the order they were asked, as `lockReleaseRequests` takes them.
+ */
+async function lockRequestsOfPayout(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  provider: string,
+  providerReference: string | null,
+  more: readonly (string | null)[],
+): Promise<readonly Release[]> {
+  const ids = new Set(more);
+  if (providerReference !== null) {
+    const named = { provider, providerReference };
+    for (const id of await runtime.providerEvents.listPayoutRequestsOfReference(tx, named)) {
+      ids.add(id);
+    }
+    ids.add((await findCallOfAnswer(tx, { ...named, operation: 'createPayout' })) ?? null);
+  }
+  const locked: Release[] = [];
+  for (const { operationId } of await requestsInOrder(runtime, tx, [...ids])) {
+    const release = await lockPayoutRelease(runtime, tx, operationId);
+    if (release !== undefined) locked.push(release);
+  }
+  return locked;
+}
+
 /**
  * G-COM-002-20: a payout report speaks about the request whose call it joins, the one whose id it carries, the
  * one its payout's own data names, and every other one that its payout is known for (G-COM-005-55). All of them
- * are locked until the report is saved, so a send that is being claimed waits and then sees it. In the order the
- * requests were asked, as `lockReleaseRequests` takes them.
+ * are locked until the report is saved, so a send that is being claimed waits and then sees it.
  */
 export async function lockRequestsOfReport(
   runtime: PayoutRuntime,
@@ -134,19 +166,71 @@ export async function lockRequestsOfReport(
   named: string | null,
 ): Promise<void> {
   if (!isPayoutFactSubject(fact.subject)) return;
-  const { ask, providerReference } = fact;
-  const ofPayout =
-    providerReference === null
-      ? []
-      : (await requestsOfPayout(runtime, tx, { provider, providerReference })).requests;
-  const requests = await requestsInOrder(runtime, tx, [
-    ask.kind === 'RECORDED' ? ask.operationId : heldOperationIdOf(fact),
+  await lockRequestsOfPayout(runtime, tx, provider, fact.providerReference, [
+    fact.ask.kind === 'RECORDED' ? fact.ask.operationId : heldOperationIdOf(fact),
     named === NAMED_REQUEST_UNCLEAR ? null : named,
-    ...ofPayout.map((request) => request.operationId),
   ]);
-  for (const { operationId } of requests) {
-    await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+}
+
+/**
+ * One provider payout, named for requests of two payouts of Fixora (G-COM-002-20): neither is sent again, so each of
+ * them gets an alert that says so. Answers the alert of each payout, first the one that was asked first. Not for
+ * `applied`: the payout whose call the report joins is told of by `applyPayoutFact` (G-COM-005-55).
+ */
+export async function tellOfEveryPayout(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly fact: PaymentProviderFact;
+    readonly namedRequest: string | null;
+    readonly providerEventId: string;
+    readonly actor: CommerceEventActor;
+    readonly applied?: Payout;
+  },
+): Promise<readonly string[]> {
+  const { provider, fact, namedRequest, providerEventId, actor, applied } = input;
+  if (!isPayoutFactSubject(fact.subject)) return [];
+  const releases = await lockRequestsOfPayout(runtime, tx, provider, fact.providerReference, [
+    namedRequest === NAMED_REQUEST_UNCLEAR ? null : namedRequest,
+  ]);
+  const told = new Set<string>(applied === undefined ? [] : [applied.id]);
+  const items: string[] = [];
+  for (const release of releases) {
+    if (told.has(release.payout.id)) continue;
+    told.add(release.payout.id);
+    // the request of this payout that an open alert is about already, or the one that was asked first
+    const ofPayout = releases.filter(({ payout }) => payout.id === release.payout.id);
+    items.push(
+      (await joinOpenConflict(runtime, tx, ofPayout, providerEventId)) ??
+        (await openItemForRelease(runtime, tx, release, 'PROVIDER_ANSWER_CONFLICT', {
+          actor,
+          fact,
+          providerEventId,
+        })),
+    );
   }
+  return items;
+}
+
+async function joinOpenConflict(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  releases: readonly Release[],
+  providerEventId: string,
+): Promise<string | undefined> {
+  const { reconciliation } = runtime;
+  for (const { intent } of releases) {
+    const open = await reconciliation.findOpenItemOfOperation(
+      tx,
+      intent.operationId,
+      'PROVIDER_ANSWER_CONFLICT',
+    );
+    if (open !== undefined && (await reconciliation.reportJoinedItem(tx, open, providerEventId))) {
+      return open;
+    }
+  }
+  return undefined;
 }
 
 /**

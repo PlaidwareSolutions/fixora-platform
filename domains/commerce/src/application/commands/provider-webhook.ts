@@ -50,6 +50,7 @@ import {
   lockRequestsOfReport,
   lockCompanyOfHeldReport,
   namedRequestToKeep,
+  tellOfEveryPayout,
 } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
 import { paidRefundOf } from './refund-paid.js';
@@ -829,6 +830,14 @@ async function record(
       providerEventId: event.id,
       actor: RUN.actor,
       contradicts: () => contradictsRecordedAnswer(tx, fact),
+    });
+    await tellOfEveryPayout(payouts, tx, {
+      provider,
+      fact,
+      namedRequest,
+      providerEventId: event.id,
+      actor: RUN.actor,
+      applied: release.payout,
     });
   } else if (disputedPaymentId !== undefined) {
     outcome = await applyDisputeFact(runtime, tx, disputedPaymentId, fact, {

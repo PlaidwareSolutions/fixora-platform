@@ -177,7 +177,11 @@ const COMPANIES_OF_REPORT = (item: string): string => `SELECT DISTINCT p.payee_o
     AND e.provider_object_reference = own.provider_object_reference)
   JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
   JOIN commerce.payee_provider_references p ON p.id = f.payee_provider_reference_id
- WHERE own.id = ${item}.provider_event_id AND ${item}.kind = 'UNMATCHED_PAYOUT'`;
+ WHERE own.id = ${item}.provider_event_id AND ${item}.kind = 'UNMATCHED_PAYOUT'
+ UNION
+ SELECT p.payee_organization_id FROM commerce.found_payouts l
+  JOIN commerce.payee_provider_references p ON p.id = l.payee_provider_reference_id
+ WHERE l.reconciliation_item_id = ${item}.id AND ${item}.kind = 'UNMATCHED_PAYOUT'`;
 const ITEM_VERSION_SQL = 'SELECT version FROM commerce.reconciliation_items WHERE id = $1';
 
 /** Whether a check of payment `$1`, whichever, listed a loss or found something that does not rule one out. */
@@ -415,9 +419,10 @@ export function createReconciliationRepository(): ReconciliationRepository {
           readonly later_amount_minor: string | null;
         }
       >(
-        `WITH open_items AS (SELECT i.*, e.provider_object_reference AS record_reference,
-                e.occurred_at AS record_occurred_at, a.currency AS record_currency,
-                a.amount_minor::text AS record_amount_minor
+        `WITH open_items AS (SELECT i.*, coalesce(e.provider_object_reference, l.provider_reference) AS record_reference,
+                coalesce(e.occurred_at, l.provider_occurred_at) AS record_occurred_at,
+                coalesce(a.currency, l.currency) AS record_currency,
+                coalesce(a.amount_minor, l.amount_minor)::text AS record_amount_minor
            FROM (SELECT ${ITEM_COLUMNS},
                 COALESCE(
                   (SELECT n.payee_organization_id
@@ -436,7 +441,8 @@ export function createReconciliationRepository(): ReconciliationRepository {
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
           ORDER BY detected_at, id LIMIT $1) i
            LEFT JOIN commerce.provider_events e ON e.id = i.provider_event_id
-           LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = e.id),
+           LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = e.id
+           LEFT JOIN commerce.found_payouts l ON l.reconciliation_item_id = i.id),
          later AS (SELECT DISTINCT ON (o.id) o.id, count(*) OVER (PARTITION BY o.id)::int AS later_count,
                 f.outcome AS later_outcome, e.occurred_at AS later_occurred_at,
                 a.currency AS later_currency, a.amount_minor::text AS later_amount_minor
@@ -753,6 +759,8 @@ const NAMES_REQUEST = (fact: string, request: string): string =>
 const NAMES_TWO = (fact: string): string =>
   `(${fact}.echoed_operation_id IS NOT NULL AND ${fact}.named_request IS NOT NULL
     AND ${fact}.named_request <> ${fact}.echoed_operation_id::text)`;
+/** The order of a payout that only the provider's list showed (`l`): that of the item (`i`) which told of it. */
+const FOUND_ORDER = eventOrderSql('i.opened_no', 'i.created_at');
 const FACT_FROM = `commerce.provider_event_facts f
   LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = f.provider_event_id`;
 
@@ -1650,7 +1658,12 @@ export function createProviderEventRepository(): ProviderEventRepository {
           WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
             AND (${held} OR f.named_request = $2::uuid::text
               OR ${sameReferenceAs('other.named_request = $2::uuid::text')})
-          ORDER BY e.id`,
+         UNION ALL
+         -- one that only the provider's whole list showed (FIX-COM-005 box 4): named in the payout's own data
+         SELECT l.provider_reference, l.shown, false, false, ${FOUND_ORDER}
+           FROM commerce.found_payouts l
+           JOIN commerce.reconciliation_items i ON i.id = l.reconciliation_item_id
+          WHERE l.provider = $1 AND l.operation_id = $2::uuid`,
         [input.provider, input.operationId, input.providerReferences],
       );
       return Object.freeze(
@@ -1680,9 +1693,10 @@ export function createProviderEventRepository(): ProviderEventRepository {
         } & QueryRow
       >(
         // a plain SELECT: the check in the claim of a send runs nothing else
-        `SELECT COALESCE(r.operation_id, n.operation_id) AS operation_id,
-                e.provider_object_reference AS reference, f.subject, f.outcome,
-                ${NAMES_TWO('f')} AS names_two
+        `SELECT known.operation_id, known.reference, known.subject, known.outcome, known.names_two FROM (
+         SELECT COALESCE(r.operation_id, n.operation_id) AS operation_id,
+                e.provider_object_reference AS reference, f.subject, f.outcome, ${NAMES_TWO('f')} AS names_two,
+                e.occurred_at, f.created_at, f.provider_event_id AS id
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
            LEFT JOIN commerce.payout_release_intents r
@@ -1704,7 +1718,16 @@ export function createProviderEventRepository(): ProviderEventRepository {
              AND n.provider = e.provider AND n.reference = e.provider_object_reference
           WHERE f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
             AND (e.payout_id = $1 OR r.operation_id IS NOT NULL OR n.operation_id IS NOT NULL)
-          ORDER BY e.occurred_at, f.created_at, f.provider_event_id`,
+         UNION ALL
+         -- one that only the provider's whole list showed (FIX-COM-005 box 4), by when it was made:
+         -- as the provider's own reports of one that was made and of one that was paid
+         SELECT l.operation_id, l.provider_reference,
+                CASE l.shown WHEN 'SUCCEEDED' THEN 'PAYOUT_PAID' ELSE 'PAYOUT_RELEASE' END,
+                'CONFIRMED', false, l.provider_occurred_at, l.created_at, l.id
+           FROM commerce.found_payouts l
+           JOIN commerce.payout_release_intents i ON i.operation_id = l.operation_id
+          WHERE i.payout_id = $1) known
+          ORDER BY known.occurred_at, known.created_at, known.id`,
         [payoutId, named.map((n) => n.operationId), named.map((n) => n.providerReference)],
       );
       return Object.freeze(
@@ -2272,7 +2295,19 @@ export function createProviderEventRepository(): ProviderEventRepository {
             AND NOT EXISTS (SELECT 1 FROM commerce.payout_release_intents r
               WHERE r.provider = e.provider AND ${NAMES_REQUEST('f', 'r')})
           GROUP BY f.provider_event_id, e.provider_object_reference
-          ORDER BY f.provider_event_id`,
+         UNION ALL
+         -- one that only the provider's whole list showed (FIX-COM-005 box 4)
+         SELECT l.provider_reference, i.status = 'OPEN', i.status = 'RESOLVED',
+                CASE WHEN i.status = 'RESOLVED' AND ${CLOSED_SINCE_REPEAT('$4')}
+                  THEN ARRAY[i.resolved_by_user_id::text] END,
+                CASE WHEN i.status = 'RESOLVED' AND ${CLOSED_SINCE_REPEAT('$4')}
+                  THEN (SELECT array_agg(st.stated_by_user_id::text) FROM commerce.item_settlements st
+                         WHERE st.reconciliation_item_id = i.id AND st.status = 'CONFIRMED') END
+           FROM commerce.found_payouts l
+           JOIN commerce.reconciliation_items i ON i.id = l.reconciliation_item_id
+          WHERE l.provider = $1 AND l.payee_provider_reference_id = $2 AND l.operation_id IS NULL
+            AND l.provider_occurred_at >= $3
+          ORDER BY reference`,
         [input.provider, input.payeeProviderReferenceId, input.since, input.sinceRepeatId ?? null],
       );
       return Object.freeze(
@@ -2316,14 +2351,19 @@ export function createProviderEventRepository(): ProviderEventRepository {
       const { rows } = await tx.query<
         { readonly operation_id: string; readonly named_last: number } & QueryRow
       >(
-        `SELECT r.operation_id, max(${eventOrderSql('f.stored_no', 'f.created_at')}) AS named_last
-           FROM commerce.provider_events e
-           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
-          CROSS JOIN LATERAL ${REQUESTS_NAMED('f')} AS n (operation_id)
+        `SELECT r.operation_id, max(n.named) AS named_last FROM (
+           SELECT names.operation_id, ${eventOrderSql('f.stored_no', 'f.created_at')} AS named
+             FROM commerce.provider_events e
+             JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+            CROSS JOIN LATERAL ${REQUESTS_NAMED('f')} AS names (operation_id)
+            WHERE e.provider = $1 AND e.provider_object_reference = $2
+              AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+           UNION ALL
+           SELECT l.operation_id, ${FOUND_ORDER} FROM commerce.found_payouts l
+             JOIN commerce.reconciliation_items i ON i.id = l.reconciliation_item_id
+            WHERE l.provider = $1 AND l.provider_reference = $2) n
            JOIN commerce.payout_release_intents r
-             ON r.operation_id = n.operation_id AND r.provider = e.provider
-          WHERE e.provider = $1 AND e.provider_object_reference = $2
-            AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+             ON r.operation_id = n.operation_id AND r.provider = $1
           GROUP BY r.operation_id`,
         [input.provider, input.providerReference],
       );
@@ -2332,6 +2372,31 @@ export function createProviderEventRepository(): ProviderEventRepository {
         operationIds: Object.freeze(rows.map((row) => row.operation_id)),
         namedLast: orders.length === 0 ? null : Math.max(...orders),
       });
+    },
+
+    async listPayoutRequestsOfReference(tx: Transaction, input) {
+      const operation = 'listPayoutRequestsOfReference';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      const { rows } = await tx.query<{ readonly operation_id: string } & QueryRow>(
+        `SELECT r.operation_id FROM commerce.payout_release_intents r
+          WHERE r.provider = $1 AND (
+            EXISTS (
+              SELECT 1 FROM commerce.provider_events e
+                JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+                LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
+               WHERE e.provider = $1 AND e.provider_object_reference = $2
+                 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+                 AND (${NAMES_REQUEST('f', 'r')} OR r.operation_id = s.restored_operation_id))
+            OR EXISTS (
+              SELECT 1 FROM commerce.found_payouts l
+               WHERE l.provider = $1 AND l.provider_reference = $2
+                 AND l.operation_id = r.operation_id))
+          ORDER BY r.asked_at, r.created_at, r.operation_id`,
+        [input.provider, input.providerReference],
+      );
+      return Object.freeze(rows.map((row) => row.operation_id));
     },
 
     async appliedPayoutReferences(tx: Transaction, input) {

@@ -69,6 +69,8 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'provider_event_fact_amounts.amount_minor': 'positive',
   // FIX-COM-002 Part 3 (migration 0117): the payout amount a person's release asked the provider for
   'payout_release_intents.amount_minor': 'positive',
+  // FIX-COM-005 box 4: the amount of a payout found in the provider's own list
+  'found_payouts.amount_minor': 'positive',
 };
 
 describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
@@ -142,6 +144,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews',
         // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people
         'item_settlements',
+        // FIX-COM-005 box 4 (migration 0199): a payout that the provider never reported
+        'payout_list_checks',
+        'found_payouts',
         'request_confirmers',
         // FIX-COM-005 box 2 (migration 0172)
         'refund_checks',
@@ -459,7 +464,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
     // G-COM-005-41: the fee as the provider showed it beside a check (0192), CONFIDENTIAL
     // FIX-COM-005 box 4: what two people settled about an alert outside Fixora, and who confirmed a request (0198), CONFIDENTIAL
-    expect(comments).toHaveLength(54);
+    // FIX-COM-005 box 4: the looks at the provider's list of payouts, and what they found (0199), CONFIDENTIAL
+    expect(comments).toHaveLength(56);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -527,6 +533,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews.confirmed_by_user_id',
         'item_settlements.stated_by_user_id',
         'item_settlements.confirmed_by_user_id',
+        'found_payouts.provider_reference',
         'request_confirmers.confirmed_by_user_id',
         'refund_checks.read_by_user_id',
         'not_taken_reads.read_by_user_id',
@@ -958,6 +965,26 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'evidence_id',
         'charged_for',
         'proposed_audit_id',
+        'created_at',
+      ],
+      payout_list_checks: [
+        'id',
+        'payee_provider_reference_id',
+        'whole',
+        'started_at',
+        'created_at',
+      ],
+      found_payouts: [
+        'id',
+        'payee_provider_reference_id',
+        'provider',
+        'provider_reference',
+        'operation_id',
+        'shown',
+        'currency',
+        'amount_minor',
+        'provider_occurred_at',
+        'reconciliation_item_id',
         'created_at',
       ],
       request_confirmers: [

@@ -176,6 +176,11 @@ import {
   reconcilePayoutCommand,
 } from '../application/commands/payout-reconcile.js';
 import {
+  type PayoutComparisonRun,
+  type PayoutComparisonSummary,
+  createComparePayoutsJob,
+} from '../application/commands/payout-compare.js';
+import {
   type PayoutEvaluationRun,
   type PayoutEvaluationSummary,
   type PayeeStatusesSummary,
@@ -336,6 +341,7 @@ import {
 import { checkFailureRepository } from '../infrastructure/repositories/check-failure-repository.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
+import { payoutComparisonRepository } from '../infrastructure/repositories/payout-comparison-repository.js';
 import { itemSettlementRepository } from '../infrastructure/repositories/item-settlement-repository.js';
 import { keptHoldRepository } from '../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
@@ -891,6 +897,8 @@ export interface CommerceApplication {
      * thing missing, and releases none.
      */
     readonly readPayeeStatuses: (run?: PayoutEvaluationRun) => Promise<PayeeStatusesSummary>;
+    /** FIX-COM-005 box 4, row 17: the provider's lists of payouts against what Fixora knows; it moves nothing. */
+    readonly comparePayouts: (run?: PayoutComparisonRun) => Promise<PayoutComparisonSummary>;
     /**
      * G-COM-004-1 step 3 (ADR-0023): the regular check that frees the card hold of each job that ended
      * before a charge. `fixora-worker` runs it on the `payments` queue. It needs the provider and the
@@ -1190,6 +1198,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       ),
       noteCheck: (check: AlertedCheck, run: CheckRun) => noteCheck(checkAlertRuntime, check, run),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
+      comparePayouts: createComparePayoutsJob(
+        Object.freeze({ ...payoutRuntime, payoutComparisons: payoutComparisonRepository }),
+      ),
       releaseHolds: createReleaseHoldsSweep(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({

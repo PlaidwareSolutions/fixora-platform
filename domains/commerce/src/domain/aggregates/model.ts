@@ -1183,7 +1183,10 @@ export interface ItemSettlementRepository {
   ): Promise<{ readonly provider: string; readonly reference: string } | null>;
   /** Whoever asked for the money of this request, or recorded what became of it. */
   actorsOf(tx: Transaction, operationId: string): Promise<readonly string[]>;
-  /** The order of the last closing by two people of an alert about this request, or `null`. */
+  /**
+   * The order of the last closing by two people of an alert about this request, or of a conflict that the
+   * requests of its payout share; or `null`.
+   */
   lastSettledOf(tx: Transaction, operationId: string): Promise<EventOrder | null>;
   /** The order of the newest report of a refund under this request, or `null`. */
   latestRefundReport(tx: Transaction, operationId: string): Promise<EventOrder | null>;
@@ -1352,6 +1355,71 @@ export interface PayoutRequestReport {
   readonly outcome: ProviderEventFact['outcome'];
   /** Its key and the payout's own data name two requests, or the data names none that is clear. */
   readonly namesTwo: boolean;
+}
+
+/** A company's account whose list of payouts is due to be compared (FIX-COM-005 box 4, row 17). */
+export interface AccountToCompare {
+  readonly payeeProviderReferenceId: string;
+  readonly providerPayeeReference: string;
+  /** The list is read from here on. */
+  readonly readFrom: Date;
+}
+
+/** One payout of the provider's list that nothing in Fixora names. */
+export interface FoundPayout {
+  readonly provider: string;
+  readonly providerReference: string;
+  readonly payeeProviderReferenceId: string;
+  /** The request of this company that the payout's own data names. */
+  readonly operationId: string | null;
+  readonly shown: 'PENDING' | 'SUCCEEDED';
+  readonly amount: Money;
+  readonly occurredAt: Date;
+}
+
+/** The regular comparison of a company's payouts with the provider's whole list. */
+export interface PayoutComparisonRepository {
+  /**
+   * The accounts that are due, the longest waiting first. One stays due until a whole look began `coverMs`
+   * after its last request. Its list begins at the first request that is not covered so, or `settlesAfterMs`
+   * before the last whole look when that is earlier, and never before `earliest`.
+   */
+  listAccountsToCompare(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly coverMs: number;
+      readonly settlesAfterMs: number;
+      readonly earliest: Date;
+      /** Due when the last whole look began before this ... */
+      readonly wholeBefore: Date;
+      /** ... and the last look of any kind before this. */
+      readonly triedBefore: Date;
+      readonly limit: number;
+    },
+  ): Promise<readonly AccountToCompare[]>;
+  /** How many have a request from before `wholeBefore` that is not covered, and no whole look since then. */
+  countNotCompared(
+    tx: Transaction,
+    input: { readonly provider: string; readonly coverMs: number; readonly wholeBefore: Date },
+  ): Promise<number>;
+  recordCheck(
+    tx: Transaction,
+    input: {
+      readonly payeeProviderReferenceId: string;
+      readonly whole: boolean;
+      readonly startedAt: Date;
+    },
+  ): Promise<void>;
+  /** Whether a payout of Fixora, a report or an earlier comparison names it, and not only as one that failed. */
+  isPayoutNamed(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<boolean>;
+  recordFound(
+    tx: Transaction,
+    found: FoundPayout & { readonly reconciliationItemId: string },
+  ): Promise<void>;
 }
 
 /** G-COM-002-20 part 3: one report about a company's payout that names no request of Fixora. */
@@ -1655,6 +1723,14 @@ export interface ProviderEventRepository {
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<{ readonly operationIds: readonly string[]; readonly namedLast: EventOrder | null }>;
   /**
+   * Every payout request that a report, or a payout found in the provider's list, names together with this provider
+   * payout, in the order they were asked (G-COM-002-20): the locks are taken in that order.
+   */
+  listPayoutRequestsOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<readonly string[]>;
+  /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), applied when it was received or later by the provider sweep.
    */
@@ -1770,6 +1846,8 @@ export const COUNTED_CHECKS = Object.freeze([
   'PROVIDER_REPORTS',
   /** The reads those two ask the provider for: no question got an answer. */
   'PROVIDER_ANSWERS',
+  /** `ComparePayouts`: a company's payouts have not been compared with the provider's list for days. */
+  'PAYOUT_LISTS',
   /** `EvaluatePayouts`, for one payout. */
   'PAYOUT_ELIGIBILITY',
 ] as const);
