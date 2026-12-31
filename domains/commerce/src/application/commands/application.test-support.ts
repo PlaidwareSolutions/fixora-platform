@@ -58,6 +58,7 @@ import {
   providerEventRepository,
   reconciliationRepository,
 } from '../../infrastructure/repositories/records-repositories.js';
+import { RECONCILIATION_KINDS } from './advance.js';
 import { assignmentStandingOf } from './assignment-standing.js';
 import { TAKEN_BACK_SETTLES_MS } from './hold-release.js';
 import { COMMERCE_COMMANDS_COUNTER, type CommerceRuntime } from './runtime.js';
@@ -607,6 +608,92 @@ export async function confirmAlertAs(
     action: 'CONFIRM',
     statementId,
   });
+}
+
+/** The kinds that an item of a payment can have: the others are about a report or a company, and name no payment. */
+export const KINDS_OF_A_PAYMENT: readonly string[] = RECONCILIATION_KINDS.filter(
+  (kind) => !/^UNMATCHED_|^PAYEE_NOT_READY$|^UNREADABLE_/.test(kind),
+);
+
+/**
+ * For each open item of the payment: how many people the page of staff asks for, and how many the server does. Both
+ * ways of the server are tried and undone, and it has to accept exactly one of them; when it refuses both for another
+ * reason, `server` is that reason.
+ */
+export async function peopleAskedFor(
+  app: Pick<CommerceApplication, 'commands' | 'queries'>,
+  inTx: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>,
+  paymentId: string,
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly page: string;
+    readonly server: string;
+  }[]
+> {
+  const refusal = async (work: (tx: Transaction) => Promise<unknown>): Promise<string | null> => {
+    const undone = new Error('undone');
+    try {
+      return await inTx(async (tx) => {
+        await work(tx);
+        throw undone;
+      });
+    } catch (error) {
+      if (error === undone) return null;
+      const reason = isAppError(error)
+        ? (error.details as { reason?: unknown } | undefined)?.reason
+        : undefined;
+      if (typeof reason !== 'string') throw error;
+      return reason;
+    }
+  };
+  const found = [];
+  for (const item of (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items) {
+    if (item.status !== 'OPEN') continue;
+    const input = {
+      actor: { type: 'user', userId: SETTLER },
+      reconciliationItemId: item.id,
+      reason: 'looked at it',
+      expectedVersion: item.version,
+    };
+    const alone = await refusal((tx) =>
+      app.commands.resolveReconciliationItem(tx, { ...input, paymentId }),
+    );
+    const stated = await refusal((tx) =>
+      app.commands.settleReconciliationItemOutside(tx, {
+        ...input,
+        action: 'STATE',
+        finding: 'REPORT_WAS_WRONG',
+      }),
+    );
+    const server =
+      alone === null && stated === 'ONE_PERSON_CLOSES'
+        ? 'ONE'
+        : alone === 'OUTSIDE_NEEDS_TWO' && stated === null
+          ? 'TWO'
+          : alone;
+    if (server === null || (server === alone && alone !== stated)) {
+      throw new Error(`${item.kind}: ${String(alone)} for one person, ${String(stated)} for two`);
+    }
+    const page = item.outside === undefined ? 'ONE' : 'TWO';
+    found.push({ id: item.id, kind: item.kind, page, server });
+  }
+  return found;
+}
+
+/** Ends items that a test only made to be looked at: the list of open items is bounded, and other tests read it. */
+export async function putAway(tx: Transaction, itemIds: Iterable<string>, at: Date): Promise<void> {
+  for (const id of itemIds) {
+    const item = await reconciliationRepository.loadReconciliationItem(tx, id);
+    if (item === undefined) throw new Error('putAway: no such item');
+    await reconciliationRepository.resolveReconciliationItem(tx, {
+      id,
+      version: item.version,
+      resolvedByUserId: SETTLER,
+      resolvedAt: at,
+    });
+  }
 }
 
 const isRefusedFor = (error: unknown, reason: string): boolean =>

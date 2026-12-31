@@ -431,6 +431,20 @@ describe('G-COM-005-56: what is read once is only the judgement of the regular c
   });
 });
 
+describe('FIX-COM-005 box 4: how many people close an item of a payment is decided in one place', () => {
+  const askers = (name: string): string[] =>
+    sources
+      .filter(({ text }) => new RegExp(`(?<!function )\\b${name}\\s*\\(`).test(text))
+      .map((module) => module.name)
+      .sort();
+
+  test('the command that closes it and the page of staff ask the same question', () => {
+    expect(askers('twoNeededToClose')).toEqual(['commands/reconcile.ts', 'queries/alert-view.ts']);
+    expect(askers('twoNeededFor')).toEqual(['commands/payout-outcome.ts']);
+    expect(askers('meaningOfItem')).toEqual(['commands/alert-settlement.ts']);
+  });
+});
+
 describe('G-COM-002-33: whether a refund was paid is answered in one place', () => {
   const askers = (name: string): string[] =>
     sources

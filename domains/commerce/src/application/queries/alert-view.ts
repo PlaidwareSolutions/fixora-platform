@@ -3,8 +3,6 @@ import type { Transaction } from '@fixora/platform-database';
 import type {
   ItemSettlement,
   Payment,
-  PayoutReleaseIntentRepository,
-  PayoutRepository,
   ProviderCallIntent,
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
@@ -13,8 +11,9 @@ import {
   evidenceOfItem,
   evidenceOfReport,
   meaningOfUnmatched,
-  twoNeededFor,
 } from '../commands/alert-settlement.js';
+import type { PayoutRuntime } from '../commands/payout-commands.js';
+import { twoNeededToClose } from '../commands/payout-outcome.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { type ItemStatementDto, isStanding, toStatementDto } from '../commands/settle-item.js';
 
@@ -24,10 +23,8 @@ export interface OutsideSettlementDto {
   readonly statement: (ItemStatementDto & { readonly stands: boolean }) | null;
 }
 
-export interface AlertViewRuntime extends CommerceRuntime {
-  readonly payoutRecords: PayoutRepository;
-  readonly releaseIntents: PayoutReleaseIntentRepository;
-}
+/** What the rule about who closes an item needs, on the page as in the command. */
+export type AlertViewRuntime = PayoutRuntime;
 
 async function toOutside(
   runtime: CommerceRuntime,
@@ -72,7 +69,7 @@ export async function outsideOfPaymentItems(
         ? undefined
         : await runtime.payoutRecords.loadPayout(tx, release.payoutId);
     const about: ItemRequest = { payment, request, release, payout };
-    const meaning = await twoNeededFor(runtime, tx, item, about);
+    const meaning = await twoNeededToClose(runtime, tx, item, about);
     if (meaning === null) continue;
     found.set(
       item.id,
