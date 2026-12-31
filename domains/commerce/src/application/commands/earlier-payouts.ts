@@ -12,7 +12,7 @@ import type {
   UnplacedPayoutReport,
 } from '../../domain/aggregates/model.js';
 import type { Precondition } from '../../domain/state-machines/common.js';
-import { type Claimed, claimedReports } from './payout-claims.js';
+import { type Claimed, claimedReports, isOwnAnswerDoubted } from './payout-claims.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { failureCoversEveryPayout, payoutFailureConfirmed } from './payout-stuck.js';
 
@@ -361,11 +361,12 @@ export async function judgeEarlierRequests(
   );
   const undecided: string[] = [];
   for (const { operationId, provider } of earlier) {
+    const own = await payoutsNamedByCall(tx, operationId);
     const about = await claimedReports(
       runtime,
       tx,
       { operationId, provider },
-      await payoutsNamedByCall(tx, operationId),
+      own,
       reports.filter((r) => r.operationId === operationId),
     );
     // also when a person confirmed the failure: they read the payouts that were named, not this one,
@@ -373,7 +374,10 @@ export async function judgeEarlierRequests(
     const decided =
       (whole.has(operationId) || !(await attemptUnexplained(tx, operationId, about))) &&
       (confirmed.has(operationId) ||
-        ((await isSettled(tx, operationId)) && (await statementsAllow(tx, operationId, about))));
+        // its own answer proves nothing while another request's answer names the same payout (G-COM-005-56)
+        (!(await isOwnAnswerDoubted(runtime, tx, { operationId, provider }, own)) &&
+          (await isSettled(tx, operationId)) &&
+          (await statementsAllow(tx, operationId, about))));
     if (!decided) undecided.push(operationId);
   }
   return Object.freeze({ confirmed: [...confirmed], undecided, unexplained });

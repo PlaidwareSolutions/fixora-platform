@@ -579,6 +579,12 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
       assertThat(isDate(input.reportedBefore), operation, 'reportedBefore', 'a valid Date');
       assertThat(input.after === null || isUuid(input.after), operation, 'after', 'a uuid or null');
       assertThat(
+        Array.isArray(input.alsoOperationIds) && input.alsoOperationIds.every((id) => isUuid(id)),
+        operation,
+        'alsoOperationIds',
+        'a list of uuids',
+      );
+      assertThat(
         Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
         operation,
         'limit',
@@ -606,7 +612,9 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
               WHERE i.status = 'RESOLVED' AND i.payout_id IS NOT NULL
                 AND i.kind IN ('PROVIDER_ANSWER_CONFLICT', 'PROVIDER_OUTCOME_UNKNOWN')
                 AND NOT EXISTS (SELECT 1 FROM commerce.item_settlements t
-                  WHERE t.reconciliation_item_id = i.id AND t.status = 'CONFIRMED'))
+                  WHERE t.reconciliation_item_id = i.id AND t.status = 'CONFIRMED')
+             UNION
+             SELECT unnest($5::uuid[]))
          SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r
            JOIN commerce.payouts p ON p.id = r.payout_id
           WHERE p.state = ANY ($4::text[]) AND r.resolution IS NOT NULL
@@ -619,7 +627,13 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
                   OR (i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.payout_id = r.payout_id)))
           ORDER BY r.operation_id
           LIMIT $3`,
-        [input.reportedBefore, input.after, input.limit, [FAILED, RELEASED, PAID]],
+        [
+          input.reportedBefore,
+          input.after,
+          input.limit,
+          [FAILED, RELEASED, PAID],
+          input.alsoOperationIds,
+        ],
       );
       return Object.freeze(rows.map(toIntent));
     },

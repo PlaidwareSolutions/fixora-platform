@@ -6,6 +6,8 @@ import { type MoneyOperation, isMoneyOperation } from './ports.js';
 import type { PaymentCallResult, PaymentCallState } from './record.js';
 import {
   FIND_CALL_OF_ANSWER_SQL,
+  LIST_CALLS_OF_ANSWER_SQL,
+  LIST_CALLS_SHARING_ANSWER_SQL,
   INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CALL_ANSWER_SQL,
   LIST_CALL_ANSWERS_SQL,
@@ -217,6 +219,51 @@ export async function findCallOfAnswer(
     readonly [column: string]: unknown;
   }>(FIND_CALL_OF_ANSWER_SQL, [input.provider, input.operation, input.providerReference]);
   return rows[0]?.operation_id;
+}
+
+/**
+ * Every money call one of whose own answers named this provider object, the earliest first. The provider names one
+ * object for one request, so two calls here contradict each other (G-COM-005-56).
+ */
+export async function listCallsOfAnswer(
+  tx: Transaction,
+  input: Parameters<typeof findCallOfAnswer>[1],
+): Promise<readonly string[]> {
+  const where = 'listCallsOfAnswer';
+  checkTransaction(tx, where);
+  if (!isMoneyOperation(input.operation)) {
+    throw new TypeError(`${where}: operation must name a money call`);
+  }
+  return operationIds(tx, LIST_CALLS_OF_ANSWER_SQL, [
+    input.provider,
+    input.operation,
+    input.providerReference,
+  ]);
+}
+
+/** The calls of this operation whose own answers named an object that an own answer to another one named too. */
+export async function listCallsSharingAnswer(
+  tx: Transaction,
+  operation: MoneyOperation,
+): Promise<readonly string[]> {
+  const where = 'listCallsSharingAnswer';
+  checkTransaction(tx, where);
+  if (!isMoneyOperation(operation)) {
+    throw new TypeError(`${where}: operation must name a money call`);
+  }
+  return operationIds(tx, LIST_CALLS_SHARING_ANSWER_SQL, [operation]);
+}
+
+async function operationIds(
+  tx: Transaction,
+  sql: string,
+  values: readonly string[],
+): Promise<readonly string[]> {
+  const { rows } = await tx.query<{
+    readonly operation_id: string;
+    readonly [column: string]: unknown;
+  }>(sql, values);
+  return Object.freeze(rows.map((row) => row.operation_id));
 }
 
 /** Where a page of `listUncomparedAnswers` ended. */

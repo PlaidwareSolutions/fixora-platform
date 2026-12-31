@@ -1,5 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
-import { findCallOfAnswer, listOwnAnswers, payoutReadOfId } from '@fixora/platform-payments';
+import { listCallsOfAnswer, listOwnAnswers, payoutReadOfId } from '@fixora/platform-payments';
 
 import type { PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -23,17 +23,17 @@ export async function requestsOfPayout(
   input: { readonly provider: string; readonly providerReference: string },
 ): Promise<{
   readonly requests: readonly PayoutReleaseIntent[];
-  /** The one whose own call answered with this payout. */
-  readonly answered: string | undefined;
+  /** Those whose own calls answered with this payout: one, unless the answers contradict each other. */
+  readonly answered: readonly string[];
   /** The order of the last report or own answer that names a request for it; `null` when none does. */
   readonly namedLast: number | null;
 }> {
   const { operationIds, namedLast } = await runtime.providerEvents.payoutClaims(tx, input);
-  const answered = await findCallOfAnswer(tx, { ...input, operation: 'createPayout' });
-  const requests = await requestsInOrder(runtime, tx, [...operationIds, answered]);
+  const answered = await listCallsOfAnswer(tx, { ...input, operation: 'createPayout' });
+  const requests = await requestsInOrder(runtime, tx, [...operationIds, ...answered]);
   const orders = namedLast === null ? [] : [namedLast];
-  if (answered !== undefined) {
-    for (const answer of await listOwnAnswers(tx, answered)) {
+  for (const operationId of answered) {
+    for (const answer of await listOwnAnswers(tx, operationId)) {
       if (answer.providerReference === input.providerReference) orders.push(answer.savedOrder);
     }
   }
@@ -67,7 +67,7 @@ interface Claim {
   readonly aside: boolean;
   /** Two people confirmed that it is this request's. */
   readonly settledHere: boolean;
-  /** Another request's own call answered with it: that request is read first. */
+  /** Another request's own call answered with it. */
   readonly ofOtherCall: boolean;
   readonly namedLast: number | null;
 }
@@ -84,7 +84,7 @@ async function claimOn(
     contested: settled === undefined && requests.some((one) => one.operationId !== operationId),
     aside: settled !== undefined && settled !== operationId,
     settledHere: settled === operationId,
-    ofOtherCall: answered !== undefined && answered !== operationId,
+    ofOtherCall: answered.some((other) => other !== operationId),
     namedLast,
   };
 }
@@ -124,8 +124,8 @@ export interface Claimed {
 
 /**
  * The reports about a request, without those of a payout that two people found to be another request's. `own`:
- * the payouts that the request's own call names. Such a payout is this request's whoever else names it; a report
- * that itself names two requests is doubted all the same.
+ * the payouts that the request's own call names. Such a payout is this request's whatever a report says; but not
+ * when another request's own call names it too, and a report that itself names two requests is doubted all the same.
  */
 export async function claimedReports<
   T extends { readonly providerReference: string | null; readonly namesTwo: boolean },
@@ -153,11 +153,30 @@ export async function claimedReports<
     if (claim.aside && !isOwn) continue;
     counted.push({
       ...report,
-      doubted: !claim.settledHere && (namesTwo || (claim.contested && !isOwn)),
+      doubted:
+        !claim.settledHere && (namesTwo || (claim.contested && (!isOwn || claim.ofOtherCall))),
       ofOtherCall: claim.ofOtherCall && !isOwn,
     });
   }
   return counted;
+}
+
+/**
+ * Whether the own calls of this request and of another one name the same payout, and nobody settled whose it is.
+ * Then the request's own answer proves nothing about it either, also when no report ever comes.
+ */
+export async function isOwnAnswerDoubted(
+  runtime: ClaimRuntime,
+  tx: Transaction,
+  request: { readonly operationId: string; readonly provider: string },
+  own: readonly string[],
+): Promise<boolean> {
+  const { operationId, provider } = request;
+  for (const providerReference of new Set(own)) {
+    const claim = await claimOn(runtime, tx, operationId, { provider, providerReference });
+    if (claim.contested && claim.ofOtherCall) return true;
+  }
+  return false;
 }
 
 /**

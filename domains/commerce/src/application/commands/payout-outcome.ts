@@ -196,7 +196,8 @@ async function stuckListBasis(
   tx: Transaction,
   request: PayoutReleaseIntent,
 ): Promise<ListBasis | undefined> {
-  if (await isProvenUnpaid(runtime, tx, request, true)) return undefined;
+  const { ownDoubted } = await reportsOf(runtime, tx, request);
+  if (!ownDoubted && (await isProvenUnpaid(runtime, tx, request, true))) return undefined;
   const basis = await wholeListBasis(runtime, tx, request);
   if (basis === undefined) return undefined;
   const answer = await readPaymentCall(tx, request.operationId);

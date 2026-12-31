@@ -3,7 +3,7 @@ import {
   NAMED_REQUEST_UNCLEAR,
   type NamedPayoutRequest,
   type PaymentProviderFact,
-  findCallOfAnswer,
+  listCallsOfAnswer,
   heldOperationIdOf,
   readPaymentCall,
 } from '@fixora/platform-payments';
@@ -146,7 +146,8 @@ async function lockRequestsOfPayout(
     for (const id of await runtime.providerEvents.listPayoutRequestsOfReference(tx, named)) {
       ids.add(id);
     }
-    ids.add((await findCallOfAnswer(tx, { ...named, operation: 'createPayout' })) ?? null);
+    for (const id of await listCallsOfAnswer(tx, { ...named, operation: 'createPayout' }))
+      ids.add(id);
   }
   const known = await requestsInOrder(runtime, tx, [...ids]);
   const requests: string[] = [];

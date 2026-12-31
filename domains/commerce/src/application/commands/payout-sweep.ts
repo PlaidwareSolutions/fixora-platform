@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
+import { listCallsSharingAnswer } from '@fixora/platform-payments';
 
 import type { PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
@@ -158,7 +159,11 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
   };
   let page: readonly PayoutReleaseIntent[] = [];
   await show(async (tx) => {
-    page = await runtime.releaseIntents.listReleasesOfUnappliedReports(tx, unapplied);
+    page = await runtime.releaseIntents.listReleasesOfUnappliedReports(tx, {
+      ...unapplied,
+      // no report may ever tell of these
+      alsoOperationIds: await listCallsSharingAnswer(tx, 'createPayout'),
+    });
     return page;
   }, showUndecidedRequest);
   if (!interrupted) {

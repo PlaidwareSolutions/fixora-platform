@@ -7660,6 +7660,117 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           return open[0] as { readonly id: string; readonly version: number };
         };
 
+        /** One more payout of the company, whose request is still unanswered. */
+        const unanswered = async (company: Seeded): Promise<Party> => {
+          const s = await seedPayout({ payeeOrganizationId: company.payeeOrganizationId });
+          await completeWork(s);
+          await evaluate(s.payout.id);
+          return { s, ...followUpOf(await release(s.payout.id)), reference: newPayout() };
+        };
+        const ownAnswer = async (
+          { operationId }: Party,
+          status: 'PENDING' | 'SUCCEEDED' | 'DECLINED',
+          providerReference: string,
+        ) => {
+          fake.scripts.createPayout.reset();
+          fake.scripts.createPayout.script(
+            succeed({
+              status,
+              providerReference,
+              amount: status === 'SUCCEEDED' ? usd(8_700n) : null,
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          await app.payoutCalls.advance({ operationId });
+          fake.scripts.createPayout.reset();
+        };
+        /** Staff ask for the payout once more, by the command of its state. */
+        const askAgain = async (s: Seeded) => {
+          const { state, version } = await payoutNow(s.payout.id);
+          if (state === 'FAILED') return retry(s.payout.id);
+          return inTx((tx) =>
+            app.commands.startPayoutAgain(tx, {
+              actor: person(PEOPLE[0]),
+              payoutId: s.payout.id,
+              expectedVersion: version,
+              reason: 'it did not go out',
+            }),
+          );
+        };
+        const shownAndHeld = async (parties: readonly Party[]) => {
+          for (const { s } of parties) {
+            const isFailed = (await payoutNow(s.payout.id)).state === 'FAILED';
+            expect(await reasonFor(askAgain(s))).toMatch(
+              // one that is released is not asked for again anyway
+              isFailed
+                ? /^EARLIER_REQUEST_UNDECIDED$/
+                : /^(EARLIER_|COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE$)/,
+            );
+          }
+          await sweepReleases();
+          await sweepReleases();
+          for (const { s } of parties) expect(await openOf(s)).toHaveLength(1);
+          nothingSent();
+        };
+
+        describe('the own answers of several requests name one payout, and no report ever comes', () => {
+          test.each(['PENDING', 'SUCCEEDED', 'DECLINED'] as const)(
+            'one failed, then another one answers %s: the failed one is not asked for again, and each is shown',
+            async (status) => {
+              const one: Party = await onceFailed();
+              const two = await unanswered(one.s);
+              await ownAnswer(two, status, one.reference);
+              expect((await payoutNow(one.s.payout.id)).state).toBe('FAILED');
+              await expect(retry(one.s.payout.id)).rejects.toMatchObject(undecided);
+              await shownAndHeld([one, two]);
+            },
+          );
+
+          test.each(['PENDING', 'SUCCEEDED', 'DECLINED'] as const)(
+            'the other order: the other one had answered %s first, then this one fails: not asked for again, and each is shown',
+            async (status) => {
+              const { s } = await onceFailed();
+              const [one, two] = [await unanswered(s), await unanswered(s)];
+              const shared = newPayout();
+              await ownAnswer(two, status, shared);
+              await ownAnswer(one, 'DECLINED', shared);
+              if (status === 'DECLINED') {
+                await expect(retry(two.s.payout.id)).rejects.toMatchObject(undecided);
+              }
+              await shownAndHeld([one, two]);
+            },
+          );
+
+          test('asked for again before the other answer came: the send is stopped', async () => {
+            const one: Party = await onceFailed();
+            const two = await unanswered(one.s);
+            const again = followUpOf(await retry(one.s.payout.id));
+            await ownAnswer(two, 'DECLINED', one.reference);
+            expect(await app.payoutCalls.advance(again)).toMatchObject(notSent);
+            nothingSent();
+          });
+
+          test('three requests: each is held and shown; once two people settled whose it is, that one may go out again, and only that one', async () => {
+            const one: Party = await onceFailed();
+            const two = await unanswered(one.s);
+            const three = await unanswered(one.s);
+            await ownAnswer(two, 'DECLINED', one.reference);
+            await ownAnswer(three, 'DECLINED', one.reference);
+            await shownAndHeld([one, two, three]);
+            await lookAndConfirm(one, [
+              { reference: one.reference, status: 'DECLINED', names: one.operationId },
+            ]);
+            expect(await openOf(one.s)).toEqual([]);
+            // G-COM-005-58: the others have no payout of their own, and stay with a person
+            await sweepReleases();
+            for (const { s } of [two, three]) {
+              expect(await reasonFor(askAgain(s))).toBe('EARLIER_ANSWER_IN_CONFLICT');
+              expect(await openOf(s)).toHaveLength(1);
+            }
+            expect((await askAgain(one.s)).outcome).toBe('changed');
+          });
+        });
+
         for (const what of ['made', 'paid', 'failed'] as const) {
           for (const first of ['the older', 'the younger'] as const) {
             test(`case one (${what}, ${first} request first): neither request is asked for again, and each is shown once`, async () => {

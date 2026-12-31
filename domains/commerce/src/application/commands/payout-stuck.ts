@@ -13,7 +13,7 @@ import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { RECONCILIATION_KINDS, closeItem } from './advance.js';
 import { openItemForRelease } from './payout-advance.js';
-import { type Claimed, claimedReports } from './payout-claims.js';
+import { type Claimed, claimedReports, isOwnAnswerDoubted } from './payout-claims.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { requireDatabase } from './runtime.js';
 
@@ -61,7 +61,12 @@ export async function reportsOf(
   runtime: Omit<ReportRuntime, 'reconciliation'>,
   tx: Transaction,
   release: Pick<PayoutReleaseIntent, 'operationId' | 'provider'>,
-): Promise<{ readonly own: readonly string[]; readonly reports: Reports }> {
+): Promise<{
+  readonly own: readonly string[];
+  /** Another request's own call names one of them too, and nobody settled whose it is. */
+  readonly ownDoubted: boolean;
+  readonly reports: Reports;
+}> {
   const { operationId, provider } = release;
   const call = await readPaymentCall(tx, operationId);
   const recorded =
@@ -77,7 +82,11 @@ export async function reportsOf(
     operationId,
     providerReferences: own,
   });
-  return { own, reports: await claimedReports(runtime, tx, release, own, reports) };
+  return {
+    own,
+    ownDoubted: await isOwnAnswerDoubted(runtime, tx, release, own),
+    reports: await claimedReports(runtime, tx, release, own, reports),
+  };
 }
 
 /**
@@ -90,7 +99,8 @@ export async function reportsOf(
  * - a report that did not fail names the request only in the payout's own data (G-COM-002-20). Such a
  *   report never moves a payout, and a read that left it out could confirm a failure around it;
  * - a report names two requests, or its payout is named for another request too (G-COM-005-56), whatever it
- *   says: the account's whole list says whose the payout is;
+ *   says, or its own payout is named by another request's own call too: the account's whole list says whose the
+ *   payout is;
  * - the call's own answer is not in its record: it was lost, or it contradicted a settled record and is
  *   kept beside it (G-COM-002-13). It may name a payout that this read would not ask about;
  * - an earlier attempt of the call was never answered: it may have made a payout nobody named;
@@ -164,7 +174,9 @@ async function whatIsNamed(
   if ((await reconciliation.findOpenItemOfOperation(tx, operationId, mismatch)) !== undefined) {
     return undefined;
   }
-  const { own, reports } = await reportsOf(runtime, tx, release);
+  const { own, ownDoubted, reports } = await reportsOf(runtime, tx, release);
+  // only the account's whole list says whose the payout is
+  if (ownDoubted && !forWholeList) return undefined;
   const references = new Set<string>(own);
   for (const report of reports) {
     // another request's own call answered with it: that one is read first, and settles whose it is
@@ -302,9 +314,9 @@ async function failureFound(
   if (!itemsAside && (await openItemOfRelease(runtime, tx, release.operationId)) !== undefined) {
     return inDoubt;
   }
-  const { own, reports } = await reportsOf(runtime, tx, release);
+  const { own, ownDoubted, reports } = await reportsOf(runtime, tx, release);
   if (undeclinedOf(reports) !== basis.undeclined) return inDoubt;
-  if (reports.some((report) => report.doubted)) return inDoubt;
+  if (ownDoubted || reports.some((report) => report.doubted)) return inDoubt;
   // an own answer that landed since may name a payout the read did not ask about
   if (!own.every((reference) => basis.references.includes(reference))) return inDoubt;
   if (wholeList) {

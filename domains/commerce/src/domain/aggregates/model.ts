@@ -2857,7 +2857,8 @@ export interface PayoutReleaseIntentRepository {
   /**
    * G-COM-005-56: the closed requests of failed, released and paid payouts that no open item shows and that a
    * report not applied, received before `reportedBefore`, may be about: it names the request or one of its
-   * payouts, or an alert about the request was closed by one person. By operation id, after `after`.
+   * payouts, or an alert about the request was closed by one person. And those among `alsoOperationIds`, of which
+   * no report has to tell. By operation id, after `after`.
    */
   listReleasesOfUnappliedReports(
     tx: Transaction,
@@ -2865,6 +2866,7 @@ export interface PayoutReleaseIntentRepository {
       readonly reportedBefore: Date;
       readonly after: string | null;
       readonly limit: number;
+      readonly alsoOperationIds: readonly string[];
     },
   ): Promise<readonly PayoutReleaseIntent[]>;
   /**
