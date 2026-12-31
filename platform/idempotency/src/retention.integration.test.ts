@@ -6,9 +6,10 @@ import {
   databaseSection,
 } from '@fixora/platform-database';
 import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
-  migrationSql,
 } from '@fixora/platform-database/testing';
 import { systemActorId } from '@fixora/platform-events';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
@@ -97,19 +98,9 @@ describe('FIX-DATA-007 HTTP idempotency retention against a real PostgreSQL', ()
       }),
     });
     admin = createDatabaseTestAdmin(database, {
-      migrations: [
-        migrationSql('0003_outbox-events.sql'),
-        migrationSql('0004_idempotency-records.sql'),
-        migrationSql('0005_outbox-dispatch.sql'),
-        migrationSql('0011_platform-retention.sql'),
-      ],
-      tables: [
-        'platform.scheduled_jobs',
-        'platform.job_failures',
-        'platform.idempotency_records',
-        'platform.outbox_events',
-      ],
-      functions: ['platform.outbox_events_event_immutable()'],
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
     });
     await admin.assertDedicated();
     await admin.tearDown();

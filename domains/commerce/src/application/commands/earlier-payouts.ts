@@ -12,6 +12,7 @@ import type {
   UnplacedPayoutReport,
 } from '../../domain/aggregates/model.js';
 import type { Precondition } from '../../domain/state-machines/common.js';
+import { type Claimed, claimedReports, isOwnAnswerDoubted } from './payout-claims.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { failureCoversEveryPayout, payoutFailureConfirmed } from './payout-stuck.js';
 
@@ -93,12 +94,15 @@ async function attemptUnexplained(
  *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
  *   two payouts; the failure of one says nothing about the other.
+ *
+ * A doubted report (G-COM-005-56) speaks against it in every case: it does not say whose payout it is about.
  */
 async function statementsAllow(
   tx: Transaction,
   operationId: string,
-  reports: readonly PayoutRequestReport[],
+  reports: readonly (PayoutRequestReport & Claimed)[],
 ): Promise<boolean> {
+  if (reports.some((report) => report.doubted)) return false;
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1)) {
     return reports.length === 0;
@@ -356,14 +360,24 @@ export async function judgeEarlierRequests(
     (r) => !known.some((request) => request.operationId === r.operationId),
   );
   const undecided: string[] = [];
-  for (const { operationId } of earlier) {
-    const about = reports.filter((r) => r.operationId === operationId);
+  for (const { operationId, provider } of earlier) {
+    const own = await payoutsNamedByCall(tx, operationId);
+    const about = await claimedReports(
+      runtime,
+      tx,
+      { operationId, provider },
+      own,
+      reports.filter((r) => r.operationId === operationId),
+    );
     // also when a person confirmed the failure: they read the payouts that were named, not this one,
     // unless the provider's whole list was read
     const decided =
       (whole.has(operationId) || !(await attemptUnexplained(tx, operationId, about))) &&
       (confirmed.has(operationId) ||
-        ((await isSettled(tx, operationId)) && (await statementsAllow(tx, operationId, about))));
+        // its own answer proves nothing while another request's answer names the same payout (G-COM-005-56)
+        (!(await isOwnAnswerDoubted(runtime, tx, { operationId, provider }, own)) &&
+          (await isSettled(tx, operationId)) &&
+          (await statementsAllow(tx, operationId, about))));
     if (!decided) undecided.push(operationId);
   }
   return Object.freeze({ confirmed: [...confirmed], undecided, unexplained });

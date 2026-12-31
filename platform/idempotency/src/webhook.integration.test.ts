@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { SecretValue } from '@fixora/platform-config';
 import {
   type Database,
@@ -6,15 +8,17 @@ import {
   databaseSection,
 } from '@fixora/platform-database';
 import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
-  migrationSql,
 } from '@fixora/platform-database/testing';
 import { isAppError } from '@fixora/platform-errors';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { receiveOnce } from './webhook.js';
+import { consumeOnce } from './consume.js';
+import { readLastWebhookReceipt, receiveOnce } from './webhook.js';
 
 /**
  * Real PostgreSQL proof of FIX-API-005 decision D6 (AC-01) against the dedicated test database named
@@ -75,9 +79,10 @@ describe('FIX-API-005 webhook receipts against a real PostgreSQL', () => {
       }),
     });
     admin = createDatabaseTestAdmin(database, {
-      migrations: [migrationSql('0004_idempotency-records.sql')],
+      applyBundledMigrations: true,
       probeTables: [{ name: PROBE, columns: 'id bigserial PRIMARY KEY, event_id text NOT NULL' }],
-      tables: ['platform.idempotency_records'],
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
     });
     await admin.assertDedicated();
     await admin.tearDown();
@@ -105,6 +110,50 @@ describe('FIX-API-005 webhook receipts against a real PostgreSQL', () => {
       [`webhook:${SOURCE}`, 'evt_once'],
     );
     expect(marker).toEqual([{ status: 'completed', request_hash: HASH, stamped: true }]);
+  });
+
+  test('G-PROD-006-5: only a payment receipt is numbered; every other row of the table keeps no number', async () => {
+    const last = async () =>
+      (await db().transaction((tx) => readLastWebhookReceipt(tx, SOURCE, 60_000))).order;
+    await deliver('evt_no_1');
+    const first = await last();
+    expect(first).toBeGreaterThan(0);
+    // a repeat is no new report
+    await deliver('evt_no_1');
+    expect(await last()).toBe(first);
+    await deliver('evt_no_2');
+    expect(await last()).toBeGreaterThan(Number(first));
+    const keep = { source: 'messaging.acme', eventId: 'evt_no_3', fingerprint: HASH };
+    await db().transaction((tx) => receiveOnce(tx, keep, record('evt_no_3')));
+    await db().transaction((tx) =>
+      consumeOnce(
+        tx,
+        { consumer: 'billing.sync', event: { event_id: randomUUID() } },
+        record('evt_no_4'),
+      ),
+    );
+    const rows = await adm().rows<{ payment: boolean; numbered: boolean }>(
+      "SELECT DISTINCT operation LIKE 'webhook:payments.%' AS payment, accepted_no IS NOT NULL AS numbered FROM platform.idempotency_records ORDER BY 1",
+    );
+    expect(rows).toEqual([
+      { payment: false, numbered: false },
+      { payment: true, numbered: true },
+    ]);
+    await expect(
+      db().transaction((tx) => readLastWebhookReceipt(tx, 'messaging.acme', 60_000)),
+    ).rejects.toThrow(TypeError);
+  });
+
+  test('G-PROD-006-5: the number costs the other writers of the table nothing: no default, no index, no constraint', async () => {
+    expect(
+      await adm().rows(
+        `SELECT a.atthasdef AS has_default, a.attnotnull AS required,
+                EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND a.attnum = ANY (i.indkey::int2[])) AS indexed,
+                EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = a.attrelid AND a.attnum = ANY (c.conkey)) AS constrained
+           FROM pg_attribute a
+          WHERE a.attrelid = 'platform.idempotency_records'::regclass AND a.attname = 'accepted_no'`,
+      ),
+    ).toEqual([{ has_default: false, required: false, indexed: false, constrained: false }]);
   });
 
   test('AC-01: five parallel deliveries of one event produce one effect; none waits on another', async () => {

@@ -186,7 +186,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A charge tried twice with different fees, and made after all | G-COM-005-21 | Built 2026-12-29: recorded with the fee that the provider names, CL "the provider names the fee it took ..." (two). When it names none that fits: two people record it without a fee (2026-12-30), CL "G-COM-005-21: the provider ...: never by one person; two people record the charge without a fee ..." (three) |
 | A charge or refund whose own answer and the provider's record name different amounts | G-COM-005-20 | Built 2026-12-28 for a charge that the record shows exactly as asked: two people. A refund: two people since 2026-12-29 (RS-2). Yes (`CONFIRMATION_WAITING`): CL "the item that says the hold was charged cannot be closed instead of confirmed" |
 | A wrong hold that was reported as charged | G-COM-005-15, G-COM-005-24 | When the provider shows it gone, two people end it since 2026-12-28. When it really was charged, still open. Yes, also after the payment ended |
-| A refund of another amount, or sent more than once and then refused | G-COM-005-17 | Two people settle it since 2026-12-29 (RS-2, RS-9). **Another amount:** not closable once the provider's record shows it (`CONFIRMATION_WAITING`, RS-11). **Sent more than once and then refused:** closable on purpose: an open alert stops every further refund of the payment (G-COM-002-14), and the refund keeps counting, so never too much goes back |
+| A refund of another amount, or sent more than once and then refused | G-COM-005-17 | Two people settle it since 2026-12-29 (RS-2, RS-9). **Another amount:** not closable once the provider's record shows it (`CONFIRMATION_WAITING`, RS-11). **Sent more than once and then refused:** closable on purpose, since 2026-12-30 by two people (`FIX-COM-005-alerts-plan.md`): an open alert stops every further refund of the payment (G-COM-002-14), and the refund keeps counting, so never too much goes back |
 | A refund shown as paid under a reference that another refund holds | G-COM-005-13, point 6 | Yes (`CONFIRMATION_WAITING`): CF "one refund at the provider is recorded for one refund here only" |
 | A refund that was paid while the bank's dispute was being reported (#900 stops the send only when the report comes first) | G-COM-002-26 | **Built 2026-12-30 (last part of this file):** two people record it from the provider's own record, and the payment stays `DISPUTED`. Until then it stays `REQUESTED`, and its alert is closable on purpose, as every refund's alert |
 | A refund that was tried twice, could not be reached, or was tried before an earlier one was reported paid | G-COM-002-29 | **Closable on purpose,** for the same reason. The amount keeps counting, so never too much goes back, until two people end it with the provider's record. RA "tried twice, and every item closed: closing alone does not free the amount" |
@@ -967,7 +967,53 @@ Tests: `pending-hold.integration.test.ts`, `calls.integration.test.ts`, `adapter
 
 A report of a hold that names no request, arriving after such a request ended, opens no item on this payment. That is the existing rule for every request ended this way.
 
-Tests: `pending-hold.integration.test.ts`, the two groups named G-COM-005-48. **Broken by hand, one at a time, and restored: seven.** Tests caught six: the list is not offered for "pending"; the list is offered with one hold only; a report that names no request does not count; a new hold is not served; a report since the look is ignored; a look that nobody confirmed settles a hold. The seventh was not caught by a test. That limit is older than this change and is in the register (G-COM-005-51).
+Tests: `pending-hold.integration.test.ts`, the two groups named G-COM-005-48. **Broken by hand, one at a time, and restored: seven.** Tests caught six: the list is not offered for "pending"; the list is offered with one hold only; a report that names no request does not count; a new hold is not served; a report since the look is ignored; a look that nobody confirmed settles a hold. The seventh was not caught by a test. That limit is older than this change and is in the register (G-COM-005-51); the next section closes it.
+
+## A lost answer that is found while more than one hold is named (2026-12-30, G-COM-005-51, its own pull request)
+
+**Tier HIGH, test money only.** Recommended option under the part-owner's standing instruction. No migration, route, event, state or permission. The two ways for two people are the existing ones, and who confirmed is kept where they keep it.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| FA-1 | An open request for a hold is not settled while its answer is lost, "pending", or was found later, by a look or in a report. Only an answer of the call's own settles it | What was found is about one hold |
+| FA-2 | With two or more holds named, two people settle it: a first hold by the look at every hold of the homeowner; a new hold, or a first hold of which a charge was said, hold by hold (TH-2, TH-3) | What became of one hold says nothing about another |
+| FA-3 | The ordinary confirmation is refused (`REPORT_DISAGREES`) exactly while one of these ways serves the request. It is judged under the locks | A report can come between the look and the confirmation. Nobody is refused without a way out |
+| FA-4 | The staff page says that nobody knows the outcome, and offers the looks. A person's look goes on to the holds | The page offers nothing that the server refuses |
+| FA-5 | An answer of the call's own that was saved and not yet applied is still applied when another hold is named. Only its item stays open, for two people to look at the other hold (FA-8) | It is this request's own answer. The other hold is told of nowhere else |
+| FA-6 | When a charge or a hold is recorded and its item is closed, a person keeps an item about another hold of the payment that is said to be charged | The closed item may have told of that one too. The confirmation of a read did this already |
+| FA-7 | A report without an amount names a hold too. Whatever is not a decline counts, wherever Fixora asks which objects were named: for a hold, a charge and a refund. About the same object it says nothing new | The provider sends no amount when it cannot say how much is held |
+| FA-8 | While anything but a decline names another hold than the one its call is recorded with, the open item of a request for a hold stops a new card or a new hold, also when the request itself was declined; and one person cannot close it. Two people do, and then a card is taken at once. An ordinary decline stops nothing | That item is all that tells of the other hold |
+| FA-9 | Once two people settled each hold by itself, a new card is taken at once | Each hold was seen gone |
+
+With one named hold one person confirms what was found, as before. The same when a hold was also reported that names no request of Fixora: the regular check gives that report an item of its own. A release that was found done while its hold was said to be charged went to two people already; a test shows it. Requests that ended before this change are not looked for: only test data can be among them.
+
+Tests: `found-answer.integration.test.ts`, in every order in which the answer is found. **Broken by hand, one at a time, and restored: eight,** all caught. One of them is the seventh rule of the section before. For FA-7 to FA-9 (review of #1337): ten more, all caught, also by `closed-charge`, `closed-refund` and `hold-in-doubt.integration.test.ts`.
+
+## A new hold that was declined and is reported as made (2026-12-30, G-COM-005-59, its own pull request)
+
+**Tier HIGH, test money only.** Recommended option under the part-owner's standing instruction. No migration, route, event, state or permission.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| DM-1 | A report that a hold was made gets an item of its own (`PROVIDER_ANSWER_CONFLICT`) once the call itself answered that it took nothing, also while the request's item is open. The answer counts, not the kind of that item | An item keeps the kind it was opened with. It says something else, and it stops neither another card nor the charge |
+| DM-2 | One such item, however often the report comes, and whether the first item is open, closed or being closed | One alert that is true, not several |
+| DM-3 | Its end is the existing one: two people state and confirm what was found at the provider (`FIX-COM-005-alerts-plan.md`). Then another card can be held | No new command |
+| DM-4 | Another hold than the answered one, reported under the number of a decided request, opens the same item on its payment at once (G-COM-005-60), for a first and for a new hold, declined or made | It joined no call, so an item without a payment came days later. Meanwhile another card was held, or the charge went out |
+| DM-5 | While such an alert is open, the earlier hold of a cancelled job is not freed by the regular check either; it is freed after two people closed the alert | Which hold is meant is what they find out |
+
+**Not changed:** when the first card was declined, the homeowner's other card is held already, and only then the first hold is reported as made, staff get the alert, no further hold is asked for, and the charge of the other card's hold is not stopped (`second-request.integration` "the card is held twice after a person allowed it"). That charge is asked for once and is the right one; the first hold is what staff cancel.
+
+The same goes for a report that comes after staff pressed charge and before the charge is sent: staff get the alert, and that charge still goes out. It is asked for once, for the approved price on the hold that counts. "Nothing more is charged until two people settled it" is about every charge that is asked for after the report.
+
+For a first hold the charge asks only whether two answers about it disagree (`isHoldAnswerInConflict`), and does not read the calls' own table. A send writes to that table, and pressing charge does not wait for it: `payment-after-completion.integration`, group G-COM-002-22, holds this.
+
+One person never closes the item of a request that made a hold while another hold is named for it, whatever the item was opened for (the rest of G-COM-005-51).
+
+A first hold, a raise and a refund had the same rule already; `second-request.integration` now shows it for a report that comes before the next request, too. A charge: FIX-COM-005 R-12. A payout, by reading: a report that contradicts an ended request gets its own item, and one that a person already has cannot be sent again meanwhile.
+
+Tests: `replacement-hold.integration`, the group named G-COM-005-59. **Broken by hand, one at a time, and restored: four,** all caught: the item that says "declined" does not count; the report joins that item; a second report opens a second alert; a repeated decline counts as news.
+
+After the review, for DM-4 and what one person can close (`found-answer.integration`, `ended-charge.integration`), one at a time again: a call that took nothing does not count; the same for one that was refused without a try; the other hold is not told of; the item keeps the rule of the kind it was opened with; the charge does not look at the first hold; an open contradiction does not count. All caught. **Caught by no test: two,** that the item is the one its request is linked to, and that the request was applied. Without either, two people would be asked for more often, never less.
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 
@@ -1223,3 +1269,25 @@ Those that order two things are left for the lead to judge before live keys.
 **Broken by hand:** with every order made from the time again, 13 of the 21 Commerce tests named G-COM-005-39 fail and all 3 in the payment record. The other eight hold for another reason as well (a second rule refuses, or they are about the counter itself). After the review, each of fourteen changes to EO-6 to EO-9 fails a test: a check whose start is not known counts as proof, clears a doubt, is not replaced, or is not seen as the newest; and a report of a failed refund is looked at the wrong way round. Seven more, to EO-11, fail a test each. Of five more, four fail a test: a look of the version before the counter contradicts no report about a payout, or hides an earlier look; and the looks and reports about several holds of one request ordered by their times. The fifth, that such a look counts as showing a hold gone, changes nothing, because of the order: a look of the version before has no number for its start, so every report that has a number counts as later than it.
 
 RC = `refund-checks`, RF = `refund-failed`, RD = `refund-duplicates`, NT = `not-taken`, EH = `every-hold`, WH = `wrong-hold`, RH = `replacement-hold`, DF = `dispute-facts`, PO = `payouts`, PE = `pending-hold`, PC = `calls` in `platform/payments`, each `.integration.test.ts`.
+
+# Box 4: whose a payout is, when that is not clear (G-COM-005-56, G-COM-005-57; 2026-12-30, its own pull request)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no new published field. **Recommended option taken under the part-owner's standing instruction.**
+
+| # | Rule |
+| --- | --- |
+| PN-1 | A payout can be known for a request in four ways: the call that a report joins, the report's own key, the payout's own data at the provider, and what the request's own call answered. When they do not name the same request, no rule picks one: the report proves nothing about any of them. The same for the own answers of two or more requests that name one payout, also when no report comes |
+| PN-2 | No request that is named may be asked for or sent again until it is settled. A report locks all of them, the oldest first, until it is saved; a send that is being claimed waits for it |
+| PN-3 | Each payout of Fixora that is named has one open alert, shared by its requests and opened in one transaction (TP-1 of the alerts plan). The same when the report joins the call of one of them: the other payouts are told then |
+| PN-4 | The payout's own data is kept only when it names a payout request to the company whose account sent the report, and, beside a key, when Fixora knows that key too. Anything else is stored as `UNCLEAR`, as before, and is never believed |
+| PN-5 | **At the provider:** staff ask about each request (`ReconcilePayout`, the account's whole list where it is needed), and another person confirms. The request that the payout belongs to is settled first; the payout then says nothing about the others any more. A name that is said again after that opens it again. When the provider's own data is wrong, it is corrected there first |
+| PN-6 | **For a payout that is `RELEASED` or `PAID`** and more than one payout is known for its request: the alert cannot be closed by one person. It ends by PN-5, or by two people outside Fixora (`docs/implementation/FIX-COM-005-alerts-plan.md`). A new report or answer after that opens it again |
+| PN-7 | What counts is when the alert was closed, not when it was opened: a statement of the two falls with anything that is reported in between, so both knew all of it |
+| PN-8 | **Cases from before.** The regular check looks through the requests that a report was not applied to, page by page, and opens an alert for one that still waits and has none. Not for one that agrees, nor for one that two people have settled. Reports stored as `UNCLEAR` beside a key keep their request held; staff see the alert, ask the provider, and two people settle it |
+| PN-9 | G-COM-005-57: the alert that a company's pay waits stays while that pay waits |
+
+**Order of the locks.** The requests, the oldest first; then the company (`lockPayoutReports`); then the provider's object, the payment and the item. The steps of two people take the request, the payment and the item, in that order. No provider is called while a lock is held.
+
+**Limits.** An alert from the regular check comes with its next run while at most 100 requests are listed; with more, page by page, 100 in each run. So does the one for a request that only another request's own answer put in doubt: no report comes that could tell of it. The list of that check takes about 2 seconds at 20,000 payouts (G-COM-005-61); a page of 100 requests then takes 1 to 2 seconds, because each read of a judgement is done once (`read-once.ts`).
+
+**Broken by hand:** 24 changes to these rules, one at a time; each fails a test.

@@ -1868,7 +1868,7 @@
       "post": {
         "operationId": "resolveReconciliationItem",
         "summary": "Resolve a reconciliation item (staff)",
-        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). When the customer has a record already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK), and an item that says that the pay of the company waits for a rule of the owners, while it still waits (PAY_UNDECIDED). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). So is an item that says that the card was charged and the job ended before its work was completed, or that its completion never arrived, until the homeowner has the whole charge back or the completion is on record (REQUEST_STUCK, G-COM-002-27). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). When the customer has a record already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK), and an item that says that the pay of the company waits for a rule of the owners, while it still waits (PAY_UNDECIDED). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). So is an item that says that the card was charged and the job ended before its work was completed, or that its completion never arrived, until the homeowner has the whole charge back or the completion is on record (REQUEST_STUCK, G-COM-002-27). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). An item that says that money may be in the wrong place is refused too (OUTSIDE_NEEDS_TWO): the command that settles it ends it, or two people with settleReconciliationItemOutside. expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -2235,7 +2235,7 @@
       "post": {
         "operationId": "resolveUnmatchedReconciliationItem",
         "summary": "Resolve the reconciliation item of an unmatched provider report (staff)",
-        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). When the company has its account already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). The item of a payout report (UNMATCHED_PAYOUT) is never closed by a member of the company whose account sent it (COMMERCE_ACTOR_NOT_PERMITTED). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
+        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). When the company has its account already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). The item of a payout report (UNMATCHED_PAYOUT) is never closed by a member of the company whose account sent it (COMMERCE_ACTOR_NOT_PERMITTED). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). A reported charge, refund or payout that no payment has (UNMATCHED_CAPTURE, UNMATCHED_REFUND, UNMATCHED_PAYOUT) is not closed by one person (OUTSIDE_NEEDS_TWO): two people end it with settleReconciliationItemOutside. expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -2337,6 +2337,129 @@
           "COMMERCE_RECONCILIATION_ITEM_NOT_FOUND",
           "COMMERCE_RECONCILIATION_NOT_APPLICABLE",
           "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/reconciliation-items/{reconciliationItemId}/settle-outside": {
+      "post": {
+        "operationId": "settleReconciliationItemOutside",
+        "summary": "Settle an alert about money outside Fixora, by two people (staff)",
+        "description": "SettleReconciliationItemOutside (FIX-COM-005 box 4): ends an open item that says that money may be in the wrong place and that nothing in Fixora settles: a payout, a refund, a hold or a charge reported otherwise than recorded, a request whose number had carried another one, or a charge, refund or payout that no payment has. One person cannot close such an item (the resolve operations answer COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason OUTSIDE_NEEDS_TWO). STATE: one person says what was found and done at the provider, in one of the fixed findings and with a reason kept in the audit. CONFIRM: another person confirms that statement and the item is resolved. WITHDRAW: the person who stated it takes it back. Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE) with reason ONE_PERSON_CLOSES for an item that one person closes, ALREADY_STATED while a statement stands, STATEMENT_REPLACED when the named one does not wait any more, SECOND_PERSON_NEEDED for a CONFIRM by the person who stated it, STATEMENT_VOID when anything about the case changed since or that person is no longer staff (another STATE takes its place), OWN_ACT for a CONFIRM by a person who asked for the money the item is about or recorded what became of it, NOT_YOUR_STATEMENT for a WITHDRAW by another person, and with every reason of the ordinary close, which come first. It changes no amount, no payment, no payout and no provider report, and lifts nothing that a rule holds back. Both people count as having judged the doubt, so a third one may be needed where another person must act next. Never the payer, never a member of the company being paid (COMMERCE_ACTOR_NOT_PERMITTED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reconciliationItemId",
+            "in": "path",
+            "required": true,
+            "description": "The reconciliation item id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and takes the step only once; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleReconciliationItemOutsideRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The step was taken; the item is resolved after CONFIRM and open otherwise.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SettleReconciliationItemOutsideResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYMENT_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_RECONCILIATION_ITEM_NOT_FOUND",
+          "COMMERCE_RECONCILIATION_NOT_APPLICABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
           "DATABASE_COMMIT_UNKNOWN",
           "DATABASE_SERIALIZATION_FAILURE",
           "DATABASE_STATEMENT_FAILED",
@@ -3763,7 +3886,7 @@
       "post": {
         "operationId": "releasePayout",
         "summary": "Release a payout (staff)",
-        "description": "ReleasePayout (FIX-COM-002 Part 3, P3-D6; OD-W6-07 option A: a person releases each eligible payout; nothing releases on its own). Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed, before anything is written; refused to the payer and to a member of the payee company; refused (COMMERCE_PRECONDITION_NOT_MET, PAYEE_SET_UP_BY_YOU) to a person who had a hand in setting up the account of that company; the rule and the facts are read again and anything not eligible is refused (COMMERCE_PAYOUT_NOT_ELIGIBLE). HOLD -> RELEASE_PENDING; the release request is recorded before the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
+        "description": "ReleasePayout (FIX-COM-002 Part 3, P3-D6; OD-W6-07 option A: a person releases each eligible payout; nothing releases on its own). Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed, before anything is written; refused to the payer and to a member of the payee company; refused (COMMERCE_PRECONDITION_NOT_MET, PAYEE_SET_UP_BY_YOU) to a person who had a hand in setting up the account of that company; the rule and the facts are read again and anything not eligible is refused (COMMERCE_PAYOUT_NOT_ELIGIBLE); refused (COMMERCE_PRECONDITION_NOT_MET, UNMATCHED_DISPUTE_OPEN) while a reported dispute matches no payment and nobody has closed its item (G-COM-005-7), as are the retry, the repeat and the new start. HOLD -> RELEASE_PENDING; the release request is recorded before the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
         "security": [
           {
             "bearerAuth": []
@@ -63951,6 +64074,169 @@
           }
         }
       },
+      "ReconciliationItemFinding": {
+        "description": "What staff found and settled at the provider: the extra money came back to Fixora; the report was wrong; it belongs to another job or payment, where it is recorded; the hold ended at the provider and nothing was charged; it was settled with the person or company it concerns; it was made for something else and nobody's money is missing. A loss that somebody accepts is not among them.",
+        "type": "string",
+        "enum": [
+          "EXTRA_MONEY_CAME_BACK",
+          "REPORT_WAS_WRONG",
+          "BELONGS_TO_OTHER_RECORD",
+          "HOLD_ENDED_AT_PROVIDER",
+          "SETTLED_WITH_THE_PERSON",
+          "FOR_ANOTHER_PURPOSE"
+        ]
+      },
+      "SettleReconciliationItemOutsideRequest": {
+        "description": "finding goes with STATE only, statement_id with CONFIRM and WITHDRAW only.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "action",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "STATE",
+              "CONFIRM",
+              "WITHDRAW"
+            ]
+          },
+          "finding": {
+            "$ref": "#/components/schemas/ReconciliationItemFinding"
+          },
+          "statement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "SettleReconciliationItemOutsideResponse": {
+        "description": "The item after the step. statement is the one that waits now; null when none does.",
+        "type": "object",
+        "required": [
+          "reconciliation_item"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reconciliation_item": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "status",
+              "resolved_at",
+              "version",
+              "statement"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "OPEN",
+                  "RESOLVED"
+                ]
+              },
+              "resolved_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "statement": {
+                "description": "What one person stated about the item, waiting for another person to confirm it.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "id",
+                  "finding",
+                  "stated_at"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "finding": {
+                    "$ref": "#/components/schemas/ReconciliationItemFinding"
+                  },
+                  "stated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "OutsideSettlement": {
+        "description": "Present on an open item that one person cannot close: two people end it with settleReconciliationItemOutside. statement is what one person stated, null when nobody did; stands is false when something changed since or that person is no longer staff, and then another statement takes its place.",
+        "type": "object",
+        "required": [
+          "statement"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "statement": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "finding",
+              "stated_at",
+              "stands"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "finding": {
+                "$ref": "#/components/schemas/ReconciliationItemFinding"
+              },
+              "stated_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "stands": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
       "PaymentAuthorization": {
         "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one.",
         "type": "object",
@@ -64727,7 +65013,7 @@
         }
       },
       "StaffPayoutResponse": {
-        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when it cannot be sent again as the same request. `stuck_step` names what else can move such a payout: START_NEW is startPayoutAgain; ASK_PROVIDER is reconcilePayout with READ; CONFIRM_FOUND is reconcilePayout with CONFIRM of the latest provider_read, whose finding still stands (READ stays possible too); null when nothing can now, or way_out is set. Both are a hint about the payout, not about the reader: the command checks everything again, refuses a person who may not do it (whoever asked first, for a repeat), and names every release condition that does not hold.",
+        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item opens some minutes after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about any payout, so while it is true every command that sends one is refused (COMMERCE_PRECONDITION_NOT_MET, UNMATCHED_DISPUTE_OPEN), and a release already asked for is not sent. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when it cannot be sent again as the same request. `stuck_step` names what else can move such a payout: START_NEW is startPayoutAgain; ASK_PROVIDER is reconcilePayout with READ; CONFIRM_FOUND is reconcilePayout with CONFIRM of the latest provider_read, whose finding still stands (READ stays possible too); null when nothing can now, or way_out is set. Both are a hint about the payout, not about the reader: the command checks everything again, refuses a person who may not do it (whoever asked first, for a repeat), and names every release condition that does not hold.",
         "type": "object",
         "required": [
           "id",
@@ -66319,6 +66605,9 @@
                 "version": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "outside": {
+                  "$ref": "#/components/schemas/OutsideSettlement"
                 }
               }
             }
@@ -66700,6 +66989,16 @@
                   ],
                   "format": "uuid"
                 },
+                "outside": {
+                  "$ref": "#/components/schemas/OutsideSettlement"
+                },
+                "waits_for_second_person": {
+                  "description": "Present when one person stated how the alert ended and another one is still to confirm it.",
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ]
+                },
                 "record_held": {
                   "description": "True when the item is about a request for a company's account and Fixora holds one already: nothing waits for that request, and it is not sent again. An older server leaves it out.",
                   "type": "boolean"
@@ -66763,6 +67062,57 @@
                     "occurred_at": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "later": {
+                      "description": "Present when more reports of the same kind about the same record came after the first one: how many, and what the newest one says. A statement that was made before one of them was added to the item does not stand any more.",
+                      "type": "object",
+                      "required": [
+                        "count",
+                        "outcome",
+                        "amount",
+                        "occurred_at"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "DECLINED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "amount": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "required": [
+                            "amount_minor",
+                            "currency"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "amount_minor": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "currency": {
+                              "type": "string",
+                              "pattern": "^[A-Z]{3}$"
+                            }
+                          }
+                        },
+                        "occurred_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
                     }
                   }
                 }

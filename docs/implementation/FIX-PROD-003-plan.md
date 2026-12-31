@@ -1,7 +1,7 @@
 # FIX-PROD-003 - Plan and Implementation Record (Load and performance baseline for critical journeys)
 
 **Requirement:** `docs/requirements/wave-11/FIX-PROD-003.md` (Wave 11, sequence 06 of 9, P0; owner
-platform). No box is ticked. Part 1b sets its status to IN PROGRESS, because Part 1 is merged.
+platform). The first box is ticked (section 8); the other two wait for Staging. Part 1b sets its status to IN PROGRESS, because Part 1 is merged.
 **Review tier:** HIGH for Part 1. It changes the shared rule that says which database a test run may
 create, drop or write to (D-2). STANDARD for Part 1b: test code and this plan. No product code,
 contract, migration, configuration or dependency changes in either.
@@ -182,3 +182,26 @@ the scenarios work and nothing else.
   (`worker-commands.ts:220`) reads in parallel on one transaction. The PostgreSQL driver warns that its
   next major version drops this. It matters only before that upgrade.
 - **CI cost:** one more file in the API integration suite, about half a minute.
+
+## 8. The first acceptance box (2026-12-31)
+
+"Each pilot journey has a load scenario that runs against provider doubles (tested in CI at a tiny volume)." Read
+again on `main` at `2101c4f65`, journey by journey against the requirement's primary flow, step 1:
+
+| Named by the requirement | Scenario (section 4) | Provider doubles |
+| --- | --- | --- |
+| Diagnose | "Diagnose" and "Diagnose, AI double" | sign-in, file storage, AI analysis |
+| Book and match | "Book and match" | sign-in |
+| Technician execution | "Technician execution" | sign-in, file storage |
+| Scope change | "Scope change" | sign-in |
+| Payment and payout | "Payment", "Payout", "Refund", "Provider reports" | the payment provider (D-7) |
+| Digital Twin update | "Digital Twin update" | - |
+| Status stream | "Status stream" | - |
+| Outbox and worker path | "Outbox and worker", over every event of the run | - |
+
+- **CI runs it on every push to `main`,** and on every pull request that changes shared code, the API or the workers
+  (`scripts/ci-suites.mjs`): run 52908520623, job `integration (api-2)`, "5 tests", green.
+- **Email has no double, because the run sends none:** the worker runs with `EMAIL_PROVIDER=none`, which means no
+  email channel (`apps/worker/src/email-composition.ts`). When email is switched on, the run needs a double for it.
+- **What this does not say:** nothing about speed or capacity. The baseline (second box) and its findings (third box)
+  wait for the Staging measurement and the pilot volume (section 6). **FIX-PROD-003 stays IN PROGRESS.**

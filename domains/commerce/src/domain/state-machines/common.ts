@@ -233,6 +233,9 @@ export const PRECONDITIONS = Object.freeze([
   'EARLIER_REQUEST_UNDECIDED',
   // G-COM-002-20: the company was reported as paid by a report that names no request and no known payout
   'PAYOUT_REPORT_UNMATCHED',
+  // G-COM-005-7: the provider reported a dispute that no payment has; it may be about any payout, so none is sent
+  // until a person has closed its item or a payment has it
+  'UNMATCHED_DISPUTE_OPEN',
   // FIX-COM-005 box 2 (G-COM-005-13): nobody saw at the provider that an earlier refund paid nothing
   'EARLIER_REFUND_NOT_CHECKED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first

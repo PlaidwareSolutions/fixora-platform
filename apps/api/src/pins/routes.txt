@@ -410,6 +410,7 @@ setContractorServiceZones
 setMyAvailability
 setTechnicianAvailability
 setTechnicianServiceZones
+settleReconciliationItemOutside
 startCampaignRun
 startClaimRemediation
 startComplaintInvestigation

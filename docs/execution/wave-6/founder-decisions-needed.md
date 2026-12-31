@@ -1,4 +1,5 @@
 # FIXORA
+
 # Founder Decisions Needed for Wave 6
 
 **Status:** Decided in part. Founder round 18 (2026-11-23) decided OD-W6-01, 02 (option level), 03, 04, 05 (shape), 08 and 09, approved the provider-selection process (17) and sent OD-W6-10 to 14 to counsel and a CPA (`docs/01-business/founder-decisions/founder-round-18.md`); the lead adopted 18 to 22 and 25 under the owner's standing delegation; the wave is open. ADR-0018 (OD-W6-23) was accepted by the owner on 2026-11-24. ADR-0019 (OD-W6-24, drafted by FIX-COM-006) was accepted by the owner on 2026-11-25 with PC-5a option B (a person confirms). Founder round 25 (2026-11-28) decided OD-RISK-009-03 and OD-RISK-009-04, recorded the decision on OD-COM-004-01, and gave an interim ruling on OD-W6-15 and OD-W6-16 (status unchanged). On 2026-12-01 the owner chose Stripe Connect for OD-W6-17 and accepted its ADR, ADR-0021 (direct charges with an application fee; three vendor confirmations and the merchant-of-record and negative-balance questions stay open before live money), set OD-W6-05's percentage at 15% (no policy version activated; minimum ticket and trade or market variation open), and decided OD-W6-06 in part (a refund returns Fixora's fee in proportion). Still open: the rest of OD-W6-06, OD-W6-07 option B, 15 and 16, the vendor confirmations, the counsel and CPA answers, and every value marked the founder's (fee percentage, windows, periods, lists, thresholds), each with its fail-closed placeholder. The options and recommendations stay below as the record.
@@ -58,13 +59,14 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 | B. The contractor is the seller of record; Fixora collects through a marketplace (platform) facility of its provider and keeps a platform fee | Commerce records the charge on the contractor's behalf; provider must support connected payee accounts; payee onboarding is a prerequisite to the first charge, not only to payout |
 | C. The contractor bills the homeowner directly; Fixora invoices the contractor a fee | Most Commerce entities are unused for the homeowner flow; FIX-HO-013 shrinks to status; Phase H's journey does not hold as written |
 
-  For each: payee = contractor organization, or payee = technician.
+For each: payee = contractor organization, or payee = technician.
+
 - **Recommendation.** None on the choice: it is commercial, legal and tax. Engineering asks that the option-level answer come first, because the schema's meaning depends on it, and builds every table neutral where it can (amount, parties by reference, no assumption of who carries a loss). Engineering notes that a payee of "contractor organization" fits the merged Supply model without change, while "technician" would need a payee record per technician.
 - **Placeholder until decided (fails closed).** The schema is built neutral; no live money; the provider is not selected; fee and payout tables record test values only in Development tests.
 
 ### OD-W6-03 When payment is authorized, adjusted and captured (founder; FD-10 in part; carried from OD-W4-08 and OD-W5-09)
 
-**Decided 2026-11-23 (founder, round 18): authorization at on-site scope confirmation, adjustment on approved extra work, option D for capture in the alpha.** The card is held when the technician confirms the job on site; the hold rises when extra work is approved; for the alpha a named staff member presses charge. Later the charge moves to after homeowner sign-off or a review period the founder names; the period is not decided (FD-10, OD-W6-07). 
+**Decided 2026-11-23 (founder, round 18): authorization at on-site scope confirmation, adjustment on approved extra work, option D for capture in the alpha.** The card is held when the technician confirms the job on site; the hold rises when extra work is approved; for the alpha a named staff member presses charge. Later the charge moves to after homeowner sign-off or a review period the founder names; the period is not decided (FD-10, OD-W6-07).
 
 - **Question.** At what moment is the homeowner's card authorized: at booking, when the technician confirms the scope on site, or at completion? How is an approved scope change applied (a larger authorization, a second authorization, or capture-and-charge the difference)? What triggers capture: technician completion, the homeowner's sign-off (the sign-off screen is Wave 7), the end of a review window (FD-10), or a person? Is a payment authorization a prerequisite to starting work?
 - **Why.** Booking today commits the homeowner to nothing and shows no price (OD-W4-08, OD-W2-06); the first technician-confirmed scope is the first moment a price can exist (OD-W6-04). Phase H puts sign-off before capture (outline G-7). An authorization is valid only for a period set by the provider and card networks, which must be confirmed with the provider chosen; the gap between authorization and capture must fit inside it.
@@ -275,9 +277,9 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
   9. US data processing, a data-processing agreement and a documented deletion route (the FD-14 pattern).
   10. Published, modellable pricing for card processing, payouts and disputes.
   11. Tax calculation support, recorded as information only until OD-W6-10.
-  12. *(Proposed with ADR-0019 on 2026-11-25, pending the founder: the criteria list is the founder's, round 18.)* A webhook about an object Fixora created reports the same provider reference and amount as the answer to Fixora's call. Fallback if not: a difference is a mismatch that reaches a person.
-  13. *(Proposed with ADR-0019 on 2026-11-25, pending the founder: the criteria list is the founder's, round 18.)* The provider's record of an operation can be looked up by the idempotency key Fixora sent (or the key is echoed in its webhooks). Fallback if not: every call whose answer was lost before it named the provider's reference goes to a person.
-  14. *(Proposed with ADR-0019 on 2026-11-25, pending the founder: the criteria list is the founder's, round 18.)* A stated retention of the idempotency key, or a list of recent operations, so a person can tell when a new operation is safe after "nothing found". Fallback if not: no new operation is started for a lost call until the provider confirms in writing that the old one cannot act.
+  12. _(Proposed with ADR-0019 on 2026-11-25, pending the founder: the criteria list is the founder's, round 18.)_ A webhook about an object Fixora created reports the same provider reference and amount as the answer to Fixora's call. Fallback if not: a difference is a mismatch that reaches a person.
+  13. _(Proposed with ADR-0019 on 2026-11-25, pending the founder: the criteria list is the founder's, round 18.)_ The provider's record of an operation can be looked up by the idempotency key Fixora sent (or the key is echoed in its webhooks). Fallback if not: every call whose answer was lost before it named the provider's reference goes to a person.
+  14. _(Proposed with ADR-0019 on 2026-11-25, pending the founder: the criteria list is the founder's, round 18.)_ A stated retention of the idempotency key, or a list of recent operations, so a person can tell when a new operation is safe after "nothing found". Fallback if not: no new operation is started for a lost call until the provider confirms in writing that the old one cannot act.
 - **Process (proposed).** Engineering prepares an evidence table from each candidate's public pages with sources and dates, no ranking, as `ai-vendor-evidence-2026-11.md` did; the founder confirms the candidates, picks, and the choice is recorded as an ADR. Every "unclear" cell is confirmed in writing with the vendor. No account is created and no spend occurs before the founder's yes.
 - **Recommendation.** Adopt the criteria and the process; engineering makes no recommendation of a provider.
 - **Placeholder until decided (fails closed).** The scripted fake only; no provider account, key or webhook endpoint; the marker class stays deferred.
@@ -496,7 +498,6 @@ Not a founder decision. An intent whose first attempt committed but whose after-
 
 **Built 2026-11-27 by FIX-COM-004 Part 1 (on its branch; plan D-7 and the review fix round, MAJOR-2):** `commerce-reconcile-payments` in `fixora-worker` (every 5 minutes, at most 100 intents a run) takes every unresolved intent with no item asked more than ten minutes earlier, record-only (no provider call or read), and leaves none of them without an item or a resolution: a call never claimed (`PROVIDER_CALL_NOT_SENT`), an unclear or in-flight call and a call the provider left `PENDING` (`PROVIDER_OUTCOME_UNKNOWN`), a decline, a not-taken call or a mismatch (their items) go to a person; a recorded answer is applied; an intent the advance throws on is handed to a person after one failed attempt (`SWEEP_ADVANCE_FAILED`, an engineering limit), so it cannot head every later batch. Not covered: settling an unclear call from the provider's own record (`resolvePaymentCall`), re-settling recorded webhook events and re-joining held facts, which are Part 2 on the `payments` queue. The gap closes when that requirement's Part 1 is merged. OD-W6-17 and OD-W6-09 still keep every provider out of every deployable.
 
-
 ### G-COM-002-5 A staff READ whose status read fails reports only a warning code (lead item; raised by the review of the CI-flake fix, draft PR #517)
 
 Not a founder decision; behaviour unchanged. The bound status read a staff `READ` asks for (`resolvePaymentCall`, through `guarded` in `platform/payments/src/reads.ts`) turns ANY thrown value from the adapter into `PROVIDER_OUTCOME_UNKNOWN`: a provider that is down, but also a programming defect in the adapter or a lasting `PROVIDER_REJECTED` (bad credentials, a revoked key). Since the CI-flake fix a failed read settles nothing, so every such READ answers `resolved: false` with the intent's item open and one warning line (`commerce: a bound status read did not settle the call`, the error code only). A lasting fault would therefore look like an ordinary unclear call on every READ. **Now:** not reachable: no provider is composed in any deployable (OD-W6-17). **Owed before a provider is connected:** a counter or an alert on that warning (by error code), or a redacted `cause` carried to the log, so a lasting adapter fault is told apart from a provider that cannot answer. Owner: the lead. **Built 2026-12-29** (`docs/implementation/G-COM-002-5-plan.md`; test money only, nothing switched on): every read of the provider that the API makes and that fails is counted by read and stable error code, and a refused or unreadable one opens one record, `commerce-staff-provider-reads`, under Job failures in the Operations app; the next read the provider answers closes it.
@@ -691,7 +692,8 @@ Not a founder decision. Example: staff send Ali $400. Stripe's report says that 
   - **Still open:** a sandbox run must show that Stripe's "paid" and "failed" events carry the number.
 - **A report that is still being saved while a retry goes out, closed 2026-12-25 (P21-D5), except one case.** The retry now waits until the report is saved, and then stops. One that Stripe delivers after the retry was sent cannot stop it.
   - **The case left open, closed 2026-12-29 with part 3:** two reports about a payout Fixora does not know were being saved at the same moment, the second without our number. The retry now also waits for every such report of the company.
-- **One report, two payouts of the same company (registered 2026-12-25, not built).** One report links a payout at Stripe to the request of payout A, and the payout's own data names the request of payout B. Both retries are refused, but the item is opened on one of them only, so nobody is told why the other is refused. A second item needs a second lock and two items for one report in the background job, so it is a change of its own.
+- **Whose a payout is, when that is not clear (corrected 2026-12-30).** An earlier text here said that this case was only a missing alert. That was too little. It is G-COM-005-56 now, built for test money, in force once its pull request is merged.
+- **One report, two payouts of the same company (registered 2026-12-25; built 2026-12-30 on its branch, `FIX-COM-005-alerts-plan.md` section 9: each of the two payouts gets its own alert).** As registered: One report links a payout at Stripe to the request of payout A, and the payout's own data names the request of payout B. Both retries are refused, but the item is opened on one of them only, so nobody is told why the other is refused. A second item needs a second lock and two items for one report in the background job, so it is a change of its own.
 - **Part 3, built 2026-12-29 (on its branch; FIX-COM-002 plan, Part 22; ADR-0021 and Commerce amendments of that day).** A "made" or "paid" report of the company that names neither a request nor a known payout now holds back a second payout to it (`PAYOUT_REPORT_UNMATCHED`). **Waits for approval:** the staff texts. Its item (`UNMATCHED_PAYOUT`) names no payout.
   - **The same when the number was edited at Stripe.** A payout Fixora does not know, whose number was replaced by garbage or by one that is not ours, is held back in the same way.
   - **Design adopted 2026-12-25** by the engineering lead under a part-owner's standing instruction of 2026-12-24, not a separate answer; test money only. The payments port says whether a payout belongs to the paid company's account. A "paid" or "made" report for that company, not older than its earlier request, stops the retry. The amount need not match.
@@ -1200,6 +1202,8 @@ A dispute report finds its payment by the charge it names. One that names no cha
 
 **Decided 2026-12-24 for test money only, and built: (B).** Staff see a warning before they release any payout while a reported dispute matches no payment and nobody has closed its `UNMATCHED_DISPUTE` item (the warning does not wait for that item, which can open a day later); it does not block. It is the recommended option, taken under a part-owner's standing instruction of 2026-12-24, not a separate answer; pull request #764 holds the decision record. The payout's page and its confirmation show the warning. **It covers test money only: this gap is decided again before live keys.**
 
+**Changed 2026-12-30, for test money: (C) replaces (B).** While such a dispute is open, no payout is released or sent: not by a release, a retry, a repeat or a new start, and not by a release already asked for. It ends when a person closes the item or a payment gets the dispute. Recommended option taken under the part-owner's standing instruction, because the owner's word for closing FIX-COM-005 says that Fixora stops the next payment in such cases. The item now opens 10 to 15 minutes after the report, not after a day, so that somebody can end the stop. Rules, cost and limits: `docs/implementation/G-COM-004-9-plan.md`, section 4. **Still to look at again before live keys.**
+
 **Built 2026-12-24 (with G-COM-004-9, pull request #772):** a dispute that names no charge, or a charge no capture holds after a day, opens one `UNMATCHED_DISPUTE` item. Closing it never settles the dispute: when the capture arrives later, the dispute is joined and the payout is refused. After the dispute has ended, closing the last item can free the payout, and whoever closed it may not release it (G-COM-005-4).
 
 ### G-COM-005-5 A second dispute, and a changed outcome, are not recorded (lead item; raised by the ended-dispute amendment of 2026-12-24). **Blocks live keys.**
@@ -1312,7 +1316,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 - **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, built since (FIX-COM-002 plan, Parts 18 and 20). It lowers this risk and does not remove it.
 - **The conflict was never recorded** (G-COM-002-13). Nobody is told. Blocks live keys.
 - **Stripe's contradicting answer arrives after the retry was sent.** Example: a report says a $400 payout failed, staff send it again under a new id, and only then does Stripe answer that the first one was made. A conflict item opens and a person is told, but the second $400 has left (`docs/implementation/FIX-COM-002-plan.md`, P14-4). The retry looks for an open conflict only; it does not ask whether the first call has answered for itself. Chosen by the lead on 2026-12-24, not built: a retry, or C, waits until the earlier call has answered for itself (`readPaymentCallStanding`, G-COM-002-14, pull request #785 and the payout pull request after it).
-- **A report that Fixora cannot link** to the payout (above). G-COM-004-9 shows such a report to a person; it does not stop a payout.
+- **A report that Fixora cannot link** to the payout (above). G-COM-004-9 shows such a report to a person; it does not stop a payout (since 2026-12-30 one about a dispute does, G-COM-005-7).
 - **Stripe's confirmation is wrong,** or is read wrongly: the way after the window rests on it alone. Before live keys it must be settled who reads it, what is kept as evidence and whether a second person is needed.
 - **Stripe did not honour the reused id,** and the repeat of A made a second payout that later failed: the ordinary retry is then allowed. This needs both guards of A to fail, the remaining risk that ADR-0019 names.
 
@@ -1427,6 +1431,7 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 **Part (i) built, 2026-12-29 (test money only; ADR-0023 RH-11 to RH-15; the paragraph above says what was before).** A new hold for the full new total is asked for, on the same card or on another one, and the old hold is freed once the new one is confirmed. The same way serves a hold that ran out. When every card declines, the old hold stays, a person has an item, and Dana can come back and enter a card later.
 
 **Still open:**
+
 - **Part (ii), the charge of the old total when no card holds the new one:** an owner's rule, the second case of OD-COM-001-01. Not built.
 - **Both holds charged:** Fixora never asks for it. Should the provider show it, the first charge is recorded and the second stays with a person: how a second charge of one job is recorded and given back needs an owner's rule. Nothing is paid out or refunded by itself.
 - **A replaced hold that was charged, for less than the approved total:** the charge is recorded as a fact and the new hold is freed. Who bears the difference is OD-COM-001-01.
@@ -1688,7 +1693,15 @@ Area: requests for a hold that are still open. **Now:** one hold says nothing ab
 
 ### G-COM-005-51 A request for a hold whose lost answer was found later, with more than one hold named (lead item; raised by the review of #1330, 2026-12-30)
 
-Area: a request for a hold whose lost answer was found later, with more than one hold named. **To be closed before live keys.** Older than G-COM-005-48. Owner of the preparation: the lead.
+Area: a request for a hold whose lost answer was found later, with more than one hold named. **To be closed before live keys.** Older than G-COM-005-48. Owner of the preparation: the lead. **Built 2026-12-30 for test money, in force once its pull request is merged** (FA-1 to FA-9 of `docs/implementation/FIX-COM-005-plan.md`).
+
+### G-COM-005-59 A new hold that was declined and is reported as made (lead item; found while FIX-COM-005 was closed, 2026-12-30). **Before live keys.**
+
+Area: a new hold in place of an earlier one. **Built 2026-12-30 for test money, in force once its pull request is merged** (DM-1 to DM-3 of `docs/implementation/FIX-COM-005-plan.md`): a report that contradicts the provider's own "declined" gets an alert of its own, and nothing more is held or charged until two people settled it. A first hold, a raise, a charge and a refund had this already. **Still needed:** seen once in the sandbox, where possible. Owner: the lead.
+
+### G-COM-005-60 Another hold is reported under the number of a decided request (lead item; raised by the review of #1344, 2026-12-31). **Before live keys.**
+
+Area: requests for a hold that the provider has answered. **Built 2026-12-31 for test money, in force once its pull request is merged** (DM-4 and DM-5 of `docs/implementation/FIX-COM-005-plan.md`): staff get an alert on the payment at once, and nothing more is held or charged until two people settled it. Before, an item without a payment came days later, and nothing waited for it. **Left, rare:** a report that comes in the moment between the saved answer and its use, when the process stops there, is still told by that later item only. Owner: the lead.
 
 ### G-COM-005-49 The order of refund records when the clock is set back (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
 
@@ -1697,6 +1710,38 @@ Area: what is still owed after refunds that failed, beside refunds made by hand.
 ### G-COM-005-50 When a closed refund opens again (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
 
 Area: the items of refunds that staff closed. **Now:** whether a closed refund opens again does not always follow what staff said about it. Test money only; Fixora sends nothing by itself, and two people settle money that was given back another way. **Remedy:** part of the change for G-COM-005-49. Owner: the lead.
+
+### G-COM-005-52 An item about the setup of a company's account, when its number had carried another request, is ended by one person (lead item; raised by the review of #1318, 2026-12-30). **Before live keys.**
+
+Area: items about a company's account at the provider. **Now:** one staff member ends such an item, while the same item about a customer record needs two. Test money only. **Remedy:** two people here too, with the steps that a report without a payment already has (`docs/implementation/FIX-COM-005-alerts-plan.md`, section 2). Owner: the lead.
+
+### G-COM-005-53 Who had a part in a request before the two-person rule was deployed (lead item; raised by the review of #1318, 2026-12-30). **Before live keys.**
+
+Area: ending an alert about money by two people. **Now:** who confirmed a request or sent it once more is kept from the first deploy of that rule on; for earlier ones partly only the audit record says so. Test money only. **Remedy:** the version with the rule runs in every process before the first live key is set. Owner: the lead.
+
+### G-COM-005-54 A payout that did not pay was never seen in the provider's list (lead item; raised by the test-mode run for row 17, 2026-12-30). **Before live keys.**
+
+Area: the daily comparison of payouts with the provider's list. **Now:** that a cancelled or failed payout is in the list as one that did not pay is held by prepared answers only. In test mode the provider had paid every test payout before it could be cancelled (2026-12-30). **Remedy:** see it once at the provider, with the check beyond the port suite (`--only=listPayouts`) or by hand, and compare it with what the adapter reads. Owner: the lead.
+
+### G-COM-005-55 One record stands for all companies whose payouts are not compared (lead item; raised by the review of #1338, 2026-12-30). **Before live keys.**
+
+Area: the daily comparison of payouts with the provider's list. **Now:** staff see one record for all companies, and it names none, which is right for privacy. A company that can never be read keeps it open, and a second one that starts to fail does not show. Until then the engineering lead looks with the query in `docs/runbooks/payment-provider-outage.md`. **Remedy:** a second company that fails is told of, still without a name on that page. Owner: the lead.
+
+### G-COM-005-56 Whose a payout is, when that is not clear (lead item; found while the closing of FIX-COM-005 was prepared, 2026-12-30). **Before live keys.**
+
+Area: payouts, the retry of a payout, and the alerts about both. **Built 2026-12-30 for test money, in force once its pull request is merged** (PN-1 to PN-8 of `docs/implementation/FIX-COM-005-plan.md`): nothing goes out while it is not clear, each payout has one alert, and two people settle it. Owner: the lead.
+
+### G-COM-005-57 The alert that a company's pay waits, for a job that ended (lead item; found while the closing of FIX-COM-005 was prepared, 2026-12-30). **Before live keys.**
+
+Area: pay that waits for an owner's rule (`PAY_WAITS_CHARGE_DIFFERS`). **Built 2026-12-30 for test money, in force once its pull request is merged** (PN-9 of the same plan). Owner: the lead.
+
+### G-COM-005-58 A way out when the provider's data changes after two people have settled a payout (lead item; raised by the review of row 4, 2026-12-30). **Before live keys.**
+
+Area: payouts, and how staff settle whose a payout is. **Now:** when a report contradicts what two people confirmed, nothing more is sent for the payouts concerned and their alert stays open; staff cannot end it themselves and tell the commerce lead. The same when the report came first and two people then confirm, for another payout, that it failed. The first order is held by a test. The same for a payout whose own answer named a payout that two people then found to be another one's. **Remedy:** a rule for how two people end it, without a way to pay twice. Owner: the lead.
+
+### G-COM-005-61 The checks of payouts read whole tables (lead item; raised by the review of pull request #1349, 2026-12-31). **Before live keys.**
+
+Area: the speed of the regular check of payouts. **Now:** the list of that check takes about 2 seconds at 20,000 payouts, and each question whose a payout is reads the provider's reports and the kept answers once from end to end (about 4 milliseconds at 20,000 payouts and 40,000 reports). Enough for test money. **Remedy:** an index on `commerce.provider_events (provider, provider_object_reference)` and one on `platform.payment_call_answers (provider_reference)`, and the list measured again. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

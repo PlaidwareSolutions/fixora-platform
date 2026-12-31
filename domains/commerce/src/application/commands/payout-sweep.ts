@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
+import { listCallsSharingAnswer } from '@fixora/platform-payments';
 
 import type { PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
@@ -42,10 +43,14 @@ export const SILENT_PAYOUT_SETTINGS = Object.freeze({
  * (ADR-0019 PC-5, amendment 2026-12-24).
  *
  * G-COM-005-9: a payout stuck in `RELEASE_PENDING` that no open item shows gets one again. G-COM-005-19:
- * so does a request that was sent again and whose outcome is undecided.
+ * so does a request that was sent again and whose outcome is undecided. G-COM-005-56: and so does any request
+ * that a report was not applied to, when its outcome is undecided or its payout contested.
  *
  * The outcome keys carry the prefix `payout_`; the summary holds counts only.
  */
+/** Up to which request the last run looked, as this process remembers it. */
+const LOOKED_AT = new WeakMap<PayoutRuntime, string>();
+
 function keyOf(outcome: AdvanceOutcome): string {
   switch (outcome.kind) {
     case 'APPLIED':
@@ -146,6 +151,33 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
     (tx) => runtime.releaseIntents.listUnshownRepeats(tx, { limit }),
     showUndecidedRequest,
   );
+  // G-COM-005-56: page by page, because most of what is listed was settled long ago
+  const unapplied = {
+    reportedBefore: new Date(now.getTime() - margin),
+    limit,
+    after: LOOKED_AT.get(runtime) ?? null,
+  };
+  // no report may ever tell of these; saved answers that cannot be read stop only their own part
+  let sharing: readonly string[] = [];
+  try {
+    sharing = await database.transaction((tx) => listCallsSharingAnswer(tx, 'createPayout'));
+  } catch (error) {
+    count('payout_failed');
+    codes.add(isAppError(error) ? error.code : 'INTERNAL');
+  }
+  let page: readonly PayoutReleaseIntent[] = [];
+  await show(async (tx) => {
+    page = await runtime.releaseIntents.listReleasesOfUnappliedReports(tx, {
+      ...unapplied,
+      alsoOperationIds: sharing,
+    });
+    return page;
+  }, showUndecidedRequest);
+  if (!interrupted) {
+    const last = page.length === limit ? page.at(-1) : undefined;
+    if (last === undefined) LOOKED_AT.delete(runtime);
+    else LOOKED_AT.set(runtime, last.operationId);
+  }
   await show(
     (tx) =>
       runtime.releaseIntents.listSilentReleases(tx, {

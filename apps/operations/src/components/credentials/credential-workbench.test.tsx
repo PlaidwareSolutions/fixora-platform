@@ -141,6 +141,16 @@ describe('credentials (D-4, D-6; AC-3)', () => {
     expect(verified).not.toContain(`data-action="verify-${CREDENTIAL_ID}"`);
   });
 
+  it('each credential shows the reference and the version that a manual action on a case asks for (G-OPS-006-2)', () => {
+    const markup = body(
+      workbench({ technicianCredentials: [credential({ status: 'VERIFIED', version: 7 })] }),
+    );
+    const folded = markup.split('<summary>Reference and version</summary>')[1];
+    expect(folded).toContain(`<code>${CREDENTIAL_ID}</code>`);
+    expect(folded).toMatch(/Credential version<\/dt><dd[^>]*>7</);
+    expect(folded).toContain('Copy the credential reference');
+  });
+
   it('the company’s own credentials are listed and decided in the same way', () => {
     const markup = body(
       workbench({

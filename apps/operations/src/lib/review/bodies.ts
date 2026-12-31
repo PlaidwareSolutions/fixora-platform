@@ -13,6 +13,9 @@ import type {
  */
 
 export const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+/** What a code field says when `CODE_PATTERN` does not take what is typed. */
+export const CODE_RULE =
+  'Use capital letters, digits and underscores, starting with a letter, at most 64.';
 export const MAX_NOTE_LENGTH = 4000;
 /** The reviewer's own answer "no trade fits". Lower case, so it can never be a trade's code. */
 export const NO_TRADE = 'none';

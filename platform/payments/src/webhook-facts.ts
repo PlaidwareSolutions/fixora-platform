@@ -94,8 +94,9 @@ export const NAMED_REQUEST_UNCLEAR = 'UNCLEAR';
 
 export interface NamedPayoutRequest {
   /**
-   * A Fixora operation id; `UNCLEAR` when the data is not one, or disagrees with the echoed key or
-   * with the call that holds the payout's reference. Such a report is joined to nothing.
+   * A Fixora operation id as the data has it, or `UNCLEAR` when the data is not one. It is not checked:
+   * the domain decides whether to believe it. One that is not the echoed key's, nor that of the call that
+   * holds the payout's reference, joins the report to nothing.
    */
   readonly request: string;
   /** The provider's account the event came from; the domain compares it with the payee's own. */
@@ -142,12 +143,11 @@ const isNamedRequest = (value: unknown): value is string =>
 
 /**
  * On a payout only: the account it came from, and what its data names. A name without the account is
- * refused, because nobody could tell whose it is. One that is not the echoed key's is `UNCLEAR`.
+ * refused, because nobody could tell whose it is.
  */
 function namedOf(
   payload: Readonly<Record<string, unknown>>,
   subject: string,
-  echoed: string | null,
 ): Pick<Normalised, 'named' | 'payoutAccount'> {
   const request = payload.named_request ?? null;
   const account = payload.provider_account ?? null;
@@ -160,11 +160,7 @@ function namedOf(
     return refuse();
   }
   if (request === null) return { named: null, payoutAccount: account };
-  const disagrees = echoed !== null && echoed !== request;
-  return {
-    named: Object.freeze({ request: disagrees ? NAMED_REQUEST_UNCLEAR : request, account }),
-    payoutAccount: account,
-  };
+  return { named: Object.freeze({ request, account }), payoutAccount: account };
 }
 
 function normalised(payload: unknown): Normalised {
@@ -207,7 +203,7 @@ function normalised(payload: unknown): Normalised {
     return refuse();
   }
   return {
-    ...namedOf(payload, subject, operationId ?? null),
+    ...namedOf(payload, subject),
     dispute: stated
       ? { stage: stage as PaymentDisputeStage, disputedReference: disputed ?? null }
       : undefined,
@@ -291,10 +287,7 @@ export async function readPaymentWebhook(
   if (joined.ask.kind === 'HELD' && parsed.operationId !== null) {
     HELD_OPERATION.set(fact, parsed.operationId);
   }
-  const named =
-    parsed.named !== null && joined.disagrees === true
-      ? Object.freeze({ ...parsed.named, request: NAMED_REQUEST_UNCLEAR })
-      : parsed.named;
+  const { named } = parsed;
   if (joined.ask.kind === 'HELD' && named !== null) HELD_NAMED.set(fact, named.request);
   const delivery: PaymentWebhookFact = Object.freeze({
     eventId: event.eventId,

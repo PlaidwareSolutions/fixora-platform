@@ -3482,6 +3482,44 @@ export type ResolveUnmatchedReconciliationItemResponse = {
   };
 };
 
+/** What staff found and settled at the provider: the extra money came back to Fixora; the report was wrong; it belongs to another job or payment, where it is recorded; the hold ended at the provider and nothing was charged; it was settled with the person or company it concerns; it was made for something else and nobody's money is missing. A loss that somebody accepts is not among them. */
+export type ReconciliationItemFinding = "EXTRA_MONEY_CAME_BACK" | "REPORT_WAS_WRONG" | "BELONGS_TO_OTHER_RECORD" | "HOLD_ENDED_AT_PROVIDER" | "SETTLED_WITH_THE_PERSON" | "FOR_ANOTHER_PURPOSE";
+
+/** finding goes with STATE only, statement_id with CONFIRM and WITHDRAW only. */
+export type SettleReconciliationItemOutsideRequest = {
+  readonly expected_version: number;
+  readonly action: "STATE" | "CONFIRM" | "WITHDRAW";
+  readonly finding?: ReconciliationItemFinding;
+  readonly statement_id?: string;
+  readonly reason: string;
+};
+
+/** The item after the step. statement is the one that waits now; null when none does. */
+export type SettleReconciliationItemOutsideResponse = {
+  readonly reconciliation_item: {
+    readonly id: string;
+    readonly kind: string;
+    readonly status: "OPEN" | "RESOLVED";
+    readonly resolved_at: string | null;
+    readonly version: number;
+    readonly statement: {
+      readonly id: string;
+      readonly finding: ReconciliationItemFinding;
+      readonly stated_at: string;
+    } | null;
+  };
+};
+
+/** Present on an open item that one person cannot close: two people end it with settleReconciliationItemOutside. statement is what one person stated, null when nobody did; stands is false when something changed since or that person is no longer staff, and then another statement takes its place. */
+export type OutsideSettlement = {
+  readonly statement: {
+    readonly id: string;
+    readonly finding: ReconciliationItemFinding;
+    readonly stated_at: string;
+    readonly stands: boolean;
+  } | null;
+};
+
 /** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one. */
 export type PaymentAuthorization = {
   readonly id: string;
@@ -3636,7 +3674,7 @@ export type PayoutReleaseRequestStatus = {
   readonly provider_answer: ProviderAnswer;
 };
 
-/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when it cannot be sent again as the same request. `stuck_step` names what else can move such a payout: START_NEW is startPayoutAgain; ASK_PROVIDER is reconcilePayout with READ; CONFIRM_FOUND is reconcilePayout with CONFIRM of the latest provider_read, whose finding still stands (READ stays possible too); null when nothing can now, or way_out is set. Both are a hint about the payout, not about the reader: the command checks everything again, refuses a person who may not do it (whoever asked first, for a repeat), and names every release condition that does not hold. */
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item opens some minutes after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about any payout, so while it is true every command that sends one is refused (COMMERCE_PRECONDITION_NOT_MET, UNMATCHED_DISPUTE_OPEN), and a release already asked for is not sent. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when it cannot be sent again as the same request. `stuck_step` names what else can move such a payout: START_NEW is startPayoutAgain; ASK_PROVIDER is reconcilePayout with READ; CONFIRM_FOUND is reconcilePayout with CONFIRM of the latest provider_read, whose finding still stands (READ stays possible too); null when nothing can now, or way_out is set. Both are a hint about the payout, not about the reader: the command checks everything again, refuses a person who may not do it (whoever asked first, for a repeat), and names every release condition that does not hold. */
 export type StaffPayoutResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3909,6 +3947,7 @@ export type StaffPaymentResponse = {
     readonly resolved_by_user_id: string | null;
     readonly resolved_at: string | null;
     readonly version: number;
+    readonly outside?: OutsideSettlement;
   }>;
   readonly disputes: ReadonlyArray<{
     readonly id: string;
@@ -3977,6 +4016,8 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly outside?: OutsideSettlement;
+    readonly waits_for_second_person?: true;
     readonly record_held?: boolean;
     readonly unreadable_events: readonly UnreadableProviderEvent[];
     readonly unreadable_events_total: number;
@@ -3987,6 +4028,15 @@ export type ReconciliationItemListResponse = {
         readonly currency: string;
       } | null;
       readonly occurred_at: string;
+      readonly later?: {
+        readonly count: number;
+        readonly outcome: "CONFIRMED" | "DECLINED" | "UNKNOWN";
+        readonly amount: {
+          readonly amount_minor: number;
+          readonly currency: string;
+        } | null;
+        readonly occurred_at: string;
+      };
     } | null;
   }>;
   readonly truncated: boolean;
@@ -6960,6 +7010,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ResolveReconciliationItemRequest;
     readonly data: ResolveUnmatchedReconciliationItemResponse;
+  };
+  readonly settleReconciliationItemOutside: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: SettleReconciliationItemOutsideRequest;
+    readonly data: SettleReconciliationItemOutsideResponse;
   };
   readonly listUnreadableProviderEvents: {
     readonly params: { readonly reconciliationItemId: string; };

@@ -25,6 +25,7 @@ import type { CommerceApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import {
+  closeAlert,
   type World,
   STAFF,
   composeFor,
@@ -221,10 +222,7 @@ describe.each([
           const itemId = await lost(await operationId());
           return (await inContext(() => on.payeeAccounts.recover(recovery(action, itemId)))).result;
         },
-        close: (itemId, version) =>
-          inTx((tx) =>
-            other.commands.resolveUnmatchedReconciliationItem(tx, closing(itemId, version)),
-          ),
+        close: (itemId, version) => inTx((tx) => closeAlert(other, tx, closing(itemId, version))),
         operationId,
         stored: async () =>
           (
@@ -265,9 +263,7 @@ describe.each([
         ).result;
       },
       close: (itemId, version) =>
-        inTx((tx) =>
-          other.commands.resolveReconciliationItem(tx, { ...closing(itemId, version), paymentId }),
-        ),
+        inTx((tx) => closeAlert(other, tx, { ...closing(itemId, version), paymentId })),
       operationId,
       stored: async () =>
         (

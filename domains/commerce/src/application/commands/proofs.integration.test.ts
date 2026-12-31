@@ -33,6 +33,7 @@ import { paymentRepository } from '../../infrastructure/repositories/payment-rep
 import { payoutRepository } from '../../infrastructure/repositories/payout-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -870,7 +871,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       if (item === undefined) throw new Error('no item');
       const resolve = () =>
         inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId,
             reconciliationItemId: item.id,
@@ -907,7 +908,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       if (outcome.kind !== 'RECONCILIATION') throw new Error('no item');
       const refused = await appRejection(
         inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: payout.paymentId,
             reconciliationItemId: outcome.reconciliationItemId,

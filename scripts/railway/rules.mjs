@@ -245,6 +245,7 @@ export const SECTION_SOURCES = Object.freeze({
   privacyExportJobSection: 'apps/worker/src/privacy-export-config.ts',
   apiSection: 'apps/api/src/config.ts',
   workerHealthSection: 'apps/worker/src/config.ts',
+  paymentReportsSection: 'apps/worker/src/payment-report-arrival.ts',
   retentionExpirySection: 'platform/retention/src/config.ts',
   policyEffectiveDateSection: 'apps/worker/src/policy-effective-date-config.ts',
   stytchSection: 'platform/auth-stytch/src/config.ts',

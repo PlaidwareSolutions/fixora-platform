@@ -66,6 +66,8 @@ export interface AskedCall {
   readonly amount: Money;
   /** The request is resolved: nobody has to confirm its answer any more. */
   readonly resolved: boolean;
+  /** Another hold is named for the request too, so only two people settle it, after looks of their own. */
+  readonly forTwo?: boolean;
 }
 
 const same = (a: Money, b: Money): boolean =>
@@ -83,6 +85,8 @@ export async function providerAnswerOf(
   const toConfirm = 'fact' in result && result.fact?.needsConfirmation === true;
   if (standing.answerExpected && !toConfirm) return answer('IN_PROGRESS');
   if (result.operation !== asked.operation) return answer('UNKNOWN');
+  // it is about one of the holds that are named, so nobody knows yet what became of the request (G-COM-005-51)
+  if (toConfirm && asked.forTwo === true) return answer('UNKNOWN');
   switch (result.status) {
     case 'PENDING':
     case 'NOT_APPLIED':

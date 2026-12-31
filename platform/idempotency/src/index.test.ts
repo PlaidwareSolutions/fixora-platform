@@ -25,6 +25,7 @@ describe('the entry point', () => {
       'MAX_WEBHOOK_SOURCE_LENGTH',
       'WEBHOOK_OPERATION_PREFIX',
       'WEBHOOK_RECEIPT_RETENTION', // G-COM-006-2
+      'WEBHOOK_RECEIPT_WINDOW', // G-PROD-006-5
       'actorScope',
       'canonicalJson',
       'consumeOnce',
@@ -38,6 +39,7 @@ describe('the entry point', () => {
       'isEventProcessed',
       'isIdempotencyKey',
       'isWebhookSource',
+      'readLastWebhookReceipt', // G-PROD-006-5
       'readProcessedEvents',
       'receiveOnce',
       'requestFingerprint',

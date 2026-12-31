@@ -29,6 +29,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -121,7 +122,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     for (const item of await itemsOf(paymentId)) {
       if (item.status !== 'OPEN' || (only !== undefined && item.kind !== only)) continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item.id,
@@ -414,6 +415,18 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
     test(`${kind}: the call's own decline never holds the next request back`, async () => {
       const call = await inFlight(kind);
       await call.answer(answered('DECLINED', call.reference, null));
+      expect(await again(call, afterDecline(kind))).toBe(1);
+    });
+
+    test(`${kind}: declined, then reported as made: no other one is asked for until people looked at it`, async () => {
+      const call = await inFlight(kind);
+      await call.answer(answered('DECLINED', call.reference, null));
+      await report(call, 'CONFIRMED', true);
+      const open = await openKinds(call.paymentId);
+      expect(open.filter((one) => one === 'PROVIDER_ANSWER_CONFLICT')).toHaveLength(1);
+      await refusedAgain(call, CONFLICT);
+      await anHourLater(call.operationId);
+      await closeItems(call.paymentId);
       expect(await again(call, afterDecline(kind))).toBe(1);
     });
 
@@ -778,7 +791,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       await tx.query('SELECT 1');
       begun();
       await isApplied;
-      await app.commands.resolveReconciliationItem(tx, {
+      await closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId: item?.id ?? '',

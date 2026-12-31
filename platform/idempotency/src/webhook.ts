@@ -12,6 +12,7 @@ import { isRecord } from '@fixora/shared-types';
 import { WEBHOOK_RECEIPT_WINDOW } from './retention.js';
 import {
   CLAIM_WEBHOOK_RECEIPT_SQL,
+  LAST_WEBHOOK_RECEIPT_SQL,
   READ_WEBHOOK_RECEIPT_SQL,
   RELEASE_WEBHOOK_RECEIPT_SQL,
   TRY_WEBHOOK_LOCK_SQL,
@@ -159,3 +160,32 @@ const DUPLICATE_UNKNOWN: ReceiveOutcome<never> = Object.freeze({
   outcome: 'duplicate',
   sameBody: false,
 });
+
+/**
+ * What the kept receipts of a payment source say (G-PROD-006-5): the order of the last accepted report, a number of
+ * `platform.event_order_seq` (`null`: none is kept), and whether one was accepted within `recentMs`. Reports that
+ * were acknowledged and not applied count too. A read; it changes nothing.
+ */
+export async function readLastWebhookReceipt(
+  tx: Transaction,
+  source: string,
+  recentMs: number,
+): Promise<{ readonly order: number | null; readonly recent: boolean }> {
+  const where = 'readLastWebhookReceipt';
+  if (!isTransaction(tx)) {
+    throw new TypeError(`${where}: tx must be a Transaction (an object with query)`);
+  }
+  if (!Number.isSafeInteger(recentMs) || recentMs < 1) {
+    throw new TypeError(`${where}: recentMs must be a positive whole number`);
+  }
+  const operation = webhookOperation(source);
+  if (!operation.startsWith(PAYMENT_RECEIPT_PREFIX)) {
+    throw new TypeError(`${where}: only payment receipts are numbered`);
+  }
+  const result = await tx.query<{ last_no: number | null; recent: boolean }>(
+    LAST_WEBHOOK_RECEIPT_SQL,
+    [operation, recentMs],
+  );
+  const row = result.rows[0];
+  return Object.freeze({ order: row?.last_no ?? null, recent: row?.recent === true });
+}

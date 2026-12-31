@@ -119,6 +119,8 @@ details.support {
   margin-top: 0.75rem;
 }
 details.support > summary {
+  /* tall enough to tap beside the next control */
+  padding: 0.25rem 0;
   color: var(--muted);
   font-size: 0.875rem;
   cursor: pointer;
@@ -557,6 +559,7 @@ main .bench-facts dd ul {
 .workspace .bench :is(.single, .bench-facts, .bench-more, [data-section='blocks']) .action > button,
 .workspace .bench [data-section='case-link'] .action > button,
 .workspace .deeds .action:not(:only-of-type) > button,
+.workspace .deeds .fold:not([data-only]) > .action > button,
 .workspace :is([data-section='companies'], [data-section='unmatched']) .action > button {
   border-color: var(--field-line);
   background: var(--quiet);

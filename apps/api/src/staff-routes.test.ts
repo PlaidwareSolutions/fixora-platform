@@ -226,6 +226,8 @@ const POWER_ACTIONS = [
   // FIX-MGMT-009 Part 2 (as FIX-ECO-002 D-3): a test delivery to a partner is an Ecosystem staff
   // mutation
   'sendTestDelivery',
+  // FIX-COM-005 box 4: as resolveReconciliationItem, for an alert about money that needs two people
+  'settleReconciliationItemOutside',
   'startCampaignRun',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): starting a contractor company's provider
   // onboarding creates its account at the provider, a staff money action as releasePayout

@@ -244,7 +244,8 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
     // nor is it believed against the key, also while no call of the key is recorded
     const torn = await paid({ named: operationId, operationId: randomUUID() });
     expect(torn.fact.ask).toEqual({ kind: 'HELD' });
-    expect(torn.named?.request).toBe('UNCLEAR');
+    // it is told as the data has it: the domain that knows both requests decides what to keep
+    expect(torn.named?.request).toBe(operationId);
 
     fake.scripts.createPayout.script(answer(reference, 500n));
     await run(fake, {
@@ -267,7 +268,7 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
     ] as const) {
       const doubted = await paid(over);
       expect(doubted.fact.ask, what).toEqual({ kind: 'HELD' });
-      expect(doubted.named?.request, what).toBe('UNCLEAR');
+      expect(doubted.named?.request, what).toBe(over.named);
       expect((await again(doubted.fact)).ask, what).toEqual({ kind: 'HELD' });
     }
 

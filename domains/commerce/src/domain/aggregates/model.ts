@@ -817,6 +817,12 @@ export interface PayoutRepository {
   createPayout(tx: Transaction, input: NewPayout): Promise<Payout>;
   loadPayout(tx: Transaction, id: string): Promise<Payout | undefined>;
   loadPayoutForPayeeAmount(tx: Transaction, payeeAmountId: string): Promise<Payout | undefined>;
+  /** The payout of Fixora that has this provider payout on record: never more than one (G-COM-005-56). */
+  loadPayoutOfReference(
+    tx: Transaction,
+    provider: string,
+    providerReference: string,
+  ): Promise<Payout | undefined>;
   savePayout(tx: Transaction, next: PayoutChange): Promise<Payout>;
   appendAdjustment(
     tx: Transaction,
@@ -908,6 +914,8 @@ export interface ReconciliationItem {
   readonly status: ReconciliationItemStatus;
   readonly detectedAt: Date;
   readonly resolvedByUserId: string | null;
+  /** Who stated what `resolvedByUserId` confirmed, when it was settled outside Fixora by two people. */
+  readonly statedByUserId: string | null;
   readonly resolvedAt: Date | null;
   readonly version: number;
   readonly createdAt: Date;
@@ -956,6 +964,16 @@ export interface ReportedProviderRecord {
   readonly amount: Money | null;
   /** When it happened, as the provider says. */
   readonly occurredAt: Date;
+  /** The reports of the same kind about the same record that came after it; null when none came. */
+  readonly later: LaterReports | null;
+}
+
+export interface LaterReports {
+  readonly count: number;
+  /** What the newest of them says. */
+  readonly outcome: ProviderEventFact['outcome'];
+  readonly amount: Money | null;
+  readonly occurredAt: Date;
 }
 
 export interface ReconciliationRepository {
@@ -993,10 +1011,17 @@ export interface ReconciliationRepository {
   >;
   /**
    * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
-   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
-   * does not count, also while its item is open: it refuses that payment's payout alone.
+   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet and still to come. A report that a payment has since got
+   * does not count, also while its item is open: it refuses that payment's payout alone. While it is true
+   * no payout is released or sent.
    */
   hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
+  /**
+   * G-COM-005-7: a dispute that no payment has leaves nothing to lock, so its report (`REPORT`) and the claim of
+   * a payout (`SEND`) queue here until they commit: the claim sees the report, or was made before it. Reports do
+   * not wait for each other; claims, which are short, do. Taken before every other lock, by both.
+   */
+  lockDisputeReports(tx: Transaction, by: 'REPORT' | 'SEND'): Promise<void>;
   /**
    * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
    * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.
@@ -1085,11 +1110,11 @@ export interface ReconciliationRepository {
     tx: Transaction,
     operationId: string,
   ): Promise<readonly ReconciliationItem[]>;
-  /** The oldest OPEN item of that kind recorded for the operation, if any. */
+  /** The oldest OPEN item of that kind recorded for the operation, if any; of several kinds, the first one's. */
   findOpenItemOfOperation(
     tx: Transaction,
     operationId: string,
-    kind: string,
+    kind: string | readonly string[],
   ): Promise<string | undefined>;
   /**
    * G-COM-005-15: one more report belongs to this open item. Its version moves, so a person who loaded the page
@@ -1100,6 +1125,84 @@ export interface ReconciliationRepository {
   reportJoinedItem(tx: Transaction, itemId: string, providerEventId: string): Promise<boolean>;
   /** G-COM-002-13: whether an item of that kind was ever recorded for the operation, open or closed. */
   hasItemOfOperation(tx: Transaction, operationId: string, kind: string): Promise<boolean>;
+}
+
+// an alert settled outside Fixora -----------------------------------------------------------------
+
+/** What staff may say that they found and settled at the provider. A loss that somebody accepts is not among them. */
+export const ITEM_FINDINGS = Object.freeze([
+  'EXTRA_MONEY_CAME_BACK',
+  'REPORT_WAS_WRONG',
+  'BELONGS_TO_OTHER_RECORD',
+  'HOLD_ENDED_AT_PROVIDER',
+  'SETTLED_WITH_THE_PERSON',
+  'FOR_ANOTHER_PURPOSE',
+] as const);
+export type ItemFinding = (typeof ITEM_FINDINGS)[number];
+
+/** One person's statement about an alert, and the second person's confirmation (FIX-COM-005 box 4). */
+export interface ItemSettlement {
+  readonly id: string;
+  readonly reconciliationItemId: string;
+  readonly finding: ItemFinding;
+  /** A digest of what Fixora knew when it was stated. */
+  readonly evidence: string;
+  readonly status: 'STATED' | 'CONFIRMED' | 'WITHDRAWN' | 'VOID';
+  readonly statedByUserId: string;
+  readonly statedAt: Date;
+  readonly confirmedByUserId: string | null;
+}
+
+export interface ItemSettlementRepository {
+  /** Serialises everyone who states, confirms or withdraws about the item, until the transaction ends. */
+  lockItem(tx: Transaction, itemId: string): Promise<void>;
+  record(
+    tx: Transaction,
+    input: Pick<
+      ItemSettlement,
+      'id' | 'reconciliationItemId' | 'finding' | 'evidence' | 'statedByUserId' | 'statedAt'
+    >,
+  ): Promise<void>;
+  /** Keeps who confirmed what became of a request for money, or sent it once more, for `actorsOf`. */
+  recordConfirmer(
+    tx: Transaction,
+    input: {
+      readonly operationId: string;
+      readonly confirmedByUserId: string;
+      readonly confirmedAt: Date;
+    },
+  ): Promise<void>;
+  /** The statement that waits for a second person, by the item's id. */
+  waiting(
+    tx: Transaction,
+    itemIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ItemSettlement>>;
+  /** Ends a statement that waits; `false` when it does not wait any more. */
+  end(
+    tx: Transaction,
+    id: string,
+    input:
+      | { readonly status: 'CONFIRMED'; readonly confirmedByUserId: string; readonly at: Date }
+      | { readonly status: 'WITHDRAWN' | 'VOID'; readonly at: Date },
+  ): Promise<boolean>;
+  /** Everything that is known about the payment and its payouts, one line each, in no order. */
+  knownOfPayment(tx: Transaction, paymentId: string): Promise<readonly string[]>;
+  /** Everything that is known about the provider's object that the item's report is about. */
+  knownOfReport(tx: Transaction, itemId: string): Promise<readonly string[]>;
+  /** The provider's object that the item's report is about, or `null` when it named none. */
+  reportedObjectOf(
+    tx: Transaction,
+    itemId: string,
+  ): Promise<{ readonly provider: string; readonly reference: string } | null>;
+  /** Whoever asked for the money of this request, or recorded what became of it. */
+  actorsOf(tx: Transaction, operationId: string): Promise<readonly string[]>;
+  /**
+   * The order of the last closing by two people of an alert about this request, or of a conflict that the
+   * requests of its payout share; or `null`.
+   */
+  lastSettledOf(tx: Transaction, operationId: string): Promise<EventOrder | null>;
+  /** The order of the newest report of a refund under this request, or `null`. */
+  latestRefundReport(tx: Transaction, operationId: string): Promise<EventOrder | null>;
 }
 
 // provider event --------------------------------------------------------------------------------
@@ -1263,6 +1366,73 @@ export interface PayoutRequestReport {
   readonly providerReference: string | null;
   readonly subject: ProviderEventFact['subject'];
   readonly outcome: ProviderEventFact['outcome'];
+  /** Its key and the payout's own data name two requests, or the data names none that is clear. */
+  readonly namesTwo: boolean;
+}
+
+/** A company's account whose list of payouts is due to be compared (FIX-COM-005 box 4, row 17). */
+export interface AccountToCompare {
+  readonly payeeProviderReferenceId: string;
+  readonly providerPayeeReference: string;
+  /** The list is read from here on. */
+  readonly readFrom: Date;
+}
+
+/** One payout of the provider's list that nothing in Fixora names. */
+export interface FoundPayout {
+  readonly provider: string;
+  readonly providerReference: string;
+  readonly payeeProviderReferenceId: string;
+  /** The request of this company that the payout's own data names. */
+  readonly operationId: string | null;
+  readonly shown: 'PENDING' | 'SUCCEEDED';
+  readonly amount: Money;
+  readonly occurredAt: Date;
+}
+
+/** The regular comparison of a company's payouts with the provider's whole list. */
+export interface PayoutComparisonRepository {
+  /**
+   * The accounts that are due, the longest waiting first. One stays due until a whole look began `coverMs`
+   * after its last request. Its list begins at the first request that is not covered so, or `settlesAfterMs`
+   * before the last whole look when that is earlier, and never before `earliest`.
+   */
+  listAccountsToCompare(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly coverMs: number;
+      readonly settlesAfterMs: number;
+      readonly earliest: Date;
+      /** Due when the last whole look began before this ... */
+      readonly wholeBefore: Date;
+      /** ... and the last look of any kind before this. */
+      readonly triedBefore: Date;
+      readonly limit: number;
+    },
+  ): Promise<readonly AccountToCompare[]>;
+  /** How many have a request from before `wholeBefore` that is not covered, and no whole look since then. */
+  countNotCompared(
+    tx: Transaction,
+    input: { readonly provider: string; readonly coverMs: number; readonly wholeBefore: Date },
+  ): Promise<number>;
+  recordCheck(
+    tx: Transaction,
+    input: {
+      readonly payeeProviderReferenceId: string;
+      readonly whole: boolean;
+      readonly startedAt: Date;
+    },
+  ): Promise<void>;
+  /** Whether a payout of Fixora, a report or an earlier comparison names it, and not only as one that failed. */
+  isPayoutNamed(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<boolean>;
+  recordFound(
+    tx: Transaction,
+    found: FoundPayout & { readonly reconciliationItemId: string },
+  ): Promise<void>;
 }
 
 /** G-COM-002-20 part 3: one report about a company's payout that names no request of Fixora. */
@@ -1558,6 +1728,22 @@ export interface ProviderEventRepository {
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<string | undefined>;
   /**
+   * G-COM-005-56: every payout request that a report names for this provider payout, by its call, its key or
+   * the payout's own data, and the order of the last report that names one.
+   */
+  payoutClaims(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<{ readonly operationIds: readonly string[]; readonly namedLast: EventOrder | null }>;
+  /**
+   * Every payout request that a report, or a payout found in the provider's list, names together with this provider
+   * payout, in the order they were asked (G-COM-002-20): the locks are taken in that order.
+   */
+  listPayoutRequestsOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<readonly string[]>;
+  /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), applied when it was received or later by the provider sweep.
    */
@@ -1583,6 +1769,9 @@ export interface ProviderEventRepository {
       readonly providerReference: string | null;
       readonly declined: boolean;
       readonly namedOnly: boolean;
+      /** Its key and the payout's own data name two requests, or the data names none that is clear. */
+      readonly namesTwo: boolean;
+      readonly storedOrder: EventOrder;
     }[]
   >;
   /**
@@ -1670,6 +1859,8 @@ export const COUNTED_CHECKS = Object.freeze([
   'PROVIDER_REPORTS',
   /** The reads those two ask the provider for: no question got an answer. */
   'PROVIDER_ANSWERS',
+  /** `ComparePayouts`: a company's payouts have not been compared with the provider's list for days. */
+  'PAYOUT_LISTS',
   /** `EvaluatePayouts`, for one payout. */
   'PAYOUT_ELIGIBILITY',
 ] as const);
@@ -2316,6 +2507,8 @@ export interface PayoutOutcomeReview {
   readonly operationId: string;
   readonly finding: 'PAID' | 'FAILED' | 'NOTHING';
   readonly readAt: Date;
+  /** The order of `readAt` (G-COM-005-39): it says which read is the newest. */
+  readonly readOrder: EventOrder;
   readonly readByUserId: string;
   readonly confirmed: boolean;
 }
@@ -2324,8 +2517,6 @@ export interface PayoutOutcomeReviewRepository {
   recordRead(
     tx: Transaction,
     input: Omit<PayoutOutcomeReview, 'confirmed'> & {
-      /** The order of `readAt` (G-COM-005-39): it says which read is the newest. */
-      readonly readOrder: EventOrder;
       /** The provider payout found paid; `null` for every other finding. The payout may take only this one. */
       readonly paidReference: string | null;
     },
@@ -2669,6 +2860,21 @@ export interface PayoutReleaseIntentRepository {
   listUnshownStuckReleases(
     tx: Transaction,
     input: { readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-56: the closed requests of failed, released and paid payouts that no open item shows and that a
+   * report not applied, received before `reportedBefore`, may be about: it names the request or one of its
+   * payouts, or an alert about the request was closed by one person. And those among `alsoOperationIds`, of which
+   * no report has to tell. By operation id, after `after`.
+   */
+  listReleasesOfUnappliedReports(
+    tx: Transaction,
+    input: {
+      readonly reportedBefore: Date;
+      readonly after: string | null;
+      readonly limit: number;
+      readonly alsoOperationIds: readonly string[];
+    },
   ): Promise<readonly PayoutReleaseIntent[]>;
   /**
    * G-COM-005-19: the requests that were sent again, of payouts that are `FAILED`, with no open item and no

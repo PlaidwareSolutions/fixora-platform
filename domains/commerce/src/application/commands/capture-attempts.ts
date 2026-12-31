@@ -20,6 +20,7 @@ import {
   releaseSaidCharged,
   reportsCountFrom,
 } from './holds.js';
+import { hasJudged } from './judged.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -244,6 +245,6 @@ export async function readCaptureStanding(
     doubtClosedByActor:
       userId !== undefined &&
       (attempts.some((a) => a.notTakenByUserId === userId) ||
-        about.some((i) => !raisesNoDoubt(i) && i.resolvedByUserId === userId)),
+        about.some((i) => !raisesNoDoubt(i) && hasJudged(i, userId))),
   });
 }
