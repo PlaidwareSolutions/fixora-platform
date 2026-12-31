@@ -140,6 +140,7 @@ import {
 } from './composition/service-execution.js';
 import {
   composeEngagementApplication,
+  deliveryDrillFrom,
   createEngagementContactFactsAdapter,
 } from './composition/engagement.js';
 import { composeEcosystem } from './composition/ecosystem.js';
@@ -318,6 +319,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   // refused here, before anything opens, in production or without its secret
   const scriptedPartner = scriptedPartnerSwitchFrom(
     config.integrationScriptedPartner,
+    config.runtime.APP_ENV,
+  );
+  // FIX-VS-010 plan section 12: the delivery failure drill; off unless its one test customer is named,
+  // and refused here, before anything opens, in any environment but Development and Staging
+  const deliveryDrill = deliveryDrillFrom(
+    config.api.ENGAGEMENT_DELIVERY_DRILL_RECIPIENT,
     config.runtime.APP_ENV,
   );
   // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
@@ -715,6 +722,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
       // FIX-ENG-007 D-10: the keyring that verifies an unsubscribe link; absent, every link is refused
       ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
+      ...(deliveryDrill === undefined ? {} : { deliveryDrill }),
     });
     // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. The
     // credential variables are read by name only from the process environment's INTEGRATION_SECRET_*

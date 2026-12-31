@@ -35,7 +35,8 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
     // spend guard's claim (43 -> 46); G-ENG-005-3 adds readNotificationHealth (46 -> 47)
     // FIX-ENG-007 D-11 adds the five of the marketing opt-out repository (47 -> 52)
     // FIX-ENG-008 adds the six of the referral repository (52 -> 58)
-    expect(entries).toHaveLength(58);
+    // FIX-VS-010 plan section 12 adds findWaitingNotices (58 -> 59)
+    expect(entries).toHaveLength(59);
   });
 
   test.each(entries)('$name', async ({ call }) => {

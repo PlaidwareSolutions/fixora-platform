@@ -180,6 +180,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'geography.manage',
       'trade.manage',
       'suppression.create',
+      'notification.delivery-drill',
       'work-order.ended-assignment.close',
       'user.close',
       'user.find-by-email',

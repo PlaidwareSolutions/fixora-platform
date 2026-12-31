@@ -108,6 +108,7 @@ escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
 executeOpsManualAction
+failNotificationForDrill
 findUsersByEmail
 freeKeptHold
 generateMatchCandidates
