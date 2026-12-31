@@ -3,7 +3,10 @@
 **Owner:** commerce with platform (FIX-PROD-006). **Record:** `docs/implementation/FIX-PROD-006-plan.md`,
 section 7. **Applies to:** an environment with `PAYMENT_PROVIDER=stripe`. **There is none today:** every
 environment is set to `unselected`, no live provider is connected, live keys are refused in every
-environment, and paying contractors is withheld by code (`PAYMENT_ENVIRONMENTS`). Production refuses to
+environment, and setting up companies, paying them and raising a hold are withheld by code
+(`PAYMENT_ENVIRONMENTS`): such a request is refused before anything is sent, also when the provider works. So a
+refused **higher hold** is no sign of an outage today: approved extra work is held with a new hold instead
+(G-HO-013-H5-2). Production refuses to
 start with a provider at all. This guide says what the merged code would do. **Last drilled:** never (FIX-PROD-004).
 **Rehearsed:** locally and in CI with a stand-in for the provider (drills 12 to 16 of
 `docs/implementation/FIX-PROD-004-plan.md`). **Escalation:** the commerce on-call role;
@@ -39,6 +42,7 @@ request again on its own.
 | Log `commerce: a bound status read did not settle the call` (or `the payout call`) with `error_code` | the provider could not be asked either. A wrong or withdrawn key shows here as `PROVIDER_OUTCOME_UNKNOWN`, as an outage does: a `commerce-staff-provider-reads` record with `PROVIDER_REJECTED` points at the key. No record: press **Check with the provider** once; an older record: check its time |
 | Log `commerce reconcile-payments: intents were not advanced`, `commerce reconcile-provider-facts: facts or calls await a person` | the jobs that look after unfinished requests found some they could not finish |
 | Operations app, Job failures: a `commerce-check-...` record | a check of the worker failed for two hours or more. See "A check that keeps failing" below |
+| The HTTP log of `fixora-api`: 401 `WEBHOOK_SIGNATURE_INVALID` at `/webhooks/payments/stripe`; at the provider, failed deliveries to that address | Fixora refuses the provider's reports: the webhook secret is wrong, or the address was made with another API version ("The reports are refused" below). Nothing about it is recorded in Fixora, and no item opens. A single one can also be a stranger who tries the address |
 | `commerce.commands{operation,result,error_code}` | the command counter (`debug` log only until a vendor is chosen) |
 | The provider's public status page | provider |
 | Alert | **none yet**: the Job failures record is on a screen and sends no message (PAY-OUT-3 below) |
@@ -141,7 +145,7 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      the list again first. Then a person other than the one who checked writes the payment down at the refund that
      did not go through, and another one confirms it. Do this only if you are sure that these are two payments. The
      refund made by hand then counts for other money that is owed on this payment, if there is any.
-   - **"Was asked for again: see the newer refund"**: the newer one is on its way, or owed itself. If somebody
+   - **"A refund did not go through, and a newer refund counts in its place"**: the newer one is on its way, or owed itself. If somebody
      closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only
      if the customer is owed nothing at all.
    - **"Another refund gave back a part"**: ask for a new refund of the amount that the page names. All of it is
@@ -158,6 +162,19 @@ minutes after a restart: the job finds what a stopped server did not report.
    `ResolveUnmatchedReconciliationItem` for a company). Fixora then goes on with the one it had stored.
 3. If the answer is `INTENT_OPEN`, neither is stored, and the homeowner or the company stays on hold. No
    command says which one is right yet: tell the commerce lead (G-COM-002-9).
+
+## The reports are refused
+
+Card holds and charges can still finish, because their answer comes back at once. Missing are the things only a
+report tells: a dispute, a late change of a refund, a payout that arrived.
+
+1. Is every delivery refused, or one? One alone can be a stranger. Every one: the secret, or the API version.
+2. **[owner]** sets the right `PAYMENT_WEBHOOK_SECRET` in the variables of `fixora-api` (not
+   `PAYMENT_PROVIDER_SECRET`, which is the key). The API version of the address must be the one in `payment-webhook-resend.md`; if it is not, a
+   new address is made at the provider, and the old one is removed only after the new one works.
+3. The provider sends a refused report again for up to 3 days by itself. For older ones, up to 15 days, use its
+   Dashboard (`payment-webhook-resend.md`).
+4. Look at the provider for disputes of that time. A dispute that Fixora does not know does not stop a payout.
 
 ## A check that keeps failing
 
