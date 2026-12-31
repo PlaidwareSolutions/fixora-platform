@@ -16,6 +16,7 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
+import { needsEveryHold } from './every-hold.js';
 import { holdsOf, releaseSaidCharged, reportsCountFrom } from './holds.js';
 import { isHoldReportedCharged, wrongHoldReference } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -105,6 +106,8 @@ export async function closingOfChargeItem(
  * - a hold that the provider made for another amount than asked;
  * - a hold whose id already carried another request, or whose answer and report disagree: only two people
  *   end it, after a read at the provider, and in some cases nobody can (G-COM-005-29);
+ * - a first hold that only the look at every hold of the homeowner ends, by two people: until then the payment
+ *   waits, whatever the item was opened for (G-COM-005-51);
  * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
  * - a release of the hold that ended without freeing it, while the payment waits for it: Fixora asks once,
  *   so nothing else shows it (G-COM-004-1);
@@ -155,7 +158,10 @@ export async function isLastSignOfStuckRequest(
   if (payment.state !== 'AUTHORIZATION_PENDING') return false;
   return (
     (await doneForAnotherAmount(tx, intent, about)) ||
-    about.some((i) => i.kind === 'PROVIDER_CALL_MISMATCH' || i.kind === 'PROVIDER_ANSWER_CONFLICT')
+    about.some(
+      (i) => i.kind === 'PROVIDER_CALL_MISMATCH' || i.kind === 'PROVIDER_ANSWER_CONFLICT',
+    ) ||
+    (await needsEveryHold(runtime, tx, intent))
   );
 }
 

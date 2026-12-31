@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrgView } from '../lib/org-context';
 import { type PayoutReport, readPayouts } from '../lib/payouts';
 import { render, testServices } from '../lib/test-services';
-import { NONE_YET, PayoutsBody, PayoutsFrame } from './payouts';
+import { EXPORT_NOTE, NONE_YET, PayoutsBody, PayoutsFrame } from './payouts';
 
 const ORG = '33333333-3333-4333-8333-333333333333';
 const noop = () => undefined;
@@ -123,9 +123,9 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(markup).toContain('the payout is listed above with its amount');
     expect(markup).toContain('If you expected pay for one of these jobs');
     expect(markup).toContain('href="/support"');
-    // no payout came of it, so there is nothing to export
+    // no payout came of it; the file holds the jobs shown
     expect(markup).toContain(NONE_YET);
-    expect(markup).not.toContain('payouts-export');
+    expect(markup).toContain('data-testid="payouts-export"');
     expect(body({ kind: 'current', report: report([row]) })).not.toContain('unfinished-job');
   });
 
@@ -141,8 +141,28 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(markup).toContain('Your company’s pay for them waits until that is settled.');
     expect(markup).toContain('Nov 30, 2026, 10:00 AM UTC');
     expect(markup.match(/data-testid="pay-waiting-job"/g)).toHaveLength(1);
-    expect(markup).not.toContain('payouts-export');
+    expect(markup).toContain('data-testid="payouts-export"');
     expect(body({ kind: 'current', report: report([row]) })).not.toContain('pay-waiting');
+  });
+
+  it('beside other lists the page says that the export holds every row, and where an amount is', () => {
+    const waiting = [{ work_order_id: row.work_order_id, since: '2026-11-30T10:00:00.000Z' }];
+    const ended = [
+      {
+        work_order_id: row.work_order_id,
+        outcome: 'CHARGED',
+        decided_at: '2026-11-30T10:00:00.000Z',
+      },
+    ];
+    for (const lists of [{ pay_waiting: waiting }, { unfinished_jobs: ended }]) {
+      expect(body({ kind: 'current', report: report([row], lists) })).toContain(EXPORT_NOTE);
+      // also when they are the only rows
+      expect(body({ kind: 'current', report: report([], lists) })).toContain(EXPORT_NOTE);
+      expect(
+        body({ kind: 'stale', reason: 'offline', report: report([row], lists) }),
+      ).not.toContain('payouts-export');
+    }
+    expect(body({ kind: 'current', report: report([row]) })).not.toContain(EXPORT_NOTE);
   });
 
   it('older payouts beyond the bound are said to be left out of the screen and the export', () => {
