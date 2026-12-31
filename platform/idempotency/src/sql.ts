@@ -144,3 +144,10 @@ export const TAKE_RUNNING_KEY_SQL =
 /** Gives the key back, only while the lease is still the taker's own (`$3`). */
 export const RELEASE_RUNNING_KEY_SQL =
   'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 AND expires_at = $3::timestamptz';
+
+/**
+ * G-PROD-006-5: when the last kept receipt of a source was written, as text so that no microsecond is lost.
+ * A receipt past its window counts as gone, whether or not the expiry job has removed it.
+ */
+export const LAST_WEBHOOK_RECEIPT_SQL =
+  'SELECT max(created_at)::text AS last_at FROM platform.idempotency_records WHERE operation = $1 AND (expires_at IS NULL OR expires_at > now())';

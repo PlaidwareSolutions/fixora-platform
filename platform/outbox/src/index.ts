@@ -64,6 +64,7 @@ export {
   recordJobFailure,
   isJobFailureOpenWith,
   resolveJobFailure,
+  resolveQuietJobFailure,
 } from './failures.js';
 export type { JobFailureInput, JobFailureRecord } from './failures.js';
 // FIX-PLAT-009: the staff read of job failures (identifiers, codes, counts and times only)

@@ -12,6 +12,7 @@ import { isRecord } from '@fixora/shared-types';
 import { WEBHOOK_RECEIPT_WINDOW } from './retention.js';
 import {
   CLAIM_WEBHOOK_RECEIPT_SQL,
+  LAST_WEBHOOK_RECEIPT_SQL,
   READ_WEBHOOK_RECEIPT_SQL,
   RELEASE_WEBHOOK_RECEIPT_SQL,
   TRY_WEBHOOK_LOCK_SQL,
@@ -159,3 +160,20 @@ const DUPLICATE_UNKNOWN: ReceiveOutcome<never> = Object.freeze({
   outcome: 'duplicate',
   sameBody: false,
 });
+
+/**
+ * When the last verified delivery of a source was accepted, also one that was acknowledged and not applied, as
+ * the database wrote it (G-PROD-006-5); `null` when no receipt is kept. A read; it changes nothing.
+ */
+export async function readLastWebhookReceipt(
+  tx: Transaction,
+  source: string,
+): Promise<string | null> {
+  if (!isTransaction(tx)) {
+    throw new TypeError('readLastWebhookReceipt: tx must be a Transaction (an object with query)');
+  }
+  const result = await tx.query<{ last_at: string | null }>(LAST_WEBHOOK_RECEIPT_SQL, [
+    webhookOperation(source),
+  ]);
+  return result.rows[0]?.last_at ?? null;
+}

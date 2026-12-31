@@ -166,6 +166,20 @@ not ended has no limit. Redis down: the run reports `failed` and the next one tr
 failure records, not by the finished job, so removing one makes it send nothing again that was applied or
 has an open failure record.
 
+### Scheduled work: monitoring of incoming payment reports (G-PROD-006-5)
+
+Only with a payment provider, so in no environment today. Every 5 minutes `commerce-check-report-arrival` compares the
+calls the provider accepted with the last report Fixora accepted. It asks the provider nothing. One record per kind stands
+on the list of failed jobs (Operations app, Job failures):
+
+| Job type                        | Code                      | Opened by                | Closes when                                                                                                            |
+| ------------------------------- | ------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `commerce-check-report-arrival` | `PAYMENT_REPORTS_MISSING` | this job, after the wait | a report is accepted                                                                                                   |
+| `commerce-refused-reports`      | `PAYMENT_REPORTS_REFUSED` | `fixora-api`, at once    | a report was accepted after the last refusal, and none was refused for 3 days, as long as the provider sends one again |
+
+`PAYMENT_REPORT_WAIT_MINUTES` is the wait: whole minutes, 10 to 4320, 60 when unset. 60 is a demo value until the owner
+decides (OD-W11-22).
+
 ### Scheduled work: operator redelivery of one event to one consumer (G-PLAT-EVT-REDELIVER-1)
 
 The sweep never resends an event to a consumer with an open failure record or past its cutoff. An
