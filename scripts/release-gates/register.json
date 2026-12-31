@@ -1182,6 +1182,14 @@
         {
           "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
           "text": "{DECISION_WORDS.explain} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/contractor/src/components/payment-setup.tsx",
+          "text": "{PAYMENT_SETUP_SAFETY} <small data-status=\"not-for-release\">(Placeholder)</small>"
+        },
+        {
+          "file": "apps/contractor/src/lib/to-do.ts",
+          "text": "'Your company can be paid only when it is finished. (Placeholder)',"
         }
       ]
     },
