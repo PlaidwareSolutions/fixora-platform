@@ -115,7 +115,7 @@ HR = `hold-release.integration`, RH = `replacement-hold.integration`. FA = `foun
 
 **Read as written (2026-12-29).** The box says "no retry, replay or concurrent request", without an exception, so it stays open until every point is closed or the owner says otherwise. Refunds: point 5 of G-COM-005-13 and the send of the third case of G-COM-002-29 are built for test money (last part of this file); the end of such a refund (Z-88) is built for test money too. The sandbox run (Z-63) and the owner's answer on Z-88 are still needed and block live keys. **In plain words: the refund part of box 2 is not met by this change alone. It also needs Z-63 (the sandbox run), Z-88 and G-COM-002-16.** Raises and charges that wait: G-COM-002-16. G-COM-002-26 is not a second refund by Fixora; it blocks live keys too.
 
-**What is not met (2026-12-30).** Accepted by an owner for test money only, except the two card hold rows: they wait for an owner's words. Each stays on the "before live keys" list.
+**What is not met (2026-12-30).** Accepted by an owner for test money only, the two card hold rows with the words of 2026-12-31. Each stays on the "before live keys" list.
 
 | Area | Register | What is still possible |
 | --- | --- | --- |
@@ -126,7 +126,7 @@ HR = `hold-release.integration`, RH = `replacement-hold.integration`. FA = `foun
 
 Whether the run at the provider (Z-63) and the owner's answer about giving up a refund (Z-88) belong to this box had two answers in this file. It no longer has to be settled for test money: the box is not met either way, and both stay on the list.
 
-**What Fixora does in the cases that are not met.** It stops the next payment, and staff see an alert. Two cases are excepted, and the owner named both: a card hold that runs out before anybody charges it (G-COM-006-1), and a refund that is unclear while no payment to the company waits. **Two further cases wait for an owner's words:** another card hold for the same job turns out to be there as well, and the one charge can still go through, with an alert that sometimes comes only later; and the amount still owed to a customer can show wrong, without an alert (G-COM-005-38, -49, -50). The decision record says what is covered (`docs/01-business/founder-decisions/owner-decision-2026-12-30-payment-safety-closed-for-test-money.md`).
+**What Fixora does in the cases that are not met.** It stops the next payment, and staff see an alert. Two cases are excepted, and the owner named both: a card hold that runs out before anybody charges it (G-COM-006-1), and a refund that is unclear while no payment to the company waits. **An owner accepted two further cases on 2026-12-31, for test money only:** another card hold for the same job turns out to be there as well, and the one charge can still go through, with an alert that sometimes comes only later; and the amount still owed to a customer can show wrong, without an alert (G-COM-005-38, -49, -50). The decision record says what is covered (`docs/01-business/founder-decisions/owner-decision-2026-12-30-payment-safety-closed-for-test-money.md`).
 
 **Open beside the boxes, before live keys.** In rare mixes of refunds that failed, the amount that is still owed can read wrong, and no alert says so (G-COM-005-38, -49, -50). Fixora sends nothing by itself then, and refuses to ask for more than the charge, as far as it knows at that moment. No box promises otherwise.
 

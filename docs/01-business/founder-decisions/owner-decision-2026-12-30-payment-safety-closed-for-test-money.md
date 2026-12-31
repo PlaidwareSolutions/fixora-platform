@@ -27,12 +27,22 @@
 - The two boxes stay unticked and their wording stays as it is. DONE means here: closed with these two exceptions, not that the boxes are met.
 - Among the problem cases without a command: whose a payout is, when the provider's data changes or several payouts are concerned (G-COM-005-58). Nothing is sent for them, and their alert stays open.
 - Whether the proof at the provider (Z-63) and the owner's answer about giving up a refund (Z-88) belong to the first of the two checks no longer has to be settled for test money. Both stay on the "before live keys" list.
-- A case in which the next payment is not stopped, or nobody is told, and which is not one of the two excepted ones, is not covered by this decision. It is built, or it goes back to the owner.
+- A case in which the next payment is not stopped, or nobody is told, and which is not one of the two excepted ones or of the two added on 2026-12-31, is not covered by this decision. It is built, or it goes back to the owner.
 - Nothing is approved for real money: no price, limit, wording or rule, and no live key.
 
-## Waiting for an owner's words
+## Added 2026-12-31: two more cases, for test money only
 
-Two more cases are put to an owner: one about card holds, one about the amount that is still owed (G-COM-005-38, -49, -50). The words come here as they are given, with their date. Until then this record does not cover them, and FIX-COM-005 is not closed.
+Decided by a part-owner of Fixora, in these words:
+
+> I also accept, for test money only: when it turns out that another card hold for the same job is there as well, the one charge of the approved price can still go through, and staff see an alert, sometimes only later. And in rare cases the amount we still owe a customer can show wrong, without an alert. Fixora never asks for a refund that would bring the total above what the customer paid, as far as it knows at that moment. If the payment provider later pays a refund it had first refused, the customer can get more back than they paid, and staff are told.
+
+Engineering reading:
+
+1. When another card hold for the same job turns out to be there as well, the one charge of the approved price can still go through: a first hold that is reported as made once a second one is held, and a report that comes after staff pressed charge and before the send. In every other order the charge waits until people looked at it, with one exception: a report that comes in the moment between a saved answer and its use, when the process stops there (the rest of G-COM-005-60). Staff see an alert; in that exception it comes only later.
+2. In rare cases the amount still owed to a customer can show wrong, without an alert (G-COM-005-38, -49, -50).
+3. Fixora asks for no refund that would bring the total above what the customer paid, as far as it knows at that moment. When the provider later pays a refund that it had first refused, the customer can get more back than they paid, and staff are told.
+
+Everything here stays on the "before live keys" list.
 
 ## Follow-ups
 
