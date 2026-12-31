@@ -15,6 +15,7 @@ import {
   stubPayment,
   usd,
 } from '../payment-stub';
+import { holdAll, quiet } from '../place-checks';
 
 /**
  * The ways out for a payment that no command could move, in a real browser (FIX-COM-005): the decision about
@@ -140,6 +141,72 @@ test('free the whole hold: said before the click, asked once, and not shown as f
     [`${BASE}/kept-hold/release`, { expected_version: 3, reason: REASON }],
   ]);
   expect(ps.violations).toEqual([]);
+});
+
+const OPTIONS = `${BASE}/kept-hold`;
+const comesBack = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+for (const [what, readAgain] of [
+  ['coming back to the browser tab', comesBack],
+  ['Refresh', (page: Page) => page.getByRole('button', { name: 'Refresh' }).click()],
+] as const) {
+  test(`${what}: the decision is off until what can be decided is read again, not only the payment`, async ({
+    page,
+  }) => {
+    await open(page, proposed());
+    const statement = await review(page, 'kept-hold-confirm');
+    await panel(page, 'kept-hold-withdraw').getByLabel('Reason (required)').fill(REASON);
+    const confirm = panel(page, 'kept-hold-confirm').getByRole('button', { name: /^Confirm: / });
+    const withdraw = panel(page, 'kept-hold-withdraw').getByRole('button', {
+      name: 'Review and confirm',
+    });
+    await expect(confirm).toBeEnabled();
+    await expect(withdraw).toBeEnabled();
+    const options = await holdAll(page, (url) => url.pathname === OPTIONS);
+    await readAgain(page);
+    await expect.poll(options.asked).toBe(1);
+    await quiet(page);
+    await expect(confirm).toBeDisabled();
+    await expect(withdraw).toBeDisabled();
+    await options.letGo();
+    await expect(confirm).toBeEnabled();
+    await expect(withdraw).toBeEnabled();
+    await expect(statement).toBeVisible();
+  });
+}
+
+test('what can be decided could not be read again: said in the panel, the decision is off, and it recovers', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = proposed();
+  await open(page, ps);
+  await panel(page, 'kept-hold-confirm').getByLabel('Reason (required)').fill(REASON);
+  const button = panel(page, 'kept-hold-confirm').getByRole('button', {
+    name: 'Review and confirm',
+  });
+  await expect(button).toBeEnabled();
+  const unreadable = page.getByTestId('kept-hold').getByTestId('kept-hold-unreadable');
+  await expect(unreadable).toHaveCount(0);
+  const isOptions = (url: URL): boolean => url.pathname === OPTIONS;
+  await page.route(isOptions, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }),
+  );
+  await comesBack(page);
+  await expect(unreadable).toContainText('What can be decided could not be read. Press Refresh.');
+  await expect(button).toBeDisabled();
+  await axe(page);
+  await page.unroute(isOptions);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(unreadable).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  await expect(panel(page, 'kept-hold-confirm').getByLabel('Reason (required)')).toHaveValue(
+    REASON,
+  );
+  expect(posts(ps)).toEqual([]);
 });
 
 test('propose a charge: every field is needed, nothing is sent, and the same person cannot confirm it', async ({

@@ -22,6 +22,7 @@ import {
 } from '../../lib/payments/payment-api';
 import { type PaymentRefusal, refusalInWords } from '../../lib/payments/refusals';
 import { useDraft } from '../../lib/review/use-draft';
+import { ShellContext, useShell } from '../../lib/shell-context';
 import { useRead } from '../../lib/use-read';
 import { Loading } from '../blocks';
 import { CheckedField } from '../checked-field';
@@ -355,11 +356,15 @@ export function KeptHoldForms(props: FormProps) {
   );
 }
 
-/** Reads what may be decided each time the payment was read, and offers it. */
+/**
+ * Reads what may be decided each time the payment was read, and offers it. The buttons are off until that
+ * read has answered too: an earlier answer may no longer be what can be decided.
+ */
 export function KeptHold({ context, payment }: Omit<FormProps, 'options'>) {
   const read = useMemo(() => (deps: PaymentDeps) => readKeptHold(deps, payment.id), [payment]);
+  const shell = useShell();
   // read together with the payment: no triggers of its own
-  const { state } = useRead<KeptHoldOptionsResponse, PaymentRefusal>(
+  const { state, busy } = useRead<KeptHoldOptionsResponse, PaymentRefusal>(
     context.deps,
     read,
     REPORT,
@@ -367,21 +372,33 @@ export function KeptHold({ context, payment }: Omit<FormProps, 'options'>) {
     false,
     0,
   );
+  const unread =
+    state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
+  const readFailed = unread !== undefined;
   return (
-    <div data-testid="kept-hold" aria-busy={state.phase === 'loading'}>
+    <div data-testid="kept-hold" aria-busy={busy}>
       <p>
         <strong>The job ended and its card hold is kept.</strong> Fixora does not free or charge it
         by itself: a person decides.
       </p>
       {state.phase === 'loading' ? <Loading>Reading what can be decided.</Loading> : null}
-      {state.phase === 'failed' ? (
+      {readFailed ? (
         <p data-testid="kept-hold-unreadable">
           What can be decided could not be read. Press Refresh. If it keeps happening, tell the
-          commerce lead with the reference {state.refusal.reference}.
+          commerce lead with the reference {unread.reference}.
         </p>
       ) : null}
       {state.phase === 'ready' ? (
-        <KeptHoldForms context={context} payment={payment} options={state.data} />
+        <ShellContext.Provider
+          value={{
+            ...shell,
+            staleLists: shell.staleLists === true || readFailed,
+            readFailed: shell.readFailed === true || readFailed,
+            readingAgain: shell.readingAgain === true || busy,
+          }}
+        >
+          <KeptHoldForms context={context} payment={payment} options={state.data} />
+        </ShellContext.Provider>
       ) : null}
     </div>
   );
