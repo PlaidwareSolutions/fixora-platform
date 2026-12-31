@@ -161,6 +161,8 @@ export const NAV: readonly NavEntry[] = Object.freeze([
   // in the order of the dashboard: the work, the people, the company. Every entry but the dashboard and
   // support is for the company's administrators; the server refuses anyone else
   { label: 'Dashboard', href: '/dashboard', roles: ['contractor_admin', 'technician'] },
+  // a technician gets no notice about the company; their own notices are not this app's (FIX-CON-013 D-24)
+  { label: 'Notifications', href: '/notifications', roles: ['contractor_admin'] },
   { label: 'Jobs', href: '/jobs', roles: ['contractor_admin'] },
   { label: 'Payouts', href: '/payouts', roles: ['contractor_admin'] },
   { label: 'Availability', href: '/availability', roles: ['contractor_admin'] },

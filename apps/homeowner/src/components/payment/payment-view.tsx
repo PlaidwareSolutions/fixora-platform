@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Ref } from 'react';
 
-import { COMMAND_WORDS } from '../../lib/payment/commands';
+import { COMMAND_WORDS, type Target } from '../../lib/payment/commands';
 import { dayText } from '../../lib/calendar/days';
 import { formatAmount, howMuchBack } from '../../lib/payment/money';
 import type {
@@ -14,6 +14,8 @@ import {
   BEING_PREPARED,
   CHECKING_ALONE_TEXT,
   DIFFERENCE_COPY,
+  NO_CARD_COPY,
+  type NoCardWhy,
   type Offer,
   PAST_COPY,
   OTHER_HOLD_AFTER_CHARGE,
@@ -41,12 +43,16 @@ import { TryAgain } from '../try-again';
 
 const LINE_WORDS = Object.freeze({ LABOR: 'Labor', MATERIALS: 'Materials' });
 
-const when = (instant: string): string =>
-  new Date(instant).toLocaleString('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'UTC',
-  }) + ' UTC';
+/** In the reader's own time zone, with its name, as the page of the work names its times. */
+const TIME = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+const when = (instant: string): string => TIME.format(new Date(instant));
 
 const DAY: Intl.DateTimeFormatOptions = { dateStyle: 'medium' };
 
@@ -71,11 +77,20 @@ function Support({ inText = false }: { readonly inText?: boolean }) {
   );
 }
 
-/** "What you are authorizing": the current scope words and, when the server holds one, its price. */
-export function ScopeSection({ scope }: { readonly scope: AuthorizedScopeView | null }) {
+/** The current scope words and, when the server holds one, its price. */
+export function ScopeSection({
+  scope,
+  toAuthorize = true,
+}: {
+  readonly scope: AuthorizedScopeView | null;
+  /** False once nothing of it is left to authorize. */
+  readonly toAuthorize?: boolean;
+}) {
   return (
     <section data-testid="payment-scope" aria-labelledby="payment-scope-heading">
-      <h2 id="payment-scope-heading">What you are authorizing</h2>
+      <h2 id="payment-scope-heading">
+        {toAuthorize ? 'What you are authorizing' : 'The work and its price'}
+      </h2>
       {scope === null ? (
         <p data-testid="payment-no-scope">
           Your technician has not confirmed the scope of work, so there is nothing to authorize yet.
@@ -361,6 +376,7 @@ export function StatusSection({
   payment,
   ranOut = false,
   owedBeside = false,
+  next = null,
   stale,
   onRetry,
 }: {
@@ -369,6 +385,8 @@ export function StatusSection({
   readonly ranOut?: boolean;
   /** An earlier payment of the same work was charged and is still owed back (G-COM-005-16). */
   readonly owedBeside?: boolean;
+  /** What the person can do now, or that there is nothing to do (`nextStep`). */
+  readonly next?: string | null;
   readonly stale: boolean;
   readonly onRetry: () => unknown;
 }) {
@@ -395,6 +413,7 @@ export function StatusSection({
           {copy.title}
         </h2>
         <p data-testid="payment-status-text">{copy.text}</p>
+        {next === null ? null : <p data-testid="payment-next">{next}</p>}
       </div>
       {payment !== null && hold !== undefined ? (
         <dl className="amounts" data-testid="payment-holds">
@@ -448,6 +467,33 @@ const OFFER_WORDS: Readonly<Record<Exclude<Offer, 'none'>, string>> = Object.fre
   authorize: 'Enter your card',
   retry: 'Try again with a card',
 });
+
+/** In place of the offer: why no card is asked for now, with the way to what comes first. */
+export function NoCardSection({
+  why,
+  requestId,
+  text,
+}: {
+  readonly why: NoCardWhy;
+  readonly requestId: string;
+  /** Takes the focus when a card form closed because of this. */
+  readonly text?: Ref<HTMLParagraphElement>;
+}) {
+  return (
+    <section data-testid="payment-not-now" data-why={why}>
+      <p ref={text} tabIndex={-1}>
+        {NO_CARD_COPY[why]}
+      </p>
+      {why === 'change_waits' ? (
+        <p>
+          <Link href={ROUTES.serviceScopeChange(requestId)} className="button">
+            See the change
+          </Link>
+        </p>
+      ) : null}
+    </section>
+  );
+}
 
 /** The one offer the server's state allows, with what it does. */
 export function OfferSection({
@@ -553,9 +599,10 @@ export function HoldRaiseSection({
 }
 
 export type Notice =
-  | { readonly kind: 'sent' }
+  /** `target`: the payment and the version it was sent for. */
+  | { readonly kind: 'sent'; readonly target: Target }
   /** H-5: the raise was recorded and asked; never shown as raised. */
-  | { readonly kind: 'raise_sent' }
+  | { readonly kind: 'raise_sent'; readonly target: Target }
   | { readonly kind: 'raise_offline' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }

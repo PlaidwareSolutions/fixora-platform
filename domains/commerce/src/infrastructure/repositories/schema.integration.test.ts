@@ -69,6 +69,8 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'provider_event_fact_amounts.amount_minor': 'positive',
   // FIX-COM-002 Part 3 (migration 0117): the payout amount a person's release asked the provider for
   'payout_release_intents.amount_minor': 'positive',
+  // FIX-COM-005 box 4: the amount of a payout found in the provider's own list
+  'found_payouts.amount_minor': 'positive',
 };
 
 describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
@@ -140,6 +142,12 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'kept_hold_charges',
         'kept_hold_decisions',
         'false_charge_reviews',
+        // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people
+        'item_settlements',
+        // FIX-COM-005 box 4 (migration 0199): a payout that the provider never reported
+        'payout_list_checks',
+        'found_payouts',
+        'request_confirmers',
         // FIX-COM-005 box 2 (migration 0172)
         'refund_checks',
         // G-COM-002-16 (migration 0173)
@@ -162,6 +170,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'found_refunds',
         'found_refund_records',
         'found_refund_looks',
+        // G-COM-005-42 (migration 0193)
+        'found_refund_take_backs',
         // G-COM-005-40
         'refund_outside_records',
         'refund_outside_decisions',
@@ -450,8 +460,12 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // OD-COM-002-06: who set up a company's account (0185), CONFIDENTIAL
     // FIX-COM-005 box 4: a refund that Fixora never asked for, its record, and a later look that did not show it as
     // paid (0190), CONFIDENTIAL
+    // G-COM-005-42: who took such a record back (0193), CONFIDENTIAL
     // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
-    expect(comments).toHaveLength(51);
+    // G-COM-005-41: the fee as the provider showed it beside a check (0192), CONFIDENTIAL
+    // FIX-COM-005 box 4: what two people settled about an alert outside Fixora, and who confirmed a request (0198), CONFIDENTIAL
+    // FIX-COM-005 box 4: the looks at the provider's list of payouts, and what they found (0199), CONFIDENTIAL
+    expect(comments).toHaveLength(56);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -517,6 +531,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'kept_hold_decisions.decided_by_user_id',
         'false_charge_reviews.read_by_user_id',
         'false_charge_reviews.confirmed_by_user_id',
+        'item_settlements.stated_by_user_id',
+        'item_settlements.confirmed_by_user_id',
+        'found_payouts.provider_reference',
+        'request_confirmers.confirmed_by_user_id',
         'refund_checks.read_by_user_id',
         'not_taken_reads.read_by_user_id',
         'not_taken_read_holds.provider_reference',
@@ -535,6 +553,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'found_refund_records.read_by_user_id',
         'found_refund_records.confirmed_by_user_id',
         'found_refund_looks.read_by_user_id',
+        'found_refund_take_backs.read_by_user_id',
+        'found_refund_take_backs.recorded_by_user_id',
+        'found_refund_take_backs.confirmed_by_user_id',
         'refund_outside_records.reference',
         'refund_outside_records.proposed_by_user_id',
         'refund_outside_decisions.proposed_by_user_id',
@@ -701,6 +722,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'updated_at',
         // G-COM-005-23 (migration 0188): the moment a person closed it
         'closed_at',
+        // migration 0195: the order (G-COM-005-39)
+        'opened_no',
+        'closed_no',
       ],
       provider_events: [
         'id',
@@ -783,6 +807,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_item_id',
         'created_at',
         'updated_at',
+        // migration 0195: the order (G-COM-005-39)
+        'asked_no',
+        'changed_no',
       ],
       // FIX-COM-004 Part 1 (migration 0082): references and instants only
       payout_claim_holds: [
@@ -825,6 +852,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_item_id',
         'recorded_at',
         'created_at',
+        // migration 0195: the order (G-COM-005-39)
+        'stored_no',
       ],
       provider_event_fact_amounts: ['provider_event_id', 'currency', 'amount_minor', 'created_at'],
       reconciliation_item_operations: ['reconciliation_item_id', 'operation_id', 'created_at'],
@@ -848,6 +877,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'started_at',
         'known_reports',
         'created_at',
+        // migration 0195: the order (G-COM-005-39)
+        'started_no',
+        'kept_no',
       ],
       dispute_check_returns: ['check_id', 'currency', 'amount_minor'],
       provider_event_fact_sweep_failures: [
@@ -935,6 +967,45 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'proposed_audit_id',
         'created_at',
       ],
+      payout_list_checks: [
+        'id',
+        'payee_provider_reference_id',
+        'whole',
+        'started_at',
+        'created_at',
+      ],
+      found_payouts: [
+        'id',
+        'payee_provider_reference_id',
+        'provider',
+        'provider_reference',
+        'operation_id',
+        'shown',
+        'currency',
+        'amount_minor',
+        'provider_occurred_at',
+        'reconciliation_item_id',
+        'created_at',
+      ],
+      request_confirmers: [
+        'id',
+        'operation_id',
+        'confirmed_by_user_id',
+        'confirmed_at',
+        'created_at',
+      ],
+      item_settlements: [
+        'id',
+        'reconciliation_item_id',
+        'finding',
+        'evidence',
+        'status',
+        'stated_by_user_id',
+        'stated_at',
+        'confirmed_by_user_id',
+        'ended_at',
+        'created_at',
+      ],
       kept_hold_decisions: [
         'id',
         'payment_id',
@@ -960,6 +1031,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refunds_shown',
         'started_at',
         'created_at',
+        // migration 0195: the order (G-COM-005-39)
+        'started_no',
+        'kept_no',
       ],
       not_taken_reads: [
         'id',
@@ -970,6 +1044,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'hold_gone',
         'started_at',
         'created_at',
+        // migration 0195: the order (G-COM-005-39)
+        'started_no',
+        'kept_no',
       ],
       not_taken_read_holds: ['read_id', 'provider_reference', 'created_at'],
       not_taken_confirmations: [
@@ -979,6 +1056,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'nothing_taken',
         'confirmed_by_user_id',
         'confirmed_at',
+        // migration 0195: the order (G-COM-005-39)
+        'confirmed_no',
       ],
       payee_status_readings: [
         'id',
@@ -1012,6 +1091,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'confirmed_by_user_id',
         'confirmed_at',
         'created_at',
+        // migration 0195: the order (G-COM-005-39)
+        'started_no',
+        'kept_no',
       ],
       refund_confirmations: [
         'refund_id',
@@ -1042,6 +1124,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_reference',
         'confirmed_by_user_id',
         'recorded_at',
+        // migration 0195: the order (G-COM-005-39)
+        'recorded_no',
       ],
       found_refund_looks: [
         'refund_check_id',
@@ -1050,6 +1134,19 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_id',
         'shown',
         'created_at',
+        'id',
+      ],
+      found_refund_take_backs: [
+        'refund_id',
+        'found_refund_look_id',
+        'payment_id',
+        'read_by_user_id',
+        'recorded_by_user_id',
+        'confirmed_by_user_id',
+        'shown',
+        'completed_at',
+        'taken_back_at',
+        'confirmed_at',
       ],
       refund_fee_readings: [
         'refund_check_id',
@@ -1090,6 +1187,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'taken_back_at',
         'read_at',
         'confirmed_at',
+        // migration 0195: the order (G-COM-005-39)
+        'read_no',
+        'confirmed_no',
       ],
       false_charge_reviews: [
         'provider_read_id',
@@ -1104,6 +1204,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'result',
         // migration 0175: what the charge is for
         'job',
+        // migration 0195: the order (G-COM-005-39)
+        'read_no',
       ],
     };
     const byTable = new Map<string, string[]>();

@@ -35,10 +35,12 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -233,7 +235,7 @@ describe('one refund, not two: news about the first one while a second one waits
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,
@@ -263,7 +265,7 @@ describe('one refund, not two: news about the first one while a second one waits
     );
     for (const { id, version } of unmatched) {
       await inTx((tx) =>
-        app.commands.resolveUnmatchedReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           reconciliationItemId: id,
           reason: 'looked at it',
@@ -418,6 +420,14 @@ describe('one refund, not two: news about the first one while a second one waits
       expect(await app.providerCalls.advance(third.ask)).toMatchObject({ kind: 'APPLIED' });
       expect(calls()).toBe(before + 1);
     });
+  });
+
+  test('G-COM-005-39: the clock is set back before the alert is closed: the second one is still not sent', async () => {
+    const { first, second, before } = await waiting();
+    await inTx((tx) => clockWasAhead(tx, first.paymentId));
+    await report(first, 'CONFIRMED');
+    await lookedAt(first);
+    await notSent(second, before);
   });
 
   test('a report that no sweep looked at yet: no second refund is asked for, and one that waits stays', async () => {
@@ -1146,7 +1156,7 @@ describe('one refund, not two: news about the first one while a second one waits
         (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT',
       );
       return inTx(async (tx) => {
-        await app.commands.resolveReconciliationItem(tx, {
+        await closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: of.paymentId,
           reconciliationItemId: item?.id,

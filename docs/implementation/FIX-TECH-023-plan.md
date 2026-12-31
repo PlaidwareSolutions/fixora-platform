@@ -49,7 +49,7 @@ Unit: the meaning of each answer, one attempt, the person read again, what is fi
 | Acceptance criterion | Test |
 | --- | --- |
 | 1. A part recorded with three identifiers from a photo, without typing them | Browser: "AC-1, AC-2" |
-| 2. The fact holds the values as saved, not as read | Three links. Browser: a corrected serial number is what the server recorded. `label-read.integration.test.ts`: a read writes only its audit row and its cost. `vs-008-twin-learning.integration.test.ts`, test 6: each fact equals what the job recorded. **No single test runs all three together** |
+| 2. The fact holds the values as saved, not as read | Browser: "AC-2 from the photo to the home" (read, corrected, saved, and the home's own record of the furnace holds the saved values and none of those that were read). Beside it, `label-read.integration.test.ts`: a read writes only its audit row and its cost; `vs-008-twin-learning.integration.test.ts`, test 6: each fact equals what the job recorded |
 | 3. Offline, refused, failed and "not available" leave a working form | Browser: "AC-3" (three tests) and "offline" |
 | 4. A technician not assigned is refused | `label-read.integration.test.ts`: "only the assigned technician the work order", "a technician whose assignment has ended is refused" |
 
@@ -76,3 +76,9 @@ Run on 2026-12-29 on one machine, with `PUBLIC_LABEL_PHOTO` on in the browser te
 ## Dated note (2026-12-30): the panel moves the focus before the new state is painted
 
 The panel of the label noted where the focus was when its state changed, and moved it to the new heading only after the page had been painted. On a slow device a technician who tapped a field in between lost it to the heading, and what they typed went nowhere. The focus now moves together with the change, and never away from a field the person has gone on to; the change is then announced, as before. A browser test taps the field at that moment: without the change it fails every time.
+
+## Dated note (2026-12-31): the four boxes, the keyboard alone, and a server that never answers
+
+- All four acceptance boxes are ticked, on a scripted read. The requirement stays IN PROGRESS, because FIX-DIAG-013, a dependency, is not DONE.
+- "AC-1 with the keyboard alone": from the empty form over the photo and a correction to the recorded part, without mouse or touch, and with a visible focus at every stop. It found no fault. Broken by hand: without the focus ring it fails. Nobody has listened to this panel with a screen reader; the requirement has no box for it, and it belongs to the open list of section 6.
+- "AC-3: a read that never answers": the requirement asks for one request "when it times out"; until now only a unit test said so. The browser test lets the 15 seconds pass and counts one. Broken by hand as in the plan of FIX-HO-023.

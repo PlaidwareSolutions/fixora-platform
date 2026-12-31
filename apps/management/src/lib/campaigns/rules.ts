@@ -96,7 +96,8 @@ export const attributeWords = (attribute: string): string =>
 export const takesValue = (attribute: string): boolean => attribute !== 'MARKETING_CONSENT';
 
 export const VALUE_HINT: Readonly<Record<OpenAttribute, string>> = Object.freeze({
-  OPEN_SERVICE_REGION: 'The service region’s identifier, from the Markets screen.',
+  OPEN_SERVICE_REGION:
+    'The region’s identifier: on the Markets page, open “Identifier and version numbers” at the region.',
   MARKETING_CONSENT: 'No value: the person must hold a current marketing consent.',
   COMMUNICATION_PREFERENCE: 'A channel code in capitals, for example IN_APP.',
 });

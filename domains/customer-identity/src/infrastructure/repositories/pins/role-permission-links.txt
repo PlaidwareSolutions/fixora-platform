@@ -11,6 +11,7 @@ contractor_admin organization-invitation.revoke
 contractor_admin organization-member.list
 contractor_admin organization-member.remove
 contractor_admin organization-member.roles.change
+contractor_admin payee.onboard-own
 contractor_admin service-zone.set
 contractor_admin technician.availability.set
 contractor_admin technician.deactivate

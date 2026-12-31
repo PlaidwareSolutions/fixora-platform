@@ -21,7 +21,7 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
+import { isHoldNewsSince, needsEveryHold, showsOwnHoldGone } from './every-hold.js';
 import { holdInDoubt, isHoldReportedCharged, isHoldUnnamed } from './provider-record.js';
 import { namedHolds } from './holds.js';
 import { paidRefundOf } from './refund-paid.js';
@@ -51,6 +51,9 @@ import type { CommerceRuntime } from './runtime.js';
  * answers the last try only, and an earlier one that nobody answered may have charged the card. It did reach the
  * provider, so what the two people establish is that the hold still stands and was not charged. A hold is
  * charged at most once, so that answers for every try.
+ *
+ * A raise that the provider answered with "pending" and never reported on did arrive (G-COM-002-16). The amount of
+ * the hold proves nothing about it while it is pending; only a hold that is gone and was never charged ends it.
  *
  * The request is then closed as one that took nothing (`ProviderCallIntent.notTakenAt`). News that comes later
  * all the same opens an item and stands in the way again, as for any other request that took nothing.
@@ -164,7 +167,7 @@ async function failedAfterAnswer(
     const input = { provider: payment.provider, providerReference };
     if (
       providerReference === shownFailed ||
-      (await runtime.providerEvents.latestRefundDeclineAt(tx, input)) !== null
+      (await runtime.providerEvents.latestRefundDecline(tx, input)) !== null
     ) {
       failed.push(providerReference);
     }
@@ -181,6 +184,18 @@ async function isDeclinedAfterDoubt(tx: Transaction, intent: ProviderCallIntent)
     return false;
   const call = await readPaymentCallStanding(tx, intent.operationId);
   return call?.ownAnswer === 'DECLINED' && (await tookNothing(tx, intent)) === null;
+}
+
+/** A raise that the provider answered with "pending": only its hold being gone ends it here. */
+export async function isRaisePending(
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  return (
+    intent.providerOperation === 'adjustAuthorization' &&
+    intent.resolution === null &&
+    (await readPaymentCall(tx, intent.operationId))?.status === 'PENDING'
+  );
 }
 
 export async function notTakenStanding(
@@ -210,6 +225,7 @@ export async function notTakenStanding(
   // is no answer to this request
   const otherHold = intent.providerOperation === 'authorize' && intent.resolution !== null;
   const declined = otherHold || (await isDeclinedAfterDoubt(tx, intent));
+  const pending = await isRaisePending(tx, intent);
   if (others.length > 0) {
     // the money it is said to have moved is recorded for another refund, or did not move after all, whatever its
     // own call answered
@@ -226,12 +242,13 @@ export async function notTakenStanding(
     ) {
       return 'NO';
     }
-  } else if (recorded.status !== 'UNKNOWN' && !declined) return 'NO';
+  } else if (recorded.status !== 'UNKNOWN' && !declined && !pending) return 'NO';
   // the provider answered one of its attempts: it did arrive. A decline leaves the other attempts open, of a
   // refund, and of a charge only by the last own answer (`isDeclinedAfterDoubt`)
   const saysNothingMoved = (own: Awaited<ReturnType<typeof listOwnAnswers>>[number]): boolean =>
     own.state === 'NOT_APPLIED' ||
     ((isRefund || declined) && own.state === 'DECLINED') ||
+    (pending && own.state === 'PENDING') ||
     (own.providerReference !== null && others.includes(own.providerReference));
   if (!(await listOwnAnswers(tx, operationId)).every(saysNothingMoved)) return 'NO';
   return (await mayArrive()) ? 'TOO_EARLY' : 'ASK';
@@ -301,7 +318,7 @@ async function isRefundSaidToHavePaid(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt'>,
+  read: Pick<NotTakenCheck, 'startedOrder'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   const others = recordedForOthers(
@@ -324,8 +341,8 @@ async function isRefundSaidToHavePaid(
     return true;
   }
   // a report of a refund that no request is known for may be about this one
-  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
-  return reported !== null && reported >= read.startedAt;
+  const reported = await runtime.providerEvents.latestUnplacedRefundReport(tx, payment.provider);
+  return reported !== null && reported >= read.startedOrder;
 }
 
 /**
@@ -338,7 +355,7 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone' | 'shownHolds'>,
+  read: Pick<NotTakenCheck, 'startedOrder' | 'nothingTaken' | 'holdGone' | 'shownHolds'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   // that a hold was told of is what the question was about: only what came since the read counts
@@ -350,7 +367,21 @@ export async function isSaidToHaveArrived(
     return isRefundSaidToHavePaid(runtime, tx, payment, intent, read);
   }
   if (await runtime.providerEvents.hasReportOfCall(tx, operationId)) return true;
-  if ((await closedCallLastShown(tx, operationId)) !== null) return true;
+  // without the key of its request a new hold is reported as any other: one reported since the read, and that the
+  // read did not show as gone, may be of this request
+  if (
+    intent.providerOperation === 'replaceAuthorization' &&
+    (await runtime.providerEvents.hasUnplacedHoldReport(tx, {
+      provider: payment.provider,
+      since: read.startedOrder,
+      except: read.shownHolds,
+    }))
+  ) {
+    return true;
+  }
+  // a hold that is gone keeps nothing, whether the raise was made or not
+  const raiseOver = intent.providerOperation === 'adjustAuthorization' && read.holdGone;
+  if (!raiseOver && (await closedCallLastShown(tx, operationId)) !== null) return true;
   // an answer nobody could read says nothing, and this read is a clear one
   if (
     (await closedCallDoubts(tx, operationId)).some((d) => d !== 'UNREADABLE' && d !== 'UNKNOWN')
@@ -361,7 +392,8 @@ export async function isSaidToHaveArrived(
   if (items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) return true;
   if (intent.providerOperation === 'authorize') return isHoldReportedCharged(runtime, tx, intent);
   // the hold of a raise is gone, and something says that it was charged before
-  if (read.holdGone && (await isEverSaidCharged(runtime, tx, payment))) return true;
+  if (showsOwnHoldGone(intent, read) && (await isEverSaidCharged(runtime, tx, payment)))
+    return true;
   if (intent.providerOperation !== 'capture') return false;
   const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
     isCaptureAttempt,

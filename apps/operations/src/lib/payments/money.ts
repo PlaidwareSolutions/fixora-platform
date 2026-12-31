@@ -12,6 +12,9 @@ import {
   toWire,
 } from '@fixora/money';
 
+/** For a component that hands an amount on; what is done with one stays in this module. */
+export type { Money };
+
 /**
  * The payment screens' money (FIX-OPSW-008 D-7; ADR-0018 M-14, M-16, M-17). The only module of this
  * app that reads a money wire object, reads a typed amount or formats one: always through

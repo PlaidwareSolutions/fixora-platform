@@ -1058,6 +1058,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "HOMEOWNER_QUESTION_ASKED",
+      "event_type": "fixora.marketplace_fulfillment.homeowner_question_asked",
+      "owner": "marketplace-fulfillment",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/homeowner_question_asked.v1.schema.json",
+      "examples": "marketplace-fulfillment/homeowner_question_asked.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "WORK_ORDER_CREATED",
       "event_type": "fixora.service_execution.work_order_created",
       "owner": "service-execution",
@@ -1474,6 +1486,18 @@
       "status": "registered",
       "payload_schema": "commerce/payout_paid.v1.schema.json",
       "examples": "commerce/payout_paid.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "PAYEE_SETUP_REQUESTED",
+      "event_type": "fixora.commerce.payee_setup_requested",
+      "owner": "commerce",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "commerce/payee_setup_requested.v1.schema.json",
+      "examples": "commerce/payee_setup_requested.v1.examples.json",
       "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },

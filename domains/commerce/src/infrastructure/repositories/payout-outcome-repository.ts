@@ -1,4 +1,5 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { checkPlaceSql, isCounted } from '@fixora/platform-payments';
 
 import type {
   PayoutOutcomeReview,
@@ -18,6 +19,7 @@ interface ReviewRow extends QueryRow {
   readonly operation_id: string;
   readonly finding: PayoutOutcomeReview['finding'];
   readonly read_at: Date;
+  readonly read_order: number;
   readonly read_by_user_id: string;
   readonly confirmed: boolean;
 }
@@ -33,12 +35,13 @@ export const payoutOutcomeReviewRepository: PayoutOutcomeReviewRepository = Obje
       assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
     }
     assertThat(isDate(input.readAt), operation, 'readAt', 'a valid Date');
+    assertThat(isCounted(input.readOrder), operation, 'readOrder', 'a counted order');
     await write(
       tx,
       `INSERT INTO commerce.payout_outcome_reviews
          (provider_read_id, payout_id, operation_id, finding, paid_reference, read_at,
-          read_by_user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          read_by_user_id, started_no)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         input.providerReadId,
         input.payoutId,
@@ -47,6 +50,7 @@ export const payoutOutcomeReviewRepository: PayoutOutcomeReviewRepository = Obje
         input.paidReference,
         input.readAt,
         input.readByUserId,
+        input.readOrder,
       ],
     );
   },
@@ -57,9 +61,10 @@ export const payoutOutcomeReviewRepository: PayoutOutcomeReviewRepository = Obje
     assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
     const { rows } = await tx.query<ReviewRow>(
       `SELECT provider_read_id, payout_id, operation_id, finding, read_at, read_by_user_id,
+              ${checkPlaceSql('payout_outcome_reviews', 'read_at')} AS read_order,
               confirmed_at IS NOT NULL AS confirmed
          FROM commerce.payout_outcome_reviews WHERE payout_id = $1
-        ORDER BY read_at DESC, created_at DESC, provider_read_id`,
+        ORDER BY ${checkPlaceSql('payout_outcome_reviews', 'read_at')} DESC, created_at DESC, provider_read_id`,
       [payoutId],
     );
     return Object.freeze(
@@ -70,6 +75,7 @@ export const payoutOutcomeReviewRepository: PayoutOutcomeReviewRepository = Obje
           operationId: row.operation_id,
           finding: row.finding,
           readAt: row.read_at,
+          readOrder: row.read_order,
           readByUserId: row.read_by_user_id,
           confirmed: row.confirmed,
         }),

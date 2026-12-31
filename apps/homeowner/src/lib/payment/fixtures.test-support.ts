@@ -25,6 +25,7 @@ export function statusBody(
     id?: string;
     raise?: unknown;
     newHold?: unknown;
+    release?: string;
     /** Earlier payments of the same work that were found charged; absent as an older API sends it. */
     beside?: unknown;
   } | null,
@@ -43,6 +44,7 @@ export function statusBody(
             state_changed_at: AT,
             hold_raise: payment.raise ?? null,
             hold_replacement: payment.newHold ?? null,
+            hold_release: payment.release ?? null,
           },
   };
 }
@@ -156,7 +158,12 @@ export function paymentBody(o: PaymentOptions = {}) {
 }
 
 export function scopeBody(
-  options: { priced?: boolean; current?: boolean; workOrderId?: string } = {},
+  options: {
+    priced?: boolean;
+    current?: boolean;
+    workOrderId?: string;
+    changeWaits?: boolean;
+  } = {},
 ) {
   const workOrderId = options.workOrderId ?? WO;
   return {
@@ -174,7 +181,13 @@ export function scopeBody(
             created_at: AT,
             price: options.priced === false ? null : PRICE,
           },
-    pending_change: null,
+    pending_change: options.changeWaits
+      ? {
+          id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          work_order_id: workOrderId,
+          status: 'PENDING',
+        }
+      : null,
     work_order_version: 3,
     can_confirm_scope: false,
     can_start_work: false,

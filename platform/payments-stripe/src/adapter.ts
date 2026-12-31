@@ -1141,7 +1141,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           if (holds.length > 1 || hold === undefined) {
             throw failure('PROVIDER_INVALID_RESPONSE', operation);
           }
-          return intentRead(subject, hold, account);
+          return intentRead(subject, hold, account, true);
         }
         // Search is eventually consistent: `found: false` is never proof of absence (PC-5)
         const found = await send(operation, context, () =>
@@ -1366,7 +1366,13 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     return Object.freeze(first.items);
   }
 
-  function intentRead(subject: PaymentFactSubject, intent: Obj, account: string): StatusAnswer {
+  function intentRead(
+    subject: PaymentFactSubject,
+    intent: Obj,
+    account: string,
+    /** From the customer's own list, which lags behind nothing; a search may be behind. */
+    fromList = false,
+  ): StatusAnswer {
     const operation = 'getPaymentStatus';
     const reference = referenceOf(account, intent, PAYMENT_INTENT, operation);
     const at = answeredAt(intent, () => createdAt(intent, operation));
@@ -1398,6 +1404,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       });
     }
     if (subject === 'CAPTURE') {
+      const named = isRecord(intent.metadata) ? intent.metadata[ADJUSTMENT_METADATA_KEY] : null;
+      const raise = typeof named === 'string' && UUID.test(named) ? named : null;
       switch (intent.status) {
         case 'succeeded':
           return Object.freeze({
@@ -1418,6 +1426,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
             found: false,
             holdStands: true as const,
             heldAmount: positive(fromStripeAmount(intent.amount_capturable, currency), operation),
+            // the raise that the hold names, when one succeeded (G-HO-013-H5-2)
+            ...(raise === null ? {} : { raisedBy: raise }),
           });
         default:
           // never held: no capture to report, and that is not proof (PC-5)
@@ -1447,8 +1457,12 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return read('DECLINED', null);
       case 'canceled':
         // a hold that lapsed or was released is cancelled too: whether one was ever held cannot be
-        // read from it (G-COM-006-1), so this is no proof of a decline
-        return Object.freeze({ found: false });
+        // read from it (G-COM-006-1), so this is no proof of a decline. That nothing is held or charged now
+        // is certain, when the customer's own list shows it (G-COM-005-46)
+        return Object.freeze({
+          found: false,
+          ...(fromList && intent.amount_received === 0 ? { holdGone: reference } : {}),
+        });
       default:
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
     }
@@ -1537,6 +1551,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
 
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
+    onboardsPayees: onboarding !== null,
 
     async onboardPayee(
       input: OnboardPayeeInput,

@@ -30,7 +30,7 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
     expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
     expect(out).toContain('value="2030-01-05T09:00"');
     expect(out).toContain('>Window 1 starts</label>');
-    expect(out).toContain('data-testid="device-zone">Central Time (America/Winnipeg)</span>');
+    expect(out).toContain('data-testid="device-zone">Central Time (America/Indiana/Knox)</span>');
     expect(out).not.toContain('UTC');
     expect(out).toContain('Saving replaces');
   });

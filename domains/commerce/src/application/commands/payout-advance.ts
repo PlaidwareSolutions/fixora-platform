@@ -132,6 +132,23 @@ const REPLACES_REPEATED_ITEM: ReadonlySet<ReconciliationKind> = new Set([
   'CONFIRMATION_REQUIRED',
 ]);
 
+/**
+ * G-COM-005-56: whether another payout of Fixora has this provider payout on record. It can be recorded once only, so
+ * whatever names it for `payout` is told to a person and not applied. The unique key of the table holds two that
+ * come at the same moment: the later one fails, and finds the first one when it comes again.
+ */
+export async function isRecordedElsewhere(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  provider: string,
+  providerReference: string | null,
+): Promise<boolean> {
+  if (providerReference === null) return false;
+  const holder = await runtime.payoutRecords.loadPayoutOfReference(tx, provider, providerReference);
+  return holder !== undefined && holder.id !== payout.id;
+}
+
 /** One item per intent (Part 1 D-5): an intent already holding one keeps it. */
 export async function openItem(
   runtime: PayoutRuntime,
@@ -426,6 +443,9 @@ export async function applyPayoutOutcome(
   if (fact === null) throw new Error('payout advance: a money call answered without a fact');
   // ADR-0019 PC-5a option B: a fact that settles a lost answer waits for a person
   if (fact.needsConfirmation) return item('CONFIRMATION_REQUIRED', false, fact);
+  if (await isRecordedElsewhere(runtime, tx, payout, intent.provider, fact.providerReference)) {
+    return item('PROVIDER_ANSWER_CONFLICT', true, fact);
+  }
   // the rule takes the fact with how it reached Commerce (review C6): the call's own answer here; a
   // fact from an event or a read always needs a person and stopped above
   const evidence = {
@@ -573,6 +593,9 @@ async function withholdIfNotEligible(
       // the order matters: what is known refuses for good, before an unanswered read may wait.
       // 1. a known reason
       if (reasons.some((reason) => !UNANSWERED.has(reason))) return 'NOT_ELIGIBLE';
+      // G-COM-005-7: a dispute that no payment has may be about this payout. The request ends, so that staff
+      // can start the payout again once a person has looked at the dispute
+      if (await runtime.reconciliation.hasUnmatchedDispute(tx)) return 'NOT_ELIGIBLE';
       // 2. G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the
       // release, and the same for an item about a refund (G-COM-005-28); asked again later, the same person is still refused, so an open claim or risk
       // question does not keep the request waiting
@@ -732,6 +755,8 @@ async function advanceInContext(
     if (withheld !== undefined) return withheld;
     outcome = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {
+        // G-COM-005-7: before every other lock, as the report of a dispute takes it
+        await runtime.reconciliation.lockDisputeReports(tx, 'SEND');
         // G-COM-002-20: every request of the payout is locked before anything is read. A report about
         // one of them holds its lock until it is saved (`lockRequestsOfHeldReport`), so the checks
         // below see it. Oldest first, as every command that locks more than one
@@ -744,6 +769,7 @@ async function advanceInContext(
         await intentStillOpen((claim) =>
           runtime.releaseIntents.lockReleaseIntent(claim, operationId),
         )(tx);
+        if (await runtime.reconciliation.hasUnmatchedDispute(tx)) throw new SendWithheld();
         // Part 14 (P14-D3): once more in the claim itself, the last moment before the send
         const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
         if (intent !== undefined && (await earlierAnswerInConflict(runtime, tx, intent.payoutId))) {
@@ -848,6 +874,7 @@ async function askAboutSilentPayout(
           finding: kept.finding,
           paidReference: kept.paidReference,
           readAt: kept.readAt,
+          readOrder: kept.readOrder,
           readByUserId: reader,
         })
       : Promise.resolve();

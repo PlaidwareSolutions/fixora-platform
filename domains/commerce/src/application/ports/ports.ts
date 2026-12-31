@@ -80,6 +80,15 @@ export interface OrganizationMembershipPort {
 }
 
 /**
+ * FIX-COM-005 box 4: whether a colleague may still settle alerts about money, asked before another person confirms
+ * what that colleague stated. Customer & Identity answers in the caller's transaction and holds the grant until it
+ * ends, so a role that is taken away meanwhile is seen (as for a flag or a role change, FIX-PLAT-010 D-16).
+ */
+export interface StaffStandingPort {
+  maySettleAlerts(tx: Transaction, userId: string): Promise<boolean>;
+}
+
+/**
  * FIX-COM-002 Part 3 (plan P3-D3; G-COM-004-2): Trust & Risk's `GetEligibilityBlockState` on the
  * payee contractor company, read as the payout's risk hold. `CLEAR` is no hold, `BLOCKED` a hold;
  * `UNKNOWN` (any failure, an unreadable state) is unknown and never eligible. The read runs in a
@@ -231,6 +240,12 @@ export type CommerceFact =
   // FIX-COM-002 Part 12 (plan P12-D4): a dispute the provider reported, opened or closed
   | { readonly kind: 'DISPUTE_OPENED'; readonly paymentId: string; readonly disputeId: string }
   | { readonly kind: 'DISPUTE_RESOLVED'; readonly paymentId: string; readonly disputeId: string }
+  // FIX-CON-013 Part 3: the one fact without a row of its own; it holds everything the event says
+  | {
+      readonly kind: 'PAYEE_SETUP_REQUESTED';
+      readonly payeeOrganizationId: string;
+      readonly requestedAt: Date;
+    }
   | { readonly kind: 'RECONCILIATION_ITEM_OPENED'; readonly reconciliationItemId: string };
 
 export interface TransitionContext {

@@ -241,9 +241,9 @@ The administrator gets a one-time invitation link from staff. **Never paste the 
 | C-16 | Duplicate / closed region | Add the same area twice; pick a region marked "(not open yet)". | "That area is already in the list." Tag "In a region that is not open yet". | |
 | C-17 | Remove an area | Remove and save. | Gone after reload. | |
 | C-18 | Technician areas | Use "Service areas of" a technician. | Same behaviour per technician. | |
-| C-19 | Invite a technician | `/technicians/invite`, "Create invitation". | One-time link shown once with "Copy link". New row "Invited" appears on the roster. | |
+| C-19 | Invite a technician | `/technicians/invite`, leave "No, they are new", "Create invitation". "Yes, they were here before" makes a link and no new row. | One-time link shown once with "Copy link". New row "Invited" appears on the roster. | |
 | C-20 | Link shown once | Press "Done, I have copied the link", then reload. | "The link is no longer shown." | |
-| C-21 | Roster | `/technicians`. | Rows "Technician <id8>", status and date. "Show more" paging. Empty state when none. | |
+| C-21 | Roster | `/technicians`. | Rows "Profile started ...", or "Open place, made ..." while nobody has started, with the code; status and date. "Show more" paging. Empty state when none. | |
 | C-22 | Technician detail | Open one. | Status, "Eligible"/"Not eligible" with reason codes, credentials panel (add and upload), skills. Each part loads separately. | |
 | C-23 | Eligibility changes | After staff verify, approve and activate. | Records show Verified, status Approved/Active, Eligible. | |
 | C-24 | Availability | `/availability`. | Read-only list of technician windows in UTC, or "No availability windows set." | |
@@ -331,8 +331,8 @@ Not public on any environment. The engineer runs the console on `https://localho
 | O-08 | Open a review | Open a queue row. | Facts, evidence on click (each read is audited), "What you can do" depends on state. | |
 | O-09 | Start review | "Start". | You become the named reviewer. Others see read-only. | |
 | O-10 | Another reviewer's review | As a second staff, open a review someone else started. | Read-only with explanation. | |
-| O-11 | Send back for more evidence | "Send back for more evidence". | Case returns to homeowner as needing more evidence. After 2 returns the server refuses. | |
-| O-12 | Write result | "Write result": recommendation code (from the engineer), optional note. | Result published to the household. **No trade is attached** (KL-3), so it cannot be booked. | |
+| O-11 | Send back for more evidence | Below the result, open "Not enough evidence? Ask the household for more", press "Send back to the household", then "Confirm: Send back for more evidence". | Case returns to homeowner as needing more evidence. After 2 returns the server refuses. | |
+| O-12 | Write result | "Write the result": recommendation code (from the engineer), the trade, optional note; then "Review the result" (beside it stands what is still missing) and "Confirm: Write the result". | Result published to the household. **No trade is attached** (KL-3), so it cannot be booked. | |
 | O-13 | Result not allowed | Try without a usable upload. | Refusal text (no usable media / upload in progress). | |
 | O-14 | Safety close | On a safety-escalated case enter guidance reference and version. | Case closed with guidance. Cannot also be given a result or sent to AI. | |
 | O-15 | Typed drafts kept | Type a note, let the session lapse, sign back in. | Draft kept in memory until sign-out. | |
@@ -422,8 +422,8 @@ Run these in order with several browser profiles. They are the real product stor
 | KL-2 | The contractor invitation link only forwards to the technician app, which does the accepting. Runbook wording says the contractor app accepts. Record what actually happens. |
 | KL-3 | Writing a result on the Operations screen **cannot attach a trade**, so the homeowner cannot book from it. Engineers publish bookable results with the script. Results written before this was fixed cannot be booked either. |
 | KL-4 | Technician screens for scope, scope change, parts, photos and completion have no menu link. They are reached from Findings or by typing the address. |
-| KL-5 | The invite page may still show "Technician sign-in is not open in the live environments yet, so do not send this link to anyone yet." Check if it is stale. |
-| KL-6 | Contractor lists show short ids ("Technician abcd1234"), not names. |
+| KL-5 | The invite page may still show "Technician sign-in is not open in the live environments yet, so do not send this link to anyone yet." Check if it is stale. **Done 2026-12-30:** it was stale and is gone. Technicians signed in on Staging from 23 to 26 November (`FIX-VS-003-plan.md` section 7.6, `FIX-VS-004-plan.md` section 10). The page now says that you send the link yourself. |
+| KL-6 | Contractor and Operations lists name a technician by the day they started their profile, with a short code behind it ("Profile started Dec 30, 2026 abcd1234"; "Open place, made Dec 28, 2026" while nobody has started), not by their name: Fixora does not store a person's name yet (OD-CON-004-02). A company is shown by its legal name to staff who may read it. |
 | KL-7 | Operations and Management have no public address and use fixture rules. Staff session hand-off to the script may have changed (HttpOnly cookie); ask the engineer for the current method. |
 | KL-8 | The homeowner "Your technician" card is permanently empty (decision open). |
 | KL-9 | Notifications inbox is empty on Staging (no templates seeded). |

@@ -50,6 +50,8 @@ export const PAYOUT_PAID = identity('PAYOUT_PAID');
 // FIX-COM-002 Part 12 (plan P12-D4): produced when a verified provider report opens or closes a dispute
 export const DISPUTE_OPENED = identity('DISPUTE_OPENED');
 export const DISPUTE_RESOLVED = identity('DISPUTE_RESOLVED');
+// FIX-CON-013 Part 3: somebody asked for the payment setup of a company, or for a new address of it
+export const PAYEE_SETUP_REQUESTED = identity('PAYEE_SETUP_REQUESTED');
 
 /** The events Part 1 publishes, in specification section 9 order. */
 export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Object.freeze([
@@ -69,6 +71,7 @@ export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Objec
   PAYOUT_FAILED,
   PAYOUT_PAID,
   RECONCILIATION_EXCEPTION_CREATED,
+  PAYEE_SETUP_REQUESTED,
 ]);
 
 /** Versions no longer published; still registered, so an event already delivered validates. */
@@ -183,6 +186,15 @@ export type PayoutHeldPayloadV1 = PayoutEventPayloadV1<'HOLD'>;
 export type PayoutReleasedPayloadV1 = PayoutEventPayloadV1<'RELEASED'>;
 export type PayoutFailedPayloadV1 = PayoutEventPayloadV1<'FAILED'>;
 export type PayoutPaidPayloadV1 = PayoutEventPayloadV1<'PAID'>;
+
+/**
+ * `PAYEE_SETUP_REQUESTED` v1 (FIX-CON-013 Part 3): the company and the instant. Never a name, an
+ * address, a provider reference or a reason.
+ */
+export interface PayeeSetupRequestedPayloadV1 {
+  readonly payee_organization_id: string;
+  readonly requested_at: string;
+}
 
 /** The consumed event types (specification section 10), as `fixora.<owner>.<constant>`. */
 export const COMMERCE_CONSUMED_EVENT_TYPES = Object.freeze({

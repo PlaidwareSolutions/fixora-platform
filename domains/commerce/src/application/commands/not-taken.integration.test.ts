@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import {
+  PROVIDER_INVALID_RESPONSE,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
@@ -12,24 +16,28 @@ import {
   ageTestPaymentCall,
   createScriptedPaymentProvider,
   paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { FollowUp } from '../../contracts/application.js';
+import type { CommerceOutboxEventInput, FollowUp } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
   approveChange,
+  clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -37,6 +45,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  sweepLater,
   seenUnpaid,
   usd,
   type TestApplication as CommerceApplication,
@@ -226,8 +235,8 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
 
   /** One person's question; `null`: too early, so the provider is not asked for the proof. */
   async function look(of: Asked, shows: unknown = untouched(of), actor = STAFF) {
-    // the request is asked about first, and for a charge its hold is read for a result to confirm
-    const others = of.operation === 'capture' ? 2 : 1;
+    // the request is asked about first, and for a charge or a raise its hold is read for a result to confirm
+    const others = of.operation === 'capture' || of.operation === 'adjustAuthorization' ? 2 : 1;
     fake.scripts.getPaymentStatus.script(
       ...(Array.from({ length: others }, () => NOT_FOUND) as never[]),
       ...(shows === null ? [] : [shows as never]),
@@ -263,7 +272,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     );
     if (item === undefined) throw new Error('no conflict is open');
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(OTHER_STAFF),
         paymentId: of.id,
         reconciliationItemId: item.id,
@@ -275,17 +284,174 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
   const refusalOf = async (act: Promise<unknown>) => (await appRejection(act)).details;
 
   async function report(data: Omit<Parameters<typeof paymentWebhookData>[0], 'occurredAt'>) {
+    const eventId = `evt_${randomUUID()}`;
     const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID()}`,
+      eventId,
       paymentWebhookData({ ...data, occurredAt: AT }),
     );
     await inTx(async (tx) => {
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
       await app.providerWebhooks.record(
         tx,
         await readPaymentWebhook(tx, verified, fake.providers.provider),
       );
     });
   }
+
+  describe('a first hold that did arrive and is cancelled at the provider, while nothing told of it (G-COM-005-46)', () => {
+    const cancelled = (of: Asked) => succeed({ found: false as const, holdGone: of.hold });
+    const holdReported = (of: Asked, providerReference: string) =>
+      report({
+        subject: 'AUTHORIZATION',
+        outcome: 'CONFIRMED',
+        providerReference,
+        amount: of.amount,
+        operationId: of.ask.operationId,
+      });
+
+    test('two people end it, never earlier than for one that did not arrive, and a new card is taken', async () => {
+      const appended: CommerceOutboxEventInput[] = [];
+      const announced = (paymentId: string) =>
+        appended.filter((e) => e.aggregate_id === paymentId).map((e) => e.event_type);
+      app = composeFor(db(), world, fake.providers, {
+        outbox: {
+          async append(tx, input) {
+            await tx.query('SELECT 1');
+            appended.push(input);
+            return input;
+          },
+        },
+      });
+      const of = await lost('authorize');
+      expect(await look(of, null)).toBeNull();
+      await age(of, WINDOW + 1);
+      const read = await look(of, cancelled(of));
+      expect(read).toMatchObject({ nothing_taken: true, hold_gone: true, read_by_user_id: STAFF });
+      expect(await refusalOf(confirm(of, STAFF))).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
+      await confirm(of);
+      expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+      expect(await itemsOf(of.id)).toEqual(['PROVIDER_OUTCOME_UNKNOWN:RESOLVED']);
+      // no card was declined, so nothing is announced that counts against the homeowner
+      expect(announced(of.id)).not.toContain('fixora.commerce.payment_authorization_failed');
+      const next = await newPayment(of.job);
+      fake.scripts.authorize.script(done('pi_next', of.job.price));
+      await app.providerCalls.advance(await askFor('authorize', of.job, next));
+      expect((await paymentOf(next)).state).toBe('AUTHORIZED');
+      expect(announced(next)).toContain('fixora.commerce.payment_authorized');
+    });
+
+    test('a report of another hold since the look: that look is not confirmed', async () => {
+      const of = await lost('authorize');
+      await age(of, WINDOW + 1);
+      await look(of, cancelled(of));
+      await holdReported(of, 'pi_another');
+      expect(await refusalOf(confirm(of))).toBeDefined();
+      expect((await paymentOf(of.id)).state).not.toBe('AUTH_FAILED');
+    });
+
+    test('the look keeps which hold it saw, and the confirmation is of that very look', async () => {
+      const of = await lost('authorize');
+      await age(of, WINDOW + 1);
+      const first = await look(of, cancelled(of));
+      const seen = async () =>
+        inTx(async (tx) =>
+          (
+            await tx.query<{ hold: string }>(
+              `SELECT h.provider_reference AS hold FROM commerce.not_taken_read_holds h
+                 JOIN commerce.not_taken_reads r ON r.id = h.read_id WHERE r.operation_id = $1`,
+              [of.ask.operationId],
+            )
+          ).rows.map((row) => row.hold),
+        );
+      expect(await seen()).toEqual([of.hold]);
+      // a newer look that shows nothing clear, for example a second hold beside it, takes its place
+      const unclear = scriptedFailure(PROVIDER_INVALID_RESPONSE, 'getPaymentStatus');
+      expect(await look(of, unclear)).toMatchObject({ nothing_taken: false, hold_gone: false });
+      expect(await refusalOf(reconcile(of, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, first?.id))).toEqual({
+        reason: 'READ_REPLACED',
+      });
+      expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+      expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
+    });
+
+    describe('reports about the very hold that the look showed gone, after the end', () => {
+      const ended = async () => {
+        const of = await lost('authorize');
+        await age(of, WINDOW + 1);
+        await look(of, cancelled(of));
+        await confirm(of);
+        return of;
+      };
+      const tell = (of: Asked, over: Partial<Parameters<typeof report>[0]>) =>
+        report({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          providerReference: of.hold,
+          amount: null,
+          ...over,
+        } as never);
+      const newCard = async (of: Asked) => askFor('authorize', of.job, await newPayment(of.job));
+
+      test.each([
+        ['without our request', false],
+        ['with our request too', true],
+      ])(
+        'it only says that the hold is gone, %s: no item, and a new card is taken',
+        async (_what, named) => {
+          const of = await ended();
+          const before = await itemsOf(of.id);
+          await tell(of, {});
+          await tell(of, { outcome: 'DECLINED' });
+          if (named) await tell(of, { outcome: 'DECLINED', operationId: of.ask.operationId });
+          await app.jobs.reconcileProviderFacts({ now: sweepLater(), factBatch: 1000 });
+          expect(await itemsOf(of.id)).toEqual(before);
+          const unmatched = await inTx(async (tx) =>
+            (
+              await tx.query<{ outcome: string }>(
+                `SELECT s.outcome FROM commerce.provider_event_fact_sweeps s
+                   JOIN commerce.provider_events e ON e.id = s.provider_event_id
+                  WHERE e.provider_object_reference = $1`,
+                [of.hold],
+              )
+            ).rows.map((row) => row.outcome),
+          );
+          expect(unmatched).not.toContain('AWAITING_PERSON');
+          expect(unmatched.length).toBeGreaterThan(0);
+          await newCard(of);
+        },
+      );
+
+      test.each([
+        ['it stands', 'AUTHORIZATION'],
+        ['it was charged', 'CAPTURE'],
+      ] as const)(
+        'it says that %s: a person is told, and no new card is taken',
+        async (_what, subject) => {
+          const of = await ended();
+          // a charge made by hand at the provider names no request
+          const named = subject === 'CAPTURE' ? {} : { operationId: of.ask.operationId };
+          await tell(of, { subject, amount: of.amount, ...named });
+          expect(await itemsOf(of.id)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          await appRejection(newCard(of));
+        },
+      );
+
+      test('it is about another hold of our request, also without an amount: a person is told', async () => {
+        const of = await ended();
+        await tell(of, { providerReference: 'pi_another', operationId: of.ask.operationId });
+        expect(await itemsOf(of.id)).toContain('PROVIDER_OUTCOME_UNKNOWN:OPEN');
+      });
+    });
+
+    test('another hold is reported after the end: a person is told', async () => {
+      const of = await lost('authorize');
+      await age(of, WINDOW + 1);
+      await look(of, cancelled(of));
+      await confirm(of);
+      await holdReported(of, 'pi_another');
+      expect(await itemsOf(of.id)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+    });
+  });
 
   describe.each(OPERATIONS)('%s', (operation) => {
     test('two people end it, nothing is sent meanwhile, and then it can be asked for again', async () => {
@@ -351,10 +517,14 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect((await requestOf(of)).resolution).toBeNull();
     });
 
-    test('a report about the request after the read: it is not confirmed', async () => {
+    test.each([
+      ['a report about the request after the read', false],
+      ['the same after the clock was set back (G-COM-005-39)', true],
+    ])('%s: it is not confirmed', async (_name, setBack) => {
       const of = await lost(operation);
       await age(of, WINDOW + 1);
       await look(of);
+      if (setBack) await inTx((tx) => clockWasAhead(tx, of.id));
       // a report that does not fit: it settles nothing, and says that the provider knows the request
       await report({
         subject: (
@@ -455,12 +625,57 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     await again(of);
   });
 
+  test('G-COM-005-39: the clock is set back, and then a refund that nobody knows is reported: only a newer read ends this one', async () => {
+    const of = await lost('refund');
+    await age(of, WINDOW + 1);
+    expect(await look(of)).toMatchObject({ nothing_taken: true });
+    await inTx((tx) => clockWasAhead(tx, of.id));
+    await report({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: `re_${randomUUID().slice(0, 12)}`,
+      amount: of.amount,
+      operationId: null,
+    });
+    expect(await refusalOf(confirm(of))).toEqual({ reason: 'REPORT_DISAGREES' });
+    expect(await look(of)).toMatchObject({ nothing_taken: true });
+    expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
+  });
+
+  test('G-COM-005-39: the clock is set back: a read that proves nothing ends the proof before it, and a new proof counts', async () => {
+    const of = await lost('authorize');
+    await age(of, WINDOW + 1);
+    const proof = async () => (await requestOf(of)).not_taken?.read?.nothing_taken;
+    await look(of);
+    expect(await proof()).toBe(true);
+    await inTx((tx) => clockWasAhead(tx, of.id));
+    await look(of, NOT_FOUND);
+    expect(await proof()).toBe(false);
+    await inTx((tx) => clockWasAhead(tx, of.id));
+    await look(of);
+    expect(await proof()).toBe(true);
+  });
+
+  test('G-COM-005-39: a read that the version before the counter makes during a deploy ends the proof before it, and is none itself', async () => {
+    const of = await lost('authorize');
+    await age(of, WINDOW + 1);
+    for (const answered of [undefined, NOT_FOUND]) {
+      await look(of);
+      await look(of, answered);
+      await inTx((tx) => keptByOldVersion(tx, { paymentId: of.id }));
+      expect((await requestOf(of)).not_taken?.read).toMatchObject({ nothing_taken: false });
+      expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+    }
+    await look(of);
+    expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
+  });
+
   test('reads that overlap: one that began before the other was kept proves nothing', async () => {
     const of = await lost('authorize');
     await age(of, WINDOW + 1);
-    const { intents } = runtimeFor(db(), world, fake.providers);
-    const now = Date.now();
-    const keep = (nothingTaken: boolean, startedAt: number) =>
+    const { intents, providerEvents } = runtimeFor(db(), world, fake.providers);
+    const start = () => inTx((tx) => providerEvents.providerAskStart(tx));
+    const keep = (nothingTaken: boolean, started: Awaited<ReturnType<typeof start>>) =>
       inTx((tx) =>
         intents.recordNotTakenCheck(tx, {
           id: randomUUID(),
@@ -469,13 +684,14 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
           readByUserId: STAFF,
           nothingTaken,
           holdGone: false,
-          startedAt: new Date(startedAt),
+          ...started,
           shownHolds: [],
         }),
       );
     // the first one is slow: it began before the second, and is kept after the second began
-    await keep(false, now - 2_000);
-    await keep(true, now - 1_000);
+    const [slow, other] = [await start(), await start()];
+    await keep(false, slow);
+    await keep(true, other);
     expect((await requestOf(of)).not_taken?.read).toMatchObject({ nothing_taken: false });
     expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
     expect(await look(of)).toMatchObject({ nothing_taken: true });
@@ -493,7 +709,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
   /** Somebody's question whose last answer from the provider is on its way until `arrive`. */
   async function slowLook(of: Asked, shows: unknown, unknownRefund?: string) {
     const { gateway, payouts } = fake.providers;
-    const others = of.operation === 'capture' ? 2 : 1;
+    const others = of.operation === 'capture' || of.operation === 'adjustAuthorization' ? 2 : 1;
     const before = fake.scripts.getPaymentStatus.callCount;
     let release: () => void = () => undefined;
     let begun: () => void = () => undefined;
@@ -777,6 +993,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
             nothingTaken: false,
             holdGone: true,
             startedAt: new Date(),
+            startedOrder: 1,
             shownHolds: [],
           }),
         ),
@@ -984,7 +1201,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       const of = await endRefund();
       const item = (await paymentOf(of.id)).reconciliation_items.find((i) => i.status === 'OPEN');
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: of.id,
           reconciliationItemId: item?.id,
@@ -1206,14 +1423,16 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     const of = await lost('authorize');
     await age(of, WINDOW + 1);
     const id = randomUUID();
-    await inTx((tx) =>
-      runtimeFor(db(), world, fake.providers).intents.recordNotTakenCheck(tx, {
+    const { intents, providerEvents } = runtimeFor(db(), world, fake.providers);
+    await inTx(async (tx) =>
+      intents.recordNotTakenCheck(tx, {
         id,
         paymentId: of.id,
         operationId: of.ask.operationId,
         readByUserId: STAFF,
         nothingTaken: true,
         holdGone: false,
+        ...(await providerEvents.providerAskStart(tx)),
         startedAt: new Date(Date.now() - 3_600_000),
         shownHolds: [],
       }),

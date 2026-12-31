@@ -92,6 +92,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'kept_hold_decisions_pkey',
   'kept_hold_decisions_open_key',
   'false_charge_reviews_pkey',
+  // FIX-COM-005 box 4: a second statement about how an alert ended
+  'item_settlements_open_key',
   'payout_outcome_reviews_pkey',
   // FIX-COM-004 Part 2 (migration 0092): a provider event's fact recorded twice
   'provider_event_facts_pkey',
@@ -258,3 +260,8 @@ export const amountOf = (text: string, currency: string): Money =>
 
 /** The currency column of a row, already held to the supported set by its CHECKs. */
 export const currencyOf = (text: string): CurrencyCode => currencyCode(text);
+
+/** Every request that the payout report names, one row each, also a null one. */
+export const REQUESTS_NAMED = (fact: string): string =>
+  `(VALUES (${fact}.ask_operation_id), (${fact}.echoed_operation_id),
+     (CASE WHEN ${fact}.named_request <> 'UNCLEAR' THEN ${fact}.named_request::uuid END))`;

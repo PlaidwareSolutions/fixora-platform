@@ -4,10 +4,12 @@ import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
+  type SeededVisit,
   type TestPrincipal,
   activateFulfillmentPolicies,
   activateSchedulingFixture,
   api,
+  concludedCase,
   checkMockedAnswer,
   createHouseholdFor,
   createPropertyFor,
@@ -16,12 +18,19 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  drainOutbox,
+  ensureTrade,
   retireSchedulingFixture,
+  seedOffers,
   seedVisit,
+  setHomeConsumers,
+  staffAssign,
   takeContractViolations,
   test,
+  visitDayHasCome,
 } from '../harness/index.js';
 import { PHONE, axe, structural } from '../harness/a11y-baseline.js';
+import { tabTo } from '../harness/keyboard.js';
 import { scrollPast } from '../harness/scroll-past.js';
 
 /**
@@ -49,17 +58,26 @@ interface WorkOrder {
 }
 interface Job {
   readonly requestId: string;
+  readonly owner: TestPrincipal;
+  readonly propertyId: string;
   readonly technician: TestPrincipal;
   readonly workOrderId: string;
 }
 
 /** A visit whose work has started, all through the real routes. */
-async function startedJob(): Promise<Job> {
+async function startedJob(
+  visitTo: (
+    owner: TestPrincipal,
+    propertyId: string,
+  ) => Promise<Pick<SeededVisit, 'requestId' | 'appointmentId' | 'technician'>> = (
+    requester,
+    propertyId,
+  ) => seedVisit({ requester, propertyId }),
+): Promise<Job> {
   await ensureFixtureZone();
   const owner = await mintPrincipal('homeowner');
   const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
-  const visit = await seedVisit({ requester: owner, propertyId });
-  const { technician, requestId, appointmentId } = visit;
+  const { technician, requestId, appointmentId } = await visitTo(owner, propertyId);
   const { assignments } = data<{ assignments: { id: string; service_request_id: string }[] }>(
     await api(technician, 'GET', '/technician/assignments'),
     200,
@@ -96,7 +114,57 @@ async function startedJob(): Promise<Job> {
     });
     version = data<{ work_order: WorkOrder }>(answered, 200, path).work_order.version;
   }
-  return { requestId, technician, workOrderId: made.id };
+  return { requestId, owner, propertyId, technician, workOrderId: made.id };
+}
+
+/**
+ * A visit the homeowner booked for a real case about this equipment, so that the home knows of the request
+ * (a seeded request tells it nothing). Staff assign the technician, as in `vs-008-twin-learning.spec.ts`.
+ */
+async function bookedVisit(owner: TestPrincipal, propertyId: string, equipmentId: string) {
+  const staff = await mintPlatformAdmin();
+  await ensureTrade(staff, 'PLUMBING');
+  const caseId = await concludedCase(owner, staff, 'PLUMBING', { propertyId, equipmentId });
+  const { booking_offer: offer } = data<{
+    booking_offer: { allowed_windows: { starts_at: string; ends_at: string }[] } | null;
+  }>(
+    await api(
+      owner,
+      'GET',
+      `/booking/offer?property_id=${propertyId}&diagnostic_case_id=${caseId}`,
+    ),
+    200,
+    'getBookingOffer',
+  );
+  const block = offer?.allowed_windows[0];
+  if (block === undefined) throw new Error('no block can be booked');
+  const requestId = data<{ request: { id: string } }>(
+    await api(owner, 'POST', '/service-requests', {
+      property_id: propertyId,
+      diagnostic_case_id: caseId,
+      urgency: 'STANDARD',
+      availability_windows: [{ starts_at: block.starts_at, ends_at: block.ends_at }],
+    }),
+    201,
+    'createServiceRequest',
+  ).request.id;
+  const seeded = (await seedOffers(1)).offers[0];
+  if (seeded === undefined) throw new Error('no technician was seeded');
+  const { technician, technicianId } = seeded;
+  const request = `/service-requests/${requestId}`;
+  data(await api(staff, 'POST', `/manage${request}/start-matching`, {}), 200, 'startMatching');
+  await staffAssign(requestId, technicianId);
+  const starts = Date.parse(block.starts_at) + 30 * 60_000;
+  const { appointment } = data<{ appointment: { id: string } }>(
+    await api(technician, 'POST', `/technician${request}/appointment`, {
+      starts_at: new Date(starts).toISOString(),
+      ends_at: new Date(starts + 120 * 60_000).toISOString(),
+    }),
+    201,
+    'scheduleAppointment',
+  );
+  await visitDayHasCome(appointment.id);
+  return { requestId, appointmentId: appointment.id, technician };
 }
 
 const recorded = async ({ technician, workOrderId }: Job) =>
@@ -272,6 +340,117 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
     expect(kept).not.toContain(sent[0]?.photo.slice(0, 40) ?? '');
   });
 
+  test('AC-1 with the keyboard alone: from the empty form over the photo and a correction to the recorded part', async ({
+    page,
+  }) => {
+    const job = await startedJob();
+    const sent = await reader(page, answer(READ));
+    await open(page, job);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const file = await photo(page);
+    // one click to stand in the form; from here on no mouse and no touch
+    await page.getByTestId('part-description').click();
+    await page.keyboard.type('Igniter');
+    await tabTo(page, page.getByTestId('part-quantity'));
+    await page.keyboard.type('1');
+    await tabTo(page, button('Photograph the label'));
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('Enter');
+    await (await chooser).setFiles(file);
+    await expect(title(page, 'Check these against the photo')).toBeFocused();
+    await expect(serial(page)).toHaveValue('SYN24H0071936');
+    // from the result the way leads over its own button into the fields it filled, in their order
+    await tabTo(page, button('Take another photo'), 1);
+    await tabTo(page, maker(page), 2);
+    await tabTo(page, model(page), 1);
+    await tabTo(page, serial(page), 1);
+    await page.keyboard.press('ArrowRight'); // Tab selected the whole number: go to its end
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('8');
+    await tabTo(page, page.getByTestId('record-part'));
+    expect(await recorded(job)).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('part-result')).toContainText('Part recorded.');
+    expect(await recorded(job)).toEqual([
+      expect.objectContaining({
+        description: 'Igniter',
+        manufacturer: 'Northvale',
+        model_number: 'NVC-3614A',
+        serial_number: 'SYN24H0071938',
+      }),
+    ]);
+    expect(sent).toHaveLength(1);
+  });
+
+  test('AC-2 from the photo to the home: the label is read, corrected and saved, and the home learns the saved values, not the ones that were read', async ({
+    page,
+  }) => {
+    await setHomeConsumers(true);
+    try {
+      let equipmentId = '';
+      const job = await startedJob(async (owner, propertyId) => {
+        const added = data<{ version: number; system: { system_id: string } }>(
+          await api(owner, 'POST', `/properties/${propertyId}/systems`, {
+            expected_version: 1,
+            category_key: 'heating_cooling',
+          }),
+          201,
+          'addPropertySystem',
+        );
+        equipmentId = data<{ equipment: { equipment_id: string } }>(
+          await api(owner, 'POST', `/properties/${propertyId}/equipment`, {
+            expected_version: added.version,
+            system_id: added.system.system_id,
+            category_key: 'furnace',
+          }),
+          201,
+          'addEquipment',
+        ).equipment.equipment_id;
+        return bookedVisit(owner, propertyId, equipmentId);
+      });
+      const learned = async () => {
+        await drainOutbox();
+        return data<{
+          equipment: { identifiers: { model: string | null; serial: string | null } };
+          facts: { attribute: string; value: unknown }[];
+        }>(
+          await api(job.owner, 'GET', `/properties/${job.propertyId}/equipment/${equipmentId}`),
+          200,
+          'getEquipment',
+        );
+      };
+      const sent = await reader(page, answer(READ));
+      await open(page, job);
+      await page.getByTestId('part-description').fill('Control board');
+      await page.getByTestId('part-quantity').fill('1');
+      await take(page);
+      await expect(serial(page)).toHaveValue(READ.serial_number.value);
+      await page.locator('label').filter({ hasText: 'Equipment item 1, furnace' }).click();
+      // read, and nothing saved: the home knows none of it
+      const before = await learned();
+      expect(before.equipment.identifiers).toEqual({ model: null, serial: null });
+      expect(JSON.stringify(before)).not.toContain('Northvale');
+
+      const saved = { maker: 'Northvale HVAC', model: 'NVC-3614B', serial: 'SYN24H0071938' };
+      await maker(page).fill(saved.maker);
+      await model(page).fill(saved.model);
+      await serial(page).fill(saved.serial);
+      await page.getByTestId('record-part').click();
+      await expect(page.getByTestId('part-result')).toContainText('Part recorded.');
+      expect(sent).toHaveLength(1);
+      const after = await learned();
+      expect(after.equipment.identifiers).toEqual({ model: saved.model, serial: saved.serial });
+      // the maker is one fact and exactly the saved one: 'Northvale', as it was read, is no second one
+      expect(
+        after.facts.filter((fact) => fact.attribute === 'manufacturer').map((fact) => fact.value),
+      ).toEqual([saved.maker]);
+      for (const read of [READ.model.value, READ.serial_number.value])
+        expect(JSON.stringify(after)).not.toContain(read);
+    } finally {
+      await setHomeConsumers(false);
+    }
+  });
+
   test('typed text is never replaced; a value from a photo gives way to a better photo until it is corrected', async ({
     page,
   }) => {
@@ -395,6 +574,24 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
       await checkAccessibility();
     });
   }
+
+  test('AC-3: a read that never answers ends by itself, was sent once and keeps what was typed', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const sent = await reader(page, () => new Promise<void>(() => undefined)); // the server is silent
+    await open(page, shared);
+    await model(page).fill('TYPED-1');
+    await take(page);
+    await expect.poll(() => sent.length).toBe(1);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'reading');
+    await page.clock.fastForward(16_000); // the shared client waits 15 seconds
+    await expect(title(page, 'The photo could not be read this time')).toBeFocused();
+    await page.clock.fastForward(16_000); // no repeat, however long the person waits
+    await page.waitForTimeout(300);
+    expect(sent).toHaveLength(1);
+    await expect(model(page)).toHaveValue('TYPED-1');
+  });
 
   test('offline: the panel says so and sends nothing, not even when the connection is back', async ({
     page,

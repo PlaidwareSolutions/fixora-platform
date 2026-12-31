@@ -21,11 +21,18 @@ export async function expectAccessible(page: Page, state: string): Promise<void>
 
 /**
  * The browser's title names the screen that is shown: one title, the page's own h1 and the app
- * (G-OPSW-015-3). The home is called "Home", as its heading only repeats the app's name.
+ * (G-OPSW-015-3), or its code where the h1 is what the record is called. The home
+ * is called "Home", as its heading only repeats the app's name.
  */
 export async function expectTitle(page: Page): Promise<void> {
   const shown = async (): Promise<string> => {
     const h1 = (await page.locator('h1').first().innerText()).replace(/\.$/, '');
+    // a record called by its name has its code behind it: the tab, and so the history, keeps the code
+    const code = page.locator('.title-line .ref');
+    if ((await code.count()) > 0) {
+      const kind = new URL(page.url()).pathname.includes('/companies/') ? 'Company' : 'Technician';
+      return `${kind} ${await code.innerText()} - Fixora operations`;
+    }
     return `${h1 === 'Operations' ? 'Home' : h1} - Fixora operations`;
   };
   await expect
@@ -88,6 +95,11 @@ async function focusTop(page: Page): Promise<void> {
  * control the keyboard can reach is reached and shows a focus ring.
  */
 export async function expectKeyboard(page: Page): Promise<void> {
+  // the folded support details are opened first: a control in one is reached and measured too
+  await page.evaluate(() => {
+    for (const fold of document.querySelectorAll<HTMLDetailsElement>('details.support'))
+      fold.open = true;
+  });
   await focusTop(page);
   await page.keyboard.press('Tab');
   await expect(page.locator('a.skip'), 'the skip link is the first stop').toBeFocused();
@@ -98,6 +110,11 @@ export async function expectKeyboard(page: Page): Promise<void> {
   );
   expect(past, 'the skip link passes the header').toBe(true);
 
+  // an action folded away is opened first, so its controls are reached and measured too
+  await page.evaluate(() => {
+    for (const fold of document.querySelectorAll<HTMLDetailsElement>('details.fold'))
+      fold.open = true;
+  });
   await focusTop(page);
   const total = await page.evaluate(() => {
     const controls = document.querySelectorAll<HTMLElement>(

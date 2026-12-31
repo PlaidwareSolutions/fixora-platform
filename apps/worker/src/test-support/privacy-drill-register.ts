@@ -139,6 +139,12 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     read_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
   }),
+  'commerce.found_payouts': none(ORGANIZATION),
+  'commerce.request_confirmers': linked(PAYMENT, COMMERCE, { confirmed_by_user_id: STAFF }),
+  'commerce.item_settlements': linked(PAYMENT, COMMERCE, {
+    stated_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
   'commerce.kept_hold_charges': linked(PAYMENT, COMMERCE),
   'commerce.kept_hold_decisions': linked(PAYMENT, COMMERCE, {
     proposed_by_user_id: STAFF,
@@ -155,6 +161,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.payments': leaves([id({ kept: FD14_2_RECORDS })]),
   'commerce.payout_adjustments': linked(PAYMENT, COMMERCE),
   'commerce.payout_claim_holds': linked(PAYMENT, COMMERCE),
+  'commerce.payout_list_checks': none(ORGANIZATION),
   'commerce.payout_outcome_reviews': linked(PAYMENT, COMMERCE, {
     read_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
@@ -198,6 +205,11 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.found_refund_looks': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
   'commerce.found_refund_records': linked(PAYMENT, COMMERCE, {
     read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
+  'commerce.found_refund_take_backs': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    recorded_by_user_id: STAFF,
     confirmed_by_user_id: STAFF,
   }),
   'commerce.refund_take_backs': linked(PAYMENT, COMMERCE, {

@@ -2,9 +2,11 @@ import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
 import {
+  type PaymentIntent,
   type PaymentItem,
   type PaymentState,
   type PayoutState,
+  type ProviderRequest,
   type RequestKind,
   isAboutPayout,
 } from './offer';
@@ -86,6 +88,30 @@ export function requestInWords(
   return `${stands ? `${said}. ` : ''}The request ${ANSWERED_AS[resolution]}.`;
 }
 
+/**
+ * G-COM-002-16: since when an open request is pending at the provider, and when staff last asked about it.
+ * `undefined` for every other request.
+ */
+export function pendingInWords(
+  intent: Pick<ProviderRequest, 'resolution' | 'provider_answer' | 'asked_at' | 'provider_read'> &
+    Partial<Pick<PaymentIntent, 'not_taken'>>,
+  at: (instant: string) => string,
+): string | undefined {
+  if (intent.resolution !== null || intent.provider_answer.status !== 'PENDING') return undefined;
+  const last = [intent.provider_read?.read_at, intent.not_taken?.read?.read_at]
+    .filter((read) => read !== undefined)
+    .reduce<string | undefined>(
+      (newest, read) =>
+        newest === undefined || Date.parse(read) > Date.parse(newest) ? read : newest,
+      undefined,
+    );
+  return `Pending at the provider since ${at(intent.asked_at)}. ${
+    last === undefined
+      ? 'No staff member has asked the provider about it yet.'
+      : `The provider was last asked ${at(last)}.`
+  }`;
+}
+
 /** The provider's words are from Fixora's side; this says who won in plain words (the runbook). */
 export function disputeText(outcome: 'WON' | 'LOST' | 'OTHER' | null): string {
   switch (outcome) {
@@ -127,6 +153,11 @@ const kind = (
 const NEVER_RECORDED =
   'Close it ONLY when you have looked at the provider and seen that there is no dispute of this charge. If one is open, or one has ended, leave this item open: it is what stops the payout and any refund. Write in the reason what you looked at and when.';
 
+/** Pay that waits for a rule of the owners: no button of this page moves it. */
+const PAY_STAYS =
+  'Tell the commerce lead that this payment waits for that rule. This item cannot be closed while its reason holds. Fixora does not close it by itself: once the reason is gone, a person closes it. Never pay the company outside Fixora because of it: it could be paid twice.';
+const RULE_MISSING = `Nothing went wrong technically: a rule of the owners is missing, and no button here can pay the company. ${PAY_STAYS}`;
+
 const LOOKED =
   'Close it only when you have looked at the payment at the provider and know what happened.';
 
@@ -160,6 +191,11 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   HOLD_NOT_RELEASED: kind(
     'The job ended, and the card hold is not freed',
     'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. This item stays until the case is decided: until the work was charged or the hold was freed, also when the hold has run out meanwhile. When work was started and not completed, a person decides on this page: free the whole hold, or propose a charge for the work done, which a second person confirms. When the hold was reported as charged, first check that with the provider on this page; a second person confirms what it shows. When the work was completed, charge it as usual.',
+  ),
+  // G-COM-002-27; this wording waits for approval
+  CHARGED_JOB_ENDED: kind(
+    'The card was charged, and no completed work is on record',
+    'The job was taken back from the company or cancelled, or Fixora could not tell how it ended, or the work was completed and the record of that has not arrived here. Look at the job first. When it says that the work was completed, do not refund because of this item: tell the commerce lead, so that the record arrives. Until then the company is not paid for this charge, and Fixora gives nothing back by itself. When the work was not completed and the customer should get the money back, refund it on this page: the whole charge takes two refunds, a part first and then the rest. This item stays until the customer has everything back, or until the completion of the work is on record. When work was started and the company may be owed something, nobody has decided yet how it is paid: leave the item open and tell the commerce lead.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',
@@ -195,14 +231,39 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'The provider sent reports that Fixora could not read',
     'Nothing was changed because of them, so what they say is missing in Fixora. Look up each report listed here at the provider, by its number. If one is about a dispute, a refund or a payout, tell the commerce lead before that company is paid: Fixora does not stop a payout for it. If more reports came than are shown, press “Show every report”. Close the item when somebody has dealt with every one of them; a report that comes later opens a new item. If Fixora can read such reports later, the provider can send them again.',
   ),
+  // FIX-COM-005 box 4; the wording of these five waits for approval
+  PAY_WAITS_CHARGE_DIFFERS: kind(
+    'Fixora does not know how much the company gets for this charge',
+    `Two people recorded this charge from the provider, so Fixora never worked out its fee and the company’s share. If the job ended before its work was completed and the customer should get the money back, refund it on this page: once all of it is back, this item can be closed. ${RULE_MISSING}`,
+  ),
+  PAY_WAITS_UNFINISHED_JOB: kind(
+    'The job ended unfinished, and Fixora does not know how much the company gets',
+    `Two people charged the customer for the work that was done before the job ended. How the company is paid for unfinished work is not decided, so its payout waits. If the work was completed after all and Fixora learns of it, the reason is gone. ${RULE_MISSING}`,
+  ),
+  PAY_WAITS_DISPUTE_LOST: kind(
+    'The bank gave the customer money back, and Fixora does not know how much the company gets',
+    `The customer won a dispute before the company was paid. Who bears that loss, the company or Fixora, is not decided. ${RULE_MISSING}`,
+  ),
+  PAY_WAITS_DISPUTE_UNSETTLED: kind(
+    'A dispute is not settled, and Fixora does not know how much the company gets',
+    `This does not say that the customer won. The bank’s inquiry ended without a decision, the reports about the dispute do not agree, or it is still open. First check the disputes at the provider on this page. If the check shows that the dispute was decided for Fixora, close this item. If an inquiry ended without a decision, nothing went wrong technically: whether the company is then paid is a rule that the owners have not made, and no button here can pay the company. ${PAY_STAYS}`,
+  ),
+  PAY_WAITS_REFUND_PAID: kind(
+    'The customer got a refund, and Fixora does not know how much the company gets',
+    `Money was given back before the company was paid. How much of it comes out of the company’s pay is not decided. ${RULE_MISSING}`,
+  ),
+  PAY_WAITS_REFUND_UNCLEAR: kind(
+    'The company’s pay waits because it is not certain whether a refund was paid',
+    'A refund of this payment was sent, and Fixora cannot tell for certain whether the customer got the money: the outcome is unclear, or it was tried more than once. First press “Check with the provider” at that refund on this page. If the page then asks somebody to confirm what the provider shows, do that. If this item still cannot be closed afterwards, tell the commerce lead: it stays while the refund holds the pay. Fixora does not close it by itself: once the reason is gone, a person closes it. Never pay the company outside Fixora because of it: it could be paid twice.',
+  ),
   // G-COM-002-20 part 3; this wording waits for approval
   UNMATCHED_PAYOUT: kind(
-    'A payout was reported that matches none of ours',
+    'The provider shows a payout that matches none of ours',
     'Look the payout up at the provider, in the company’s account. If it says that the company was paid, a payout to that company that failed is not sent again while this item is open, because this may be that money. Close the item only when you know what the payout was for. Another staff member must then send the failed payout again, not you.',
   ),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
-    'Close it only when you have found out at the provider which charge the dispute is about. Fixora does not stop a payout for a dispute it cannot match, so nobody should send that company’s payout until you know.',
+    'It can be about any payout, so Fixora sends no payout at all while this item is open. Look the dispute up at the provider soon, and close the item only when you have found out which charge it is about. If it is about one of our jobs, tell the commerce lead before you close it, so that nobody sends that company’s payout by mistake.',
     true,
   ),
 });
@@ -278,7 +339,7 @@ export const beforeClosing = (
 
 /** The same for a dispute that matches no payment: there is no payment here to look at (G-COM-004-9). */
 export const UNMATCHED_DISPUTE_CLOSE_EFFECT =
-  'If the dispute turns out to belong to a payment, closing this item can let that payout be sent. The server then does not let you send it yourself: another staff member must.';
+  'Once no such item is open, payouts can be sent again. If the dispute turns out to belong to a payment, closing this item can let that payout be sent. The server then does not let you send it yourself: another staff member must.';
 
 /** The same for a charge that two staff members recorded: it has no payout (G-COM-005-16). */
 export const RECORDED_CLOSE_EFFECT =

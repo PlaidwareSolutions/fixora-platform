@@ -116,6 +116,8 @@ async function mockServer(page: Page, world: World): Promise<void> {
           id: SLOT,
           contractor_id: ORG,
           status: 'INVITED',
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: null,
           status_changed_at: '2026-11-09T10:00:00.000Z',
           version: 1,
           service_profile_approved: false,
@@ -248,12 +250,14 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
     .click();
   await page.getByRole('link', { name: 'Invite a technician' }).click();
   await expect(page.getByRole('heading', { name: 'Invite a technician', level: 1 })).toBeVisible();
-  await expect(page.getByTestId('do-not-send-yet')).toBeVisible();
+  await expect(page.getByTestId('link-use')).toContainText('signs in with their own email address');
+  await expect(page.locator('main')).not.toContainText(/cannot sign in/i);
   await page.getByRole('button', { name: 'Create invitation' }).click();
 
   const field = page.getByTestId('invitation-link');
   await expect(field).toHaveValue(`${TECHNICIAN_WEB_ORIGIN}${PATH}`);
   await expect(page.getByTestId('invitation-link-panel')).toContainText('only once');
+  await expect(page.getByTestId('invitation-link-panel')).not.toContainText(/do not send/i);
   await expect(page.getByTestId('invitation-link-panel')).toContainText('expires on Nov 16, 2026');
   // the order and the contents of the two calls
   expect(world.slots).toHaveLength(1);
@@ -289,6 +293,40 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
   await expect(page.getByTestId('invitation-link')).toHaveCount(0);
   expect(await page.content()).not.toContain(SECRET);
   expect(consoleText.join('\n')).not.toContain(SECRET);
+});
+
+test('somebody who was here before: a link and no new entry, also after a failed call; the next one starts at No', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const world = newWorld();
+  world.invitationAnswers = ['fail', 'link'];
+  await mockServer(page, world);
+  await signIn(page);
+  await page.goto('/technicians/invite');
+  const before = page.getByRole('radio', { name: 'Yes, they were here before' });
+  await expect(page.getByRole('radio', { name: 'No, they are new' })).toBeChecked();
+  await before.check();
+  await expect(page.getByTestId('came-back-help')).toContainText('they take the oldest open entry');
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Create invitation' }).click();
+  await expect(page.locator('main [data-state="unexpected"]')).toBeVisible();
+  // nothing was added to the list, so nothing says so
+  await expect(page.getByText('already on your list')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('invitation-link')).toBeVisible();
+  // the button that had the focus is gone: the focus is on the heading, not lost
+  await expect(page.getByRole('heading', { name: 'Your one-time invitation link' })).toBeFocused();
+  expect(world.slots).toHaveLength(0);
+  // the same invitation as for anybody: the role does not follow from the answer
+  expect(world.invitations.at(-1)?.body).toEqual({ role_keys: ['technician'] });
+  await page.getByRole('button', { name: 'Done, I have copied the link' }).click();
+  await expect(page.getByTestId('invitation-done')).toContainText('No new entry was made.');
+  await page.getByRole('button', { name: 'Invite another technician' }).click();
+  await expect(page.getByRole('radio', { name: 'No, they are new' })).toBeChecked();
+  await page.getByRole('button', { name: 'Create invitation' }).click();
+  await expect(page.getByTestId('invitation-link')).toBeVisible();
+  expect(world.slots).toHaveLength(1);
 });
 
 test('AC: a failed invitation call keeps the slot and a retry does not create a second one', async ({

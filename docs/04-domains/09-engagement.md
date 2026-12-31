@@ -467,3 +467,19 @@ Recorded under the owner's standing delegation for specification amendments (202
 
 - **Section 10, Events consumed.** `REQUEST_CLOSED_BEFORE_WORK` (Marketplace Fulfillment, version 1), by the consumer `engagement.request-closed-before-work` under its own registered system actor. It makes one in-app notice of the service updates for the person who made the request. The recipient is read from Fulfillment by the request, as for the other notices.
 - **The wording is a template** under the same key, written and activated by staff. None is in the code, and without one no notice is made.
+
+# Amendment 2026-12-30: G-ID-009-4, part 2 (the homeowner is told that a question waits)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03; `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`). The text above is unchanged and reads together with this note. It adds no command, state, route, permission or migration.
+
+- **Section 10, Events consumed.** `HOMEOWNER_QUESTION_ASKED` (Marketplace Fulfillment, version 1), by the consumer `engagement.homeowner-question-asked` under its own registered system actor. It makes one in-app notice of the service updates for the person who made the request, who is the one who can answer. When the event is handled, the question must still be open (Fulfillment) and that person must still have the home (Customer & Identity `GetPropertyAccess`). Otherwise no notice is made, and nothing is recorded for a person to work on.
+- **The wording is a template** under the same key, written and activated by staff, with the neutral text of OD-W7-13. The question itself is only on the page of the request. Without a template no notice is made.
+
+# Amendment 2026-12-30: FIX-CON-013 Part 3 (a company's administrators are told that its payment setup was asked for)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03; `docs/implementation/FIX-CON-013-plan.md`, Part 3). For test money only; the owner decides before live keys. It adds no command, state, route, permission or migration.
+
+- **Section 10, Events consumed.** `PAYEE_SETUP_REQUESTED` (Commerce, version 1), by the consumer `engagement.payee-setup-requested` under its own registered system actor. It makes one in-app notice under `account_notices` for each person who administers the company when the notice is written (Customer & Identity `ListOrganizationAdministrators`), the one who asked included. One for each person and event, also when the event comes again.
+- **Section 6, invariant 2, one exception.** This notice type, by its name, is sent whatever the person's own preference is. A suppression, a refused consent and a closed or suspended account still stop it. Every other type needs the preference as before. OD-W7-12 (which notices are essential) stays open for the owner.
+- **Nobody to tell.** A company without an administrator, or an administrator who may not open notices, is recorded for a person (`engagement.consumer.needs-person`, reasons `NO_ADMINISTRATOR` and `RECIPIENT_CANNOT_READ`) with the number of people and never who. No staff screen shows these records (G-CON-013-4).
+- **The wording is a template** under the same key, written and activated by staff. Without one no notice is made.

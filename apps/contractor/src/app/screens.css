@@ -358,6 +358,14 @@ main:has(> .front) {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  min-height: 44px;
+  margin: 0;
+}
+legend:has(~ .choice) {
+  padding-inline: 0;
+}
+.choice + .help {
+  margin: 0 0 0.5rem 2.125rem;
 }
 .choice > input {
   flex: none;
@@ -386,6 +394,50 @@ main:has(> .front) {
   :root {
     --problem: #ffb4a3;
   }
+}
+/* what Fixora told the person, one card for each notice (FIX-CON-013) */
+.notices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notice-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem 1rem;
+}
+main .notice-top > h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+.notice-text {
+  margin: 0.5rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+main .notice .help {
+  margin: 0.25rem 0 0;
+}
+main .notice .actions {
+  margin-top: 1rem;
+}
+.badge {
+  flex: none;
+  min-width: 1.25rem;
+  margin-left: 0.5rem;
+  padding: 0 0.3125rem;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: #b3261e;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
 }
 /* something to know before going on: a bar in the wait tint; the words carry it */
 .caution {
@@ -915,4 +967,12 @@ main a.row-link {
 }
 .show-all[aria-expanded='true']::after {
   transform: translateY(0.0625rem) rotate(225deg);
+}
+
+/* the short code behind what a person is called: for support, not the name itself */
+.ref {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0;
 }

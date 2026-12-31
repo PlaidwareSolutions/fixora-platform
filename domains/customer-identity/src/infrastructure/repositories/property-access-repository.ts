@@ -38,6 +38,15 @@ export const INSERT_GRANT_SQL =
   'INSERT INTO identity.property_access_grants (property_id, grantee_type, household_id, user_id) VALUES ($1, $2, $3, $4) ON CONFLICT (property_id, household_id, user_id) WHERE revoked_at IS NULL DO NOTHING RETURNING id';
 export const SELECT_ACTIVE_GRANT_SQL =
   'SELECT id FROM identity.property_access_grants WHERE property_id = $1 AND household_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 AND revoked_at IS NULL';
+export const SELECT_LATEST_GRANT_SQL =
+  'SELECT id FROM identity.property_access_grants WHERE property_id = $1 AND household_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 ORDER BY (revoked_at IS NULL) DESC, granted_at DESC, id LIMIT 1';
+/**
+ * Every grant to a household takes this lock on the home and the household first, until its transaction
+ * ends, so two of them are judged one after the other: the next one reads what the one before
+ * committed (READ COMMITTED: each statement takes a fresh snapshot). Other homes do not wait.
+ */
+export const LOCK_HOME_GRANTS_SQL =
+  "SELECT pg_advisory_xact_lock(hashtextextended('identity.property_access:' || $1 || ':' || $2, 0))";
 // now() is the revoking transaction's start, which can predate a grant another transaction
 // committed since; GREATEST keeps property_access_grants_revoked_at_check true for that grant.
 export const REVOKE_GRANT_SQL =
@@ -85,6 +94,13 @@ function granteeColumns(
   );
 }
 
+async function latestGrantId(
+  tx: Transaction,
+  key: readonly [string, string | null, string | null],
+): Promise<string | undefined> {
+  return (await tx.query<{ id: string }>(SELECT_LATEST_GRANT_SQL, key)).rows[0]?.id;
+}
+
 export const propertyAccessRepository: PropertyAccessRepository = Object.freeze({
   async grantAccess(tx: Transaction, input: NewPropertyAccessGrant): Promise<GrantOutcome> {
     const operation = 'grantAccess';
@@ -92,6 +108,14 @@ export const propertyAccessRepository: PropertyAccessRepository = Object.freeze(
     if (!isRecord(input)) throw new TypeError(`${operation}: input must be an object`);
     const propertyId = assertUuid(input.propertyId, operation, 'input.propertyId');
     const [granteeType, householdId, userId] = granteeColumns(input.grantee, operation);
+    if (householdId !== null) {
+      await tx.query(LOCK_HOME_GRANTS_SQL, [propertyId, householdId]);
+      if (input.onlyIfNeverDecided === true) {
+        const decided = await latestGrantId(tx, [propertyId, householdId, null]);
+        if (decided !== undefined)
+          return Object.freeze({ outcome: 'already-decided', id: decided });
+      }
+    }
     // Twice at most: the active grant the insert conflicted with can be revoked before the read.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const inserted = await write<{ id: string }>(tx, INSERT_GRANT_SQL, [
@@ -119,20 +143,16 @@ export const propertyAccessRepository: PropertyAccessRepository = Object.freeze(
     return exists ? 'already-revoked' : 'not-found';
   },
 
-  /** The id of the active grant of a property to a grantee, `undefined` when none (FIX-ID-004 D9). */
-  async findActiveGrant(
+  async findLatestGrant(
     tx: Transaction,
     propertyId: string,
     grantee: Grantee,
   ): Promise<string | undefined> {
-    const operation = 'findActiveGrant';
+    const operation = 'findLatestGrant';
     assertTransaction(tx, operation);
     assertUuid(propertyId, operation, 'propertyId');
     const [, householdId, userId] = granteeColumns(grantee, operation);
-    const row = (
-      await tx.query<{ id: string }>(SELECT_ACTIVE_GRANT_SQL, [propertyId, householdId, userId])
-    ).rows[0];
-    return row?.id;
+    return latestGrantId(tx, [propertyId, householdId, userId]);
   },
 
   async loadGrant(tx: Transaction, grantId: string): Promise<PropertyAccessGrant | undefined> {

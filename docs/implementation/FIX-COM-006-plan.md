@@ -493,7 +493,7 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 | R-6 | Any other kept report | Concluded by the sweep about 10 minutes after it was recorded, so it does not wait for 30 days while the sweep runs |
 | R-7 | The sweep is down for more than 30 days | A settlement still owed is then not made from the report. The sweep records it as awaiting a person (`NO_RECEIPT`) and counts it in a warning; an item opens only for a report whose payment is not known. A call whose answer was lost already has its own item, and a person's `READ` asks the provider. Accepted as a limit: 30 days without the sweep is an outage |
 
-**Proof of R-5.** `payments-webhook-commerce.integration.test.ts`, "a dispute still waiting for its charge": a real receipt, the item after a day, the receipt deleted by the real retention operation, a late resend, and still one open item. It fails on `main` alone and passed on 2026-12-24 on a trial merge with the G-COM-004-9 branch at `481f78c25`. Broken by hand there, both caught: a person told only after 40 days, and nobody told. The late capture is proven in `dispute-facts.integration.test.ts` ("a dispute whose receipt is gone is never applied").
+**Proof of R-5.** `payments-webhook-commerce.integration.test.ts`, "a dispute still waiting for its charge": a real receipt, the item after a day (since 2026-12-30 after 10 minutes), the receipt deleted by the real retention operation, a late resend, and still one open item. It fails on `main` alone and passed on 2026-12-24 on a trial merge with the G-COM-004-9 branch at `481f78c25`. Broken by hand there, both caught: a person told only after 40 days, and nobody told. The late capture is proven in `dispute-facts.integration.test.ts` ("a dispute whose receipt is gone is never applied").
 
 ## P2-9. One port suite for both providers, and the stored ask (2026-12-25; tests and documents only)
 
@@ -559,6 +559,8 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 **Two cases depend on Stripe's timing** and may be `not reached` in one run: a payout read as paid, and two refunds of which one still waits.
 
 **Beyond the suite** the run makes five checks, listed apart: an unknown company and a wrong key are unclear; Stripe refuses to give back a fee a charge does not have; a charge without a fee is refunded; a charge taken with a fee of zero is refunded.
+
+**Added 2026-12-30 (G-COM-005-46), run in Stripe's test mode on the same day at `46896e492`, only this check and the nine cases of `getPaymentStatus`: as expected, 9 of 9 passed, no fixture differs.** A hold looked for by the number of its request. It must stand, then be shown as gone once it is cancelled, never be charged after that, and be unclear beside a second hold under the same number.
 
 **Proven here:** the run itself, against a stand-in written from Stripe's documentation (`src/test-support/test-mode-run.test.ts`). That is no evidence about Stripe. Broken by hand, each caught by a named test: a live key accepted; the payout schedule not put back; a gap told as a pass; an altered answer told as Stripe's; an error message printed; the values of a failed comparison printed; a changed payout told as Stripe's; a spoiled request told as Stripe's; a failed check beyond the suite ignored. In the adapter: the fee always asked back; never asked back; an unclear read before the refund told as a refund that may have happened; a missing fee field read as no fee; a fee of zero sent.
 

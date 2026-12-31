@@ -19,6 +19,7 @@ import {
   createScriptedPaymentProvider,
   fail,
   lapseTestPaymentCall,
+  saveUncomparedReference,
   scriptedFailure,
   succeed,
   setTestPaymentCall,
@@ -33,7 +34,13 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { payeeOnboardingIntentRepository } from '../../infrastructure/repositories/payee-onboarding-repository.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
-import { type World, composeFor, newWorld, person } from './application.test-support.js';
+import {
+  closeAlert,
+  type World,
+  composeFor,
+  newWorld,
+  person,
+} from './application.test-support.js';
 import { whileWaiting } from './waiting-request.test-support.js';
 
 /**
@@ -400,7 +407,11 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       expect((await asks(id)).map((ask) => ask.resolution)).toEqual([null]);
       expect(await references(id)).toEqual([]);
       // announced once, in the item's own transaction (G-COM-002-11 b)
-      expect(world.recorded).toHaveLength(1);
+      // after the request itself (FIX-CON-013 Part 3); the refused repeats announce nothing
+      expect(world.recorded.flatMap(({ facts }) => facts.map((fact) => fact.kind))).toEqual([
+        'PAYEE_SETUP_REQUESTED',
+        'RECONCILIATION_ITEM_OPENED',
+      ]);
     });
 
     test('an answer that disagrees with its call record (PC-9): one item, and no later request records either', async () => {
@@ -561,7 +572,7 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       // a staff member closes it, and the company may be asked for again (G-COM-002-11 b)
       const [open] = await items(id);
       await inTx((tx) =>
-        app.commands.resolveUnmatchedReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(staff),
           reconciliationItemId: open?.id,
           reason: 'the provider refused it',
@@ -696,7 +707,7 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       if (older.answer !== lost) expect((await renew()).onboarding.url).toBe(ADDRESS);
       for (const item of opened) {
         await inTx((tx) =>
-          app.commands.resolveUnmatchedReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(randomUUID()),
             reconciliationItemId: item.id,
             reason: 'the spare account stands unused',
@@ -855,5 +866,263 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     ).rejects.toBeInstanceOf(TypeError);
     await nothing(id);
     expect(fake.scripts.onboardPayee.callCount).toBe(0);
+  });
+
+  describe('how far the setup is, for the staff page (FIX-OPSW-008)', () => {
+    const read = (id: unknown, options: { as?: string; on?: CommerceApplication } = {}) =>
+      inContext(() =>
+        (options.on ?? app).payeeOnboarding.read({
+          actor: person(options.as ?? staff),
+          payeeOrganizationId: id,
+        }),
+      );
+    const stateOf = async (id: string, on?: CommerceApplication) => {
+      const answer = await read(id, on === undefined ? {} : { on });
+      // the company and the state, never the account
+      expect(Object.keys(answer).sort()).toEqual([
+        'addresses_available',
+        'payee_organization_id',
+        'state',
+      ]);
+      expect(answer.payee_organization_id).toBe(id);
+      return answer.state;
+    };
+
+    test('from no request to the account: an open request is repeated, and one account is made', async () => {
+      const id = company();
+      expect(await stateOf(id)).toBe('NOT_STARTED');
+      // the read writes nothing and asks nobody
+      expect(await asks(id)).toEqual([]);
+      expect(await audit(id)).toEqual([]);
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+      await appRejection(start(id));
+      expect(await stateOf(id)).toBe('STARTED');
+      fake.scripts.onboardPayee.script(account('acct_state'));
+      await start(id);
+      expect(await stateOf(id)).toBe('HAS_ACCOUNT');
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
+      expect(new Set(fake.sentOperationIds('onboardPayee')).size).toBe(1);
+      expect(await references(id)).toHaveLength(1);
+      // no provider was asked for it
+      expect(fake.scripts.getPayeeStatus.callCount).toBe(0);
+    });
+
+    test('a request the provider refused for good is over: it can be started anew', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_REJECTED, 'onboardPayee'));
+      await appRejection(start(id));
+      expect(await stateOf(id)).toBe('NOT_STARTED');
+    });
+
+    test('an unclear request needs a person first, as the start says', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+      await appRejection(start(id));
+      expect(await stateOf(id)).toBe('NEEDS_PERSON');
+      expect((await appRejection(start(id))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
+    });
+
+    test('a second account that is saved and nobody was told of yet needs a person too (G-COM-002-28)', async () => {
+      const id = company();
+      const other = `acct_${randomUUID()}`;
+      const operation = async () => String((await asks(id))[0]?.operation_id);
+      duringCall = async () => {
+        const operationId = await operation();
+        await inTx((tx) => setTestPaymentCall(tx, operationId, { ANSWERED_BY_A_READ: other }));
+        await start(id);
+      };
+      fake.scripts.onboardPayee.script(account('acct_told_late'));
+      await appRejection(start(id));
+      expect(await stateOf(id)).toBe('NEEDS_PERSON');
+      // the item is closed: the account that is recorded is the one that counts
+      await rows(
+        `UPDATE commerce.reconciliation_items 
+              SET status = 'RESOLVED', resolved_at = detected_at, resolved_by_user_id = $2
+            WHERE id IN
+           (SELECT reconciliation_item_id FROM commerce.reconciliation_item_operations WHERE operation_id = $1)`,
+        [await operation(), randomUUID()],
+      );
+      expect(await stateOf(id)).toBe('HAS_ACCOUNT');
+      const operationId = await operation();
+      await inTx((tx) => saveUncomparedReference(tx, operationId, 'acct_a_third'));
+      expect(await stateOf(id)).toBe('NEEDS_PERSON');
+    });
+
+    test('where no account can be made: NOT_AVAILABLE, unless the company has its account', async () => {
+      const [without, withAccount] = [company(), company()];
+      fake.scripts.onboardPayee.script(account('acct_before'));
+      await start(withAccount);
+      fake = createScriptedPaymentProvider({ onboardsPayees: false });
+      const withheld = compose();
+      expect(await stateOf(without, withheld)).toBe('NOT_AVAILABLE');
+      expect(await stateOf(withAccount, withheld)).toBe('HAS_ACCOUNT');
+      // and no new address either, so the page does not offer what can only be refused
+      expect((await read(withAccount, { on: withheld })).addresses_available).toBe(false);
+      expect((await read(withAccount)).addresses_available).toBe(true);
+      expect(await stateOf(without, compose({ noProvider: true }))).toBe('NOT_AVAILABLE');
+    });
+
+    test('refused as the start is: an unknown company, a member of it, and a company that cannot be looked up', async () => {
+      const id = company();
+      const member = randomUUID();
+      world.memberships.set(member, [id]);
+      expect((await appRejection(read(id, { as: member }))).code).toBe(
+        'COMMERCE_ACTOR_NOT_PERMITTED',
+      );
+      expect((await appRejection(read(randomUUID()))).code).toBe('COMMERCE_PAYEE_NOT_FOUND');
+      expect(await appRejection(read('not-a-uuid'))).toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: ['organization_id'] },
+      });
+      supplyDown = true;
+      expect((await appRejection(read(id))).code).toBe('COMMERCE_PORT_UNAVAILABLE');
+    });
+  });
+
+  describe('how far the setup is, for the company itself (FIX-CON-013)', () => {
+    const own = async (id: string, on: CommerceApplication = app) => {
+      const answer = await inContext(() => on.payeeOnboarding.readOwn(id));
+      // the company, the state and a time: never the account, a person, an item or a reason
+      expect(Object.keys(answer).sort()).toEqual([
+        'contractor_id',
+        'next_step',
+        'provider_answered_at',
+        'state',
+      ]);
+      expect(answer.contractor_id).toBe(id);
+      return { state: answer.state, at: answer.provider_answered_at, next: answer.next_step };
+    };
+    /** An answer of the provider, asked for so many minutes ago. */
+    const answered = (id: string, status: string, minutesAgo: number) =>
+      rows(
+        `INSERT INTO commerce.payee_status_readings (id, payee_provider_reference_id, status, asked_at)
+         SELECT $1, r.id, $3, clock_timestamp() - $4 * interval '1 minute'
+           FROM commerce.payee_provider_references r WHERE r.payee_organization_id = $2`,
+        [randomUUID(), id, status, minutesAgo],
+      );
+    const askedAt = async (id: string) =>
+      (
+        await rows<{ at: Date }>(
+          `SELECT s.asked_at AS at FROM commerce.payee_status_readings s
+             JOIN commerce.payee_provider_references r ON r.id = s.payee_provider_reference_id
+            WHERE r.payee_organization_id = $1 ORDER BY s.asked_at DESC LIMIT 1`,
+          [id],
+        )
+      )[0]?.at.toISOString();
+
+    test('from no request to an account without an answer; it writes nothing and asks nobody', async () => {
+      const id = company();
+      expect(await own(id)).toEqual({ state: 'NOT_STARTED', at: null, next: 'START' });
+      expect(await asks(id)).toEqual([]);
+      fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+      await appRejection(start(id));
+      // the provider did not take it: the company itself can go on
+      expect(await own(id)).toEqual({ state: 'BEING_PREPARED', at: null, next: 'START' });
+      fake.scripts.onboardPayee.script(account('acct_own'));
+      await start(id);
+      expect(await own(id)).toEqual({ state: 'DETAILS_NEEDED', at: null, next: 'ADDRESS' });
+      expect(fake.scripts.getPayeeStatus.callCount).toBe(0);
+    });
+
+    test('a request that needs a person reads the same as one on its way, and offers nothing: the company is not told', async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+      await appRejection(start(id));
+      expect(await own(id)).toEqual({ state: 'BEING_PREPARED', at: null, next: null });
+    });
+
+    test('a recorded account with an open item reads as being prepared, whatever the provider answered', async () => {
+      const id = company();
+      const operation = async () => String((await asks(id))[0]?.operation_id);
+      // another account was recorded while this request was on its way: a person has the item
+      duringCall = async () => {
+        const operationId = await operation();
+        await inTx((tx) =>
+          setTestPaymentCall(tx, operationId, { ANSWERED_BY_A_READ: `acct_${randomUUID()}` }),
+        );
+        await start(id);
+      };
+      fake.scripts.onboardPayee.script(account(`acct_${randomUUID()}`));
+      await appRejection(start(id));
+      await answered(id, 'ACTIVE', 1);
+      expect(await references(id)).toHaveLength(1);
+      expect(await own(id)).toEqual({ state: 'BEING_PREPARED', at: null, next: null });
+      const closed = await rows(
+        `UPDATE commerce.reconciliation_items
+            SET status = 'RESOLVED', resolved_at = detected_at, resolved_by_user_id = $2
+          WHERE status = 'OPEN' AND id IN
+         (SELECT reconciliation_item_id FROM commerce.reconciliation_item_operations WHERE operation_id = $1)
+          RETURNING id`,
+        [await operation(), randomUUID()],
+      );
+      expect(closed).toHaveLength(1);
+      expect((await own(id)).state).toBe('READY');
+    });
+
+    test("the provider's newest answer decides, however old it is, and its time is beside it", async () => {
+      const id = company();
+      fake.scripts.onboardPayee.script(account('acct_answers'));
+      await start(id);
+      await answered(id, 'PENDING', 60 * 24 * 40);
+      expect(await own(id)).toEqual({
+        state: 'DETAILS_NEEDED',
+        at: await askedAt(id),
+        next: 'ADDRESS',
+      });
+      await answered(id, 'ACTIVE', 60 * 24 * 30);
+      expect(await own(id)).toEqual({ state: 'READY', at: await askedAt(id), next: null });
+      // a restricted account reads as one with details missing: the company finds the cause at the provider
+      await answered(id, 'RESTRICTED', 60);
+      expect(await own(id)).toEqual({
+        state: 'DETAILS_NEEDED',
+        at: await askedAt(id),
+        next: 'ADDRESS',
+      });
+      // Fixora's own setting: nothing the company can do, so nothing is asked of it
+      await answered(id, 'AUTOMATIC_PAYOUTS', 30);
+      expect(await own(id)).toEqual({ state: 'BEING_PREPARED', at: null, next: null });
+      // an older answer that is written later changes nothing
+      await answered(id, 'ACTIVE', 45);
+      expect((await own(id)).state).toBe('BEING_PREPARED');
+      expect(fake.scripts.getPayeeStatus.callCount).toBe(0);
+    });
+
+    test("another company's account and answer are not read", async () => {
+      const [mine, theirs] = [company(), company()];
+      fake.scripts.onboardPayee.script(account('acct_theirs'));
+      await start(theirs);
+      await answered(theirs, 'ACTIVE', 1);
+      expect(await own(mine)).toEqual({ state: 'NOT_STARTED', at: null, next: 'START' });
+      expect((await own(theirs)).state).toBe('READY');
+    });
+
+    test('where no account can be made: NOT_AVAILABLE, unless the company has its account', async () => {
+      const [without, withAccount] = [company(), company()];
+      fake.scripts.onboardPayee.script(account('acct_kept'));
+      await start(withAccount);
+      await answered(withAccount, 'ACTIVE', 1);
+      fake = createScriptedPaymentProvider({ onboardsPayees: false });
+      const withheld = compose();
+      expect(await own(without, withheld)).toEqual({
+        state: 'NOT_AVAILABLE',
+        at: null,
+        next: null,
+      });
+      expect((await own(withAccount, withheld)).state).toBe('READY');
+      // an account that still needs details, where no address can be made: nothing is offered
+      await answered(withAccount, 'PENDING', 0);
+      expect(await own(withAccount, withheld)).toMatchObject({
+        state: 'DETAILS_NEEDED',
+        next: null,
+      });
+      expect(await own(withAccount)).toMatchObject({ state: 'DETAILS_NEEDED', next: 'ADDRESS' });
+      expect((await own(withAccount, compose({ noProvider: true }))).state).toBe('NOT_AVAILABLE');
+    });
+
+    test('a company id that is none is refused', async () => {
+      expect(
+        await appRejection(inContext(() => app.payeeOnboarding.readOwn('not-a-uuid'))),
+      ).toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['contractor_id'] } });
+    });
   });
 });

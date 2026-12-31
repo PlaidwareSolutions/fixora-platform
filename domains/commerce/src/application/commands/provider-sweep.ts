@@ -6,7 +6,6 @@ import {
   type PaymentFactSubject,
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
-  findCallOfAnswer,
   isPaymentCallInLease,
   readPaymentCall,
   resolvePaymentCall,
@@ -33,14 +32,21 @@ import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, handDisputeToPerson, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { openItemForRelease } from './payout-advance.js';
-import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
+import {
+  applyPayoutFact,
+  isPayoutFactSubject,
+  lockPayoutRelease,
+  lockRequestsOfReport,
+  tellOfEveryPayout,
+} from './payout-facts.js';
 import {
   type Settled,
   contradictsRecordedAnswer,
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
+  isSaidOfKnownGone,
+  isSaidOfTakenOut,
   tellOfKnownPayment,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
@@ -70,8 +76,9 @@ import { tellPersonOfUnmatched } from './unmatched-items.js';
  * - still held within the margin: nothing written, the next run tries again;
  * - a dispute reported before its capture was recorded (G-COM-005-2): applied to its payment as a
  *   live report is, on the first run after a capture holds its charge. Until then it is not listed,
- *   and once past the margin each run counts it as awaiting a person (`fact_awaiting_capture`,
- *   after a day `fact_awaiting_unmatched_dispute`, when one item tells a person; the report stays
+ *   and once past the margin each run counts it as awaiting a person
+ *   (`fact_awaiting_unmatched_dispute`) and one item tells a person, because no payout is sent until
+ *   somebody has looked (G-COM-005-7); the report stays
  *   unconcluded and names no item, so closing that item never frees a payout, G-COM-004-9 D-4). A
  *   failure is tried again on later runs; after five, or without a receipt, the payment gets an item;
  * - otherwise (a dispute that names no charge, a call Commerce never asked, held past the margin, no receipt): recorded
@@ -118,8 +125,6 @@ export const RECONCILE_PROVIDER_FACTS_SETTINGS = Object.freeze({
    * once, cannot use them up. It is still tried on every run.
    */
   disputeAttemptSpacingMs: 30 * 60 * 1000,
-  /** G-COM-005-2: after this a dispute whose charge no capture holds is listed for a person. */
-  unmatchedDisputeMs: 24 * 60 * 60 * 1000,
 });
 
 const RUN: AdvanceRun = Object.freeze({ actor: RECONCILE_PROVIDER_FACTS_ACTOR });
@@ -235,17 +240,11 @@ async function sweep(
   }
 
   if (!interrupted) {
-    const olderThan = (ms: number) =>
-      database.transaction((tx) =>
-        runtime.providerEvents.countUnjoinedDisputes(tx, {
-          recordedBefore: new Date(now.getTime() - ms),
-        }),
-      );
-    const unjoined = await olderThan(margin);
-    const unmatched = await olderThan(
-      Math.max(margin, RECONCILE_PROVIDER_FACTS_SETTINGS.unmatchedDisputeMs),
+    const unmatched = await database.transaction((tx) =>
+      runtime.providerEvents.countUnjoinedDisputes(tx, {
+        recordedBefore: new Date(now.getTime() - margin),
+      }),
     );
-    if (unjoined > unmatched) outcomes.fact_awaiting_capture = unjoined - unmatched;
     if (unmatched > 0) outcomes.fact_awaiting_unmatched_dispute = unmatched;
     interrupted = await tellOfUnmatchedDisputes(runtime, run, now, margin, count, codes);
   }
@@ -482,16 +481,22 @@ async function decide(
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
     }
     const itemId =
-      (await itemOfKnownPayout(runtime, payouts, tx, kept, fact)) ??
+      (await itemOfKnownPayout(payouts, tx, kept, fact)) ??
       // told when it was received, or now that the hold is known
       kept.fact.reconciliationItemId ??
       (await tellOfKnownPayment(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
+    if (await isSaidOfTakenOut(runtime, tx, fact, kept.event)) return write('ALREADY_APPLIED');
+    if (await isSaidOfKnownGone(runtime, tx, fact, kept.event)) return write('ALREADY_APPLIED');
     return awaiting('STILL_HELD');
   }
   const intent = await runtime.intents.lockIntent(tx, ask.operationId);
   if (intent === undefined) {
     // FIX-COM-002 Part 7: a payout fact joins the release's recorded call, not a payment intent
+    if (payouts !== undefined) {
+      const { event, fact: stored } = kept;
+      await lockRequestsOfReport(payouts, tx, event.provider, fact, stored.namedRequest);
+    }
     const release =
       payouts !== undefined && isPayoutFactSubject(fact.subject)
         ? await lockPayoutRelease(payouts, tx, ask.operationId)
@@ -506,6 +511,14 @@ async function decide(
       actor: RUN.actor,
       contradicts: () => contradictsRecordedAnswer(tx, fact),
     });
+    await tellOfEveryPayout(payouts, tx, {
+      provider: kept.event.provider,
+      fact,
+      namedRequest: kept.fact.namedRequest,
+      providerEventId: kept.event.id,
+      actor: RUN.actor,
+      applied: release.payout,
+    });
     return write(OUTCOME_OF[applied.disposition], { itemId: applied.itemId });
   }
   let settled: Settled;
@@ -518,7 +531,7 @@ async function decide(
       source,
       kept.event.id,
       RUN,
-      kept.event.createdAt,
+      kept.fact.storedOrder,
     );
   } else if (intent.resolution === 'RECONCILIATION') {
     settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
@@ -530,39 +543,26 @@ async function decide(
 
 /**
  * G-COM-002-20: a payout report that names no request, about a provider payout that a request's own
- * answer or another report named, or whose own data names one. It moves nothing (PC-7); a person gets one conflict item that names
- * the payout, instead of one that names nothing. `undefined`: no request is known for it.
+ * answer or another report named, or whose own data names one. It moves nothing (PC-7); a person gets a conflict item
+ * that names the payout, instead of one that names nothing. When it is named for two payouts, each gets one, and the
+ * report keeps the first. `undefined`: no request is known for it.
  */
 async function itemOfKnownPayout(
-  runtime: CommerceRuntime,
   payouts: PayoutRuntime | undefined,
   tx: Transaction,
   kept: SweepFact,
   fact: PaymentProviderFact,
 ): Promise<string | undefined> {
-  const { provider, providerObjectReference: providerReference } = kept.event;
-  if (payouts === undefined || providerReference === null || !isPayoutFactSubject(fact.subject)) {
-    return undefined;
-  }
-  const operationId =
-    (await runtime.providerEvents.findPayoutRequestOfReference(tx, {
-      provider,
-      providerReference,
-    })) ?? (await findCallOfAnswer(tx, { provider, operation: 'createPayout', providerReference }));
-  if (operationId === undefined) return undefined;
-  const release = await lockPayoutRelease(payouts, tx, operationId);
-  if (release === undefined) return undefined;
-  const kind = 'PROVIDER_ANSWER_CONFLICT';
-  const { reconciliation } = runtime;
-  const open = await reconciliation.findOpenItemOfOperation(tx, operationId, kind);
-  if (open !== undefined && (await reconciliation.reportJoinedItem(tx, open, kept.event.id))) {
-    return open;
-  }
-  return openItemForRelease(payouts, tx, release, kind, {
-    actor: RUN.actor,
+  // the join below is by the provider's payout: a report that names none is told of otherwise
+  if (payouts === undefined || kept.event.providerObjectReference === null) return undefined;
+  const [first] = await tellOfEveryPayout(payouts, tx, {
+    provider: kept.event.provider,
     fact,
+    namedRequest: kept.fact.namedRequest,
     providerEventId: kept.event.id,
+    actor: RUN.actor,
   });
+  return first;
 }
 
 /** G-COM-005-2: a dispute kept with no payment that names the charge it disputes. */
@@ -587,8 +587,8 @@ async function itemOfUnmatched(
 }
 
 /**
- * G-COM-004-9 (plan section 2, row 6): a dispute whose charge no capture holds after a day gets one
- * item. The report itself stays as it is, unconcluded and naming no item. Answers whether the run was
+ * G-COM-004-9 (plan section 2, row 6): a dispute whose charge no capture holds past the margin gets one
+ * item: until a person closes it no payout is sent (G-COM-005-7), so it does not wait longer. The report itself stays as it is, unconcluded and naming no item. Answers whether the run was
  * asked to stop.
  */
 async function tellOfUnmatchedDisputes(
@@ -602,9 +602,7 @@ async function tellOfUnmatchedDisputes(
   const database = requireDatabase(runtime);
   const untold = await database.transaction((tx) =>
     runtime.providerEvents.listUntoldDisputes(tx, {
-      recordedBefore: new Date(
-        now.getTime() - Math.max(margin, RECONCILE_PROVIDER_FACTS_SETTINGS.unmatchedDisputeMs),
-      ),
+      recordedBefore: new Date(now.getTime() - margin),
       limit: run.factBatch ?? RECONCILE_PROVIDER_FACTS_SETTINGS.factBatch,
     }),
   );

@@ -33,9 +33,11 @@ import { reasonText } from './reason-text.js';
 import {
   type CommerceRuntime,
   type UserActor,
+  handOver,
   notParticipant,
   observed,
   organizationsOf,
+  personActor,
   portUnavailable,
   readId,
   requireDatabase,
@@ -93,10 +95,15 @@ function contextOf(
   });
 }
 
+/** Whoever asks for the setup; `by` marks a person of the company itself, who acts for it (FIX-CON-013). */
+export interface SetupActor extends UserActor {
+  readonly by?: 'company';
+}
+
 /** Logs a provider outcome by code only: never a reference, an address or an id. */
-function warn(runtime: CommerceRuntime, message: string, code: string): void {
+function warn(runtime: CommerceRuntime, operation: string, message: string, code: string): void {
   try {
-    runtime.logger.warn(message, { operation: NAME, outcome: code });
+    runtime.logger.warn(message, { operation, outcome: code });
   } catch {
     // telemetry never fails the work
   }
@@ -107,7 +114,7 @@ export async function auditOnboarding(
   runtime: CommerceRuntime,
   tx: Transaction,
   input: {
-    readonly actor: UserActor;
+    readonly actor: SetupActor;
     readonly action: string;
     readonly intent: PayeeOnboardingIntent;
     readonly reason?: string;
@@ -123,12 +130,13 @@ export async function auditOnboarding(
       provider: input.intent.provider,
       operation_id: input.intent.operationId,
       resolution: input.resolution,
+      ...(input.actor.by === undefined ? {} : { by: input.actor.by }),
     },
   });
 }
 
 /** The company is a contractor company (FD-11), read through Supply; any failure is unavailable. */
-async function requireContractor(
+export async function requireContractor(
   runtime: PayeeOnboardingRuntime,
   payeeOrganizationId: string,
 ): Promise<void> {
@@ -181,6 +189,9 @@ export async function requireNoPayoutSentBy(
 /**
  * OD-COM-002-06: written before the provider is asked, because this person may read the setup address from the
  * answer. They never release a payout of this company from then on, and one who did already is refused.
+ *
+ * FIX-CON-013 Part 3: every such request is announced here, in the same transaction, whoever asks, so that the
+ * company's administrators hear of it. It is announced also when the provider then answers with no address.
  */
 export async function recordSetupPerson(
   runtime: PayeeOnboardingRuntime,
@@ -192,12 +203,16 @@ export async function recordSetupPerson(
   }: Pick<PayeeOnboardingIntent, 'payeeOrganizationId' | 'provider'>,
 ): Promise<void> {
   await requireNoPayoutSentBy(runtime, tx, actor, { payeeOrganizationId, provider });
+  const at = runtime.clock();
   await runtime.payeeReferences.recordPayeeSetupPerson(tx, {
     payeeOrganizationId,
     provider,
     userId: actor.userId,
-    at: runtime.clock(),
+    at,
   });
+  await handOver(runtime, tx, 'RecordPayeeSetupPerson', [], personActor(actor), [
+    { kind: 'PAYEE_SETUP_REQUESTED', payeeOrganizationId, requestedAt: at },
+  ]);
 }
 
 const alreadyOnboarded = (): AppError => new AppError(COMMERCE_PAYEE_ALREADY_ONBOARDED);
@@ -215,10 +230,10 @@ interface Asked {
 async function openAsk(
   runtime: PayeeOnboardingRuntime,
   tx: Transaction,
-  actor: UserActor,
+  actor: SetupActor,
   provider: string,
   payeeOrganizationId: string,
-  reason: string,
+  reason: string | undefined,
 ): Promise<Asked> {
   // One request for this company at a time, before anything is read. One that waited later, with its reads done,
   // could go on after another request had created the account and resolved its ask: the unique key of open asks
@@ -269,7 +284,7 @@ async function openAsk(
     actor,
     action: 'payee.onboarding.ask',
     intent,
-    reason,
+    ...(reason === undefined ? {} : { reason }),
     resolution: null,
   });
   return { intent, spare: false };
@@ -282,7 +297,7 @@ async function openAsk(
 export async function endIfSpare(
   runtime: CommerceRuntime & Pick<PayeeOnboardingRuntime, 'onboardingIntents' | 'payeeReferences'>,
   tx: Transaction,
-  actor: UserActor,
+  actor: SetupActor,
   operationId: string,
   answered?: string,
 ): Promise<'NO' | 'LEFT' | 'ENDED'> {
@@ -314,7 +329,7 @@ export async function endIfSpare(
 async function recordReference(
   runtime: PayeeOnboardingRuntime,
   tx: Transaction,
-  actor: UserActor,
+  actor: SetupActor,
   operationId: string,
   payeeReference: string,
 ): Promise<void> {
@@ -353,8 +368,9 @@ async function handToPerson(
   database: Database,
   operationId: string,
   kind: HeldKind,
+  name: string,
 ): Promise<AppError> {
-  warn(runtime, 'commerce: a payee onboarding call waits for a person', kind);
+  warn(runtime, name, 'commerce: a payee onboarding call waits for a person', kind);
   return database.transaction(async (tx) => {
     const intent = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
     if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
@@ -375,7 +391,7 @@ async function handToPerson(
 async function closeAsk(
   runtime: PayeeOnboardingRuntime,
   tx: Transaction,
-  actor: UserActor,
+  actor: SetupActor,
   operationId: string,
 ): Promise<void> {
   const intent = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
@@ -422,10 +438,39 @@ export async function startPayeeOnboardingCommand(
   const actor = userActor(input.actor, NAME);
   const payeeOrganizationId = readId(input.payeeOrganizationId, 'organization_id');
   const reason = reasonText(input.reason);
-  return observed(runtime, NAME, undefined, async () => {
+  return startSetup(runtime, {
+    name: NAME,
+    actor,
+    payeeOrganizationId,
+    reason,
+    cancellation: input.cancellation,
+    requirePermitted: () => requireOutsider(runtime, actor, payeeOrganizationId),
+  });
+}
+
+/** One request for a company's setup: what it is, and the check of who may ask it. */
+export interface SetupRequest {
+  /** The operation, for the metrics only. */
+  readonly name: string;
+  readonly actor: SetupActor;
+  readonly payeeOrganizationId: string;
+  /** Staff give one, recorded in the audit only; a company acts for itself. */
+  readonly reason?: string;
+  readonly cancellation: ProviderCallContext['cancellation'] | undefined;
+  /** Refuses whoever may not ask. It runs before anything is written or sent. */
+  readonly requirePermitted: () => Promise<void>;
+}
+
+/** The start itself, whoever asks: one recorded request and one account for a company. */
+export async function startSetup(
+  runtime: PayeeOnboardingRuntime,
+  request: SetupRequest,
+): Promise<PayeeOnboardingDto> {
+  const { actor, payeeOrganizationId, reason } = request;
+  return observed(runtime, request.name, undefined, async () => {
     const providers = requireProviders(runtime);
     const database: Database = requireDatabase(runtime);
-    await requireOutsider(runtime, actor, payeeOrganizationId);
+    await request.requirePermitted();
     const ask = (): Promise<Asked> =>
       database.transaction((tx) =>
         openAsk(runtime, tx, actor, providers.provider, payeeOrganizationId, reason),
@@ -447,7 +492,7 @@ export async function startPayeeOnboardingCommand(
       database,
       providers,
       { operation: 'onboardPayee', input: { operationId, payeeOrganizationId } },
-      contextOf(operationId, input.cancellation),
+      contextOf(operationId, request.cancellation),
       {
         // a person may have ended the ask since it was read (`mayEndUntaken`): nothing goes out then
         beforeSend: async (tx) => {
@@ -459,11 +504,23 @@ export async function startPayeeOnboardingCommand(
     switch (outcome.kind) {
       case 'MISMATCH':
         // the id is claimed with another request: nothing was sent now, but that one may have acted
-        throw await handToPerson(runtime, database, operationId, 'PROVIDER_CALL_MISMATCH');
+        throw await handToPerson(
+          runtime,
+          database,
+          operationId,
+          'PROVIDER_CALL_MISMATCH',
+          request.name,
+        );
       case 'IN_PROGRESS':
         throw unavailable();
       case 'RECONCILE':
-        throw await handToPerson(runtime, database, operationId, 'PROVIDER_OUTCOME_UNKNOWN');
+        throw await handToPerson(
+          runtime,
+          database,
+          operationId,
+          'PROVIDER_OUTCOME_UNKNOWN',
+          request.name,
+        );
       case 'RESULT':
         break;
     }
@@ -489,13 +546,25 @@ export async function startPayeeOnboardingCommand(
       if (!result.retryable) {
         await database.transaction((tx) => closeAsk(runtime, tx, actor, operationId));
       }
-      warn(runtime, 'commerce: a payee onboarding call was not taken', result.code);
+      warn(runtime, request.name, 'commerce: a payee onboarding call was not taken', result.code);
       throw unavailable();
     }
     if (result.status === 'SUCCEEDED') {
       // ADR-0019 PC-9: the provider's answer disagrees with the call record's own; a person decides
-      throw await handToPerson(runtime, database, operationId, 'PROVIDER_ANSWER_CONFLICT');
+      throw await handToPerson(
+        runtime,
+        database,
+        operationId,
+        'PROVIDER_ANSWER_CONFLICT',
+        request.name,
+      );
     }
-    throw await handToPerson(runtime, database, operationId, 'PROVIDER_OUTCOME_UNKNOWN');
+    throw await handToPerson(
+      runtime,
+      database,
+      operationId,
+      'PROVIDER_OUTCOME_UNKNOWN',
+      request.name,
+    );
   });
 }

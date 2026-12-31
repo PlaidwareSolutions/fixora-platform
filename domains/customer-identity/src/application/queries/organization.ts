@@ -122,3 +122,19 @@ export async function findOrganizationOfInvitationSecret(
   );
   return isUuid(organizationId) ? organizationId : undefined;
 }
+
+/**
+ * `ListOrganizationAdministrators` (FIX-CON-013 Part 3), for the public facade only: the accounts that administer
+ * this company now. The role stays inside this domain (ADR-0012 R16); an unknown company has none.
+ */
+export async function listOrganizationAdministrators(
+  database: Database,
+  organizationId: string,
+): Promise<readonly string[]> {
+  if (!isUuid(organizationId)) {
+    throw new TypeError('ListOrganizationAdministrators: organizationId must be a uuid');
+  }
+  return database.transaction((tx) =>
+    organizationRepository.listCurrentAdministrators(tx, organizationId),
+  );
+}

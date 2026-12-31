@@ -53,7 +53,7 @@ Such a payment shows what the customer authorized and what is still to be given 
 2. Check that the provider shows the same outcome as Fixora, and close the items about the dispute.
 3. Read "Still to be given back" on the payment. **`LOST`:** the bank gave the disputed amount back, so it no longer counts; refund only the rest, if there is any. **`WON`, or an inquiry that ended:** nothing was given back, so refund the whole amount shown.
 
-Example: a card was charged $185.50 beside another payment. The customer disputes $100 and wins. The page then shows $85.50, and that is the refund to make. A refund tried before the dispute is sent again only as far as it still fits. 
+Example: a card was charged $185.50 beside another payment. The customer disputes $100 and wins. The page then shows $85.50, and that is the refund to make. A refund tried before the dispute is sent again only as far as it still fits.
 
 **Fixora could not record the dispute** (`DISPUTE_NOT_RECORDED`, or `PROVIDER_FACT_REFUSED` about a dispute), or its reports contradict each other: closing the item does not let a refund go. The page keeps saying that the outcome is not known.
 
@@ -65,7 +65,7 @@ If a new report comes in after the check, check again. If the check keeps saying
 
 ## A dispute that waits more than 30 days
 
-A dispute can name a charge that Fixora has not recorded. After one day a person gets an `UNMATCHED_DISPUTE` item. The page of every payout warns about it at once, before that item exists. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.
+A dispute can name a charge that Fixora has not recorded. After 10 to 15 minutes a person gets an `UNMATCHED_DISPUTE` item. **From the moment of the report until that item is closed, or a payment gets the dispute, Fixora sends no payout to anybody,** and the page of every payout says so at once. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.
 
 If the charge is recorded within 30 days of the report, Fixora applies the dispute by itself. After that it cannot, because the proof of the report's delivery is deleted. The one exception: Stripe sends the same event again after those 30 days and before the charge is recorded. Fixora then applies the dispute it recorded the first time. Otherwise the payment gets a `DISPUTE_NOT_RECORDED` item instead, and the steps above apply.
 
@@ -130,9 +130,12 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 | The charge was sent more than once and then declined | 23 hours after the first try, one person presses **Check with the provider**. If the page says that the card was not charged, **another** person confirms it with a reason. A third person, or the one who asked, can then charge the card again. If the hold shows as cancelled, press **Confirm that the hold is gone**. In every other case tell the commerce lead (G-COM-005-12) |
 | Nothing proves that the charge took no money: its answer was lost, only a report or the provider's record said declined, or its request number was already used for another request (`PROVIDER_CALL_MISMATCH`) | Open the payment and press **Check with the provider**. If the hold shows as cancelled, press **Confirm that the hold is gone**. The payment ends without a charge, and the homeowner can enter a card again When the number of the charge had already carried another request, the item about that can stay open after the charge is settled: look at the other request at the provider, tell the commerce lead if it charged somebody, then close the item |
 | The provider declined the charge once (`PROVIDER_DECLINED`) | Charge the card again within seven days of the hold. Later, press **Check with the provider** and confirm that the hold is gone |
+| The provider answered "pending" about a hold, a charge or a release, and no report followed | Open the payment and ask the provider about that request. Nothing is sent again. When the page shows what became of it, confirm it there. If it shows nothing clear, ask again later; if it stays so for days, tell the commerce lead. If another hold was named for the same request, the page either looks at every hold of the homeowner at once (from 23 hours after the request) or asks about one hold at a time. A colleague confirms each time. If one of them still stands at the provider, cancel it there first, then ask again |
+| The provider reports a hold as made after a person had confirmed that there is none (`PROVIDER_ANSWER_CONFLICT`) | Fixora did not record this hold and cannot free it. Look at it at the provider. If it is the hold of this homeowner for this job, cancel it at the provider, then close the item: until then no new card is taken for a first hold. **If it belongs to another homeowner, do not cancel it: tell the commerce lead** |
 | The charge was never sent (`PROVIDER_CALL_NOT_SENT`, `WORK_ORDER_NOT_CHARGEABLE`) | Wait until the hold is seven days old, then close the item: that ends the payment, and the homeowner can enter a card again |
 | The provider's own answer and a report about a hold disagree (`PROVIDER_ANSWER_CONFLICT`), or its request number was already used for another request (`PROVIDER_CALL_MISMATCH`) | Look at the hold at the provider. If it is still there and it is the hold of this homeowner for this job, cancel it at the provider. **If it belongs to another homeowner, do not cancel it: tell the commerce lead.** Then press **Check with the provider**. If the page shows that the hold is gone, or that nothing was made, **another** person confirms it with a reason. The payment ends, and the homeowner can enter a card again. If the page offers no check, or nothing can be confirmed, tell the commerce lead (G-COM-005-29) |
 | The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | It cannot be tried again. If the provider shows the card as charged, open the payment, press **Check with the provider**, then **Confirm that the card was charged**. That records the charge |
+| The card was charged, and no completed work is on record (`CHARGED_JOB_ENDED`) | See `docs/runbooks/card-hold-release.md`. Refund the homeowner on the payment page when the money should go back, never when the work was completed. The item can be closed once the whole charge is back, or once the completion of the work is on record |
 | The job ended and the card hold is not freed (`HOLD_NOT_RELEASED`) | Look at why: work was started or completed, a charge may have been made, or Fixora could not tell. If the finished work can still be charged, charge it, then close the item. Otherwise tell the commerce lead. The item can be closed once the payment moved or the hold is seven days old |
 | The provider refused to free the hold of an ended job (`PROVIDER_NOT_APPLIED` on a payment that is being freed) | Cancel the hold at the provider, or wait until it lapses. Then press **Check with the provider** and **Confirm that the hold is gone**. Never when the provider says that the hold was charged: tell the commerce lead |
 
@@ -157,6 +160,22 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A staff member must close the item,** except after `CheckCaptureAgain` found equal amounts: that closes it in the name of the person who asked.
 - **A payment can have several such items:** the first shows zero, and later ones show a difference. Close what is still open once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
+
+## Fixora does not know how much the company gets (`PAY_WAITS_...`)
+
+The owners have not decided a rule, so no button can pay the company. Nothing went wrong technically, except perhaps with `PAY_WAITS_DISPUTE_UNSETTLED`: there, first find out why the dispute is not settled.
+
+| The item | The missing rule |
+| --- | --- |
+| `PAY_WAITS_CHARGE_DIFFERS` | What the company gets of a charge that two people recorded from the provider |
+| `PAY_WAITS_UNFINISHED_JOB` | How the company is paid for the work that was done before a job ended, after two people charged the customer for it |
+| `PAY_WAITS_DISPUTE_LOST` | Who bears it when the bank decided for the customer |
+| `PAY_WAITS_DISPUTE_UNSETTLED` | Whether the company is paid when the bank's inquiry ended without a decision. It does **not** say that the customer won. Check the disputes at the provider first: the reports may not agree, or the dispute may still be open |
+| `PAY_WAITS_REFUND_PAID` | How much of a refund comes out of the company's pay |
+
+**`PAY_WAITS_REFUND_UNCLEAR` is different: no rule is missing.** A refund may have been paid, and its own items are closed. Press "Check with the provider" at that refund and settle what it shows. If the item still cannot be closed, tell the commerce lead.
+
+Tell the commerce lead that the payment waits for that rule. **Never pay the company outside Fixora:** it could be paid twice. The item cannot be closed (`PAY_UNDECIDED`) while its reason holds, and Fixora does not close it by itself: once the reason is gone, a person closes it. If the reason is gone, for example because a check shows that the dispute was won after all, close it. A charge recorded for a job that ended can be closed once the customer has all of it back. If another reason holds as well, a new item follows by itself.
 
 ## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
 
@@ -239,11 +258,12 @@ The item shows what to look up at the provider: the record's identifier, the com
 | `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard. **It can be one of our own payments:** find the charge first |
 | `UNMATCHED_DISPUTE` | A bank dispute that names no charge, or a charge Fixora has not recorded |
 | `UNMATCHED_CAPTURE`, `UNMATCHED_AUTHORIZATION` | A charge or a card hold that Fixora did not ask for, or one reported without Fixora's own id |
-| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, or money that went back from a contractor's bank (below) |
+| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, reported by the provider or found in its list by the daily comparison, or money that went back from a contractor's bank (below) |
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
-2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, so the payout's page warns you from the moment it is reported until its item is closed or a payment gets the dispute, on every payout that can still be sent. The warning does not stop you: look at the dispute first.
-3. Close the item on the page **Payments** in Operations (`/ops/payments`), under "Reports that match no payment", and write in the reason what you found. Only a person with the permission `payment.reconcile` sees the button. There is no page of a payment to go to (the command is `ResolveUnmatchedReconciliationItem`). Closing it changes no payment and sends no payout. **But closing an `UNMATCHED_REFUND` item can free a payout it held.** So never close it as harmless when the refund is about one of our own payments: leave it open and tell the commerce lead. Closing also counts for the two-person rule: whoever closed the item about a refund cannot release, retry, repeat or start again a payout it held, and whoever closed one about a dispute that turns out to belong to a payment cannot do so for that payment (`SECOND_PERSON_NEEDED`).
+2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** It can be about any payout, so Fixora sends none until this item is closed or a payment gets the dispute (`UNMATCHED_DISPUTE_OPEN`, test money). Every contractor waits, so look at it the same day. **Is it about one of our jobs?** Tell the commerce lead before you close it: closing lets that job's payout go too, if Fixora does not know the charge. **Closed it, and payouts still wait?** The provider reported something more about that dispute while the item was open. A new item comes within 15 minutes; look at it and close it too. **Afterwards:** a payout that was ready is released as usual. One that somebody had already released, and that was stopped before it was sent, is started again on its page ("Start again"); one that was being sent again is sent again once more.
+3. **Money that moved needs two people since 2026-12-30** (`UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_PAYOUT`). One person chooses what was found and writes the reason; another person looks at the provider and confirms. Until then the item stays open. When none of the offered findings is true, leave it open and tell the commerce lead.
+4. Close the item on the page **Payments** in Operations (`/ops/payments`), under "Reports that match no payment", and write in the reason what you found (with a second person where step 3 says so). Only a person with the permission `payment.reconcile` sees the button. There is no page of a payment to go to (the command is `ResolveUnmatchedReconciliationItem`). Closing it changes no payment and sends no payout. **But closing an `UNMATCHED_REFUND` item can free a payout it held.** So never close it as harmless when the refund is about one of our own payments: leave it open and tell the commerce lead. Closing also counts for the two-person rule: whoever closed the item about a refund, and whoever stated how it ended, cannot release, retry, repeat or start again a payout it held, and whoever closed one about a dispute that turns out to belong to a payment cannot do so for that payment (`SECOND_PERSON_NEEDED`).
 
 If the provider reports something new about the same record later, you get a new item.
 
@@ -259,8 +279,16 @@ If the provider reports something new about the same record later, you get a new
 
 **What an `UNMATCHED_PAYOUT` item holds back.** Example: a $400 payout to Ali's company failed, and then Stripe reports that $400 was paid to that company in a payout Fixora does not know. While this item is open, a payout to that company that was sent before cannot be sent again (`PAYOUT_REPORT_UNMATCHED`), because the company may already have the money. That includes a payout Stripe was too busy to take the first time. A payout that was never sent is not held. The list of open items names the company; a member of that company cannot close the item. Look the reported payout up in the company's account at Stripe:
 
-- **It was for something else** (somebody made it in the Dashboard, or Stripe collected a balance below zero): write that in the reason and close the item. Another staff member then sends the payout again; the server refuses the person who closed the item. If you released the payout yourself and closed the item, a third person sends it again.
+- **It was for something else** (somebody made it in the Dashboard, or Stripe collected a balance below zero): one person states that and another confirms it, which closes the item. A third staff member then sends the payout again: the server refuses both who ended the item.
 - **It was the money of the failed payout:** do not send it again, and do not close the item. Tell the commerce lead.
 - **Not clear:** leave the item open and tell the commerce lead.
+
+**It is not clear whose a payout is (`PROVIDER_ANSWER_CONFLICT` on more than one payout).** Nothing is sent for any of them until it is settled.
+
+1. Open the payout named in the item at Stripe. Read which request its data names (`fixora_operation_id`), and find the Fixora payout that has this request.
+2. On that Fixora payout press "Ask the provider". A second colleague confirms what it shows. Do this one first.
+3. Then look at the other payouts that have such an item. If one still offers "Ask the provider", do the same there. If not, two colleagues close its item with what they found.
+4. Confirm a payout at Stripe for one Fixora payout only. If a confirmation is refused because the provider's report says something else, ask the provider again. If it is refused again, another Fixora payout has this payout already: leave the item open and tell the commerce lead.
+5. If Stripe shows nothing useful, or names a request that Fixora does not have, leave the items open and tell the commerce lead. Do not press "close" to get rid of them: the regular check opens them again.
 
 A hold that Stripe ended by itself after about 7 days opens no item. You find out when a charge of it is refused.

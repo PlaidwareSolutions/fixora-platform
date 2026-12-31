@@ -274,7 +274,7 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
    * G-COM-006-2 with G-COM-004-9 (row 6 of its plan): the sweep needs the receipt to apply a waiting
    * dispute, so without it the dispute is never applied. A person must know of it before that.
    */
-  test('a dispute still waiting for its charge reaches a person a day later, well before its receipt expires, and stays with them after', async () => {
+  test('a dispute still waiting for its charge reaches a person some minutes later, well before its receipt expires, and stays with them after', async () => {
     const dispute = {
       subject: 'DISPUTE',
       outcome: 'CONFIRMED',
@@ -303,13 +303,14 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
     const told = [{ kind: 'UNMATCHED_DISPUTE', status: 'OPEN' }];
 
     expect((await deliver(body('evt_waiting', dispute))).status).toBe(202);
-    await sweep(0.9);
+    const minutes = (n: number) => n / (24 * 60);
+    await sweep(minutes(8));
     expect(await items()).toEqual([]);
-    await sweep(1.1);
+    await sweep(minutes(12));
     expect(await items()).toEqual(told);
     // it names a charge, so it still waits: a capture recorded later joins it
     expect(await swept()).toEqual([]);
-    // told while the receipt is still there: 29 days before the retention job may delete it
+    // told while the receipt is still there: weeks before the retention job may delete it
     expect(await markers('evt_waiting')).toHaveLength(1);
 
     await expireMarker('evt_waiting');

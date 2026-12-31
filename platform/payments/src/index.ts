@@ -167,6 +167,7 @@ export {
 } from './closed-calls.js';
 export type {
   ClosedCallFinding,
+  HoldShown,
   ClosedCallRead,
   ClosedCallReadOutcome,
   KeptClosedCallRead,
@@ -177,6 +178,15 @@ export {
   readNothingTaken,
 } from './not-taken.js';
 export type { HoldsRead, NotTakenRead, NotTakenScope } from './not-taken.js';
+export {
+  NEXT_EVENT_ORDER_SQL,
+  checkPlaceSql,
+  countedOrNull,
+  eventOrderSql,
+  isCounted,
+  isStartUnknownSql,
+} from './event-order.js';
+export type { EventOrder } from './event-order.js';
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,
@@ -186,6 +196,8 @@ export type {
 } from './created-records.js';
 export {
   findCallOfAnswer,
+  listCallsOfAnswer,
+  listCallsSharingAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,
@@ -200,6 +212,7 @@ export {
 export {
   latestPayoutFailureRead,
   latestSilentPayoutRead,
+  standingPayoutFindings,
   newestPayoutReadOf,
   payoutReadOfId,
   readSilentPayout,
@@ -221,3 +234,10 @@ export {
   PAYMENT_CLOSED_CALL_READS_TABLE,
   PAYMENT_PAYOUT_READS_TABLE,
 } from './sql.js';
+// G-PROD-006-5: monitoring of incoming payment reports
+export {
+  REFUSED_REPORT_ALERT,
+  REPORT_ARRIVAL_ALERT,
+  isPaymentReportOverdue,
+} from './report-arrival.js';
+export type { ReportArrivalQuestion } from './report-arrival.js';

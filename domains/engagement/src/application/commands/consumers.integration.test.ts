@@ -12,6 +12,7 @@ import {
 } from './consumers.js';
 import {
   type World,
+  NOBODY_CAN_ANSWER,
   actorOf,
   consumerNamed,
   deliver,
@@ -143,6 +144,24 @@ describe('FIX-ENG-004: the Engagement consumers', () => {
             closed_at: '2026-12-28T12:00:00.000Z',
           }),
         };
+      case 'HOMEOWNER_QUESTION_ASKED':
+        owners.set(record, recipient);
+        return {
+          related: record,
+          event: envelope(CONSUMED_EVENT_TYPES.HOMEOWNER_QUESTION_ASKED, {
+            service_request_id: record,
+            asked_at: '2026-12-30T12:00:00.000Z',
+          }),
+        };
+      case 'PAYEE_SETUP_REQUESTED':
+        world().administrators.set(record, [recipient]);
+        return {
+          related: record,
+          event: envelope(CONSUMED_EVENT_TYPES.PAYEE_SETUP_REQUESTED, {
+            payee_organization_id: record,
+            requested_at: '2026-12-30T12:00:00.000Z',
+          }),
+        };
       case 'PRIVACY_EXPORT_READY':
         return {
           related: record,
@@ -243,6 +262,78 @@ describe('FIX-ENG-004: the Engagement consumers', () => {
       deliver(db, consumer(NOTICE_CONSUMERS.PRIVACY_EXPORT_READY), three.event),
     ).rejects.toMatchObject({ code: 'ENGAGEMENT_PORT_UNAVAILABLE' });
     expect(await noticesFor(identityDown)).toEqual([]);
+  });
+
+  test('G-ID-009-4: a question nobody can answer any more makes no notice and no work for a person; a read that fails is retried', async () => {
+    await ensureCatalogueTemplates(world().app, inTx);
+    const c = consumer(NOTICE_CONSUMERS.HOMEOWNER_QUESTION_ASKED);
+    const person = newId();
+    const { event, related } = scenario('HOMEOWNER_QUESTION_ASKED', person);
+    world().owners.set(related, new Error('fulfillment down'));
+    await expect(deliver(db, c, event)).rejects.toThrow('fulfillment down');
+    world().owners.set(related, NOBODY_CAN_ANSWER);
+    expect(await deliver(db, c, event)).toMatchObject({ outcome: 'applied', result: 'skipped' });
+    expect(await markerless(c, event)).toBe('skipped');
+    const unknown = scenario('HOMEOWNER_QUESTION_ASKED', newId());
+    world().owners.delete(unknown.related);
+    await deliver(db, c, unknown.event);
+    expect(await noticesFor(person)).toEqual([]);
+    // only the unknown request is recorded for a person
+    const rows = (await readAuditEvents(db(), { actorId: actorOf(c.name).id })).filter((r) =>
+      [event.event_id, unknown.event.event_id].includes(String(r.resource_id)),
+    );
+    expect(rows.map((r) => [r.resource_id, r.reason])).toEqual([
+      [unknown.event.event_id, 'RECORD_UNKNOWN'],
+    ]);
+  });
+
+  test('FIX-CON-013: every administrator of the company gets one notice, also on a redelivery; who cannot open notices is counted for a person, not named', async () => {
+    await ensureCatalogueTemplates(world().app, inTx);
+    const c = consumer(NOTICE_CONSUMERS.PAYEE_SETUP_REQUESTED);
+    const [first, second, cannot, former] = [newId(), newId(), newId(), newId()];
+    const { event, related } = scenario('PAYEE_SETUP_REQUESTED', first);
+    world().administrators.set(related, [first, second, cannot]);
+    world().answers.set(cannot, { consent: 'UNDECIDED', preference: 'NOT_SET' });
+    expect(await deliver(db, c, event)).toMatchObject({ outcome: 'applied', result: 'applied' });
+    expect(await markerless(c, event)).toBe('skipped');
+    for (const person of [first, second]) {
+      expect(await noticesFor(person)).toMatchObject([
+        {
+          notification_type: 'PAYEE_SETUP_REQUESTED',
+          state: 'QUEUED',
+          related_record_id: related,
+          source_event_id: event.event_id,
+        },
+      ]);
+    }
+    expect(await noticesFor(cannot)).toEqual([]);
+    expect(await noticesFor(former)).toEqual([]);
+    const rows = (await readAuditEvents(db(), { actorId: actorOf(c.name).id })).filter(
+      (r) => r.resource_id === event.event_id,
+    );
+    expect(rows.map((r) => [r.action, r.reason, r.after_summary])).toEqual([
+      [
+        CONSUMER_NEEDS_PERSON_ACTION,
+        'RECIPIENT_CANNOT_READ',
+        { consumer: c.name, event_type: event.event_type, people: 1 },
+      ],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain(cannot);
+  });
+
+  test('FIX-CON-013: a company without an administrator is recorded once for a person', async () => {
+    await ensureCatalogueTemplates(world().app, inTx);
+    const c = consumer(NOTICE_CONSUMERS.PAYEE_SETUP_REQUESTED);
+    const { event, related } = scenario('PAYEE_SETUP_REQUESTED', newId());
+    world().administrators.delete(related);
+    expect(await deliver(db, c, event)).toMatchObject({ result: 'skipped' });
+    expect(await markerless(c, event)).toBe('skipped');
+    const rows = (await readAuditEvents(db(), { actorId: actorOf(c.name).id })).filter(
+      (r) => r.resource_id === event.event_id,
+    );
+    expect(rows.map((r) => [r.action, r.reason])).toEqual([
+      [CONSUMER_NEEDS_PERSON_ACTION, 'NO_ADMINISTRATOR'],
+    ]);
   });
 
   test('the preference projection applies only a strictly newer change, and only for a channel Engagement delivers on', async () => {

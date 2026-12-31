@@ -28,12 +28,12 @@ import {
   refundPayment,
 } from '../../lib/payments/payment-api';
 import { customerRecordItem } from '../../lib/payments/lost-records';
-import { readInWords } from '../../lib/payments/read-offer';
+import { openRefundInWords, readInWords } from '../../lib/payments/read-offer';
 import { alreadyListed, refundItemText, settleFirst } from '../../lib/payments/refund-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
-import { when } from '../review/labels';
+import { shortRef, when } from '../review/labels';
 import {
   ANSWER_UNREADABLE,
   ASKED,
@@ -49,6 +49,7 @@ import {
   useReason,
 } from './payment-forms';
 import { olderRead, useAskedRead } from './provider-read-forms';
+import { SettleOutside } from './settle-outside';
 
 /**
  * The commands of a payment (FIX-OPSW-008 D-4 to D-6). Each is one server command; none names a state,
@@ -214,7 +215,7 @@ export function CallForm({
   const settled = useExceptionReport();
   const asked = `${COMMAND_LABEL[kindOf(intent)]} ${amountText(intent.amount)}`;
   const found = answerInWords(intent);
-  const read = readInWords(intent);
+  const read = readInWords(intent) ?? openRefundInWords(intent);
   const confirm = action === 'confirm';
   const ask = askInWords(intent, when);
   const question = useAskedRead(payment, intent);
@@ -246,8 +247,10 @@ export function CallForm({
       onOk={(data) => {
         reason.set('');
         if (confirm && data.result === 'APPLIED') settled();
-        // only then is the provider's record read; every other answer is dealt with as it is
-        if (!confirm && intent.provider_answer.status === 'UNKNOWN') question.asked();
+        // only then can the provider's record be read; every other answer is dealt with as it is
+        if (!confirm && ['UNKNOWN', 'PENDING'].includes(intent.provider_answer.status)) {
+          question.asked();
+        }
         return confirm ? confirmed(data.result) : ASKED;
       }}
     >
@@ -276,12 +279,28 @@ export function CloseItemForm({
     customerRecordItem(item) ?? refundItemText(payment, item) ?? newHoldItem(payment, item);
   const text = special ?? itemText(payment, item);
   const before = special?.before ?? beforeClosing(item, false, text);
+  if (item.outside !== undefined) {
+    return (
+      <SettleOutside
+        context={context}
+        item={{ ...item, outside: item.outside }}
+        scope={paymentScope(payment.id)}
+        label={text.label}
+      >
+        <p>
+          Item {shortRef(item.id)}, opened {when(item.detected_at)}.
+        </p>
+        <p>{before}</p>
+      </SettleOutside>
+    );
+  }
   return (
     <PaymentCommand
       context={context}
       id={id}
       reportAs="close_item"
       title={`Close the item: ${text.label}`}
+      review={`Review and confirm: Close item ${shortRef(item.id)}`}
       statement={`${before} ${text.dispute ? `${disputeCloseEffect(payment)} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => closeItem(context.deps, payment.id, item.id, item.version, reason.toSend)}
@@ -291,7 +310,9 @@ export function CloseItemForm({
         return 'The item is closed.';
       }}
     >
-      <p>Opened {when(item.detected_at)}.</p>
+      <p>
+        Item {shortRef(item.id)}, opened {when(item.detected_at)}.
+      </p>
       <p>{before}</p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>

@@ -36,7 +36,11 @@ import { listMoneyItems } from './customer-items.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
-import { requestInTheWay, requireNoEarlierRequest } from './earlier-requests.js';
+import {
+  isHoldAnswerInConflict,
+  requestInTheWay,
+  requireNoEarlierRequest,
+} from './earlier-requests.js';
 import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
 import {
   isDisputeOnlyReported,
@@ -446,7 +450,8 @@ export interface CapturePaymentInput extends PaymentCommandInput {
 }
 
 /**
- * ADR-0023 RH-14: no charge while a new hold for the payment may still be made. (Once anything says that a
+ * ADR-0023 RH-14: no charge while a new hold for the payment may still be made, or while an open item tells of
+ * another hold beside the one that counts (G-COM-005-60). (Once anything says that a
  * hold of it was charged, also one that a new hold took the place of, the caller refused it already.)
  */
 async function requireOneHold(
@@ -456,6 +461,13 @@ async function requireOneHold(
 ): Promise<void> {
   if (payment.state !== 'AUTHORIZED') return;
   for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
+    // of the first hold only an open contradiction counts: the payment is held, so the request itself is settled
+    if (
+      intent.providerOperation === 'authorize' &&
+      (await isHoldAnswerInConflict(runtime, tx, intent))
+    ) {
+      throw precondition('EARLIER_ANSWER_IN_CONFLICT');
+    }
     if (intent.providerOperation !== 'replaceAuthorization') continue;
     const reason = await requestInTheWay(runtime, tx, intent);
     if (reason !== undefined) throw precondition(reason);
@@ -698,12 +710,12 @@ export async function refundPaymentCommand(
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-    const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+    const standing = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
     const covered = await closeOwedRefundItems(
       runtime,
       tx,
       paymentId,
-      (owed) => isRefundCovered(owed, { refunds, notPaid }, { asking: amount.amountMinor }),
+      (owed) => isRefundCovered(owed, standing, { asking: amount.amountMinor }),
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);

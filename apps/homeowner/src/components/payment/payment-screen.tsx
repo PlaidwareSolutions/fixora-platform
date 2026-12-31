@@ -31,7 +31,11 @@ import { loadServicePayment } from '../../lib/payment/load';
 import { addressWithoutReturn, isProviderReturn } from '../../lib/payment/provider-return';
 import {
   besideOwed,
+  isAnswered,
   isHoldRanOut,
+  isToAuthorize,
+  nextStep,
+  noCardWhy,
   offerOf,
   paymentWordingShown,
   refreshDelay,
@@ -48,6 +52,7 @@ import {
   type Notice,
   NoticeView,
   RereadingNote,
+  NoCardSection,
   OfferSection,
   PaymentInactive,
   PastPaymentSection,
@@ -129,6 +134,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
   >(undefined);
   const entryHeading = useRef<HTMLHeadingElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
+  const noCardText = useRef<HTMLParagraphElement>(null);
   const wasEntering = useRef(false);
   const entryOffer = entryOfferFor(settings.appEnv);
 
@@ -138,7 +144,13 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     unsettled !== undefined && state.phase === 'success' && stillUnsettled(state.data, unsettled)
       ? unsettled
       : undefined;
-  const shownNotice = notice?.kind === 'unsettled' && live === undefined ? undefined : notice;
+  // "asked, nothing is confirmed yet" goes once the page shows the answer
+  const answered =
+    (notice?.kind === 'sent' || notice?.kind === 'raise_sent') &&
+    state.phase === 'success' &&
+    isAnswered(state.data, notice.target);
+  const shownNotice =
+    answered || (notice?.kind === 'unsettled' && live === undefined) ? undefined : notice;
   // a kept reference waits only while the read still shows its payment as it was (review MINOR-5):
   // once Fixora shows anything else, there is nothing left to send
   const waiting =
@@ -159,6 +171,22 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     raise.version === raiseStepUp.target.version
       ? raiseStepUp
       : undefined;
+
+  // The page can learn while a card is entered, or waits to be sent, that none is taken now: the form closes, so
+  // the page says why instead and goes on reading. For good: the change may bring another price
+  const why = state.phase === 'success' ? noCardWhy(state.data) : null;
+  const [closedByNews, setClosedByNews] = useState(false);
+  const isCardOpen = entering !== undefined || waiting !== undefined || entryStepUp !== undefined;
+  if (why !== null && isCardOpen) {
+    setEntering(undefined);
+    setStepUp(undefined);
+    setEntryStepUp(undefined);
+    setClosedByNews(true);
+  } else if (why === null && closedByNews) setClosedByNews(false);
+  useEffect(() => {
+    // only a focus that went with the form: never away from something else on the page
+    if (closedByNews && document.activeElement === document.body) noCardText.current?.focus();
+  }, [closedByNews]);
 
   // Part 2 review MAJOR-1: the card provider's frames are allowed by the headers of the loaded
   // document, so a page reached by a client-side route change is loaded again as a document
@@ -370,7 +398,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     if (result.kind === 'accepted') {
       // the 202: recorded and asked, NOT authorized; the page reads what Fixora holds
       setUnsettled(undefined);
-      setNotice({ kind: 'sent' });
+      setNotice({ kind: 'sent', target });
       retry();
       return;
     }
@@ -409,7 +437,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     setRaiseStepUp(undefined);
     if (result.kind === 'accepted') {
       setUnsettled(undefined);
-      setNotice({ kind: 'raise_sent' });
+      setNotice({ kind: 'raise_sent', target });
       retry();
       return;
     }
@@ -478,11 +506,12 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       {data.kind === 'unreadable' ? <PaymentUnreadable onRetry={retry} /> : null}
       {data.kind === 'payment' ? (
         <>
-          <ScopeSection scope={data.scope} />
+          <ScopeSection scope={data.scope} toAuthorize={isToAuthorize(data)} />
           <StatusSection
             payment={data.payment}
             ranOut={isHoldRanOut(data.raise)}
             owedBeside={besideOwed(data)}
+            next={nextStep(data)}
             stale={state.stale}
             onRetry={retry}
           />
@@ -519,6 +548,9 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
               }}
               otherCardButton={startButton}
             />
+          )}
+          {why === null ? null : (
+            <NoCardSection why={why} requestId={requestId} text={noCardText} />
           )}
           {entering === undefined && entryOffer === 'unavailable' && offerOf(data) !== 'none' ? (
             // MINOR-4: no card entry here, so nothing is offered and nothing is sent

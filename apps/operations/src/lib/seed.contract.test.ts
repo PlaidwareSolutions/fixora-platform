@@ -725,6 +725,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['checkPaymentDisputes', 'post', PAYMENT_ACTION_KEY.ask],
     ['resolveReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
     ['resolveUnmatchedReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
+    ['settleReconciliationItemOutside', 'post', PAYMENT_ACTION_KEY.close],
     ['evaluatePayoutEligibility', 'post', PAYMENT_ACTION_KEY.evaluate],
     ['releasePayout', 'post', PAYMENT_ACTION_KEY.release],
     ['retryFailedPayout', 'post', PAYMENT_ACTION_KEY.retry],
@@ -733,6 +734,8 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
     ['recoverCustomerRecord', 'post', PAYMENT_ACTION_KEY.ask],
     ['recoverPayeeAccount', 'post', PAYMENT_ACTION_KEY.onboard],
+    ['getPayeeSetup', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['startPayeeOnboarding', 'post', PAYMENT_ACTION_KEY.onboard],
     ['renewPayeeOnboardingAddress', 'post', PAYMENT_ACTION_KEY.onboard],
   ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
