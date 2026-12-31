@@ -176,7 +176,17 @@ The decision names a third item, `payouts[].with_fixora`: Fixora has this payout
 
 ### 6.3 Results
 
-**2026-12-30, on `main` at `5f2158bdd`** (what FIX-COM-005 still changes is run again in the completing pull request):
+**2026-12-31, on `main` at `ec28fb3db`** (option C of G-COM-005-7 included; run again in the completing pull request):
+
+| Check | Result |
+| --- | --- |
+| Commerce `contractor-payouts`, `ended-charge`, `closed-charge` | 145 of 145 |
+| `apps/api`: `payout-reads`, `contractor-payouts`, `commerce-matrix`, `vs-007`; `routes/commerce.test.ts` | 78 of 78; 141 of 141 |
+| Contractor unit tests | 396 of 396 |
+| Browser: `con-010`, `con-001`, `con-012`; `vs-007` | 70 of 70; 2 of 2 |
+| Lint and types of the changed packages; format; secrets | clean |
+
+**Earlier, 2026-12-30, on `main` at `5f2158bdd`:**
 
 | Check | Result |
 | --- | --- |
