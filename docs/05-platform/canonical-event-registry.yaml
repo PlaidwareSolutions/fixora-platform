@@ -630,6 +630,11 @@ events:
   owner: commerce
   version: 1
   classification: business_fact
+- constant: PAYEE_SETUP_REQUESTED
+  event_type: fixora.commerce.payee_setup_requested
+  owner: commerce
+  version: 1
+  classification: business_fact
 - constant: PAYOUT_FAILED
   event_type: fixora.commerce.payout_failed
   owner: commerce

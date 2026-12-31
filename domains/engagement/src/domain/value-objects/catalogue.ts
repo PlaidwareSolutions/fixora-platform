@@ -3,7 +3,8 @@ import type { DeliveryChannel, MessageClass } from './vocabulary.js';
 /**
  * The Wave 7 notification catalogue (FIX-ENG-002 plan D-3; OD-W7-18 option A, lead-adopted
  * 2026-11-23 under the founder's standing delegation, recorded in round 19). Homeowner in-app notices
- * only: technician notices are deferred, no email notice is listed (email stays switched off,
+ * only, and since FIX-CON-013 Part 3 one in-app notice to a company's administrators: technician
+ * notices are deferred, no email notice is listed (email stays switched off,
  * OD-W7-03), and no marketing notice exists (outline section 6). Each entry names the Customer &
  * Identity topic its preference is read under, the template key its wording comes from, and the one
  * related record type it may carry: a plain record name, never another domain's sensitive fact
@@ -56,6 +57,8 @@ export const NOTIFICATION_CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
   // G-ID-009-4, part 2: staff asked the homeowner a question, on the page of the request
   entry('HOMEOWNER_QUESTION_ASKED', 'service_updates', 'SERVICE_REQUEST'),
   entry('PRIVACY_EXPORT_READY', 'account_notices', 'PRIVACY_EXPORT'),
+  // FIX-CON-013 Part 3: to every administrator of the company; no switch stops it (`delivery-rules.ts`)
+  entry('PAYEE_SETUP_REQUESTED', 'account_notices', 'ORGANIZATION'),
 ]);
 
 /**
