@@ -409,6 +409,26 @@ describe('G-COM-005-39: what came first is counted, and not read from a clock', 
   });
 });
 
+describe('G-COM-005-56: what is read once is only the judgement of the regular check of payouts', () => {
+  const uses = (name: string): string[] =>
+    sources.flatMap(({ name: module, text }) =>
+      [...text.matchAll(new RegExp(`(?<!function )\\b${name}\\b(?!\\.js)`, 'g'))].map(() => module),
+    );
+
+  test('no send, release, retry or confirmation reads through it', () => {
+    // the import and the one use, in `showUndecidedRequest`, which only the sweep calls
+    expect(uses('readOnce')).toEqual(['commands/payout-outcome.ts', 'commands/payout-outcome.ts']);
+    expect(new Set(uses('showUndecidedRequest'))).toEqual(new Set(['commands/payout-sweep.ts']));
+    const outcome = sources.find(({ name }) => name === 'commands/payout-outcome.ts')?.text ?? '';
+    const shows = outcome.slice(outcome.indexOf('export async function showUndecidedRequest('));
+    // the locks come first; what it reads goes to the two questions; the alert is opened by the transaction itself
+    expect(shows).toMatch(
+      /await lockReleaseRequests\(runtime, tx, .*const reading = readOnce\(tx\);\s*if \(\s*!\(await isPayoutContested\(runtime, reading, payout, intent\)\) &&\s*!\(await isOutcomeUndecided\(runtime, reading, payout, intent\)\)\s*\) \{\s*return undefined;\s*\}\s*await openItemForRelease\(runtime, tx, /s,
+    );
+    expect(shows.match(/\breading\b/g)).toHaveLength(3);
+  });
+});
+
 describe('G-COM-002-33: whether a refund was paid is answered in one place', () => {
   const askers = (name: string): string[] =>
     sources
