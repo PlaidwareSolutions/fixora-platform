@@ -10,6 +10,7 @@ export const NAV_ICON: Readonly<Record<string, string>> = Object.freeze({
   '/team': 'key',
   '/jobs': 'briefcase',
   '/payouts': 'wallet',
+  '/notifications': 'bell',
   '/support': 'message',
 });
 
