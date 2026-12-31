@@ -78,6 +78,13 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
         .getByRole('list', { name: 'Communities of Fixture region' })
         .getByText('Fixture community'),
     ).toBeVisible();
+    // the identifier a campaign's audience asks for
+    const region = page.locator(`[data-region="${REGION_ID}"]`);
+    await expect(region.getByText(`Region identifier: ${REGION_ID}`)).toBeVisible();
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await region.getByRole('button', { name: 'Copy the region identifier' }).click();
+    await expect(region.getByRole('status')).toHaveText('Copied.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(REGION_ID);
     await expect(page.getByTestId('no-create')).toBeVisible();
     await expect(page.getByTestId('no-demand')).toBeVisible();
     await expect(page.getByRole('button', { name: /create|activate/i })).toHaveCount(0);
