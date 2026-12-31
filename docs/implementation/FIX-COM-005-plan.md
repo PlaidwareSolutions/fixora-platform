@@ -989,6 +989,32 @@ With one named hold one person confirms what was found, as before. The same when
 
 Tests: `found-answer.integration.test.ts`, in every order in which the answer is found. **Broken by hand, one at a time, and restored: eight,** all caught. One of them is the seventh rule of the section before. For FA-7 to FA-9 (review of #1337): ten more, all caught, also by `closed-charge`, `closed-refund` and `hold-in-doubt.integration.test.ts`.
 
+## A new hold that was declined and is reported as made (2026-12-30, G-COM-005-59, its own pull request)
+
+**Tier HIGH, test money only.** Recommended option under the part-owner's standing instruction. No migration, route, event, state or permission.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| DM-1 | A report that a hold was made gets an item of its own (`PROVIDER_ANSWER_CONFLICT`) once the call itself answered that it took nothing, also while the request's item is open. The answer counts, not the kind of that item | An item keeps the kind it was opened with. It says something else, and it stops neither another card nor the charge |
+| DM-2 | One such item, however often the report comes, and whether the first item is open, closed or being closed | One alert that is true, not several |
+| DM-3 | Its end is the existing one: two people state and confirm what was found at the provider (`FIX-COM-005-alerts-plan.md`). Then another card can be held | No new command |
+| DM-4 | Another hold than the answered one, reported under the number of a decided request, opens the same item on its payment at once (G-COM-005-60), for a first and for a new hold, declined or made | It joined no call, so an item without a payment came days later. Meanwhile another card was held, or the charge went out |
+| DM-5 | While such an alert is open, the earlier hold of a cancelled job is not freed by the regular check either; it is freed after two people closed the alert | Which hold is meant is what they find out |
+
+**Not changed:** when the first card was declined, the homeowner's other card is held already, and only then the first hold is reported as made, staff get the alert, no further hold is asked for, and the charge of the other card's hold is not stopped (`second-request.integration` "the card is held twice after a person allowed it"). That charge is asked for once and is the right one; the first hold is what staff cancel.
+
+The same goes for a report that comes after staff pressed charge and before the charge is sent: staff get the alert, and that charge still goes out. It is asked for once, for the approved price on the hold that counts. "Nothing more is charged until two people settled it" is about every charge that is asked for after the report.
+
+For a first hold the charge asks only whether two answers about it disagree (`isHoldAnswerInConflict`), and does not read the calls' own table. A send writes to that table, and pressing charge does not wait for it: `payment-after-completion.integration`, group G-COM-002-22, holds this.
+
+One person never closes the item of a request that made a hold while another hold is named for it, whatever the item was opened for (the rest of G-COM-005-51).
+
+A first hold, a raise and a refund had the same rule already; `second-request.integration` now shows it for a report that comes before the next request, too. A charge: FIX-COM-005 R-12. A payout, by reading: a report that contradicts an ended request gets its own item, and one that a person already has cannot be sent again meanwhile.
+
+Tests: `replacement-hold.integration`, the group named G-COM-005-59. **Broken by hand, one at a time, and restored: four,** all caught: the item that says "declined" does not count; the report joins that item; a second report opens a second alert; a repeated decline counts as news.
+
+After the review, for DM-4 and what one person can close (`found-answer.integration`, `ended-charge.integration`), one at a time again: a call that took nothing does not count; the same for one that was refused without a try; the other hold is not told of; the item keeps the rule of the kind it was opened with; the charge does not look at the first hold; an open contradiction does not count. All caught. **Caught by no test: two,** that the item is the one its request is linked to, and that the request was applied. Without either, two people would be asked for more often, never less.
+
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 
 Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction; looked at again before live keys.** The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. No migration, state, event, permission or route is new.
