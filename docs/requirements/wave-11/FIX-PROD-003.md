@@ -79,7 +79,8 @@ Set by the plan. Each run records its commit, environment, volume, duration and 
 
 ## Acceptance Criteria
 
-- [ ] Each pilot journey has a load scenario that runs against provider doubles (tested in CI at a tiny volume).
+- [x] Each pilot journey has a load scenario that runs against provider doubles (tested in CI at a tiny volume).
+  - Evidence (2026-12-31): `apps/api/src/load-journeys.integration.test.ts`, 5 tests, in CI run 52908520623 on `main` at `2101c4f65` (job `integration (api-2)`, green). Which journey is which scenario, and which provider is a double: `docs/implementation/FIX-PROD-003-plan.md`, sections 2, 4 and 8. It shows that the scenarios work, no figure.
 - [ ] A baseline record exists per journey with the metrics above, its volume and its environment.
 - [ ] Any bottleneck that would fail the stated pilot volume is a recorded finding with an owner.
 
