@@ -231,8 +231,8 @@ function UserList({
 }
 
 /**
- * The way on when the email lookup finds nobody. The lookup compares with a contact address the
- * person saved (FIX-ID-009 D-7), so no match does not say that there is no account. The number is the
+ * The way on when the email lookup finds nobody. The lookup compares with the verified
+ * contact addresses that people saved (FIX-ID-009 D-7, G-ID-009-6), so no match does not say that there is no account. The number is the
  * `user_id` of the person's own data copy (FIX-ID-006 Part C), the one place that shows them the whole number.
  */
 function FindByNumber() {
@@ -333,8 +333,9 @@ function FindByEmail() {
       <details className="more">
         <summary>How the address is used</summary>
         <p>
-          The address is compared exactly as stored (no change of case). It is sent in the request
-          body, never in the address bar, and the lookup is recorded without it.
+          Only an address that the person saved and that is verified is found, and it is compared
+          exactly as stored (no change of case). It is sent in the request body, never in the
+          address bar, and the lookup is recorded without it.
         </p>
       </details>
       {answer === undefined ? null : answer.ok ? (

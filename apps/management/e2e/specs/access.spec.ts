@@ -158,6 +158,9 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await expect(wayOn.getByRole('listitem')).toHaveCount(3);
     await axe(page);
     await expect(wayOn).toContainText('choose “Any status” and “Any role or none”');
+    await expect(
+      page.getByText('Only an address that the person saved and that is verified'),
+    ).toBeVisible();
     // the way it names, filters first: the list starts each account with the first eight characters, and the
     // account's page shows the whole number to compare
     await page.getByLabel('Holding the role').selectOption('');
