@@ -409,7 +409,7 @@ describe('G-COM-005-39: what came first is counted, and not read from a clock', 
   });
 });
 
-describe('G-COM-005-56: what is read once is only the judgement of the regular check of payouts', () => {
+describe('G-COM-005-56: what is read once is only the regular check of payouts, and the staff page of a payment', () => {
   const uses = (name: string): string[] =>
     sources.flatMap(({ name: module, text }) =>
       [...text.matchAll(new RegExp(`(?<!function )\\b${name}\\b(?!\\.js)`, 'g'))].map(() => module),
@@ -417,7 +417,20 @@ describe('G-COM-005-56: what is read once is only the judgement of the regular c
 
   test('no send, release, retry or confirmation reads through it', () => {
     // the import and the one use, in `showUndecidedRequest`, which only the sweep calls
-    expect(uses('readOnce')).toEqual(['commands/payout-outcome.ts', 'commands/payout-outcome.ts']);
+    // and the import and the one use for the staff page, which only the query `getPaymentAsStaff` calls
+    expect(uses('readOnce').sort()).toEqual([
+      'commands/payout-outcome.ts',
+      'commands/payout-outcome.ts',
+      'queries/one-moment.ts',
+      'queries/one-moment.ts',
+    ]);
+    expect(new Set(uses('staffPaymentFactsNow'))).toEqual(
+      new Set(['queries/one-moment.ts', 'queries/queries.ts']),
+    );
+    // each read has a memory of its own; the look whether something moved, and the lock, never go through it
+    expect(sources.find(({ name }) => name === 'queries/one-moment.ts')?.text).toMatch(
+      /read: \(\) => readStaffPaymentFacts\(runtime, readOnce\(tx\), paymentId\),\s*alsoStands: async \(facts\) =>\s*itemsOf\(await runtime\.reconciliation\.listReconciliationItemsForPayment\(tx, paymentId\)\)/,
+    );
     expect(new Set(uses('showUndecidedRequest'))).toEqual(new Set(['commands/payout-sweep.ts']));
     const outcome = sources.find(({ name }) => name === 'commands/payout-outcome.ts')?.text ?? '';
     const shows = outcome.slice(outcome.indexOf('export async function showUndecidedRequest('));

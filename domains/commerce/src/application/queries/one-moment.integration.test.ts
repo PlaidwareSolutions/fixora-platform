@@ -328,9 +328,9 @@ describe('a payment is read as of one moment', () => {
     expect((await app.queries.getPayment(viewer(), id)).version).toBe(seen.version + 1);
   });
 
-  test('nothing moves: one read, and no lock', async () => {
-    await app.providerCalls.advance(await asked('SUCCEEDED'));
-    const statements: string[] = [];
+  /** The database, with every statement that a query sends to it. */
+  function counted() {
+    const sent: { readonly sql: string; readonly params: string }[] = [];
     const database = handle.db();
     const counting: Database = {
       ...database,
@@ -339,13 +339,38 @@ describe('a payment is read as of one moment', () => {
           work({
             ...tx,
             query: (sql: string, params?: readonly unknown[]) => {
-              statements.push(sql.trimStart());
+              sent.push({ sql: sql.trimStart(), params: JSON.stringify(params ?? []) });
               return tx.query(sql, params as never);
             },
           }),
         ),
     };
+    return { counting, sent };
+  }
+
+  test('staff: the page asks the database for nothing twice, but for the look at its end whether something moved', async () => {
+    await app.providerCalls.advance((await refundAsked()).followUp);
+    const { counting, sent } = counted();
+    const seen = await over(counting).getPaymentAsStaff(id);
+    expect(seen.refunds).toHaveLength(1);
+    const again = sent.filter(
+      ({ sql, params }, at) =>
+        sent.findIndex((one) => one.sql === sql && one.params === params) !== at,
+    );
+    const looks = ['payments', 'provider_call_intents', 'reconciliation_items'];
+    expect(again).toHaveLength(looks.length);
+    looks.forEach((table, at) => {
+      expect(again[at]?.sql).toContain(`FROM commerce.${table}`);
+    });
+    // and that look is the very last thing it does
+    expect(sent.slice(-3)).toEqual(again);
+  });
+
+  test('nothing moves: one read, and no lock', async () => {
+    await app.providerCalls.advance(await asked('SUCCEEDED'));
+    const { counting, sent } = counted();
     await over(counting).getPayment(viewer(), id);
+    const statements = sent.map(({ sql }) => sql);
     expect(
       statements.filter((sql) => sql.includes('FROM commerce.kept_hold_decisions')),
     ).toHaveLength(1);
