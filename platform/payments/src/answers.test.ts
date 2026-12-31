@@ -254,6 +254,12 @@ describe('the other answers', () => {
     });
     expect(readStatusAnswer({ found: false, heldAmount: USD(5n) })).toEqual({ found: false });
     // which raise it names, too, and only a request of Fixora (G-HO-013-H5-2)
+    // G-COM-005-46: a hold that is gone is named, or nothing is said
+    expect(readStatusAnswer({ found: false, holdGone: 'pi_1' })).toEqual({
+      found: false,
+      holdGone: 'pi_1',
+    });
+    expect(readStatusAnswer({ found: false, holdGone: true })).toEqual({ found: false });
     const raisedBy = '018f3f5a-7c1e-7d2b-9a3c-5e6f708192a3';
     expect(readStatusAnswer({ found: false, holdStands: true, raisedBy })).toEqual({
       found: false,

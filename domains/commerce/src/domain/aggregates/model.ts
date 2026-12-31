@@ -220,6 +220,8 @@ export interface Refund {
   readonly takenBackAt?: Date;
   /** Two people recorded it from the provider's list: Fixora never asked for it. Left out for every other one. */
   readonly isFound?: true;
+  /** When that record was made, among everything that is counted (G-COM-005-39); only beside `isFound`. */
+  readonly recordedOrder?: EventOrder;
   /**
    * It was recorded from the provider's list, and taken back since (G-COM-005-42): `FAILED` for good, with no
    * request that could be sent again. Left out for every other one.
@@ -361,8 +363,6 @@ export interface FailedFoundLook {
   readonly readByUserId: string;
   /** Who confirmed the record that is to be taken back. */
   readonly recordedByUserId: string;
-  /** When that record was made. */
-  readonly recordedOrder: EventOrder;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
   readonly startedOrder: EventOrder;
@@ -518,7 +518,7 @@ export interface NotTakenCheck {
   readonly nothingTaken: boolean;
   /**
    * The hold of the raise is gone at the provider and was never charged, or every hold that a first request can
-   * have made (G-COM-005-15). Nothing can be charged on it any more, whether or not the request arrived.
+   * have made (G-COM-005-15), or the one that a lost request for a hold made (G-COM-005-46). Nothing can be charged on it any more, whether or not the request arrived.
    */
   readonly holdGone: boolean;
   /** Fixora's time (database clock) just before the provider was asked. */
@@ -527,7 +527,8 @@ export interface NotTakenCheck {
   readonly startedOrder: EventOrder;
   readonly readByUserId: string;
   /**
-   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15).
+   * The holds of a first request that the homeowner's list showed, gone or not (G-COM-005-15), or the one hold
+   * of a lost request that was shown as gone (G-COM-005-46).
    * Empty for every other read.
    */
   readonly shownHolds: readonly string[];
@@ -858,6 +859,21 @@ export interface PayoutRepository {
     tx: Transaction,
     input: { readonly afterId?: string; readonly limit: number },
   ): Promise<readonly Payout[]>;
+  /**
+   * FIX-COM-005 box 4: the payments whose company's pay may wait for an owner's rule, by id, after
+   * `afterPaymentId` when given, at most `limit` (1 to 500): one with a payout in a state of `waiting` beside a
+   * completed refund or a dispute, and a charge that two people recorded. Not one
+   * that an open item of a kind in `toldBy` names. More than have a cause: the caller decides under the lock.
+   */
+  listPaymentsWithUndecidedPay(
+    tx: Transaction,
+    input: {
+      readonly waiting: readonly PayoutState[];
+      readonly toldBy: readonly string[];
+      readonly afterPaymentId?: string;
+      readonly limit: number;
+    },
+  ): Promise<readonly string[]>;
 }
 
 /** FIX-CON-010: one payout as its payee company's report reads it. */
@@ -1133,6 +1149,15 @@ export interface ItemSettlementRepository {
       ItemSettlement,
       'id' | 'reconciliationItemId' | 'finding' | 'evidence' | 'statedByUserId' | 'statedAt'
     >,
+  ): Promise<void>;
+  /** Keeps who confirmed what became of a request for money, or sent it once more, for `actorsOf`. */
+  recordConfirmer(
+    tx: Transaction,
+    input: {
+      readonly operationId: string;
+      readonly confirmedByUserId: string;
+      readonly confirmedAt: Date;
+    },
   ): Promise<void>;
   /** The statement that waits for a second person, by the item's id. */
   waiting(
@@ -2628,6 +2653,11 @@ export interface PayeeStatusRepository {
     payeeProviderReferenceId: string,
     maxAgeMs: number,
   ): Promise<PayeeStatusWord | undefined>;
+  /** The last reading however old, with when it was asked for. To show only: it decides no hold and no payout. */
+  newestReading(
+    tx: Transaction,
+    payeeProviderReferenceId: string,
+  ): Promise<{ readonly status: PayeeStatusWord; readonly askedAt: Date } | undefined>;
   /** Orders whoever tells a person about one company; released when the transaction ends. */
   lockPayeeItems(tx: Transaction, payeeOrganizationId: string, provider: string): Promise<void>;
   /** The open item about the company's account status, if a person has one. */

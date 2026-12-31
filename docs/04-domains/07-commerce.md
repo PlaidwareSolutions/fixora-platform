@@ -263,6 +263,7 @@ Audit payloads summarize change without copying unnecessary sensitive content.
 - `ReleaseEligiblePayouts`
 - `RetryFailedPayout`
 - `SubscriptionRenewalProjection`
+- `ComparePayouts` (amendment 2026-12-30, a payout that the provider never reported)
 
 Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
 
@@ -921,6 +922,7 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`; `hold_gone` for a raise whose hold is gone), and when it was ended (`not_taken_at`).
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
+- **Added 2026-12-30 (G-COM-005-46): a hold that did arrive and is cancelled.** When the provider shows the only hold under the request's number as cancelled, with nothing received, the read counts as well (`hold_gone`). The payment of a first hold ends without a hold; a new hold leaves the earlier one and the payment as they were. A report of another hold since the read refuses the confirmation.
 
 # Amendment 2026-12-29: a refund that the provider shows otherwise (G-COM-005-17, G-COM-005-20, G-COM-005-13 point 6; sections 6, 7, 8, 15 and 16)
 
@@ -968,15 +970,16 @@ PARTIALLY_REFUNDED -> CAPTURED
 
 # Amendment 2026-12-29: a refund given back another way than to the card (G-COM-005-40; sections 7, 8, 15 and 16)
 
-**Status: in force for test money only; which way is allowed is an owner's rule that is still open, before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, RO-1 to RO-16. No state, arrow, event type or permission is new.
+**Status: in force for test money only; which way is allowed is an owner's rule that is still open, before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, RO-1 to RO-21. No state, arrow, event type or permission is new.
 
 - **Section 7, Command contract.** `ProposeRefundOutside` (Mutation; `payment.refund`, the refund policy, two factors within 15 minutes): the provider did not pay a refund out, and staff gave the money back another way. One staff member writes down the day, the amount, a reference and a reason. Fixora sends nothing and asks no provider, and the record counts for nothing yet.
 - **Section 7, Command contract.** `ConfirmRefundOutside` (Mutation; the same rights): another staff member confirms exactly the newest record. From then on so much less is owed for that refund and can still be refunded, and the company's payout is held as for any refund. The refund stays `REQUESTED` and the payment keeps its state. No event is published. Once nothing is left to give back, the refund's open item is closed.
 - **Section 7, Command contract.** `WithdrawRefundOutside` (Mutation; `payment.refund`, two factors within 15 minutes): the newest record waits no more. By whoever wrote it, or another person who may refund, whatever became of the refund. It never counted, so nothing about the money changes.
 - **While a record waits**, `RefundPayment` and `RetryDeclinedRefund`, and `ReconcilePayment` `SEND_AGAIN` for a refund, refuse every refund of that payment (`OUTSIDE_RECORD_WAITING`), under the payment's lock. The same is asked just before a refund is sent: then nothing is sent and the request ends with a person (`PROVIDER_CALL_NOT_SENT`). While a refund is on its way no record is written (`EARLIER_REQUEST_UNDECIDED`). A refund that Fixora never asked for is not recorded either while one waits (amendment below), and it has no request, so nothing is written down for it (`REFUND_NOT_REQUESTED`).
 - **Refused**, at the first two steps: a refund that is not owed (`REFUND_NOT_OWED`) or was never sent (`REFUND_NEVER_SENT`), more than is left of it (`MORE_THAN_OWED`), more than the charge together with every other refund, a record that is not the newest or was decided (`OUTSIDE_RECORD_REPLACED`), the same person twice (`SECOND_PERSON_NEEDED`), and everything `RefundPayment` refuses. Whoever may not ask for the refund again (OD-COM-002-05) may not write one down.
+- **After a refund made by hand** (one that Fixora never asked for, amendment below) was recorded that covers this one, the money can still be written down, by the same two steps and with the same refusals (G-COM-005-47). The most is what is still owed plus what only refunds made by hand cover. From the confirmation on that refund stands for the others that were owed when it was recorded, and their open item is closed once nothing is left. So whichever is recorded first, the same amount is owed in all, as long as no refund that Fixora asked for was paid in between; then the order can make a difference. A refund that a person closed as not owed stays closed, also when one made by hand is recorded after that. And when a refund made by hand that covered only a part of this one is taken back, that part is owed again and gets an item; the rest stays closed if a person had closed it.
 - **A report that it was paid after all** records nothing by itself. It opens an item for a person, as for every refund that did not go through.
-- **Section 8.** The payer reads `given_back_outside` (amount and day) and what is still owed. Staff also read `outside_records` with the reference, both people, and whether a record waits, counts, was withdrawn or was replaced. The payer reads `covered` beside `given_back_outside` once other refunds give back what is left.
+- **Section 8.** Staff read `outside_limit_amount` when a refund made by hand covers something of this one: the most that can still be written down, and beside it `covered_by_hand_amount`, how much of this one that refund covers. The payer reads `given_back_outside` (amount and day) and what is still owed. Staff also read `outside_records` with the reference, both people, and whether a record waits, counts, was withdrawn or was replaced. The payer reads `covered` beside `given_back_outside` once other refunds give back what is left.
 - **Section 15.** `payment.refund.outside.propose`, `payment.refund.outside.confirm` and `payment.refund.outside.withdraw` name the refund, the record, the person and the reason; the last two name both people. The reference is in neither.
 - **Section 16.** `commerce.refund_outside_records` and `commerce.refund_outside_decisions` (confirmed or withdrawn; migration `_commerce-refund-outside-records.sql`). The database refuses a confirmation by whoever wrote the record, a second decision about a record, more than the refund, and a confirmation for a refund that is recorded as paid. Rows are never changed or deleted.
 
@@ -1018,6 +1021,7 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 8.** The staff view of a read names what it showed of the hold (`hold_shown`: `MADE`, `CANCELED`, `UNFINISHED`).
 - **Section 15.** `payment.reconcile.read-result` and `payment.reconcile.confirm` name it too.
 - **Section 16.** One new column, `platform.payment_closed_call_reads.hold_shown`, only on reads of a request for a hold. "Made" is never kept as the finding `SUCCEEDED`, which for a hold means "charged".
+- **Two holds were named for one such request (G-COM-005-48).** For a first hold one person looks at every hold of the homeowner, and another one confirms that nothing was taken, never before 23 hours after the request; the same when only one was named and a hold was also reported that names no request of Fixora. For a new hold in place of an earlier one, and for a first hold once one of them was said to be charged, each is asked about by its own reference, one at a time, and two people settle each: gone, or charged and then recorded. One that stands settles nothing, also with exactly the asked amount: staff cancel it at the provider first. Once every one is settled, the payment of a first hold ends and a new card can be entered; an earlier hold stays.
 - **Not decided:** what follows when a request stays "pending" at the provider for good. The same owner's question as for a refund.
 
 # Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
@@ -1295,6 +1299,23 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Section 7: `AdjustAuthorization`.** A raise that the provider refused outright counts like a declined one: the next request is a new hold in place of the old one, not the same raise again. A raise that never arrived is still raised again.
 - **Section 8: `GetPaymentStatus`.** `hold_replacement.method_not_accepted` says which card was declined for the new total: `EARLIER_CARD`, `ENTERED_CARD` or `BOTH_CARDS`. The homeowner's page then offers another card or support, and the earlier card only when that one was not declined. A request that the provider refused for another reason says nothing about the card. No text of the provider is shown.
 
+# Amendment 2026-12-30: staff are told of pay that waits for an owner's rule (FIX-COM-005 box 4; sections 7, 9 and 14)
+
+**Status: in force for test money only.** Recommended option taken under the part-owner's standing instruction. It decides no rule: it invents no share, pays nothing and gives nothing back.
+
+- **When.** A company's pay waits, nothing failed, and only a rule that no owner has made could move it. One open item for each payment says which:
+  - `PAY_WAITS_CHARGE_DIFFERS` (G-COM-005-16): two people recorded the charge, so it has no fee and no payout. The condition is that of the company's own list `pay_waiting`. Besides, a charge recorded for a job that ended, until the homeowner has all of it back: no list says that this pay waits.
+  - `PAY_WAITS_UNFINISHED_JOB` (G-COM-004-1): two people charged the work of a job that ended before it was completed, and no completion is on record. How a company is paid for unfinished work is not decided, so the payout stays refused (`WORK_COMPLETION_UNKNOWN`).
+  - `PAY_WAITS_DISPUTE_LOST` (G-COM-005-6): a payout waits, and the bank decided for the homeowner.
+  - `PAY_WAITS_DISPUTE_UNSETTLED` (G-COM-005-6): a payout is refused for a dispute that was neither won nor lost for certain, and its items are closed: an inquiry that ended without a decision, reports that do not agree, or a dispute that is still open. Only a win lets the payout go, as before.
+  - `PAY_WAITS_REFUND_PAID` (OD-W6-06): a payout waits, and a refund was paid, a part or the whole charge, or two people recorded that the customer got its money another way (G-COM-005-40).
+  - `PAY_WAITS_REFUND_UNCLEAR`: no rule is missing here, but no alert was left. A payout is refused because of a refund that may have been paid (`REFUND_RECORDED`): its outcome is unclear, or it was tried more than once, and no open item tells of that refund. Not beside `PAY_WAITS_REFUND_PAID`.
+- **Only for work that is owed.** The last four need the completion of the work on record, or a charge for the work of an unfinished job that two people decided. Without either the open question is whether the company gets anything at all for that job (G-COM-002-27), and these items say nothing. That question is asked only for a charge that nobody decided, and `PAY_WAITS_UNFINISHED_JOB` only for one that two people decided, so one payment never has both. A decided charge that was first said to have taken nothing stays their decision. When the completion comes late, an open `CHARGED_JOB_ENDED` counts as told; once a person closed it, one of these items follows if its cause holds.
+- **One item.** When several causes hold, the unfinished job is told first, then a dispute, then a refund. The other one follows once the first item is closed. A payout that a dispute check holds back keeps the item it has (`SWEEP_ADVANCE_FAILED`, G-COM-005-34). When the check comes after an item of these kinds, it opens its own item all the same.
+- **Section 7: `ResolveReconciliationItem`** refuses such an item (`PAY_UNDECIDED`) while its cause holds. Fixora never closes it. Once the cause is gone, a person closes it like any other. It stops no refund and no second try of one.
+- **Section 14.** `ReconcilePayments` looks for such pay after the payouts were evaluated. It asks no provider. A payment that nobody could be told of makes the run `partial` and counts as a failure of the check.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the six kinds, with the payment's id.
+
 # Amendment 2026-12-29: a refund that Fixora never asked for (FIX-COM-005 box 4; sections 5, 7, 8, 15 and 16)
 
 **Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event type or permission is new.
@@ -1346,6 +1367,14 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
 - **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
 
+# Amendment 2026-12-30: a company sees how far its own payment setup is (FIX-CON-013; section 8)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, for the owner decision of 2026-12-24 (statement 1, OD-W6-21 option B).** No state, arrow, event, permission or table is new. Starting the setup from the company's side is not in this amendment.
+
+- **Section 8, Query contract.** `GetOwnPayeeSetup` (new query, contractor): how far the setup of the company in the path is at the payment provider. Permission `contractor.payout-report.read`, which only the company's administrator holds. Staff are refused: theirs is `GetPayeeSetup`. Route `GET /api/v1/contractors/{contractorId}/payment-setup`.
+- **What it answers.** The company, one state and `provider_answered_at`; never the account, an address, a staff member, an item or a reason. `NOT_AVAILABLE` and `NOT_STARTED`: as in `GetPayeeSetup`. `BEING_PREPARED`: a request without its final answer, an open item about the account, or an account whose payouts are not held for release by a person; the company can do nothing, except send an open request again that nobody has to settle first (`next_step` is then `START`), and is not told which. `DETAILS_NEEDED`: the account exists, and the provider's newest answer is not that it is active, or there is none yet. `READY`: the newest answer is that it is active.
+- **The newest stored answer, however old, with its time.** It asks no provider and decides nothing: a hold and a payout still need an answer of the last 15 minutes (G-COM-002-7).
+
 # Amendment 2026-12-30: the order of reports and checks is counted (G-COM-005-39; sections 5 and 7)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part.
@@ -1359,10 +1388,10 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record, with one table of every kind of item: `docs/implementation/FIX-COM-005-alerts-plan.md`. No state, arrow, event or permission is new.
 
 - **The rule.** An item that says that money may be in the wrong place is no longer closed by one person: `ResolveReconciliationItem` and `ResolveUnmatchedReconciliationItem` answer `OUTSIDE_NEEDS_TWO`. It ends by the command that settles it, or by the command below. Ordinary items stay one person's.
-- **Section 7, Command contract. `SettleReconciliationItemOutside`** (Mutation; `payment.reconcile`, staff, two factors within 15 minutes, the item's version). `STATE`: one person says what was found and done at the provider, in one of six fixed findings, with a reason. `CONFIRM`: another person, who neither asked for that money nor recorded what became of it, confirms, and the item is `RESOLVED` by that person. `WITHDRAW`: whoever stated it takes it back. News in between, and the loss of the staff role, void a statement. It changes no payment and no payout, and lifts no refusal.
+- **Section 7, Command contract.** `SettleReconciliationItemOutside` (Mutation; `payment.reconcile`, staff, two factors within 15 minutes, the item's version). `STATE`: one person says what was found and done at the provider, in one of six fixed findings, with a reason. `CONFIRM`: another person, who neither asked for that money nor recorded what became of it, confirms, and the item is `RESOLVED` by that person. `WITHDRAW`: whoever stated it takes it back. News in between, and the loss of the staff role, void a statement. It changes no payment and no payout, and lifts no refusal.
 - **Who judged.** Both people count as having closed the item, wherever this document asks for another person than that one.
 - **Section 8.** Staff see `outside` on an open item that two people end, with the statement that waits and whether it still stands, and `waits_for_second_person` in the list.
-- **Section 16.** New: `commerce.item_settlements`, what was stated, by whom, and who confirmed it. CONFIDENTIAL, never deleted, kept like the item. The words of the reason are in the audit record only.
+- **Section 16.** New: `commerce.item_settlements`, what was stated, by whom, and who confirmed it; and `commerce.request_confirmers`, who confirmed by `ReconcilePayment` or `ReconcilePayout` what became of a request, or sent it once more. Both CONFIDENTIAL, never deleted, kept like the item. The words of the reason are in the audit record only.
 
 # Amendment 2026-12-30: a payout that the provider never reported (FIX-COM-005 box 4; sections 7, 16 and 17)
 
@@ -1380,3 +1409,15 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event or permission is new.
 
 A report can link a payout at the provider to one payout of Fixora while that payout's own data names the request of another one, of the same company. Neither goes out again. Staff now get an alert on each of the two (`PROVIDER_ANSWER_CONFLICT`), not on one only, and nothing moves. Every request that the payout is known for is locked before the report is saved, oldest first. When Fixora's own answer already names the payout, a different request in its data is still not believed. Rules TP-1 to TP-3: `docs/implementation/FIX-COM-005-alerts-plan.md`, section 9.
+
+# Amendment 2026-12-30: the company starts its own payment setup (FIX-CON-013 Part 2; sections 7, 8 and 16)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, for the owner decision of 2026-12-24 (statement 1, OD-W6-21 option B).** No state, arrow, event or table is new. One permission is new: `payee.onboard-own`, held by `contractor_admin` only.
+
+- **Section 7, Command contract.** `StartOwnPayeeSetup` (Mutation, contractor): the administrator of the company in the path starts the setup at the payment provider. A sign-in within 15 minutes; no reason is asked. Route `POST /api/v1/contractors/{contractorId}/payment-setup`. Staff and every other company are refused.
+- **Section 7, Command contract.** `RenewOwnPayeeSetupAddress` (Mutation, contractor): the same person gets another address to go on with the setup. Same permission and sign-in. Route `POST /api/v1/contractors/{contractorId}/payment-setup/address`.
+- **One account, whoever asks first.** The recorded request, the lock and the account are those of `StartPayeeOnboarding` and `RenewPayeeOnboardingAddress`. An open request is repeated, also when the other side made it.
+- **What the company is told.** While a person has an item about the account, or the account's payouts are not held for release by a person, both answer `COMMERCE_PAYEE_SETUP_BEING_PREPARED` and name neither. Where setup is withheld, they are refused before anything is recorded or sent (`COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED`).
+- **The address** is answered once to the administrator who asked, and is never stored, logged or audited. The audit rows are those of the staff commands and say that the company asked. The provider's two return addresses are the Contractor app's `/payouts?setup=back` and `/payouts?setup=expired`; neither proves anything.
+- **Section 8: `GetOwnPayeeSetup`** also answers `next_step`: `START` (no request yet, or one that can be repeated), `ADDRESS` (the account exists and is not finished) or `null`. It is `null` wherever setup is withheld. An offer only: each command checks everything again.
+- **Section 16.** `commerce.payee_setup_people` also records the company's administrator who asked. Where its comments and those of `payee_onboarding_intents` say "staff member", read "the person who asked". Whoever set a company up never releases its payouts, in either order.

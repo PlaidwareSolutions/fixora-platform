@@ -451,6 +451,7 @@ export async function openCustomerItem(
     | 'CONFIRMATION_REQUIRED'
     | 'PROVIDER_OUTCOME_UNKNOWN'
     | 'PROVIDER_CALL_MISMATCH' = 'CONFIRMATION_REQUIRED',
+  ask: 'ENDED' | 'STILL_OPEN' = 'ENDED',
 ): Promise<string> {
   const { payerUserId, payeeOrganizationId } = payment.job;
   const operationId = randomUUID();
@@ -464,7 +465,9 @@ export async function openCustomerItem(
     paymentId: payment.paymentId,
     askedAt: at,
   });
-  await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', at);
+  if (ask === 'ENDED') {
+    await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', at);
+  }
   const item = await reconciliationRepository.createReconciliationItem(tx, {
     kind,
     paymentId: payment.paymentId,

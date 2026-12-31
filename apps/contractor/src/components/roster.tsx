@@ -18,13 +18,11 @@ import {
   CREDENTIAL_KIND_LABEL,
   CREDENTIAL_STATUS_LABEL,
   ELIGIBILITY_REASON_WORDS,
-  NO_NAMES_NOTE,
   TECHNICIAN_STATUS_LABEL,
   TECHNICIAN_STATUS_NOTE,
   dateOf,
   happenedOn,
   labelOf,
-  shortId,
   toneOf,
 } from '../lib/technician-status';
 import { type LoadState, useLoad } from '../lib/use-server';
@@ -33,6 +31,7 @@ import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
 import { BackLink, Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
+import { TechnicianCodeNote, TechnicianName } from './technician-name';
 
 /**
  * The technician roster and detail (FIX-CON-003). Everything shown is what the server answered for
@@ -68,9 +67,11 @@ export function RosterList({
           <span className="icon-chip" data-icon="account" aria-hidden="true" />
           <div className="row-text">
             <Link className="row-title" href={`${ROUTES.technicians}/${technician.id}`}>
-              Technician {shortId(technician.id)}
+              <TechnicianName technician={technician} />
             </Link>
-            <span className="row-note">since {happenedOn(technician.status_changed_at)}</span>
+            <span className="row-note">
+              This status since {happenedOn(technician.status_changed_at)}
+            </span>
           </div>
           <Status status={technician.status} />
         </li>
@@ -165,7 +166,7 @@ export function RosterScreen() {
         </Link>
       </PageHead>
       <RosterPage contractorId={view.organizationId} first />
-      <p className="help">{NO_NAMES_NOTE}</p>
+      <TechnicianCodeNote />
     </>
   );
 }
@@ -290,7 +291,7 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
     <>
       <PageHead
         back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
-        title={<>Technician {shortId(technician.id)}</>}
+        title={<TechnicianName technician={technician} />}
         lead={
           <>
             Status: <Status status={technician.status} /> since{' '}
@@ -301,6 +302,7 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
           </>
         }
       />
+      <TechnicianCodeNote />
       <div className="pair">
         <SectionFrame
           title="Can they take jobs?"

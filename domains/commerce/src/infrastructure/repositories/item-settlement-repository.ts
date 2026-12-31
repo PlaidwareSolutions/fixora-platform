@@ -11,7 +11,7 @@ import { assertTransaction, write } from './sql.js';
 
 /**
  * How an alert about money ends outside Fixora: what one person stated, and who confirmed it (FIX-COM-005
- * box 4; migration `0197`). Also what Fixora knows about the case at a moment, to see whether anything came since.
+ * box 4; migration `0198`). Also what Fixora knows about the case at a moment, to see whether anything came since.
  */
 
 const COLUMNS = `id, reconciliation_item_id, finding, evidence, status, stated_by_user_id, stated_at,
@@ -44,7 +44,9 @@ const PAYOUTS = 'SELECT id FROM commerce.payouts WHERE payment_id = $1';
 /** The number and the state of every request of the payment and of its payouts. */
 const REQUESTS = `SELECT operation_id, resolution FROM commerce.provider_call_intents WHERE payment_id = $1
   UNION ALL
-  SELECT operation_id, resolution FROM commerce.payout_release_intents WHERE payout_id IN (${PAYOUTS})`;
+  SELECT operation_id, resolution FROM commerce.payout_release_intents WHERE payout_id IN (${PAYOUTS})
+  UNION ALL
+  SELECT operation_id, resolution FROM commerce.customer_reference_intents WHERE payment_id = $1`;
 
 /**
  * One line for everything that is known: each report, item, request and amount by itself, and of the checks at the
@@ -84,8 +86,10 @@ const EVIDENCE_OF_PAYMENT_SQL = `WITH requests AS (${REQUESTS})
      WHERE look.payment_id = $1
      ORDER BY look.refund_id, ${eventOrderSql('k.kept_no', 'k.created_at')} DESC, k.id) l
   UNION ALL
-  SELECT 'not-taken:' || c.operation_id || ':' || c.nothing_taken || ':' || c.hold_gone FROM (
-    SELECT DISTINCT ON (operation_id) operation_id, nothing_taken, hold_gone
+  SELECT 'not-taken:' || c.operation_id || ':' || c.nothing_taken || ':' || c.hold_gone || ':' || coalesce((
+      SELECT string_agg(h.provider_reference, ' ' ORDER BY h.provider_reference)
+        FROM commerce.not_taken_read_holds h WHERE h.read_id = c.id), '') FROM (
+    SELECT DISTINCT ON (operation_id) id, operation_id, nothing_taken, hold_gone
       FROM commerce.not_taken_reads WHERE payment_id = $1
      ORDER BY operation_id, ${eventOrderSql('kept_no', 'created_at')} DESC, id) c
   UNION ALL
@@ -118,30 +122,32 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
  * Whoever asked for the money that the request `$1` moved, or recorded what became of it. For a payout every
  * request of it counts, because the alert may be about a payout that went out twice. The same for a hold
  * or a charge: a report names only the hold, so everybody counts who asked for a hold or a charge of the payment,
- * decided what to charge of a kept hold, confirmed what was charged, or confirmed what the provider showed
- * of such a request (that a hold was made, or that there is none; G-COM-005-44). An alert about a refund that Fixora never
- * asked for names the request that was asked about, so whoever recorded such a refund, or took its
- * record back, counts for the payment too.
+ * decided what to charge of a kept hold, or confirmed what was charged. The same for a refund: one that was not paid
+ * is asked for once more, by `RetryDeclinedRefund` or as a new one, and then both may be paid. And whoever confirmed
+ * what became of any of these requests, or sent one of them again (`request_confirmers`). An alert about a refund that
+ * Fixora never asked for names the request that was asked about, so whoever recorded such a refund, or took its record
+ * back, counts for the payment too. So does whoever wrote down, confirmed or withdrew that money was given back another
+ * way: it changes which refunds one made by hand covers (G-COM-005-47).
  */
 const ACTORS_SQL = `WITH release AS (
     SELECT o.operation_id, o.asked_by_user_id FROM commerce.payout_release_intents r
       JOIN commerce.payout_release_intents o ON o.payout_id = r.payout_id WHERE r.operation_id = $1),
   refund AS (
-    SELECT refund_id FROM commerce.provider_call_intents
-     WHERE operation_id = $1 AND refund_id IS NOT NULL),
+    SELECT o.operation_id, o.refund_id, o.asked_by_user_id FROM commerce.provider_call_intents i
+      JOIN commerce.provider_call_intents o ON o.payment_id = i.payment_id AND o.refund_id IS NOT NULL
+     WHERE i.operation_id = $1 AND i.refund_id IS NOT NULL),
   card AS (
     SELECT o.operation_id, o.payment_id, o.asked_by_user_id, o.kept_hold_decision_id FROM commerce.provider_call_intents i
       JOIN commerce.provider_call_intents o ON o.payment_id = i.payment_id AND o.refund_id IS NULL
      WHERE i.operation_id = $1 AND i.refund_id IS NULL),
-  card_items AS (
-    SELECT p.reconciliation_item_id FROM commerce.provider_call_intents p
-     WHERE p.operation_id IN (SELECT operation_id FROM card)
-    UNION SELECT l.reconciliation_item_id FROM commerce.reconciliation_item_operations l
-     WHERE l.operation_id IN (SELECT operation_id FROM card))
-  SELECT asked_by_user_id AS user_id FROM commerce.provider_call_intents WHERE operation_id = $1
+  requests AS (
+    SELECT operation_id FROM release
+    UNION SELECT operation_id FROM card
+    UNION SELECT operation_id FROM refund)
+  SELECT asked_by_user_id AS user_id FROM refund
   UNION SELECT asked_by_user_id FROM card
-  UNION SELECT resolved_by_user_id FROM commerce.reconciliation_items
-         WHERE id IN (SELECT reconciliation_item_id FROM card_items) AND kind = 'CONFIRMATION_REQUIRED'
+  UNION SELECT confirmed_by_user_id FROM commerce.request_confirmers
+         WHERE operation_id IN (SELECT operation_id FROM requests)
   UNION SELECT d.person FROM commerce.kept_hold_decisions k
          CROSS JOIN LATERAL (VALUES (k.proposed_by_user_id), (k.decided_by_user_id)) d (person)
          WHERE k.id IN (SELECT kept_hold_decision_id FROM card)
@@ -151,10 +157,13 @@ const ACTORS_SQL = `WITH release AS (
   UNION SELECT t.confirmed_by_user_id FROM commerce.provider_call_intents i
           JOIN commerce.found_refund_take_backs t ON t.payment_id = i.payment_id
          WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
-  UNION SELECT proposed_by_user_id FROM commerce.refund_outside_records
-         WHERE refund_id IN (SELECT refund_id FROM refund)
-  UNION SELECT decided_by_user_id FROM commerce.refund_outside_decisions
-         WHERE refund_id IN (SELECT refund_id FROM refund)
+  UNION SELECT o.proposed_by_user_id FROM commerce.provider_call_intents i
+          JOIN commerce.refund_outside_records o ON o.payment_id = i.payment_id
+         WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
+  UNION SELECT d.decided_by_user_id FROM commerce.provider_call_intents i
+          JOIN commerce.refund_outside_records o ON o.payment_id = i.payment_id
+          JOIN commerce.refund_outside_decisions d ON d.record_id = o.id
+         WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
   UNION SELECT confirmed_by_user_id FROM commerce.false_charge_reviews
          WHERE payment_id IN (SELECT payment_id FROM card)
   UNION SELECT asked_by_user_id FROM release
@@ -207,6 +216,21 @@ export const itemSettlementRepository: ItemSettlementRepository =
           input.statedByUserId,
           input.statedAt,
         ],
+      );
+    },
+
+    async recordConfirmer(tx: Transaction, input) {
+      const operation = 'recordConfirmer';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isUuid(input.confirmedByUserId), operation, 'confirmedByUserId', 'a uuid');
+      assertThat(isDate(input.confirmedAt), operation, 'confirmedAt', 'a valid Date');
+      await write(
+        tx,
+        `INSERT INTO commerce.request_confirmers (operation_id, confirmed_by_user_id, confirmed_at)
+         VALUES ($1, $2, $3)`,
+        [input.operationId, input.confirmedByUserId, input.confirmedAt],
       );
     },
 

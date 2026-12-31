@@ -43,6 +43,7 @@ import {
   sweepLater,
   usd,
 } from './application.test-support.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * G-COM-005-44: a first hold, a new hold in place of another, a charge or a release that the provider answered with
@@ -586,23 +587,6 @@ describe('a hold, a charge or a release that the provider answered with "pending
       },
     );
 
-    test('another hold was named for this request before anybody looked: this one is not asked about', async () => {
-      const of = await pending(operation);
-      await report({
-        subject: SUBJECT[operation],
-        outcome: 'CONFIRMED',
-        providerReference: `pi_${randomUUID().slice(0, 12)}`,
-        amount: null,
-        operationId: of.ask.operationId,
-      });
-      const before = (await paymentOf(of.id)).authorizations.length;
-      const reads = fake.scripts.getPaymentStatus.callCount;
-      await look(of, []).catch(() => undefined);
-      expect(fake.scripts.getPaymentStatus.callCount).toBe(reads);
-      expect(await refusalOf(confirm(of))).toBeDefined();
-      expect((await paymentOf(of.id)).authorizations).toHaveLength(before);
-    });
-
     test.each([
       ['another amount', () => [stands(usd(1n))]],
       ['the amount, and names a raise', (of: Asked) => [stands(of.amount, randomUUID())]],
@@ -944,6 +928,299 @@ describe('a hold, a charge or a release that the provider answered with "pending
       expect(after.reported_charge?.operation_id).toBeDefined();
       expect(await openItems(of.id)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
       await expect(askCharge(of.id)).rejects.toBeDefined();
+    });
+  });
+
+  test.each([...HOLDS, 'releaseAuthorization'] as const)(
+    '%s: whoever confirmed that the hold is gone does not confirm the alert that says otherwise, whatever item was open',
+    async (operation) => {
+      const of = await pending(operation);
+      if (operation !== 'releaseAuthorization') {
+        // first a hold for another amount: the item that the confirmation closes is no CONFIRMATION_REQUIRED
+        await look(of, [stands(usd(1n))]);
+        expect(await openItems(of.id)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      }
+      await look(of, cancelled(of));
+      await confirm(of);
+      expect(await openItems(of.id)).toEqual([]);
+      // the hold is there after all, or its release was refused
+      await reported(of, operation === 'releaseAuthorization' ? 'DECLINED' : 'CONFIRMED');
+      const item = (await paymentOf(of.id)).reconciliation_items.find((i) => i.status === 'OPEN');
+      expect(item).toMatchObject({
+        kind: 'PROVIDER_ANSWER_CONFLICT',
+        outside: { statement: null },
+      });
+      const settle = (
+        userId: string,
+        more: {
+          readonly action: string;
+          readonly finding?: string;
+          readonly statementId?: unknown;
+        },
+      ) =>
+        inTx((tx) =>
+          app.commands.settleReconciliationItemOutside(tx, {
+            actor: person(userId),
+            reconciliationItemId: item?.id,
+            expectedVersion: item?.version,
+            reason: 'looked at both at the provider',
+            ...more,
+          }),
+        );
+      const stated = await settle(randomUUID(), { action: 'STATE', finding: 'REPORT_WAS_WRONG' });
+      const statementId = stated.data.reconciliation_item.statement?.id;
+      expect(await refusalOf(settle(OTHER_STAFF, { action: 'CONFIRM', statementId }))).toEqual({
+        reason: 'OWN_ACT',
+      });
+      await settle(randomUUID(), { action: 'CONFIRM', statementId });
+      expect(await openItems(of.id)).toEqual([]);
+    },
+  );
+
+  describe('G-COM-005-48: replaceAuthorization: another hold was named for this request before anybody looked', () => {
+    let of: Asked;
+    let other: Asked;
+    const sees = (hold: Asked, ...shows: unknown[]) => look(hold, shows);
+    const settle = async (hold: Asked) => {
+      expect((await order())[0].hold).toBe(hold.hold);
+      await sees(hold, ...cancelled(hold));
+      expect(await refusalOf(confirm(hold, STAFF))).toMatchObject({
+        reason: 'SECOND_PERSON_NEEDED',
+      });
+      await confirm(hold);
+    };
+    const staffView = async () => (await paymentOf(of.id)).reported_charge;
+
+    beforeEach(async () => {
+      of = await pending('replaceAuthorization');
+      other = { ...of, hold: `pi_${randomUUID().slice(0, 12)}`, amount: usd(1n) };
+      await reported(other);
+    });
+
+    test('both are gone: each is asked about by itself, two people settle each, and the request ends', async () => {
+      const before = await paymentOf(of.id);
+      expect(await staffView()).toMatchObject({ holds_to_settle: 2 });
+      const [first, second] = await order();
+      await settle(first);
+      expect(await staffView()).toMatchObject({ holds_to_settle: 1 });
+      expect(await resolutionOf(of)).not.toBe('APPLIED');
+      await settle(second);
+      const after = await paymentOf(of.id);
+      expect(after.state).toBe('AUTHORIZED');
+      expect(after.authorizations).toEqual(before.authorizations);
+      expect(await openItems(of.id)).toEqual([]);
+      // and the homeowner can go on
+      await askNewHold(of.job, of.id);
+    });
+
+    test('one of them stands, with exactly the amount asked for: nothing is recorded, and nobody can confirm it', async () => {
+      const [first] = await order();
+      await sees(first, stands(of.amount));
+      expect(await refusalOf(confirm(first))).toBeDefined();
+      const after = await paymentOf(of.id);
+      expect(after.state).toBe('AUTHORIZED');
+      expect(after.authorizations).toHaveLength(1);
+      await checkHolds();
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      // the other one comes next, and after that this one again
+      const [next, last] = await order();
+      expect(next.hold).not.toBe(first.hold);
+      await settle(next);
+      await settle(last);
+      expect(await resolutionOf(of)).not.toBeNull();
+    });
+
+    test('a report after one was settled: that one is asked about again', async () => {
+      const [first] = await order();
+      await settle(first);
+      await reported(other);
+      expect(await staffView()).toMatchObject({ holds_to_settle: 2 });
+      expect(await stateOf(of.id)).toBe('AUTHORIZED');
+    });
+
+    test.each([
+      ['one of them stands after all', () => other.hold],
+      ['a third one, which nobody looked at, stands', () => `pi_${randomUUID().slice(0, 12)}`],
+    ] as const)(
+      'both are settled, and then it is reported that %s: nobody asks for a new hold until a person has looked',
+      async (_what, hold) => {
+        const [first, second] = await order();
+        await settle(first);
+        await settle(second);
+        await reported({ ...other, hold: hold() });
+        // it comes up again on the staff page
+        expect((await staffView())?.holds_to_settle).toBeGreaterThan(0);
+        await appRejection(askNewHold(of.job, of.id));
+      },
+    );
+
+    test('one of them was charged: two people record that', async () => {
+      const [first] = await order();
+      await sees(first, ...charged(first, of.amount));
+      expect(await refusalOf(confirm(first, STAFF))).toMatchObject({
+        reason: 'SECOND_PERSON_NEEDED',
+      });
+      await confirm(first);
+      expect(await captured(of.id)).toEqual([of.amount.amountMinor]);
+    });
+
+    /** The holds in the order in which staff are asked to look at them. */
+    const order = async (): Promise<[Asked, Asked]> => {
+      const next = await inTx(async (tx) => {
+        const runtime = runtimeFor(db(), world, fake.providers);
+        const payment = await runtime.payments.loadPayment(tx, of.id);
+        const intent = await runtime.intents.loadIntent(tx, of.ask.operationId);
+        if (intent === undefined) throw new Error('no request');
+        return (await unsettledHoldsOf(runtime, tx, payment, intent))[0]?.reference;
+      });
+      return next === of.hold ? [of, other] : [other, of];
+    };
+  });
+
+  // of a first hold the homeowner's whole list says what became of each, as for a request that is closed (G-COM-005-15)
+  describe('G-COM-005-48: authorize: another hold was named for this request before anybody looked', () => {
+    let of: Asked;
+    let other: Asked;
+    const requestOf = async () =>
+      (await paymentOf(of.id)).intents.find((i) => i.operation_id === of.ask.operationId);
+    const inList = (
+      hold: string,
+      gone = true,
+      operationId: string | null = of.ask.operationId,
+    ) => ({
+      providerReference: hold,
+      operationId,
+      gone,
+    });
+    const reconcile = async (action: 'READ' | 'CONFIRM_NOT_TAKEN', actor: string) => {
+      const readId = (await requestOf())?.not_taken?.read?.id;
+      const expectedVersion = await versionOf(of.id);
+      return inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(actor),
+          paymentId: of.id,
+          operationId: of.ask.operationId,
+          action,
+          reason: 'what became of it',
+          expectedVersion,
+          ...(action === 'READ' || readId === undefined ? {} : { providerReadId: readId }),
+        }),
+      );
+    };
+    const lookAtAll = async (...holds: readonly ReturnType<typeof inList>[]) => {
+      const sent = fake.scripts.authorize.callCount;
+      fake.scripts.listHolds.script(succeed({ complete: true as const, holds }));
+      await app.providerCalls.advance(followUpOf(await reconcile('READ', STAFF)), {
+        resolverUserId: STAFF,
+      });
+      expect(fake.scripts.listHolds.remaining).toBe(0);
+      expect(fake.scripts.authorize.callCount).toBe(sent);
+      later();
+      return (await requestOf())?.not_taken?.read;
+    };
+
+    beforeEach(async () => {
+      of = await pending('authorize');
+      other = { ...of, hold: `pi_${randomUUID().slice(0, 12)}`, amount: usd(1n) };
+      await reported(other);
+    });
+
+    test('the list shows both gone: a second person ends the payment, and a new card is taken', async () => {
+      expect((await requestOf())?.not_taken).toMatchObject({ every_hold: true, read: null });
+      expect(await lookAtAll(inList(of.hold), inList(other.hold))).toMatchObject({
+        nothing_taken: true,
+        hold_gone: true,
+      });
+      expect(await refusalOf(reconcile('CONFIRM_NOT_TAKEN', STAFF))).toMatchObject({
+        reason: 'SECOND_PERSON_NEEDED',
+      });
+      await reconcile('CONFIRM_NOT_TAKEN', OTHER_STAFF);
+      expect(await stateOf(of.id)).toBe('AUTH_FAILED');
+      expect(await openItems(of.id)).toEqual([]);
+      await askHold(of.job, await newPayment(of.job));
+    });
+
+    test.each([
+      ['one still stands', () => [inList(of.hold), inList(other.hold, false)]],
+      ['one is not in it', () => [inList(of.hold)]],
+      [
+        'another one names nobody',
+        () => [inList(of.hold), inList(other.hold), inList('pi_x', true, null)],
+      ],
+    ] as const)('%s: nobody can confirm it', async (_what, holds) => {
+      expect(await lookAtAll(...holds())).toMatchObject({ nothing_taken: false });
+      expect(await refusalOf(reconcile('CONFIRM_NOT_TAKEN', OTHER_STAFF))).toMatchObject({
+        reason: 'NOTHING_TO_CONFIRM',
+      });
+      expect(await stateOf(of.id)).toBe('AUTHORIZATION_PENDING');
+    });
+
+    test('one named hold and nothing else keeps its short way: that hold is looked at, and one person ends it', async () => {
+      const single = await pending('authorize');
+      const request = async () =>
+        (await paymentOf(single.id)).intents.find((i) => i.operation_id === single.ask.operationId);
+      expect((await request())?.not_taken).toBeNull();
+      expect((await paymentOf(single.id)).reported_charge).toBeNull();
+      const lists = fake.scripts.listHolds.callCount;
+      await look(single, cancelled(single));
+      expect((await request())?.not_taken).toBeNull();
+      await confirm(single, STAFF);
+      expect(await stateOf(single.id)).toBe('AUTH_FAILED');
+      expect(fake.scripts.listHolds.callCount).toBe(lists);
+    });
+
+    describe('or one was reported that names no request of Fixora', () => {
+      beforeEach(async () => {
+        of = await pending('authorize');
+        // with its own hold alone that one is asked about by its name
+        expect((await requestOf())?.not_taken).toBeNull();
+        await report({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          providerReference: other.hold,
+          amount: null,
+        } as never);
+      });
+
+      test('it is not in the list of this homeowner, so it is of somebody else: two people end the payment', async () => {
+        expect((await requestOf())?.not_taken).toMatchObject({ every_hold: true, read: null });
+        expect(await lookAtAll(inList(of.hold))).toMatchObject({ nothing_taken: true });
+        await reconcile('CONFIRM_NOT_TAKEN', OTHER_STAFF);
+        expect(await stateOf(of.id)).toBe('AUTH_FAILED');
+      });
+
+      test('it is in the list of this homeowner: nobody can confirm it', async () => {
+        const shown = await lookAtAll(inList(of.hold), inList(other.hold, true, null));
+        expect(shown).toMatchObject({ nothing_taken: false });
+        expect(await stateOf(of.id)).toBe('AUTHORIZATION_PENDING');
+      });
+    });
+
+    test('within 23 hours of the request the look does not count yet', async () => {
+      await lookAtAll(inList(of.hold), inList(other.hold));
+      await inTx((tx) => ageTestPaymentCall(tx, of.ask.operationId, WINDOW - 600));
+      expect(await refusalOf(reconcile('CONFIRM_NOT_TAKEN', OTHER_STAFF))).toMatchObject({
+        reason: 'TOO_EARLY',
+      });
+      expect(await stateOf(of.id)).toBe('AUTHORIZATION_PENDING');
+    });
+
+    test('the first one is reported as made since the look: that look ends nothing', async () => {
+      await lookAtAll(inList(of.hold), inList(other.hold));
+      await reported(of);
+      await appRejection(reconcile('CONFIRM_NOT_TAKEN', OTHER_STAFF));
+      expect(await stateOf(of.id)).not.toBe('AUTH_FAILED');
+    });
+
+    test('one of them is said to be charged: each is asked about by itself, and two people settle it', async () => {
+      await chargeReported(other);
+      expect((await paymentOf(of.id)).reported_charge).toMatchObject({ holds_to_settle: 2 });
+      await look(other, charged(other));
+      expect(await refusalOf(confirm(other, STAFF))).toMatchObject({
+        reason: 'SECOND_PERSON_NEEDED',
+      });
+      await confirm(other);
+      expect(await captured(of.id)).toEqual([other.amount.amountMinor]);
     });
   });
 

@@ -1392,7 +1392,7 @@ paths:
     post:
       operationId: resolveReconciliationItem
       summary: 'Resolve a reconciliation item (staff)'
-      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). When the customer has a record already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). So is an item that says that the card was charged and the job ended before its work was completed, or that its completion never arrived, until the homeowner has the whole charge back or the completion is on record (REQUEST_STUCK, G-COM-002-27). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). An item that says that money may be in the wrong place is refused too (OUTSIDE_NEEDS_TWO): the command that settles it ends it, or two people with settleReconciliationItemOutside. expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
+      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). When the customer has a record already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK), and an item that says that the pay of the company waits for a rule of the owners, while it still waits (PAY_UNDECIDED). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). So is an item that says that the card was charged and the job ended before its work was completed, or that its completion never arrived, until the homeowner has the whole charge back or the completion is on record (REQUEST_STUCK, G-COM-002-27). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). An item that says that money may be in the wrong place is refused too (OUTSIDE_NEEDS_TWO): the command that settles it ends it, or two people with settleReconciliationItemOutside. expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -16996,6 +16996,229 @@ paths:
         - AUTH_SESSION_TOO_OLD
         - COMMERCE_PORT_UNAVAILABLE
         - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/contractors/{contractorId}/payment-setup:
+    get:
+      operationId: getOwnPayeeSetup
+      summary: "Read how far my company's payment setup is"
+      description: "GetOwnPayeeSetup (FIX-CON-013; owner decision 2026-12-24, OD-W6-21 option B): how far the setup of the company the path names is at the payment provider, read from Fixora's own records. It asks no provider, changes nothing and decides no hold and no payout. Never the account, a setup address, a staff member, an open item or a reason. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Permission contractor.payout-report.read, the organization taken from the path."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The company whose payment setup is read (the organization the route is authorised in).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OwnPayeeSetupResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+    post:
+      operationId: startOwnPayeeSetup
+      summary: "Start my company's payment setup"
+      description: "StartOwnPayeeSetup (FIX-CON-013; owner decision 2026-12-24, OD-W6-21 option B; test money only): the company's administrator starts the setup at the payment provider. The company has one account whoever asks first: the request, its lock and the account are those of StartPayeeOnboarding, and an open request is repeated. 409 COMMERCE_PAYEE_ALREADY_ONBOARDED when the account exists: ask for an address. The address is answered once, to this administrator only, and never stored, so there is no Idempotency-Key. Refused before anything is written where setup is withheld (503 COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED, not retryable). 409 COMMERCE_PAYEE_SETUP_BEING_PREPARED while there is nothing the company can do. The company's administrator only, with a sign-in within 15 minutes; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Whoever asks cannot release a payout of that company from then on. Permission payee.onboard-own, the organization taken from the path."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The company whose payment setup it is (the organization the route is authorised in).'
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnPayeeSetupRequest'
+      responses:
+        '201':
+          description: 'Created: the company has its account at the provider; the address of the setup when this request received one.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OwnPayeeSetupStartedResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYEE_ALREADY_ONBOARDED
+        - COMMERCE_PAYEE_NOT_FOUND
+        - COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE
+        - COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED
+        - COMMERCE_PAYEE_SETUP_BEING_PREPARED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/contractors/{contractorId}/payment-setup/address:
+    post:
+      operationId: renewOwnPayeeSetupAddress
+      summary: "Get a new address for my company's payment setup"
+      description: "RenewOwnPayeeSetupAddress (FIX-CON-013; test money only): another address where the company goes on with its setup, because the earlier one was lost or ran out. Every request asks the provider for a new one, and an earlier address may still work. 409 COMMERCE_PAYEE_NOT_ONBOARDED while there is no account, 409 COMMERCE_PAYEE_SETUP_FINISHED once the provider needs nothing more. The address is answered once, to this administrator only, and never stored, so there is no Idempotency-Key. Refused before anything is written where setup is withheld (503 COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED, not retryable). 409 COMMERCE_PAYEE_SETUP_BEING_PREPARED while there is nothing the company can do. The company's administrator only, with a sign-in within 15 minutes; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Whoever asks cannot release a payout of that company from then on. Permission payee.onboard-own, the organization taken from the path."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The company whose payment setup it is (the organization the route is authorised in).'
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnPayeeSetupRequest'
+      responses:
+        '201':
+          description: 'The new setup address and how long it works.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OwnPayeeSetupAddressResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYEE_NOT_FOUND
+        - COMMERCE_PAYEE_NOT_ONBOARDED
+        - COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED
+        - COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE
+        - COMMERCE_PAYEE_SETUP_BEING_PREPARED
+        - COMMERCE_PAYEE_SETUP_FINISHED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
         - DATABASE_COMMIT_UNKNOWN
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
@@ -42635,6 +42858,8 @@ components:
         - contractor_id
         - status
         - status_changed_at
+        - created_at
+        - profile_started_at
         - version
         - service_profile_approved
       additionalProperties: false
@@ -42665,6 +42890,14 @@ components:
             ]
         status_changed_at:
           type: string
+          format: date-time
+        created_at:
+          description: 'When the company made this place by inviting. The person who starts first takes the oldest open place, so it is not the day a certain person was invited.'
+          type: string
+          format: date-time
+        profile_started_at:
+          description: When the person started the profile; null while nobody has.
+          type: [string, 'null']
           format: date-time
         version:
           type: integer
@@ -42823,6 +43056,8 @@ components:
               - contractor_id
               - status
               - status_changed_at
+              - created_at
+              - profile_started_at
               - version
               - service_profile_approved
               - background_check_recorded
@@ -42849,6 +43084,14 @@ components:
                   ]
               status_changed_at:
                 type: string
+                format: date-time
+              created_at:
+                description: 'When the company made this place by inviting. The person who starts first takes the oldest open place, so it is not the day a certain person was invited.'
+                type: string
+                format: date-time
+              profile_started_at:
+                description: When the person started the profile; null while nobody has.
+                type: [string, 'null']
                 format: date-time
               version:
                 type: integer
@@ -44979,6 +45222,12 @@ components:
               amount:
                 $ref: '#/components/schemas/PositiveMoney'
               given_back_on: { type: string, format: date }
+        outside_limit_amount:
+          description: 'G-COM-005-47. Staff only, and present only when a refund that Fixora never asked for covers something of this one: how much can still be written down as given back another way, what is still owed included. The customer may have got both. Absent otherwise: then still_owed_amount, or amount, is the limit while not_paid is OWED. An older server leaves it out.'
+          $ref: '#/components/schemas/PositiveMoney'
+        covered_by_hand_amount:
+          description: 'G-COM-005-47. Staff only, always beside outside_limit_amount: how much of this refund only refunds that Fixora never asked for cover. The rest of outside_limit_amount is still owed.'
+          $ref: '#/components/schemas/PositiveMoney'
         outside_records:
           description: 'Staff only: every record of money of this refund given back another way, oldest first. WAITING until another staff member confirms it, and while it waits no refund of the payment is asked for or sent (OUTSIDE_RECORD_WAITING); WITHDRAWN when somebody took it back; REPLACED when a newer one was written before anybody decided it.'
           type: array
@@ -45437,6 +45686,51 @@ components:
             properties:
               work_order_id: { type: string, format: uuid }
               since: { type: string, format: date-time }
+    OwnPayeeSetupResponse:
+      description: "How far the payment setup of the caller's own company is (FIX-CON-013). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. BEING_PREPARED: Fixora or the provider finishes something first, and the company can do nothing, except send an open request again (next_step is then START). DETAILS_NEEDED: the account exists, and the provider's newest answer is not that it is active, or there is no answer yet. READY: the provider's newest answer is that the account is active. provider_answered_at: when the provider was asked for the answer the state repeats, which may be long ago; null when the state repeats none. next_step: what the administrator can do now: START the setup or go on with an open request, get another ADDRESS for the account, or null. It is an offer only: the command checks everything again."
+      type: object
+      required: [contractor_id, state, provider_answered_at, next_step]
+      additionalProperties: false
+      properties:
+        contractor_id: { type: string, format: uuid }
+        state:
+          type: string
+          enum: [NOT_AVAILABLE, NOT_STARTED, BEING_PREPARED, DETAILS_NEEDED, READY]
+        provider_answered_at: { type: [string, 'null'], format: date-time }
+        next_step: { type: [string, 'null'], enum: [START, ADDRESS, null] }
+    OwnPayeeSetupRequest:
+      description: "Nothing is taken from the client: the company is the path's (FIX-CON-013). Send an empty object."
+      type: object
+      additionalProperties: false
+      properties: {}
+    OwnPayeeSetupStartedResponse:
+      description: "The company's own payment setup was started (FIX-CON-013): the company, and the provider's hosted address with its validity, or null when no address came. Answered once and never stored. Never the account or any key."
+      type: object
+      required: [contractor_id, onboarding]
+      additionalProperties: false
+      properties:
+        contractor_id: { type: string, format: uuid }
+        onboarding:
+          type: [object, 'null']
+          required: [url, valid_until]
+          additionalProperties: false
+          properties:
+            url: { type: string, format: uri }
+            valid_until: { type: string, format: date-time }
+    OwnPayeeSetupAddressResponse:
+      description: "A new setup address of the caller's own company (FIX-CON-013): the company, and the provider's hosted address with its validity. Answered once and never stored. Never the account or any key."
+      type: object
+      required: [contractor_id, onboarding]
+      additionalProperties: false
+      properties:
+        contractor_id: { type: string, format: uuid }
+        onboarding:
+          type: object
+          required: [url, valid_until]
+          additionalProperties: false
+          properties:
+            url: { type: string, format: uri }
+            valid_until: { type: string, format: date-time }
     ContractorPayoutsV2Response:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object
@@ -45837,7 +46131,7 @@ components:
                       id: { type: string, format: uuid }
                       nothing_taken: { type: boolean }
                       hold_gone:
-                        description: 'A raise, or every_hold: the hold itself, or every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
+                        description: 'The hold of a raise, the one that a request for a hold made itself (G-COM-005-46), or with every_hold every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again. Not for a new hold in place of an earlier one: the earlier one stays.'
                         type: boolean
                       read_at: { type: string, format: date-time }
                       read_by_user_id: { type: string, format: uuid }

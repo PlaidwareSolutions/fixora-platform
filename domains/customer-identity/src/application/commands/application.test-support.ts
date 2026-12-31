@@ -152,7 +152,7 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
     'loadAccount',
     'findRoleByKey',
     'loadGrant',
-    'findActiveGrant',
+    'findLatestGrant',
     'loadAssignmentFacts',
     'erasePersonalData',
     'forgetHttpRecordsOf',

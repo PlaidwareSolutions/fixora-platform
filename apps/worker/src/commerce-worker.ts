@@ -332,6 +332,8 @@ export function createCommerceWorker(deps: {
         // bound; the eligible ones are held for a person's release and nothing is released. A run
         // told to stop reads and evaluates nothing there, and its summary says so
         const evaluated = await commerce.jobs.evaluatePayouts({ shouldStop });
+        // FIX-COM-005 box 4: and staff are told of the pay that only an owner's rule can move
+        const undecided = await commerce.jobs.tellOfUndecidedPay({ shouldStop });
         // every step of the run that failed, and every item for a person that could not be written
         const failed = [
           summary.outcomes.failed,
@@ -342,10 +344,11 @@ export function createCommerceWorker(deps: {
           summary.outcomes.payout_handoff_failed,
           evaluated.outcomes.evaluation_failed,
           evaluated.outcomes.evaluation_handoff_failed,
+          undecided.outcomes.undecided_pay_failed,
         ].reduce<number>((sum, counted) => sum + (counted ?? 0), 0);
-        const interrupted = summary.interrupted || evaluated.interrupted;
+        const interrupted = summary.interrupted || evaluated.interrupted || undecided.interrupted;
         await note('PAYMENT_REQUESTS', {
-          outcomes: { ...summary.outcomes, ...evaluated.outcomes },
+          outcomes: { ...summary.outcomes, ...evaluated.outcomes, ...undecided.outcomes },
           // one page of payouts without a fault does not show that the others can be told of
           ended:
             interrupted || evaluated.walkedClean
@@ -359,6 +362,8 @@ export function createCommerceWorker(deps: {
             ...summary.outcomes,
             evaluation_examined: evaluated.examined,
             ...evaluated.outcomes,
+            undecided_pay_examined: undecided.examined,
+            ...undecided.outcomes,
           },
         });
       } catch (error) {

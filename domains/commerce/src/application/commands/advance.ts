@@ -62,6 +62,7 @@ import {
   isStrayHoldReported,
   judgeEveryHold,
   needsEveryHold,
+  showsOwnHoldGone,
 } from './every-hold.js';
 import {
   isNumberUsedForUnknownHold,
@@ -103,6 +104,7 @@ import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
 import { holdsOf, isAnswerSetAside, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import { severalHoldsOf } from './several-holds.js';
+import { isUndecidedPayItem } from './undecided-pay-item.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
@@ -195,6 +197,15 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'PAYEE_NOT_READY',
   // G-COM-006-3: the provider sent events nobody can read (`unreadable-events.ts`); it names no payment
   'UNREADABLE_PROVIDER_EVENT',
+  // FIX-COM-005 box 4: a company's pay waits only because an owner's rule is missing (`undecided-pay.ts`):
+  // for a charge that two people recorded (G-COM-005-16), or decided for unfinished work (G-COM-004-1), after a dispute that was lost or not won (G-COM-005-6), and after a
+  // refund that was paid before the company was (OD-W6-06)
+  'PAY_WAITS_CHARGE_DIFFERS',
+  'PAY_WAITS_UNFINISHED_JOB',
+  'PAY_WAITS_DISPUTE_LOST',
+  'PAY_WAITS_DISPUTE_UNSETTLED',
+  'PAY_WAITS_REFUND_PAID',
+  'PAY_WAITS_REFUND_UNCLEAR',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -2169,7 +2180,10 @@ async function askIfNotTaken(
   if (own === undefined) return;
   if (own.failureCode !== null) reportUnsettledRead(runtime, own.failureCode);
   let read = own;
-  if (asked.wholeAccount !== undefined && own.nothingTaken) {
+  if (asked.wholeAccount !== undefined && own.goneHold !== null) {
+    // the hold under this number was made for the other request: what became of that one is no answer here
+    read = { ...own, nothingTaken: false, holdGone: false, goneHold: null };
+  } else if (asked.wholeAccount !== undefined && own.nothingTaken) {
     // G-COM-005-29: the other request under this number may have been for another customer, so the account is
     // searched for the number too. That it finds nothing proves nothing by itself; a hold that it finds counts
     const search = await readNothingTaken(
@@ -2239,7 +2253,8 @@ async function askIfNotTaken(
       // the amount of the hold says nothing about a raise that is still pending
       (read.holdGone || !(await isRaisePending(tx, intent))) &&
       (asked.strayHold !== true ||
-        (holds !== undefined && (await isListWithoutDoubt(runtime, tx, intent, holds))));
+        (holds !== undefined &&
+          (await isListWithoutDoubt(runtime, tx, intent, holds, read.goneHold))));
     // settled meanwhile, by a colleague or a report
     if ((await notTakenStanding(runtime, tx, intent)) !== 'ASK') {
       // two people ended it while this read was on its way, and this read shows something of it all the same.
@@ -2251,10 +2266,13 @@ async function askIfNotTaken(
     }
     await keepNotTakenRead(runtime, tx, intent, actor, {
       nothingTaken,
-      holdGone: nothingTaken && read.holdGone,
+      // a new hold that is gone ends no payment: the earlier one counts (`showsOwnHoldGone`)
+      holdGone:
+        nothingTaken && read.holdGone && intent.providerOperation !== 'replaceAuthorization',
       startedAt: read.startedAt,
       startedOrder: read.startedOrder,
-      shownHolds: [],
+      // a later report about this very hold is old news (G-COM-005-46)
+      shownHolds: nothingTaken && read.goneHold !== null ? [read.goneHold] : [],
     });
   });
 }
@@ -2311,13 +2329,14 @@ async function askForEveryHold(
 async function keepNotTakenRead(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { paymentId, operationId }: ProviderCallIntent,
+  intent: ProviderCallIntent,
   actor: Extract<CommerceEventActor, { type: 'user' }>,
   shown: Pick<
     NotTakenCheck,
     'nothingTaken' | 'holdGone' | 'startedAt' | 'startedOrder' | 'shownHolds'
   >,
 ): Promise<void> {
+  const { paymentId, operationId } = intent;
   const id = runtime.newId();
   await runtime.intents.recordNotTakenCheck(tx, {
     id,
@@ -2334,7 +2353,7 @@ async function keepNotTakenRead(
       operation_id: operationId,
       provider_read_id: id,
       nothing_taken: shown.nothingTaken,
-      hold_gone: shown.holdGone,
+      hold_gone: showsOwnHoldGone(intent, shown),
     },
   });
 }
@@ -2805,6 +2824,8 @@ async function keepFalseChargeRead(
       item.kind !== KEPT_HOLD_ITEM &&
       // it asks who gets the money of a charge, never about a hold (G-COM-002-27)
       item.kind !== CHARGED_JOB_ITEM &&
+      // and these ask which rule the company's pay waits for
+      !isUndecidedPayItem(item) &&
       (!made || AWAITS_PERSON.has(item.kind)),
   );
   const kind = 'CONFIRMATION_REQUIRED';

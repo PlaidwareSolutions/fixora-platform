@@ -2392,6 +2392,8 @@ export type TechnicianResponse = {
   readonly contractor_id: string;
   readonly status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";
   readonly status_changed_at: string;
+  readonly created_at: string;
+  readonly profile_started_at: string | null;
   readonly version: number;
   readonly service_profile_approved: boolean;
 };
@@ -2449,6 +2451,8 @@ export type TechnicianActivationReviewResponse = {
     readonly contractor_id: string;
     readonly status: "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED";
     readonly status_changed_at: string;
+    readonly created_at: string;
+    readonly profile_started_at: string | null;
     readonly version: number;
     readonly service_profile_approved: boolean;
     readonly background_check_recorded: boolean;
@@ -3554,6 +3558,8 @@ export type RefundResponse = {
     readonly amount: PositiveMoney;
     readonly given_back_on: string;
   }>;
+  readonly outside_limit_amount?: PositiveMoney;
+  readonly covered_by_hand_amount?: PositiveMoney;
   readonly outside_records?: ReadonlyArray<{
     readonly id: string;
     readonly standing: "WAITING" | "CONFIRMED" | "WITHDRAWN" | "REPLACED";
@@ -3739,6 +3745,35 @@ export type ContractorPayoutsResponse = {
     readonly work_order_id: string;
     readonly since: string;
   }>;
+};
+
+/** How far the payment setup of the caller's own company is (FIX-CON-013). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. BEING_PREPARED: Fixora or the provider finishes something first, and the company can do nothing, except send an open request again (next_step is then START). DETAILS_NEEDED: the account exists, and the provider's newest answer is not that it is active, or there is no answer yet. READY: the provider's newest answer is that the account is active. provider_answered_at: when the provider was asked for the answer the state repeats, which may be long ago; null when the state repeats none. next_step: what the administrator can do now: START the setup or go on with an open request, get another ADDRESS for the account, or null. It is an offer only: the command checks everything again. */
+export type OwnPayeeSetupResponse = {
+  readonly contractor_id: string;
+  readonly state: "NOT_AVAILABLE" | "NOT_STARTED" | "BEING_PREPARED" | "DETAILS_NEEDED" | "READY";
+  readonly provider_answered_at: string | null;
+  readonly next_step: "START" | "ADDRESS" | null;
+};
+
+/** Nothing is taken from the client: the company is the path's (FIX-CON-013). Send an empty object. */
+export type OwnPayeeSetupRequest = Readonly<Record<string, never>>;
+
+/** The company's own payment setup was started (FIX-CON-013): the company, and the provider's hosted address with its validity, or null when no address came. Answered once and never stored. Never the account or any key. */
+export type OwnPayeeSetupStartedResponse = {
+  readonly contractor_id: string;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  } | null;
+};
+
+/** A new setup address of the caller's own company (FIX-CON-013): the company, and the provider's hosted address with its validity. Answered once and never stored. Never the account or any key. */
+export type OwnPayeeSetupAddressResponse = {
+  readonly contractor_id: string;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  };
 };
 
 /** The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference. */
@@ -5591,6 +5626,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ContractorJobReportResponse;
+  };
+  readonly getOwnPayeeSetup: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OwnPayeeSetupResponse;
+  };
+  readonly startOwnPayeeSetup: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: OwnPayeeSetupRequest;
+    readonly data: OwnPayeeSetupStartedResponse;
+  };
+  readonly renewOwnPayeeSetupAddress: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: OwnPayeeSetupRequest;
+    readonly data: OwnPayeeSetupAddressResponse;
   };
   readonly listContractorPayouts: {
     readonly params: { readonly contractorId: string; };

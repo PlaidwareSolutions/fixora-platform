@@ -593,7 +593,7 @@ const BY_DETAIL: Readonly<
       OWN_ACT: entry(
         'keep',
         'A colleague who had no part in this must confirm it',
-        `You asked for the money this item is about, or you recorded what became of it. Ask a colleague who did neither. If the only other colleague is the one who stated it, that person can take the statement back; then you state it and that person confirms. ${NOTHING}`,
+        `You asked for the money this item is about, sent it once more, or recorded what became of it. Ask a colleague who did none of this. If the only other colleague is the one who stated it, that person can take the statement back; then you state it and that person confirms. If no such colleague is left, leave it open and tell the commerce lead. ${NOTHING}`,
       ),
       NOT_YOUR_STATEMENT: entry(
         'keep',
@@ -616,10 +616,16 @@ const BY_DETAIL: Readonly<
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If a check of the disputes holds it, check them again on the payment’s page. If nothing helps, tell the commerce lead. ${NOTHING}`,
       ),
+      // this wording waits for approval
+      PAY_UNDECIDED: entry(
+        'refetch',
+        'The company’s pay is still not decided',
+        `This item stays while its reason holds: it is what shows that the pay for this job waits. The item says what that reason is. If it is about a dispute, check the disputes at the provider again on this page. If it says that a refund is not certain, check that refund with the provider on this page. If it is about a charge that two people recorded for a job that ended, it can be closed once the customer has all of the money back. No button here can pay the company. Tell the commerce lead. ${NOTHING}`,
+      ),
       REQUEST_STUCK: entry(
         'refetch',
         'The payment behind this item is stuck',
-        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. If it says that the card was charged and no completed work is on record, it stays until the customer has the whole charge back or the completion of the work is on record. None of this closes an item about a customer record: look at that record first, and close the item yourself once the payment has moved. If the item says that the card hold is not freed, it stays until the work was charged or the hold was freed. An item can also stay because the provider reported a charge that Fixora did not ask for, or the customer’s bank disputes one, although the payment has ended without it. In every other case tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. If the item says that the card was charged and no completed work is on record, it stays until the customer has the whole charge back or the completion of the work is on record. None of this closes an item about a customer record: look at that record first, and close the item yourself once the payment has moved. If the item says that the card hold is not freed, it stays until the work was charged or the hold was freed. An item can also stay because the provider reported a charge that Fixora did not ask for, or the customer’s bank disputes one, although the payment has ended without it. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       AMOUNT_DIFFERS: entry(
         'refetch',

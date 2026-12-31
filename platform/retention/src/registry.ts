@@ -832,6 +832,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     "A payout in the payment provider's list that nothing in Fixora names: the provider's own reference, its amount, when it was made, and the item that told staff of it (no row deleted).",
   ),
   commerceRecord(
+    'commerce-request-confirmer',
+    'commerce.request_confirmers',
+    'CONFIDENTIAL',
+    'Which staff member confirmed what became of a request for a hold, a charge, a release, a refund or a payout, or sent it once more, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
     'commerce-refund-check',
     'commerce.refund_checks',
     'CONFIDENTIAL',

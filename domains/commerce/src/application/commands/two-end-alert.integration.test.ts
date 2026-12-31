@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_REJECTED } from '@fixora/platform-adapters';
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
@@ -37,11 +41,13 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   seedJob,
   seedProfile,
   usd,
   type TestApplication,
+  runtimeFor,
 } from './application.test-support.js';
 import { whileWaiting } from './waiting-request.test-support.js';
 
@@ -165,19 +171,24 @@ describe('an alert about money needs two people', () => {
     await app.providerCalls.advance(followUpOf(held));
     return { paymentId: payment.id, charge, price: job.price };
   }
+  async function askCharge(paymentId: string): Promise<FollowUp> {
+    const { version } = await paymentOf(paymentId);
+    return followUpOf(
+      await inTx((tx) =>
+        app.commands.capturePayment(tx, {
+          actor: person(STAFF),
+          paymentId,
+          expectedVersion: version,
+          reason: 'the work is done',
+        }),
+      ),
+    );
+  }
   async function captured(): Promise<string> {
     const { paymentId, charge, price } = await heldBy('YES');
     fake.scripts.capture.script(answer('SUCCEEDED', charge, price));
-    const { version } = await paymentOf(paymentId);
-    const charged = await inTx((tx) =>
-      app.commands.capturePayment(tx, {
-        actor: person(STAFF),
-        paymentId,
-        expectedVersion: version,
-        reason: 'the work is done',
-      }),
-    );
-    expect(await app.providerCalls.advance(followUpOf(charged))).toMatchObject({ kind: 'APPLIED' });
+    const ask = await askCharge(paymentId);
+    expect(await app.providerCalls.advance(ask)).toMatchObject({ kind: 'APPLIED' });
     return paymentId;
   }
 
@@ -207,12 +218,17 @@ describe('an alert about money needs two people', () => {
     amount,
   });
   /** A staff member asks the provider for every refund of the payment, and it shows these. */
-  async function look(of: Asked, refunds: readonly Shown[] | 'NOT_WHOLE', amount = FIFTY) {
+  async function look(
+    of: Asked,
+    refunds: readonly Shown[] | 'NOT_WHOLE',
+    amount = FIFTY,
+    status: Status = 'SUCCEEDED',
+  ) {
     fake.scripts.getPaymentStatus.script(
       succeed({
         found: true,
         subject: 'REFUND',
-        status: 'SUCCEEDED',
+        status,
         providerReference: of.reference,
         amount,
         occurredAt: AT,
@@ -431,17 +447,158 @@ describe('an alert about money needs two people', () => {
       expect(await why(confirm(item, await state(item), OTHER_STAFF))).toBe('OWN_ACT');
     });
 
-    test('whoever confirmed what the provider showed of a hold does not confirm an alert about its charge', async () => {
-      const paymentId = await captured();
-      const hold = await operationOf(paymentId, 'AuthorizePayment');
-      const confirmed = await itemAbout(paymentId, 'CONFIRMATION_REQUIRED', hold);
-      await closeAlone(paymentId, confirmed, FOURTH);
-      const charge = await operationOf(paymentId, 'CapturePayment');
-      const item = await itemAbout(paymentId, 'PROVIDER_ANSWER_CONFLICT', charge);
-      const statement = await state(item);
-      expect(await why(confirm(item, statement, FOURTH))).toBe('OWN_ACT');
-      await confirm(item, statement, randomUUID());
-    });
+    test.each(['capture', 'refund'] as const)(
+      'the answer to a %s was lost: whoever confirmed what the provider shows of it does not confirm an alert about it',
+      async (operation) => {
+        const isRefund = operation === 'refund';
+        const { paymentId, charge, price } = await heldBy('YES');
+        const ask = async (): Promise<FollowUp> => {
+          if (isRefund) {
+            fake.scripts.capture.script(answer('SUCCEEDED', charge, price));
+            await app.providerCalls.advance(await askCharge(paymentId));
+            return (await askRefund(paymentId)).ask;
+          }
+          return askCharge(paymentId);
+        };
+        const asked = await ask();
+        const { operationId } = asked;
+        const amount = isRefund ? FIFTY : price;
+        const reference = isRefund ? `re_${randomUUID().slice(0, 12)}` : charge;
+        fake.scripts[operation].script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, operation));
+        await app.providerCalls.advance(asked);
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: isRefund ? 'REFUND' : 'CAPTURE',
+            status: 'SUCCEEDED',
+            providerReference: reference,
+            amount,
+            occurredAt: AT,
+          }),
+        );
+        const reconcile = async (action: 'READ' | 'CONFIRM', actor: string) => {
+          const { version, intents } = await paymentOf(paymentId);
+          const read = intents.find((i) => i.operation_id === operationId)?.provider_read?.id;
+          return inTx((tx) =>
+            app.commands.reconcilePayment(tx, {
+              actor: person(actor),
+              paymentId,
+              operationId,
+              action,
+              reason: 'looked at the provider',
+              expectedVersion: version,
+              ...(action === 'READ' || read === undefined ? {} : { providerReadId: read }),
+            }),
+          );
+        };
+        await app.providerCalls.advance(followUpOf(await reconcile('READ', STAFF)), {
+          resolverUserId: STAFF,
+        });
+        await reconcile('CONFIRM', OTHER_STAFF);
+        expect(await openKinds(paymentId)).toEqual([]);
+        await report({
+          subject: isRefund ? 'REFUND' : 'CAPTURE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          amount: isRefund ? SIXTY : FIFTY,
+          occurredAt: AT,
+          operationId,
+        });
+        const item = await openItem(paymentId);
+        const statement = await state(item);
+        expect(await why(confirm(item, statement, OTHER_STAFF))).toBe('OWN_ACT');
+        await confirm(item, statement);
+      },
+    );
+
+    test.each(['refund', 'capture'] as const)(
+      'the provider did not take a %s: whoever sent it once more does not confirm an alert about it',
+      async (operation) => {
+        const isRefund = operation === 'refund';
+        const held = await heldBy('YES');
+        const { paymentId } = held;
+        if (isRefund) {
+          fake.scripts.capture.script(answer('SUCCEEDED', held.charge, held.price));
+          await app.providerCalls.advance(await askCharge(paymentId));
+        }
+        const asked = isRefund ? (await askRefund(paymentId)).ask : await askCharge(paymentId);
+        fake.scripts[operation].script(scriptedFailure(PROVIDER_UNAVAILABLE, operation));
+        await app.providerCalls.advance(asked);
+        const { version } = await paymentOf(paymentId);
+        const again = await inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId,
+            operationId: asked.operationId,
+            action: 'SEND_AGAIN',
+            reason: 'it never arrived',
+            expectedVersion: version,
+          }),
+        );
+        const reference = isRefund ? `re_${randomUUID().slice(0, 12)}` : held.charge;
+        fake.scripts[operation].script(
+          answer('SUCCEEDED', reference, isRefund ? FIFTY : held.price),
+        );
+        expect(
+          await app.providerCalls.advance(followUpOf(again), { resolverUserId: OTHER_STAFF }),
+        ).toMatchObject({ kind: 'APPLIED' });
+        await report({
+          subject: isRefund ? 'REFUND' : 'CAPTURE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          amount: isRefund ? SIXTY : FIFTY,
+          occurredAt: AT,
+          operationId: asked.operationId,
+        });
+        const item = await openItem(paymentId);
+        const statement = await state(item);
+        expect(await why(confirm(item, statement, OTHER_STAFF))).toBe('OWN_ACT');
+        await confirm(item, statement);
+      },
+    );
+
+    test.each([
+      ['tried again', 'the first is told of as paid too'],
+      ['tried again', 'the second is told of with another amount'],
+      // nothing links these two
+      ['asked for as a new one', 'the first is told of as paid too'],
+      ['asked for as a new one', 'the second is told of with another amount'],
+    ] as const)(
+      'a declined refund was %s by a colleague, and %s: neither who asked for the one nor for the other confirms',
+      async (how, told) => {
+        const first = await askRefund(await captured());
+        fake.scripts.refund.script(answer('DECLINED', first.reference, null));
+        await app.providerCalls.advance(first.ask);
+        await look(first, [], FIFTY, 'DECLINED');
+        const { version } = await paymentOf(first.paymentId);
+        const triedAgain = async (): Promise<Asked> => {
+          const retried = await inTx((tx) =>
+            app.commands.retryDeclinedRefund(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: first.paymentId,
+              refundId: first.refundId,
+              expectedVersion: version,
+              reason: 'once more',
+            }),
+          );
+          return { ...first, ask: followUpOf(retried), reference: 're_once_more' };
+        };
+        const second = await (how === 'tried again'
+          ? triedAgain()
+          : askRefund(first.paymentId, OTHER_STAFF));
+        fake.scripts.refund.script(answer('SUCCEEDED', second.reference, FIFTY));
+        expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
+        await (told === 'the first is told of as paid too'
+          ? reported(first, 'CONFIRMED', FIFTY)
+          : reported(second, 'CONFIRMED', SIXTY));
+        const item = await openItem(first.paymentId);
+        const statement = await state(item);
+        for (const one of [STAFF, OTHER_STAFF]) {
+          expect(await why(confirm(item, statement, one))).toBe('OWN_ACT');
+        }
+        await confirm(item, statement);
+      },
+    );
 
     test('a statement that was taken back or replaced is not confirmed, and somebody states it anew', async () => {
       const of = await paidOtherwise();
@@ -550,6 +707,46 @@ describe('an alert about money needs two people', () => {
       });
       expect(await why(confirm(item, first))).toBe('STATEMENT_VOID');
       await confirm(item, await state(item));
+    });
+
+    test('a report that joined the item, also when nothing else tells of it', async () => {
+      const { paymentId } = await paidOtherwise();
+      const item = await openItem(paymentId);
+      const statement = await state(item);
+      await inTx((tx) => reconciliationRepository.reportJoinedItem(tx, item.id, randomUUID()));
+      const now = await openItem(paymentId);
+      expect(now).toMatchObject({
+        version: item.version + 1,
+        outside: { statement: { stands: false } },
+      });
+      expect(await why(confirm(now, statement))).toBe('STATEMENT_VOID');
+    });
+
+    test('a look at a lost request that finds a cancelled hold where it found none', async () => {
+      const paymentId = await captured();
+      const operationId = await operationOf(paymentId, 'AuthorizePayment');
+      const looked = (shownHolds: readonly string[]) =>
+        inTx((tx) =>
+          runtimeFor(db(), world, fake.providers).intents.recordNotTakenCheck(tx, {
+            id: randomUUID(),
+            paymentId,
+            operationId,
+            readByUserId: STAFF,
+            nothingTaken: true,
+            holdGone: false,
+            startedAt: AT,
+            startedOrder: 1,
+            shownHolds,
+          }),
+        );
+      await looked([]);
+      const item = await itemAbout(paymentId, 'PROVIDER_ANSWER_CONFLICT', operationId);
+      const statement = await state(item);
+      await looked([]);
+      expect((await openItem(paymentId)).outside).toMatchObject({ statement: { stands: true } });
+      await looked(['pi_gone']);
+      expect((await openItem(paymentId)).outside).toMatchObject({ statement: { stands: false } });
+      expect(await why(confirm(item, statement))).toBe('STATEMENT_VOID');
     });
 
     test('nothing happened: the same look twice leaves it standing', async () => {
@@ -684,6 +881,43 @@ describe('an alert about money needs two people', () => {
       },
     );
 
+    test('a customer record whose number had carried another request: the request ends with the item, not before', async () => {
+      const job = seedJob(world);
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+      const { payment } = (
+        await inTx((tx) =>
+          app.commands.createPayment(tx, {
+            actor: person(job.payerUserId),
+            workOrderId: job.workOrderId,
+          }),
+        )
+      ).data;
+      const id = await inTx((tx) =>
+        openCustomerItem(
+          tx,
+          { paymentId: payment.id, job },
+          fake.providers.provider,
+          'PROVIDER_CALL_MISMATCH',
+          'STILL_OPEN',
+        ),
+      );
+      const ended = async () =>
+        (
+          await rows<{ resolution: string | null }>(
+            'SELECT resolution FROM commerce.customer_reference_intents WHERE payment_id = $1',
+            [payment.id],
+          )
+        ).map((row) => row.resolution);
+      const item = await openItem(payment.id, 'PROVIDER_CALL_MISMATCH');
+      expect(item).toMatchObject({ id, outside: { statement: null } });
+      expect(await why(closeAlone(payment.id, item))).toBe('OUTSIDE_NEEDS_TWO');
+      const statement = await state(item);
+      expect(await ended()).toEqual([null]);
+      await confirm(item, statement);
+      expect(await ended()).toEqual(['NOT_APPLIED']);
+      expect(await openKinds(payment.id)).toEqual([]);
+    });
+
     test('what the ordinary close refuses is refused here too: nothing gets easier', async () => {
       const of = await askRefund(await captured(), STAFF, 6_000);
       // the provider paid another amount than asked: that is confirmed with its own command
@@ -781,6 +1015,24 @@ describe('an alert about money needs two people', () => {
       });
       expect(await why(confirm(now, unseen))).toBe('STATEMENT_VOID');
       await confirm(now, await state(now));
+    });
+
+    test('closed by two before a later report joined: that report gets an item of its own, once', async () => {
+      const reference = `obj_${randomUUID().slice(0, 12)}`;
+      await strangeCharge(reference, FIFTY);
+      await sweep();
+      const read = await looseItem(reference);
+      world.now = new Date(world.now.getTime() + 60_000);
+      await strangeCharge(reference, SIXTY);
+      await confirm(read, await state(read, THIRD, 'REPORT_WAS_WRONG'));
+      await sweep();
+      await sweep();
+      const { items } = await app.queries.listReconciliationItems('OPEN');
+      const own = items.filter((i) => i.provider_record?.reference === reference);
+      expect(own.map((i) => i.provider_record?.amount)).toEqual([
+        { amount_minor: 6_000, currency: 'USD' },
+      ]);
+      expect(own[0]?.id).not.toBe(read.id);
     });
 
     test('a report that joins the item while a person states it: that person reads it first', async () => {

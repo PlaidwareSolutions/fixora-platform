@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:fixora:events:commerce:reconciliation_exception_created:v2",
   "title": "fixora.commerce.reconciliation_exception_created payload, version 2",
-  "description": "Something the payment provider reported that Commerce could not apply by itself became a reconciliation item a person resolves (OD-W6-25 option A: nothing is corrected automatically). The version 1 payload with payment_id nullable and five more kinds (G-COM-004-9, G-COM-005-7): UNMATCHED_AUTHORIZATION, UNMATCHED_CAPTURE, UNMATCHED_REFUND, UNMATCHED_DISPUTE and UNMATCHED_PAYOUT name a provider report that matches no payment, so they always carry a null payment_id. PAYEE_NOT_READY (G-COM-002-7) is about a company's account at the provider and carries a null payment_id too. So does UNREADABLE_PROVIDER_EVENT (G-COM-006-3): the provider sent events Fixora cannot read; this payload names none of them. CHARGED_JOB_ENDED (G-COM-002-27) names its payment: the card was charged, and the job ended before its work was completed, or its completion has not reached Commerce for days. Appended through the transactional outbox in the transaction of the change. Identifiers, closed codes and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "description": "Something the payment provider reported that Commerce could not apply by itself became a reconciliation item a person resolves (OD-W6-25 option A: nothing is corrected automatically). The version 1 payload with payment_id nullable and five more kinds (G-COM-004-9, G-COM-005-7): UNMATCHED_AUTHORIZATION, UNMATCHED_CAPTURE, UNMATCHED_REFUND, UNMATCHED_DISPUTE and UNMATCHED_PAYOUT name a provider report that matches no payment, so they always carry a null payment_id. PAYEE_NOT_READY (G-COM-002-7) is about a company's account at the provider and carries a null payment_id too. So does UNREADABLE_PROVIDER_EVENT (G-COM-006-3): the provider sent events Fixora cannot read; this payload names none of them. CHARGED_JOB_ENDED (G-COM-002-27) names its payment: the card was charged, and the job ended before its work was completed, or its completion has not reached Commerce for days. PAY_WAITS_CHARGE_DIFFERS, PAY_WAITS_UNFINISHED_JOB, PAY_WAITS_DISPUTE_LOST, PAY_WAITS_DISPUTE_UNSETTLED and PAY_WAITS_REFUND_PAID (FIX-COM-005) name a payment whose company's pay waits for an owner's rule; nothing failed. PAY_WAITS_REFUND_UNCLEAR names one whose pay waits for a refund that may have been paid, when no other item tells of it. Appended through the transactional outbox in the transaction of the change. Identifiers, closed codes and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
   "type": "object",
   "additionalProperties": false,
   "required": ["reconciliation_item_id", "payment_id", "kind", "difference"],
@@ -42,7 +42,13 @@
         "UNMATCHED_DISPUTE",
         "UNMATCHED_PAYOUT",
         "PAYEE_NOT_READY",
-        "UNREADABLE_PROVIDER_EVENT"
+        "UNREADABLE_PROVIDER_EVENT",
+        "PAY_WAITS_CHARGE_DIFFERS",
+        "PAY_WAITS_UNFINISHED_JOB",
+        "PAY_WAITS_DISPUTE_LOST",
+        "PAY_WAITS_DISPUTE_UNSETTLED",
+        "PAY_WAITS_REFUND_PAID",
+        "PAY_WAITS_REFUND_UNCLEAR"
       ]
     },
     "difference": {

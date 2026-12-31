@@ -144,9 +144,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews',
         // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people
         'item_settlements',
-        // FIX-COM-005 box 4 (migration 0198): a payout that the provider never reported
+        // FIX-COM-005 box 4 (migration 0199): a payout that the provider never reported
         'payout_list_checks',
         'found_payouts',
+        'request_confirmers',
         // FIX-COM-005 box 2 (migration 0172)
         'refund_checks',
         // G-COM-002-16 (migration 0173)
@@ -462,9 +463,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-42: who took such a record back (0193), CONFIDENTIAL
     // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
     // G-COM-005-41: the fee as the provider showed it beside a check (0192), CONFIDENTIAL
-    // FIX-COM-005 box 4: what two people settled about an alert outside Fixora (0197), CONFIDENTIAL
-    // FIX-COM-005 box 4: the looks at the provider's list of payouts, and what they found (0198), CONFIDENTIAL
-    expect(comments).toHaveLength(55);
+    // FIX-COM-005 box 4: what two people settled about an alert outside Fixora, and who confirmed a request (0198), CONFIDENTIAL
+    // FIX-COM-005 box 4: the looks at the provider's list of payouts, and what they found (0199), CONFIDENTIAL
+    expect(comments).toHaveLength(56);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -533,6 +534,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'item_settlements.stated_by_user_id',
         'item_settlements.confirmed_by_user_id',
         'found_payouts.provider_reference',
+        'request_confirmers.confirmed_by_user_id',
         'refund_checks.read_by_user_id',
         'not_taken_reads.read_by_user_id',
         'not_taken_read_holds.provider_reference',
@@ -983,6 +985,13 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'amount_minor',
         'provider_occurred_at',
         'reconciliation_item_id',
+        'created_at',
+      ],
+      request_confirmers: [
+        'id',
+        'operation_id',
+        'confirmed_by_user_id',
+        'confirmed_at',
         'created_at',
       ],
       item_settlements: [

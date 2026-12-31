@@ -13,7 +13,7 @@ import { assertTransaction, write } from './sql.js';
 
 /**
  * The regular comparison of a company's payouts with the provider's whole list (FIX-COM-005 box 4, row 17;
- * migration `0198`). The times only say when a look is due; which payouts are known never depends on them.
+ * migration `0199`). The times only say when a look is due; which payouts are known never depends on them.
  */
 const LAST_WHOLE = `(SELECT max(c.started_at) FROM commerce.payout_list_checks c
     WHERE c.payee_provider_reference_id = p.id AND c.whole)`;

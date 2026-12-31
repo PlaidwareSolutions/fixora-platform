@@ -26,6 +26,7 @@ import { hasJudged } from './judged.js';
 import { paidOnceMore } from './refund-failed.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
+import { isUndecidedPayItem } from './undecided-pay-item.js';
 
 /**
  * What Fixora knows about a refund the provider declined (FIX-COM-005, a declined refund may be sent
@@ -111,6 +112,8 @@ export async function readRefundStanding(
       (i) =>
         i.status === 'OPEN' &&
         i.kind !== 'PROVIDER_DECLINED' &&
+        // that the company's pay waits for a rule says nothing about this refund
+        !isUndecidedPayItem(i) &&
         // G-COM-002-27: it says nothing about this refund, and giving the money back is what ends it
         i.kind !== CHARGED_JOB_ITEM &&
         !(i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id)),
@@ -141,16 +144,16 @@ export async function refundsNotCounted(
 }> {
   const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const afterPaid = amountsStillOwed({ refunds, notPaid }, { paidOnly: true });
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
+  const afterPaid = amountsStillOwed(now, { paidOnly: true });
   const givenBack = new Set<string>();
   for (const refund of refunds) {
     const left = afterPaid.get(refund.id);
     if (tookNothing.has(refund.id) || left === undefined) continue;
     const isCovered =
       !equals(left, refund.amount) &&
-      isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking });
-    if (!isCovered && notPaid.get(refund.id) !== 'CLOSED') continue;
+      isRefundCovered(refund, now, asking === undefined ? {} : { asking });
+    if (!isCovered && now.notPaid.get(refund.id) !== 'CLOSED') continue;
     const standing = await readRefundStanding(runtime, tx, {
       paymentId,
       refunds,

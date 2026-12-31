@@ -22,7 +22,7 @@ import {
   disputeReturnOf,
   leftAsideForDisputes,
 } from '../commands/given-back.js';
-import { needsEveryHold } from '../commands/every-hold.js';
+import { needsEveryHold, showsOwnHoldGone } from '../commands/every-hold.js';
 import {
   holdOfRequest,
   holdsToCheck,
@@ -41,7 +41,7 @@ import {
   isRefundInQuestion,
   showsRecordedFailed,
 } from '../commands/refund-failed.js';
-import { amountsStillOwed, refundsNotPaidOf } from '../commands/refund-cover.js';
+import { amountsStillOwed, outsideRoom, refundsNotPaidOf } from '../commands/refund-cover.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import {
@@ -77,7 +77,7 @@ export async function readPaymentFacts(
   const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
   const inQuestion = new Set([
     ...(await foundRefundsInQuestion(runtime, tx, payment)),
     ...(await paidOnceMore(runtime, tx, payment, refunds)),
@@ -88,7 +88,7 @@ export async function readPaymentFacts(
       inQuestion.add(refund.id);
     }
   }
-  const owed = amountsStillOwed({ refunds, notPaid });
+  const owed = amountsStillOwed(now);
   const recordedChargeJob = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
   const recorded = recordedChargeJob !== null;
   const disputesCounted = await areDisputesCounted(runtime, tx, payment);
@@ -118,13 +118,12 @@ export async function readPaymentFacts(
           !other.besideLive &&
           PAYMENT_STATES_CHARGED.includes(other.state),
       ),
-    refundsNotPaid: notPaid,
+    refundsNotPaid: now.notPaid,
     refundsInQuestion: inQuestion,
     refundsCovered: new Set([...owed].filter(([, left]) => isZero(left)).map(([id]) => id)),
     refundsStillOwed: owed,
-    refundsGivenBack: new Set(
-      refunds.filter((r) => isPaidSince(r, { refunds, notPaid })).map((r) => r.id),
-    ),
+    refundsRoomByHand: new Map([...outsideRoom(now)].filter(([, room]) => !isZero(room.byHand))),
+    refundsGivenBack: new Set(refunds.filter((r) => isPaidSince(r, now)).map((r) => r.id)),
   });
 }
 
@@ -300,7 +299,7 @@ async function notTakenOf(
             : Object.freeze({
                 id: check.id,
                 nothing_taken: check.nothingTaken,
-                hold_gone: check.holdGone,
+                hold_gone: showsOwnHoldGone(intent, check),
                 read_at: check.startedAt.toISOString(),
                 read_by_user_id: check.readByUserId,
               }),
