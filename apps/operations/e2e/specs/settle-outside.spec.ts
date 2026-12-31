@@ -13,6 +13,7 @@ import {
   stubPayment,
   usd,
 } from '../payment-stub';
+import { quiet } from '../place-checks';
 
 /**
  * Two people end an alert that money may be in the wrong place, in a real browser (FIX-COM-005 box 4): one states
@@ -198,3 +199,64 @@ test('a report of no payment is ended the same way in the list, which says who i
   await expect(page.getByTestId('open-items-empty')).toBeVisible();
   expect(ps.violations).toEqual([]);
 });
+
+/** The person comes back to the browser tab, and the page reads again. */
+const comesBack = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+for (const [where, path] of [
+  ['on the payment page', `/ops/payments/${paymentId(1)}`],
+  ['in the list', '/ops/payments'],
+] as const) {
+  for (const [id, other] of [
+    [CONFIRM, WITHDRAW],
+    [WITHDRAW, CONFIRM],
+  ] as const) {
+    test(`${where}, ${id === CONFIRM ? 'confirm' : 'take back'}: another statement starts its own step, and the same one keeps it`, async ({
+      page,
+    }) => {
+      const loose = path === '/ops/payments';
+      const item = (outside: Outside): StubItem =>
+        loose ? stubItem(1, { kind: 'UNMATCHED_CAPTURE', outside }) : alert(outside);
+      const ps = new PaymentStub();
+      const show = (outside: Outside): void => {
+        if (loose) ps.looseItems = [item(outside)];
+        else ps.payments = [stubPayment(1, { reconciliation_items: [item(outside)] })];
+      };
+      show(stated());
+      await open(page, ps, path);
+      const reason = (form: string): Locator => panel(page, form).getByLabel('Reason (required)');
+      await reason(id).fill(REASON);
+      await reason(other).fill(REASON);
+      await review(page, id).click();
+      const statement = page.getByTestId(`${id}-statement`);
+      await expect(statement).toBeVisible();
+      const reads = ps.requests.length;
+      await comesBack(page);
+      await expect.poll(() => ps.requests.length).toBeGreaterThan(reads);
+      await quiet(page);
+      await expect(statement).toBeVisible();
+      await expect(reason(id)).toHaveValue(REASON);
+      await expect(reason(other)).toHaveValue(REASON);
+      // away from the tab: it was taken back, and something else was stated about the same item
+      show({
+        statement: {
+          id: operationId(71),
+          finding: 'REPORT_WAS_WRONG',
+          stated_at: '2026-12-21T11:00:00.000Z',
+          stands: true,
+        },
+      });
+      await comesBack(page);
+      await expect(page.getByTestId('statement-waits')).not.toContainText(CAME_BACK);
+      await expect(statement).toHaveCount(0);
+      await expect(reason(id)).toHaveValue('');
+      await expect(reason(other)).toHaveValue('');
+      await expect(review(page, id)).toBeDisabled();
+      expect(posts(ps)).toEqual([]);
+      expect(ps.violations).toEqual([]);
+    });
+  }
+}
