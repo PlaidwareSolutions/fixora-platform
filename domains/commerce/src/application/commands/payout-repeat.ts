@@ -23,6 +23,7 @@ import {
   eligibilityFactsOf,
   loadPayoutForStaff,
   releaseRuleOf,
+  requireNoUnmatchedDispute,
   requireNotSetUpBy,
   toPayoutDto,
 } from './payout-commands.js';
@@ -250,6 +251,7 @@ export async function repeatPayoutReleaseCommand(
       throw precondition('refusal' in verdict ? verdict.refusal : 'REPEAT_NOT_APPLICABLE');
     }
     requireEligiblePayout(payout, facts, rule, runtime.clock());
+    await requireNoUnmatchedDispute(runtime, tx);
 
     const repeated = await runtime.releaseIntents.recordReleaseRepeat(tx, release.operationId, {
       askedByUserId: actor.userId,

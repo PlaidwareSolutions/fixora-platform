@@ -1200,6 +1200,8 @@ A dispute report finds its payment by the charge it names. One that names no cha
 
 **Decided 2026-12-24 for test money only, and built: (B).** Staff see a warning before they release any payout while a reported dispute matches no payment and nobody has closed its `UNMATCHED_DISPUTE` item (the warning does not wait for that item, which can open a day later); it does not block. It is the recommended option, taken under a part-owner's standing instruction of 2026-12-24, not a separate answer; pull request #764 holds the decision record. The payout's page and its confirmation show the warning. **It covers test money only: this gap is decided again before live keys.**
 
+**Changed 2026-12-30, for test money: (C) replaces (B).** While such a dispute is open, no payout is released or sent: not by a release, a retry, a repeat or a new start, and not by a release already asked for. It ends when a person closes the item or a payment gets the dispute. Recommended option taken under the part-owner's standing instruction, because the owner's word for closing FIX-COM-005 says that Fixora stops the next payment in such cases. The item now opens 10 to 15 minutes after the report, not after a day, so that somebody can end the stop. Rules, cost and limits: `docs/implementation/G-COM-004-9-plan.md`, section 4. **Still to look at again before live keys.**
+
 **Built 2026-12-24 (with G-COM-004-9, pull request #772):** a dispute that names no charge, or a charge no capture holds after a day, opens one `UNMATCHED_DISPUTE` item. Closing it never settles the dispute: when the capture arrives later, the dispute is joined and the payout is refused. After the dispute has ended, closing the last item can free the payout, and whoever closed it may not release it (G-COM-005-4).
 
 ### G-COM-005-5 A second dispute, and a changed outcome, are not recorded (lead item; raised by the ended-dispute amendment of 2026-12-24). **Blocks live keys.**
@@ -1312,7 +1314,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 - **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, built since (FIX-COM-002 plan, Parts 18 and 20). It lowers this risk and does not remove it.
 - **The conflict was never recorded** (G-COM-002-13). Nobody is told. Blocks live keys.
 - **Stripe's contradicting answer arrives after the retry was sent.** Example: a report says a $400 payout failed, staff send it again under a new id, and only then does Stripe answer that the first one was made. A conflict item opens and a person is told, but the second $400 has left (`docs/implementation/FIX-COM-002-plan.md`, P14-4). The retry looks for an open conflict only; it does not ask whether the first call has answered for itself. Chosen by the lead on 2026-12-24, not built: a retry, or C, waits until the earlier call has answered for itself (`readPaymentCallStanding`, G-COM-002-14, pull request #785 and the payout pull request after it).
-- **A report that Fixora cannot link** to the payout (above). G-COM-004-9 shows such a report to a person; it does not stop a payout.
+- **A report that Fixora cannot link** to the payout (above). G-COM-004-9 shows such a report to a person; it does not stop a payout (since 2026-12-30 one about a dispute does, G-COM-005-7).
 - **Stripe's confirmation is wrong,** or is read wrongly: the way after the window rests on it alone. Before live keys it must be settled who reads it, what is kept as evidence and whether a second person is needed.
 - **Stripe did not honour the reused id,** and the repeat of A made a second payout that later failed: the ordinary retry is then allowed. This needs both guards of A to fail, the remaining risk that ADR-0019 names.
 
@@ -1688,7 +1690,7 @@ Area: requests for a hold that are still open. **Now:** one hold says nothing ab
 
 ### G-COM-005-51 A request for a hold whose lost answer was found later, with more than one hold named (lead item; raised by the review of #1330, 2026-12-30)
 
-Area: a request for a hold whose lost answer was found later, with more than one hold named. **To be closed before live keys.** Older than G-COM-005-48. Owner of the preparation: the lead.
+Area: a request for a hold whose lost answer was found later, with more than one hold named. **To be closed before live keys.** Older than G-COM-005-48. Owner of the preparation: the lead. **Built 2026-12-30 for test money, in force once its pull request is merged** (FA-1 to FA-9 of `docs/implementation/FIX-COM-005-plan.md`).
 
 ### G-COM-005-49 The order of refund records when the clock is set back (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
 

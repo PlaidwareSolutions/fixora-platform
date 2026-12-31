@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DIAG-007, FIX-DIAG-011, FIX-DIAG-012, FIX-DATA-004, FIX-ID-005, FIX-API-003; OD-W12-02, OD-W12-03, live: OD-W2-09, OD-W12-04, OD-W12-08, OD-W12-10
 **Required reading:** Diagnosis & AI Domain Specification (`docs/04-domains/03-diagnosis-ai.md`), its FIX-DIAG-007 amendments A-47 onward; Day-4 target architecture sections 18 and 19 (`ExtractEquipmentIdentity`, AI governance); Constitution sections 8 and 11; ADR-0011; ADR-0016; FD-14; the FIX-DIAG-007, FIX-DIAG-011 and FIX-DIAG-012 records; `docs/execution/wave-12/outline.md`; `docs/execution/wave-12/founder-decisions-needed.md`; `docs/01-business/founder-decisions/owner-decision-2026-12-23-label-reading-and-voice-input.md`
 
-> Added on 2026-12-23 at the owner's request. READY for planning: it has no plan, and its body is a draft the plan may correct. Sections marked "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented here. Review tier: HIGH proposed (an external provider receives customer media).
+> Added on 2026-12-23 at the owner's request. Planned and built: `docs/implementation/FIX-DIAG-013-plan.md`. Switched off everywhere. It stays IN PROGRESS for the last acceptance box: no real provider has read the label set (plan section 13). Sections marked "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented here. Review tier: HIGH proposed (an external provider receives customer media).
 
 ## Business Objective
 
@@ -58,12 +58,18 @@ Set by the plan. Typing is the fallback of every flow in this wave, so no Operat
 
 ## Acceptance Criteria
 
-- [ ] A clear synthetic label returns the three fields; a missing field is returned as missing.
-- [ ] A blurred, dark or non-label photo answers "could not read" and stores nothing.
-- [ ] No home fact, part or diagnosis record exists after a read, whatever the answer.
-- [ ] A caller without the relation or the consent is refused before any provider call.
-- [ ] With no provider composed or no active rollout the operation answers "not available" and the forms keep working by typing.
-- [ ] The photo is handled as OD-W12-03 states, proven by a test that looks for a leftover object.
+- [x] A clear synthetic label returns the three fields; a missing field is returned as missing.
+  Shown with a scripted provider: `label-provider.integration.test.ts` (three fields), `label-set.integration.test.ts` (labels with a field missing).
+- [x] A blurred, dark or non-label photo answers "could not read" and stores nothing.
+  Shown with a scripted reader, over the database: plan section 5. What a real provider answers to such a photo belongs to the last box.
+- [x] No home fact, part or diagnosis record exists after a read, whatever the answer.
+  Every table compared before and after, for each purpose and each answer: `label-read.integration.test.ts`.
+- [x] A caller without the relation or the consent is refused before any provider call.
+  `label-read.integration.test.ts`, and through the real adapter with the calls to the provider counted: `label-provider.integration.test.ts`, "without the relation or the consent nothing leaves".
+- [x] With no provider composed or no active rollout the operation answers "not available" and the forms keep working by typing.
+  `label-read.integration.test.ts`; the two forms: `ho-023-label-photo.spec.ts` and `tech-023-label-photo.spec.ts`.
+- [x] The photo is handled as OD-W12-03 states, proven by a test that looks for a leftover object.
+  `label-read.integration.test.ts`, "keeps no key and no object".
 - [ ] A committed set of synthetic labels (HVAC, water heater, appliance; clean, worn and angled) is measured per field and the results are recorded.
 
 ## Tests

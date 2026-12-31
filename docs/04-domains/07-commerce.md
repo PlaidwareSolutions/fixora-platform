@@ -1022,6 +1022,7 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 15.** `payment.reconcile.read-result` and `payment.reconcile.confirm` name it too.
 - **Section 16.** One new column, `platform.payment_closed_call_reads.hold_shown`, only on reads of a request for a hold. "Made" is never kept as the finding `SUCCEEDED`, which for a hold means "charged".
 - **Two holds were named for one such request (G-COM-005-48).** For a first hold one person looks at every hold of the homeowner, and another one confirms that nothing was taken, never before 23 hours after the request; the same when only one was named and a hold was also reported that names no request of Fixora. For a new hold in place of an earlier one, and for a first hold once one of them was said to be charged, each is asked about by its own reference, one at a time, and two people settle each: gone, or charged and then recorded. One that stands settles nothing, also with exactly the asked amount: staff cancel it at the provider first. Once every one is settled, the payment of a first hold ends and a new card can be entered; an earlier hold stays.
+- **The lost answer to such a request was found later (G-COM-005-51).** What a look or a report shows is about one hold. While more than one is named, one person cannot confirm it, and the same two ways serve the request. An answer of the call's own is applied all the same, and its item stays open: it stops a new card, also after a decline, until two people closed it. A report without an amount names a hold as any other. When a charge or a hold is recorded, a person keeps an item about another hold of the payment that is said to be charged.
 - **Not decided:** what follows when a request stays "pending" at the provider for good. The same owner's question as for a refund.
 
 # Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
@@ -1366,6 +1367,15 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **What it answers.** The company, one state and `addresses_available` (whether a setup address can be made in this environment at all, so that no page offers one where it can only be refused), never the account. `NOT_AVAILABLE`: no account, and none can be made here, because no payment provider is selected or the setup is withheld. `NOT_STARTED`: no account and no request for one. `STARTED`: a request without its final answer; the same start repeats it and makes no second account. `NEEDS_PERSON`: an open item about the account comes first. `HAS_ACCOUNT`: the account is recorded; the company may still have to finish its details.
 - **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
 - **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
+
+# Amendment 2026-12-30: a dispute that matches no payment stops every payout (G-COM-005-7; sections 7 and 17)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** It replaces the warning of 2026-12-24 (`07-commerce-amendments-1.md`), because the owner's word for closing FIX-COM-005 says that Fixora stops the next payment in such cases. Plan: `docs/implementation/G-COM-004-9-plan.md`, section 4. No state, arrow, event, permission, table or migration is new.
+
+- **The rule.** While the provider reported a dispute that no payment has, and nobody has closed its `UNMATCHED_DISPUTE` item, `ReleasePayout`, `RetryFailedPayout`, `RepeatPayoutRelease` and `StartPayoutAgain` refuse with `COMMERCE_PRECONDITION_NOT_MET` and the new detail `UNMATCHED_DISPUTE_OPEN`. It starts with the report and does not wait for the item. A payout is still evaluated and held.
+- **A release already asked for** is not sent. The claim of the send asks again under a lock that the report of every dispute takes too. The request ends with a `PROVIDER_CALL_NOT_SENT` item, and a person starts the payout again once the rule has ended. A send already claimed goes on under the rules it had.
+- **It ends** when a person closes the item, or when a payment gets the dispute; from then on only that payment's payout is refused. A new report about the same dispute starts it again.
+- **Section 17.** The item opens after the sweep's margin of 10 minutes, not after a day. The report still stays unconcluded, so a later capture joins it.
 
 # Amendment 2026-12-30: a company sees how far its own payment setup is (FIX-CON-013; section 8)
 

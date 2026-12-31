@@ -50,7 +50,7 @@ import { type Handler, SCREENS, type ScreenRead, type ScreenRow, type Typed } fr
 const NIL = '00000000-0000-4000-8000-000000000000';
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
 /** The buttons that start a command, and the search. */
-const ACTIONS = /^(Review and confirm|Take|Send to review|Search)$/;
+const ACTIONS = /^(Review and confirm: .+|Complete the review|Take|Send to review|Search)$/;
 /** The browser's own message for a read the stub refuses. */
 const NETWORK = /^Failed to load resource: the server responded with a status of/;
 const failure: ApiAnswer = {
@@ -533,6 +533,8 @@ test('a refused command from a table row returns the focus to its button (D-5)',
 const CONFLICTS: readonly {
   readonly page: string;
   readonly action: string;
+  /** The words of its first button, when they are its own. */
+  readonly review?: string;
   readonly fill?: readonly Typed[];
   readonly handler: () => Handler;
 }[] = [
@@ -549,6 +551,7 @@ const CONFLICTS: readonly {
   {
     page: '/ops/ai-review/[reviewId]',
     action: 'safety-close',
+    review: 'Close the case for safety',
     fill: [
       { field: '[data-action="safety-close"] input >> nth=0', text: 'GUIDE_ONE' },
       { field: '[data-action="safety-close"] input >> nth=1', text: '1' },
@@ -627,7 +630,7 @@ function changedBeforePost(real: Handler, change: () => void): Handler {
   };
 }
 
-for (const { page: name, action, fill, handler } of CONFLICTS) {
+for (const { page: name, action, review: words, fill, handler } of CONFLICTS) {
   test(`${name}: a version conflict returns the focus to the button of the panel (G-OPSW-015-6)`, async ({
     page,
   }) => {
@@ -645,7 +648,7 @@ for (const { page: name, action, fill, handler } of CONFLICTS) {
     await settled(page, `[data-action="${action}"]`);
     for (const field of fill ?? []) await type(page, field);
     slow = true;
-    const button = panel.getByRole('button', { name: 'Review and confirm' });
+    const button = panel.getByRole('button', { name: words ?? 'Review and confirm' });
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('group', { name: /^Confirm: / })).toBeFocused();
@@ -878,7 +881,7 @@ test('ending a review is reported as ai_review_completed, with the action and no
   if (workbench === undefined) throw new Error('no review workbench row');
   await openReady(page, workbench);
   const panel = page.locator('[data-action="complete"]');
-  await panel.getByRole('button', { name: 'Review and confirm' }).click();
+  await panel.getByRole('button', { name: 'Complete the review' }).click();
   await panel.getByRole('button', { name: /^Confirm: / }).click();
   await expect(page.getByTestId('done')).toBeVisible();
   await expect

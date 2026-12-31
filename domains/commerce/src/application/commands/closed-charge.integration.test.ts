@@ -267,7 +267,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     outcome: 'CONFIRMED' | 'DECLINED',
     over: {
       readonly reference?: string;
-      readonly amount?: Money;
+      readonly amount?: Money | null;
       readonly from?: string;
       readonly settles?: boolean;
     } = {},
@@ -278,7 +278,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         subject: 'CAPTURE',
         outcome,
         providerReference: over.reference ?? of.hold,
-        amount: over.amount ?? of.job.price,
+        amount: over.amount === undefined ? of.job.price : over.amount,
         occurredAt: REPORTED,
         operationId: over.from ?? of.ask.operationId,
       }),
@@ -742,6 +742,11 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     test.each([
       ['another amount was charged needs a second person', { amount: usd(4_000n) }, chargedByTwo],
       ['another hold was charged stops it for good', { reference: 'pi_another_one' }, neverCharged],
+      [
+        'another hold was charged stops it for good, without an amount too',
+        { reference: 'pi_another_one', amount: null },
+        neverCharged,
+      ],
     ] as const)(
       'a report that %s, also when it names the replaced attempt',
       async (_name, over, then) => {
