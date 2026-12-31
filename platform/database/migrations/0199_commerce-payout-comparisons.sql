@@ -49,6 +49,9 @@ CREATE TABLE commerce.found_payouts (
   CONSTRAINT found_payouts_currency_supported CHECK (currency IN ('USD')),
   CONSTRAINT found_payouts_once_key UNIQUE (provider, provider_reference)
 );
+-- which requests of a company no whole look covers yet
+CREATE INDEX payout_release_intents_payee_idx
+  ON commerce.payout_release_intents (payee_provider_reference_id, asked_at);
 CREATE INDEX found_payouts_operation_idx ON commerce.found_payouts (operation_id)
   WHERE operation_id IS NOT NULL;
 CREATE INDEX found_payouts_account_idx

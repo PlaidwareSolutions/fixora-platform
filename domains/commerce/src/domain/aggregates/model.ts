@@ -1354,8 +1354,8 @@ export interface PayoutRequestReport {
 export interface AccountToCompare {
   readonly payeeProviderReferenceId: string;
   readonly providerPayeeReference: string;
-  /** When the first request in question was asked for. */
-  readonly firstAskedAt: Date;
+  /** The list is read from here on. */
+  readonly readFrom: Date;
 }
 
 /** One payout of the provider's list that nothing in Fixora names. */
@@ -1372,12 +1372,18 @@ export interface FoundPayout {
 
 /** The regular comparison of a company's payouts with the provider's whole list. */
 export interface PayoutComparisonRepository {
-  /** The accounts that were asked to be paid since `askedSince` and are due, the longest waiting first. */
+  /**
+   * The accounts that are due, the longest waiting first. One stays due until a whole look began `coverMs`
+   * after its last request. Its list begins at the first request that is not covered so, or `settlesAfterMs`
+   * before the last whole look when that is earlier, and never before `earliest`.
+   */
   listAccountsToCompare(
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly askedSince: Date;
+      readonly coverMs: number;
+      readonly settlesAfterMs: number;
+      readonly earliest: Date;
       /** Due when the last whole look began before this ... */
       readonly wholeBefore: Date;
       /** ... and the last look of any kind before this. */
@@ -1385,10 +1391,10 @@ export interface PayoutComparisonRepository {
       readonly limit: number;
     },
   ): Promise<readonly AccountToCompare[]>;
-  /** How many of them were asked to be paid before `wholeBefore` and had no whole look since. */
+  /** How many have a request from before `wholeBefore` that is not covered, and no whole look since then. */
   countNotCompared(
     tx: Transaction,
-    input: { readonly provider: string; readonly askedSince: Date; readonly wholeBefore: Date },
+    input: { readonly provider: string; readonly coverMs: number; readonly wholeBefore: Date },
   ): Promise<number>;
   recordCheck(
     tx: Transaction,

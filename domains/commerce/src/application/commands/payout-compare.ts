@@ -30,11 +30,13 @@ export const COMPARE_PAYOUTS_SETTINGS = Object.freeze({
   /** The list of a company is read again after this long, and sooner when the last look proved nothing. */
   everyMs: DAY_MS,
   retryMs: HOUR_MS,
-  /** For how long after a payout was asked for its company's list is read. */
-  lookBackMs: 35 * DAY_MS,
+  /** A payout made up to this long after the last request of its company is seen. */
+  lookAfterMs: 35 * DAY_MS,
+  /** A list never begins earlier than this: the adapter reads a list of at most 1,000 payouts. */
+  furthestBackMs: 90 * DAY_MS,
   /** A payout made in the last hour may still be reported; the next look sees it. */
   settlesAfterMs: HOUR_MS,
-  /** The provider's clock may be behind Fixora's: the list begins this long before the first request. */
+  /** The provider's clock may be behind Fixora's: the list begins this much earlier. */
   clockToleranceMs: 5 * 60 * 1000,
   /** Staff are told when no list of a company was read to its end for this long. */
   tellAfterMs: 3 * DAY_MS,
@@ -67,7 +69,8 @@ type Judged = 'known' | 'waits' | 'found';
  * then nothing else in Fixora shows it. This finds it afterwards. It cannot prevent it.
  *
  * A payout of the list is known when an answer to Fixora's own request, a report of the provider or a payout of
- * Fixora names it, and not only as one that failed. Any other one that did not fail is told to staff once, with an alert that two people end:
+ * Fixora names it, and not only as one that failed. Any other one that did not fail is told to staff once, with
+ * an alert that two people end:
  *
  * - one whose own data names a request of this company: on that payout, as an answer in conflict;
  * - any other one, for example one made by hand: as a payout that matches no payment. It also holds back a
@@ -98,11 +101,14 @@ export function createComparePayoutsJob(
     const now = run.now ?? runtime.clock();
     const before = (ms: number): Date => new Date(now.getTime() - ms);
     const { provider } = providers;
-    const askedSince = before(settings.lookBackMs);
+    // a look sees nothing of its last hour, so it covers a request only when it began that much later
+    const coverMs = settings.lookAfterMs + settings.settlesAfterMs;
     const accounts = await database.transaction((tx) =>
       runtime.payoutComparisons.listAccountsToCompare(tx, {
         provider,
-        askedSince,
+        coverMs,
+        settlesAfterMs: settings.settlesAfterMs,
+        earliest: before(settings.furthestBackMs),
         wholeBefore: before(settings.everyMs),
         triedBefore: before(settings.retryMs),
         limit: run.batch ?? settings.batch,
@@ -129,7 +135,7 @@ export function createComparePayoutsJob(
       await database.transaction((tx) =>
         runtime.payoutComparisons.countNotCompared(tx, {
           provider,
-          askedSince,
+          coverMs,
           wholeBefore: before(settings.tellAfterMs),
         }),
       ),
@@ -151,13 +157,24 @@ async function compareAccount(
   count: (key: string) => void,
 ): Promise<void> {
   const settings = COMPARE_PAYOUTS_SETTINGS;
+  const database = requireDatabase(runtime);
+  const keep = (whole: boolean): Promise<void> =>
+    database.transaction((tx) =>
+      runtime.payoutComparisons.recordCheck(tx, {
+        payeeProviderReferenceId: account.payeeProviderReferenceId,
+        whole,
+        startedAt: now,
+      }),
+    );
+  // the try is kept first: a list so slow that the worker's time ends does not keep the others waiting
+  await keep(false);
   let answer: PayoutListAnswer = Object.freeze({ complete: false });
   try {
     answer = await readAccountPayouts(
       providers,
       {
         payeeReference: account.providerPayeeReference,
-        notBefore: new Date(account.firstAskedAt.getTime() - settings.clockToleranceMs),
+        notBefore: new Date(account.readFrom.getTime() - settings.clockToleranceMs),
       },
       {
         correlationId: getContext()?.correlation_id ?? runtime.newId(),
@@ -168,17 +185,7 @@ async function compareAccount(
     if (!isProviderFailure(error)) throw error;
     log(runtime, error.code);
   }
-  const database = requireDatabase(runtime);
-  const keep = (whole: boolean): Promise<void> =>
-    database.transaction((tx) =>
-      runtime.payoutComparisons.recordCheck(tx, {
-        payeeProviderReferenceId: account.payeeProviderReferenceId,
-        whole,
-        startedAt: now,
-      }),
-    );
   if (!answer.complete) {
-    await keep(false);
     count('payout_list_not_whole');
     return;
   }
@@ -197,9 +204,9 @@ async function compareAccount(
       failure ??= error;
     }
   }
-  // somebody may not have been told: the list is read again soon
-  await keep(failure === undefined);
+  // somebody may not have been told: the look is not whole, and the list is read again soon
   if (failure !== undefined) throw failure as Error;
+  await keep(true);
   count('payout_list_compared');
 }
 

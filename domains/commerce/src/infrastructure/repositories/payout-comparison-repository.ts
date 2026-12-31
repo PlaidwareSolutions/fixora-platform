@@ -15,12 +15,17 @@ import { assertTransaction, write } from './sql.js';
  * The regular comparison of a company's payouts with the provider's whole list (FIX-COM-005 box 4, row 17;
  * migration `0199`). The times only say when a look is due; which payouts are known never depends on them.
  */
-const LAST_WHOLE = `(SELECT max(c.started_at) FROM commerce.payout_list_checks c
-    WHERE c.payee_provider_reference_id = p.id AND c.whole)`;
-const LAST_TRIED = `(SELECT max(c.started_at) FROM commerce.payout_list_checks c
-    WHERE c.payee_provider_reference_id = p.id)`;
-const ACCOUNTS = `commerce.payee_provider_references p
-    JOIN commerce.payout_release_intents r ON r.payee_provider_reference_id = p.id`;
+// $1: the provider, $2: how long after a request a whole look has to begin to cover it
+const NOT_COVERED = `commerce.payee_provider_references p
+    CROSS JOIN LATERAL (
+      SELECT coalesce(max(c.started_at) FILTER (WHERE c.whole), '-infinity') AS last_whole,
+             coalesce(max(c.started_at), '-infinity') AS last_tried
+        FROM commerce.payout_list_checks c WHERE c.payee_provider_reference_id = p.id) l
+    JOIN commerce.payout_release_intents r ON r.payee_provider_reference_id = p.id
+     AND r.asked_at > l.last_whole - $2 * interval '1 millisecond'
+   WHERE p.provider = $1`;
+
+const isMs = (value: unknown): boolean => Number.isSafeInteger(value) && Number(value) >= 0;
 
 export const payoutComparisonRepository: PayoutComparisonRepository =
   Object.freeze<PayoutComparisonRepository>({
@@ -29,7 +34,10 @@ export const payoutComparisonRepository: PayoutComparisonRepository =
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
-      for (const field of ['askedSince', 'wholeBefore', 'triedBefore'] as const) {
+      for (const field of ['coverMs', 'settlesAfterMs'] as const) {
+        assertThat(isMs(input[field]), operation, field, 'whole milliseconds');
+      }
+      for (const field of ['earliest', 'wholeBefore', 'triedBefore'] as const) {
         assertThat(isDate(input[field]), operation, field, 'a valid date');
       }
       assertThat(
@@ -42,24 +50,33 @@ export const payoutComparisonRepository: PayoutComparisonRepository =
         {
           readonly id: string;
           readonly provider_payee_reference: string;
-          readonly first_asked_at: Date;
+          readonly read_from: Date;
         } & QueryRow
       >(
-        `SELECT a.id, a.provider_payee_reference, a.first_asked_at FROM (
-           SELECT p.id, p.provider_payee_reference, min(r.asked_at) AS first_asked_at,
-                  ${LAST_WHOLE} AS last_whole, ${LAST_TRIED} AS last_tried
-             FROM ${ACCOUNTS}
-            WHERE p.provider = $1 AND r.asked_at >= $2 GROUP BY p.id) a
-          WHERE coalesce(a.last_whole, '-infinity') < $3 AND coalesce(a.last_tried, '-infinity') < $4
-          ORDER BY a.last_tried NULLS FIRST, a.id LIMIT $5`,
-        [input.provider, input.askedSince, input.wholeBefore, input.triedBefore, input.limit],
+        // no whole look yet: from the first request on
+        `SELECT p.id, p.provider_payee_reference,
+                greatest($4::timestamptz, least(min(r.asked_at),
+                  CASE WHEN isfinite(l.last_whole)
+                       THEN l.last_whole - $3 * interval '1 millisecond' END)) AS read_from
+           FROM ${NOT_COVERED} AND l.last_whole < $5 AND l.last_tried < $6
+          GROUP BY p.id, l.last_whole, l.last_tried
+          ORDER BY l.last_tried, p.id LIMIT $7`,
+        [
+          input.provider,
+          input.coverMs,
+          input.settlesAfterMs,
+          input.earliest,
+          input.wholeBefore,
+          input.triedBefore,
+          input.limit,
+        ],
       );
       return Object.freeze(
         rows.map((row) =>
           Object.freeze({
             payeeProviderReferenceId: row.id,
             providerPayeeReference: row.provider_payee_reference,
-            firstAskedAt: row.first_asked_at,
+            readFrom: row.read_from,
           }),
         ),
       );
@@ -69,13 +86,12 @@ export const payoutComparisonRepository: PayoutComparisonRepository =
       const operation = 'countNotCompared';
       assertTransaction(tx, operation);
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
-      assertThat(isDate(input.askedSince), operation, 'askedSince', 'a valid date');
+      assertThat(isMs(input.coverMs), operation, 'coverMs', 'whole milliseconds');
       assertThat(isDate(input.wholeBefore), operation, 'wholeBefore', 'a valid date');
       const { rows } = await tx.query<{ readonly waiting: number } & QueryRow>(
-        `SELECT count(DISTINCT p.id)::int AS waiting FROM ${ACCOUNTS}
-          WHERE p.provider = $1 AND r.asked_at >= $2 AND r.asked_at < $3
-            AND coalesce(${LAST_WHOLE}, '-infinity') < $3`,
-        [input.provider, input.askedSince, input.wholeBefore],
+        `SELECT count(DISTINCT p.id)::int AS waiting FROM ${NOT_COVERED}
+            AND r.asked_at < $3 AND l.last_whole < $3`,
+        [input.provider, input.coverMs, input.wholeBefore],
       );
       return rows[0]?.waiting ?? 0;
     },

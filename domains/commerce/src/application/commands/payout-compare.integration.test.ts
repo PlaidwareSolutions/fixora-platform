@@ -221,6 +221,27 @@ describe('the provider made a payout that it never reported', () => {
     );
   };
 
+  /** The database breaks off at the `nth` statement of this kind, once. */
+  const refusing = (statement: string, nth: number): Database => {
+    let seen = 0;
+    return Object.freeze({
+      ...handle.db(),
+      transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+        handle.db().transaction((tx) =>
+          work({
+            ...tx,
+            query: (sql: string, params?: readonly unknown[]) => {
+              if (sql.includes(statement)) seen += 1;
+              else return tx.query(sql, params as never);
+              return seen === nth
+                ? Promise.reject(new Error('the database broke off'))
+                : tx.query(sql, params as never);
+            },
+          } as Transaction),
+        ),
+    });
+  };
+
   test('one that names a request which was already paid: one alert on that payout, once, and nothing moves', async () => {
     const { payout, account, operationId, reference } = await paid();
     const [before, second] = [await payoutNow(payout.id), po()];
@@ -240,6 +261,15 @@ describe('the provider made a payout that it never reported', () => {
       }),
     ]);
     expect(await payoutNow(payout.id)).toEqual(before);
+    // read as the provider's own report of a paid one
+    expect(
+      await inTx((tx) => providerEventRepository.listPayoutRequestReports(tx, payout.id, [])),
+    ).toContainEqual({
+      operationId,
+      providerReference: second,
+      subject: 'PAYOUT_PAID',
+      outcome: 'CONFIRMED',
+    });
     // a day later the same list tells nobody again, also once the alert is closed
     expect((await compare(3 * HOUR)).examined).toBe(0);
     await close(second, randomUUID(), payout);
@@ -403,32 +433,106 @@ describe('the provider made a payout that it never reported', () => {
     });
     shows(listed(reference, operationId));
     expect((await compare(3 * DAY + 3 * HOUR)).outcomes).toEqual({ payout_list_compared: 1 });
-    // a month after its last request a company is not asked about any more
-    expect((await compare(40 * DAY)).examined).toBe(0);
+  });
+
+  test('a second payout two hours after a whole look, 34 days after the request, is still found; a whole look from 35 days and an hour on ends it', async () => {
+    const { reference, operationId } = await paid();
+    const made = { occurredAt: at(34 * DAY + 2 * HOUR) };
+    const second = po();
+    shows(listed(reference, operationId));
+    expect((await compare(34 * DAY)).examined).toBe(1);
+    shows(listed(reference, operationId), listed(second, operationId, made));
+    expect((await compare(35 * DAY + 60_000)).outcomes).toMatchObject({ payout_found: 1 });
+    // this look saw nothing of its last hour, so it was not the last one
+    shows(listed(reference, operationId));
+    expect((await compare(36 * DAY + 2 * 60_000)).examined).toBe(1);
+    expect((await compare(38 * DAY)).examined).toBe(0);
+  });
+
+  /** A payout the provider declined, and the clock of its days. */
+  async function declinedOnce() {
+    const { payout, operationId } = await paid('DECLINED');
+    const start = world.now.getTime();
+    const on = (ms: number) => new Date(start + ms);
+    return {
+      operationId,
+      on,
+      look: (ms: number) => app.jobs.comparePayouts({ now: on(ms) }),
+      begins: () =>
+        (fake.sentInputs('listPayouts').at(-1) as { readonly notBefore: Date }).notBefore,
+      askAgain: async (ms: number) => {
+        world.now = on(ms);
+        const { followUp } = await staff('retryFailedPayout', payout.id, randomUUID());
+        if (followUp === undefined) throw new Error('nothing to send');
+        answers('DECLINED', po());
+        await app.payoutCalls.advance(followUp);
+      },
+    };
+  }
+
+  test('a later request does not hide what was made before it: its list still begins at the one before', async () => {
+    const { operationId, on, look, begins, askAgain } = await declinedOnce();
+    shows();
+    await look(34 * DAY);
+    // the second payout for the first request, between that look and the next request
+    const [second, occurredAt] = [po(), on(34 * DAY + 5 * HOUR)];
+    await askAgain(34 * DAY + 20 * HOUR);
+    shows(listed(second, operationId, { occurredAt }));
+    expect((await look(35 * DAY + 2 * HOUR)).outcomes).toMatchObject({ payout_found: 1 });
+    expect(begins().getTime()).toBeLessThan(occurredAt.getTime());
+  });
+
+  test('a request after a pause: the list begins where the last whole look ended', async () => {
+    const { on, look, begins, askAgain } = await declinedOnce();
+    shows();
+    await look(36 * DAY);
+    await askAgain(75 * DAY);
+    shows();
+    expect((await look(76 * DAY)).examined).toBe(1);
+    expect(begins()).toEqual(on(36 * DAY - HOUR - 5 * 60_000));
+  });
+
+  test('a list that is never read: the company stays due and staff stay told, however long; it then begins at most 90 days back', async () => {
+    const { reference, operationId } = await paid();
+    for (const day of [34, 36, 100]) {
+      fake.scripts.listPayouts.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listPayouts'));
+      expect((await compare(day * DAY)).outcomes).toEqual({
+        payout_list_not_whole: 1,
+        payouts_not_compared: 1,
+      });
+    }
+    expect(fake.sentInputs('listPayouts').at(-1)).toMatchObject({
+      notBefore: at(10 * DAY - 5 * 60_000),
+    });
+    shows(listed(reference, operationId));
+    expect((await compare(101 * DAY)).outcomes).toEqual({ payout_list_compared: 1 });
+    expect((await compare(102 * DAY)).examined).toBe(0);
+  });
+
+  test('the worker ends before a look does: the try is kept, so the next one waits an hour and lets the others go first', async () => {
+    const { reference, operationId } = await paid();
+    const ends = composeFor(
+      refusing('INSERT INTO commerce.payout_list_checks', 2),
+      world,
+      fake.providers,
+    );
+    shows(listed(reference, operationId));
+    const { outcomes } = await ends.jobs.comparePayouts({ now: at(2 * HOUR) });
+    expect(outcomes).toEqual({ payout_compare_failed: 1 });
+    expect((await compare(2.5 * HOUR)).examined).toBe(0);
+    shows(listed(reference, operationId));
+    expect((await compare(3.5 * HOUR)).outcomes).toEqual({ payout_list_compared: 1 });
   });
 
   test('the look breaks off while somebody is told: the others are told, and the list is read again soon', async () => {
     const { reference, operationId } = await paid();
     const [first, second] = [po(), po()];
     const list = [listed(reference, operationId), listed(first, null), listed(second, null)];
-    let failed = false;
-    const breaking: Database = Object.freeze({
-      ...handle.db(),
-      transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
-        handle.db().transaction((tx) =>
-          work({
-            ...tx,
-            query: (sql: string, params?: readonly unknown[]) => {
-              if (failed || !sql.includes('INSERT INTO commerce.found_payouts')) {
-                return tx.query(sql, params as never);
-              }
-              failed = true;
-              return Promise.reject(new Error('the database broke off'));
-            },
-          } as Transaction),
-        ),
-    });
-    const breaks = composeFor(breaking, world, fake.providers);
+    const breaks = composeFor(
+      refusing('INSERT INTO commerce.found_payouts', 1),
+      world,
+      fake.providers,
+    );
     shows(...list);
     const { outcomes } = await breaks.jobs.comparePayouts({ now: at(2 * HOUR) });
     expect(outcomes).toEqual({ payout_compare_failed: 1, payout_found: 1 });
