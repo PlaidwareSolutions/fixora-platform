@@ -5279,6 +5279,46 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           await unknown.look();
         });
 
+        test.each([
+          ['names no charge', false],
+          ['names a charge that Fixora does not know', true],
+        ] as const)(
+          'a second report of a dispute that %s, after its item was opened: staff can always end the stop',
+          async (_name, namesCharge) => {
+            const ready = await withPayout();
+            const { charge, reference, evt } = refs();
+            const step = (n: number) =>
+              dispute(`${evt}_${String(n)}`, {
+                reference,
+                charge: namesCharge ? charge : null,
+                stage: n === 1 ? 'OPENED' : 'UPDATED',
+                amount: usd(500n),
+              });
+            const open = async () =>
+              (await unmatchedOf([`${evt}_1`, `${evt}_2`])).filter((item) => item.status === 'OPEN');
+            await step(1);
+            await sweepAfter(11);
+            expect(await open()).toHaveLength(1);
+            world.now = new Date(world.now.getTime() + 60 * 60_000);
+            await step(2);
+            await sweepAfter(11);
+            // the second report shares the open item
+            const [item, ...more] = await open();
+            expect(more).toEqual([]);
+            await closeUnmatched(item, OTHER_STAFF);
+            if (namesCharge) {
+              // it was never concluded, so it gets an item of its own, and payouts wait for that one too
+              await stopped(ready.release());
+              await sweepAfter(11);
+              const [next] = await open();
+              await closeUnmatched(next, OTHER_STAFF);
+            }
+            await sweepAfter(30);
+            expect(await open()).toEqual([]);
+            await pays(await ready.release(), 1);
+          },
+        );
+
         test('a payment gets the dispute: its own payout stays refused, every other one goes on, with the item still open', async () => {
           const ready = await withPayout();
           const job = seedJob(world);

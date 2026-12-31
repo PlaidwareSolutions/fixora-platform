@@ -59,6 +59,8 @@ One report can therefore never open two items. A new report about the same objec
 - **Nothing gets stuck.** A release that was stopped before its send ends with a `PROVIDER_CALL_NOT_SENT` item, and staff start the payout again afterwards. A repeat that was stopped is asked for again.
 - **What staff see, and when.** At once: a notice on the page of every payout that can be checked or sent, and the refusal in words. After 10 to 15 minutes: the item in the list of open items on `/ops/payments`. Until 2026-12-30 the item came after a day, and nobody could have ended the stop before that. Nobody gets an email or a message on a phone.
 - **The cost, known and accepted for test money:** one unknown report holds back every contractor's pay until somebody has looked.
+- **A later report of a dispute that names a charge,** received while its item was open, is not covered by closing that item. Payouts stop again until the sweep has opened a new item, within 15 minutes, and a person has closed that one too.
+- **One lock for all companies.** The claims of all payouts and the reports of disputes queue at one lock for the moment of the claim, never during a call to the provider. Nothing limits how long they wait. **To consider before live keys:** a time limit for that wait, and one lock for each provider.
 - **Who may send afterwards.** As before: whoever closed the item is refused the payout of that dispute's own payment once Fixora knows it. For every other payout the closer is not refused, because nothing links the two.
 - **Limits.** A report that never reached Fixora, or that nobody could read, stops nothing. An item closed by mistake lets the disputed job be paid. **It is looked at again before live keys.**
 

@@ -167,7 +167,8 @@ export interface StaffPayoutDto extends PayoutDto {
   /**
    * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
    * item is open, or not opened yet (that takes some minutes). False again once a payment has the dispute.
-   * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
+   * It may be about this payout's job, and Fixora cannot tell, so no payout is
+   * released or sent while it is true.
    */
   readonly unmatched_dispute_open: boolean;
   /** OD-COM-002-06: who had a hand in setting up the company's account. None of them sends this payout. */

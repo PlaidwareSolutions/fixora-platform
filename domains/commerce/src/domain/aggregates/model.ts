@@ -993,7 +993,7 @@ export interface ReconciliationRepository {
   >;
   /**
    * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
-   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
+   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet and still to come. A report that a payment has since got
    * does not count, also while its item is open: it refuses that payment's payout alone. While it is true
    * no payout is released or sent.
    */

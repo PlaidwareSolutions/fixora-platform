@@ -270,7 +270,7 @@ test('an unmatched report is closed with a reason, at its own version', async ({
       'Look up at the provider: dp_stub2, in the company account acct_stub1. Reported amount: $87.00. Reported for Dec 20, 2026, 3:30 AM CST.',
     );
   }
-  await expect(panel(page, LOOSE)).toContainText('which charge the dispute is about');
+  await expect(panel(page, LOOSE)).toContainText('sends no payout at all while this item is open');
   await expect(review(page, LOOSE)).toBeDisabled();
   await giveReason(page, LOOSE);
   await review(page, LOOSE).click();
