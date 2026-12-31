@@ -1110,11 +1110,11 @@ export interface ReconciliationRepository {
     tx: Transaction,
     operationId: string,
   ): Promise<readonly ReconciliationItem[]>;
-  /** The oldest OPEN item of that kind recorded for the operation, if any. */
+  /** The oldest OPEN item of that kind recorded for the operation, if any; of several kinds, the first one's. */
   findOpenItemOfOperation(
     tx: Transaction,
     operationId: string,
-    kind: string,
+    kind: string | readonly string[],
   ): Promise<string | undefined>;
   /**
    * G-COM-005-15: one more report belongs to this open item. Its version moves, so a person who loaded the page
