@@ -324,6 +324,7 @@ describe('FIX-COM-004 D-3: the record table', () => {
               createdAt: at,
               holdEndsAt: null,
               holdEnded: false,
+              holdChargedOrder: null,
             },
           ]),
       },

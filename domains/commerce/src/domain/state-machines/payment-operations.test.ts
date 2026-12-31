@@ -35,6 +35,7 @@ import {
   confirmAuthorizationReplacement,
   confirmCapture,
   confirmReplacedHoldRelease,
+  isHoldKnownOver,
   isHoldLapsed,
   isHoldLongOver,
   isHoldReplaced,
@@ -437,6 +438,20 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
     // what was said of the earlier hold is not said of the one in its place
     const ended = { ...HELD_1, holdEnded: true, holdEndsAt: at(-DAY) };
     expect(isHoldLapsed([ended, HELD_2], soon)).toBe(false);
+  });
+
+  test('G-COM-006-1: that a hold is gone is said only by the provider: its record, or the end that it named', () => {
+    const at = (ms: number) => new Date(lapsed.getTime() + ms);
+    const until = (ms: number) => [{ ...HELD_1, holdEndsAt: at(ms) }];
+    // the seven days are over, and nothing is known
+    expect([isHoldLapsed([HELD_1], at(0)), isHoldKnownOver([HELD_1], at(0))]).toEqual([
+      true,
+      false,
+    ]);
+    expect(isHoldKnownOver([{ ...HELD_1, holdEnded: true }], soon)).toBe(true);
+    expect(isHoldKnownOver(until(-60_000), at(-60_001))).toBe(false);
+    expect(isHoldKnownOver(until(-60_000), at(-60_000))).toBe(true);
+    expect(isHoldKnownOver([{ ...HELD_1, holdEnded: true }, HELD_2], at(0))).toBe(false);
   });
 
   test('G-COM-006-1: without a question to the provider, a hold is over only at the later of the two times', () => {

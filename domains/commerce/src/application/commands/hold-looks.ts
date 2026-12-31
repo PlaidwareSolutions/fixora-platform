@@ -14,11 +14,14 @@ import type {
   HoldNotice,
   Payment,
   PaymentAuthorization,
+  ProviderCallIntent,
 } from '../../domain/aggregates/model.js';
 import { holdMadeAt, latestHold } from '../../domain/state-machines/payment-operations.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
-import type { ReconciliationKind } from './advance.js';
+import { type ReconciliationKind, openUnlinkedItem } from './advance.js';
 import { isEverSaidCharged } from './ended-payments.js';
+import { isHeldSaidCharged } from './false-charge.js';
+import { holdsOf } from './holds.js';
 import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -75,8 +78,9 @@ export interface CardHoldsRuntime extends CommerceRuntime {
  *
  * - Until when a hold is kept, the provider's own record says. Fixora never puts a time of its own in its place.
  * - It ended when that record shows it as ended, or still names an end that has passed.
- * - A hold that the provider or Fixora shows as charged, that is being freed, or that a new one took the place of,
- *   gives no alert.
+ * - A hold that Fixora charged, that is being freed, or that a new one took the place of, gives no alert.
+ * - One that the provider shows as charged while Fixora knows of no charge that it could be: an item about the request
+ *   that made the hold tells staff. Until two people settled it, no charge and no new hold is asked for.
  *
  * It sends nothing that moves money, moves no payment and holds nothing again. The provider is asked outside any
  * transaction; what it showed is kept in one of its own, under the payment's lock, so two runs at once tell once.
@@ -175,6 +179,8 @@ async function keep(
   reading: HoldReading,
   now: Date,
 ): Promise<string> {
+  // the request before the payment, as everywhere
+  const madeBy = reading.shown === 'CHARGED' ? await lockRequestOf(runtime, tx, asked) : undefined;
   const payment = await runtime.payments.lockPayment(tx, asked.paymentId);
   if (payment?.state !== 'AUTHORIZED' && payment?.state !== 'CAPTURE_PENDING') return 'hold_moved';
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
@@ -191,8 +197,29 @@ async function keep(
         ? null
         : { notice, reconciliationItemId: await tell(runtime, tx, payment, notice) },
   });
+  if (madeBy !== undefined && (await isHeldSaidCharged(runtime, tx, payment))) {
+    // an open one about the same request is not repeated
+    await openUnlinkedItem(runtime, tx, madeBy, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: RECONCILE_PROVIDER_FACTS_ACTOR,
+    });
+    return 'hold_charged_told';
+  }
   if (notice !== null) return notice === 'LAPSED' ? 'hold_lapsed_told' : 'hold_ends_soon_told';
   return `hold_${reading.shown.toLowerCase()}`;
+}
+
+/** The request that made this hold, locked. */
+async function lockRequestOf(
+  runtime: CardHoldsRuntime,
+  tx: Transaction,
+  { paymentId, providerReference }: { paymentId: string; providerReference: string },
+): Promise<ProviderCallIntent> {
+  const payment = await runtime.payments.loadPayment(tx, paymentId);
+  const holds = payment === undefined ? [] : await holdsOf(runtime, tx, payment);
+  const [made] = holds.find(({ reference }) => reference === providerReference)?.madeBy ?? [];
+  const locked = made && (await runtime.intents.lockIntent(tx, made.operationId));
+  if (locked === undefined) throw new Error('hold looks: no request made this hold');
+  return locked;
 }
 
 /** What staff are to be told now, each once for a hold; the end itself takes the place of the notice of it. */
@@ -208,7 +235,9 @@ async function noticeDue(
   if (reading.shown === 'CHARGED') return null;
   const known = (reading.shown === 'HELD' ? reading.endsAt : null) ?? hold.holdEndsAt;
   const isOver =
-    reading.shown === 'ENDED' || (reading.shown === 'HELD' && known !== null && known <= now);
+    reading.shown === 'ENDED' ||
+    hold.holdEnded ||
+    (reading.shown === 'HELD' && known !== null && known <= now);
   const end =
     known?.getTime() ?? holdMadeAt(authorizations, hold) + WATCH_CARD_HOLDS_SETTINGS.shortestMs;
   const notice: HoldNotice | null = isOver

@@ -122,6 +122,9 @@ describe('what a payment’s page offers (D-4)', () => {
     const ended = paymentPage(payment({ state: 'AUTHORIZED', hold_ended: true }));
     expect(ended).toContain('The hold on the card has ended, not charged');
     expect(ended).not.toContain('Held on the card, not charged');
+    expect(actions(ended)).toEqual([]);
+    expect(ended).toContain('data-testid="hold-ended"');
+    expect(ended).not.toContain('data-testid="no-action"');
     expect(paymentPage(payment({ state: 'AUTHORIZED' }))).toContain(
       'Held on the card, not charged',
     );

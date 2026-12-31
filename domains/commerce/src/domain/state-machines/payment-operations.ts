@@ -906,6 +906,20 @@ export function isHoldLapsed(authorizations: readonly PaymentAuthorization[], no
   return endsAt === null ? isPastValidity(authorizations, now) : !(now < endsAt);
 }
 
+/**
+ * The same, but only by what the provider itself said: its record showed the end, or the time it named has passed.
+ * While it named none, the seven days let a new hold be asked for, and prove nothing: nobody is told then that the
+ * hold is gone, and the bank may show both.
+ */
+export function isHoldKnownOver(
+  authorizations: readonly PaymentAuthorization[],
+  now: Date,
+): boolean {
+  const hold = latestHold(authorizations);
+  const isNamed = hold?.holdEnded === true || (hold?.holdEndsAt ?? null) !== null;
+  return isNamed && isHoldLapsed(authorizations, now);
+}
+
 const isPastValidity = (authorizations: readonly PaymentAuthorization[], now: Date): boolean =>
   !(now.getTime() - holdMadeAt(authorizations, latestHold(authorizations)) < HOLD_VALIDITY_MS);
 

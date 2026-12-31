@@ -105,6 +105,8 @@ export interface PaymentAuthorization {
   readonly holdEndsAt: Date | null;
   /** Whether the provider's record showed that this hold ended without a charge. */
   readonly holdEnded: boolean;
+  /** The newest look that showed this hold as charged, by its order; `null` when none did. */
+  readonly holdChargedOrder: EventOrder | null;
 }
 
 export interface NewPaymentAuthorization {
@@ -1463,8 +1465,8 @@ export interface HoldLookRepository {
   /**
    * The holds that are due, the longest waiting first: not seen since `shownBefore`, or since its known end, or since
    * the moment `noticeMs` before its end. Where the provider names no end, `shortestMs` after the hold was made stands
-   * for it. A look that found nothing is not repeated before `failedBefore`. A hold that was shown as ended or
-   * charged, or told of as lapsed, is never due again.
+   * for it. A look that found nothing is not repeated before `failedBefore`. A hold that staff were told of as
+   * lapsed is never due again; any other one is, for as long as its payment waits.
    */
   listHoldsToLookAt(
     tx: Transaction,

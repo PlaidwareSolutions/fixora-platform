@@ -134,6 +134,7 @@ interface AuthorizationRow extends QueryRow {
   /** Only where the looks at the hold are read as well: a row just written has none. */
   readonly hold_ends_at?: Date | null;
   readonly hold_ended?: boolean;
+  readonly hold_charged_order?: number | null;
 }
 
 interface CaptureRow extends QueryRow {
@@ -264,6 +265,7 @@ const toAuthorization = (row: AuthorizationRow): PaymentAuthorization =>
     createdAt: row.created_at,
     holdEndsAt: row.hold_ends_at ?? null,
     holdEnded: row.hold_ended === true,
+    holdChargedOrder: row.hold_charged_order ?? null,
   });
 
 const toCapture = (row: CaptureRow): PaymentCapture =>
@@ -607,7 +609,9 @@ export function createPaymentRepository(): PaymentRepository {
         `SELECT ${AUTHORIZATION_COLUMNS},
                 (SELECT k.ends_at FROM ${LOOKS_OF_HOLD} AND k.ends_at IS NOT NULL
                   ORDER BY k.looked_no DESC LIMIT 1) AS hold_ends_at,
-                EXISTS (SELECT 1 FROM ${LOOKS_OF_HOLD} AND k.shown = 'ENDED') AS hold_ended
+                EXISTS (SELECT 1 FROM ${LOOKS_OF_HOLD} AND k.shown = 'ENDED') AS hold_ended,
+                (SELECT max(k.looked_no)::float8 FROM ${LOOKS_OF_HOLD} AND k.shown = 'CHARGED')
+                  AS hold_charged_order
            FROM commerce.payment_authorizations a
           WHERE payment_id = $1 ORDER BY sequence_number`,
         [paymentId],

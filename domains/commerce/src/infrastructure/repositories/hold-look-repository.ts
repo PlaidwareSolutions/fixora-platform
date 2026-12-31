@@ -32,7 +32,7 @@ const STANDING = `commerce.payments p
              (array_agg(k.ends_at ORDER BY k.looked_no DESC) FILTER (WHERE k.ends_at IS NOT NULL))[1]
                AS ends_at,
              coalesce(bool_or(k.told = 'ENDS_SOON'), false) AS told_soon,
-             coalesce(bool_or(k.shown IN ('ENDED', 'CHARGED') OR k.told = 'LAPSED'), false) AS settled
+             coalesce(bool_or(k.told = 'LAPSED'), false) AS settled
         FROM commerce.hold_looks k
         JOIN commerce.payment_authorizations a ON a.id = k.payment_authorization_id
        WHERE a.payment_id = p.id AND a.provider_reference = h.provider_reference) l

@@ -10,7 +10,7 @@ import {
 import type { FalseChargeRead } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import {
-  isHoldLapsed,
+  isHoldKnownOver,
   isWholeRefundOfCaptured,
 } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
@@ -108,7 +108,7 @@ export async function readPaymentFacts(
     holdEnded:
       payment.state === 'AUTHORIZED' &&
       !chargeInDoubt &&
-      isHoldLapsed(authorizations, runtime.clock()),
+      isHoldKnownOver(authorizations, runtime.clock()),
     recordedChargeJob,
     decisionCarriedOut:
       recordedChargeJob === 'ENDED'

@@ -482,7 +482,7 @@ export const RAISE_COPY: Readonly<Record<HoldRaise, RaiseCopy>> = Object.freeze(
  * so it promises nothing about that. Drafts like every other sentence here (OD-W6-12).
  */
 export const NEW_HOLD_WORDS = Object.freeze({
-  /** Only while the earlier hold still stands. */
+  /** Unless the card provider itself said that the earlier hold ended. */
   twoHolds:
     'Your bank may show both holds for a short time. Once the new one is confirmed, Fixora asks the card provider to end the earlier one. Fixora never charges both.',
   what: 'You can ask the card provider for a new hold of the total above, on the card of your earlier hold or on another one. A hold is not a charge.',
@@ -491,12 +491,13 @@ export const NEW_HOLD_WORDS = Object.freeze({
   /** The server takes the card of the hold that stood, never the last one that was tried. */
   again: 'Use the card of your earlier hold',
   needed: {
-    held: 'You approved a new total. Your card still holds the earlier amount.',
+    held: 'You approved a new total. The hold on your card is for the earlier amount.',
+    mayHaveRunOut: 'The hold on your card may have run out. Nothing was charged.',
     ranOutNewTotal: 'You approved a new total, and the earlier hold on your card has run out.',
     ranOut: 'The hold on your card has run out. Nothing was charged.',
   },
   notRaised: {
-    held: 'Fixora has no confirmation of a new hold. The earlier hold stays, and nothing was charged.',
+    held: 'Fixora has no confirmation of a new hold. The earlier hold was not changed, and nothing was charged.',
     ranOut: 'Fixora has no confirmation of a new hold. Nothing was charged.',
     /** The provider's own no. It does not say whether the earlier hold still stands, so neither does this. */
     cardNotAccepted:
@@ -528,7 +529,9 @@ export function raiseCopyOf({ standing, newHold }: RaiseView): RaiseCopy {
     case 'NEEDED':
       return {
         text: bothMayShow
-          ? words.needed.held
+          ? reason === 'NEW_TOTAL'
+            ? words.needed.held
+            : words.needed.mayHaveRunOut
           : reason === 'NEW_TOTAL'
             ? words.needed.ranOutNewTotal
             : words.needed.ranOut,
@@ -574,9 +577,24 @@ export const RAN_OUT_BESIDE_COPY: StatusCopy = Object.freeze({
   ...RAN_OUT_COPY,
   text: 'The card provider no longer holds the amount below on your card. This payment has not been charged. An earlier payment for this work was charged; see below.',
 });
+/**
+ * The hold is older than the card provider usually keeps one, and the provider did not say whether it still does
+ * (G-COM-006-1): the page says neither that the amount is held nor that it is not.
+ */
+export const MAY_HAVE_RUN_OUT_COPY: StatusCopy = Object.freeze({
+  title: 'The hold on your card may have run out',
+  text: 'Card providers keep a hold only for a limited time, and Fixora does not know whether this one is still on your card. Nothing has been charged.',
+  support: false,
+});
 /** The payment says so itself (G-COM-006-1), or the new hold that it offers in place of the one that ran out. */
 export const isHoldRanOut = (raise: RaiseView | null, payment: PaymentView | null): boolean =>
   payment?.holdEnded === true || raise?.newHold?.bothMayShow === false;
+/** Only of a payment that reads as held: while a person checks something about it, the page says that. */
+export const mayHoldHaveRunOut = (raise: RaiseView | null, payment: PaymentView | null): boolean =>
+  payment !== null &&
+  copyKey(payment) === 'AUTHORIZED' &&
+  !isHoldRanOut(raise, payment) &&
+  raise?.newHold?.reason === 'HOLD_RAN_OUT';
 
 /** D-11: the states in which the server may still move the payment without the person. */
 const MOVING: ReadonlySet<PaymentState> = new Set<PaymentState>([

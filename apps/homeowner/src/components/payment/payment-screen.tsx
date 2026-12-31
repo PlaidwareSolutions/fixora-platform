@@ -33,6 +33,7 @@ import {
   besideOwed,
   isAnswered,
   isHoldRanOut,
+  mayHoldHaveRunOut,
   isToAuthorize,
   nextStep,
   noCardWhy,
@@ -510,6 +511,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           <StatusSection
             payment={data.payment}
             ranOut={isHoldRanOut(data.raise, data.payment)}
+            mayHaveRunOut={mayHoldHaveRunOut(data.raise, data.payment)}
             owedBeside={besideOwed(data)}
             next={nextStep(data)}
             stale={state.stale}
