@@ -151,7 +151,7 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 1. **FIX-COM-005 is DONE.** FIX-COM-002 and FIX-COM-004 already are.
 
-Every staff command of Commerce for a payment or a payout has its button. Two are left out on purpose: the first version of the charge (`capturePayment`), which the page replaced with the second, and the first setup of a company (`startPayeeOnboarding`), which is out of scope (section 6).
+Every staff command of Commerce for a payment, a refund, a payout or a company's payment setup has its button. One is left out on purpose: the first version of the charge (`capturePayment`), which the page replaced with the second. The first setup of a company was out of scope (section 6) and has its button since, on the company page.
 
 The pull request that completes the requirement gets its own independent review and `/security-review`. Whether a refund's short window is acceptable with real money (G-OPSW-008-6, Z-57) is decided before live keys; it does not hold this requirement, which is for test money.
 
@@ -191,7 +191,7 @@ Box 2 says that "the screen assumes no second-person rule for money", and D-9 th
 **Each acceptance box, test by test (2026-12-30).** The boxes are ticked in the completing pull request.
 
 - **Box 1, every action is a server command.** `source-scan.test.ts` holds the forwarded list equal to the calls. `offer.test.ts`: "charge exactly where a capture may be asked for; refund exactly where one may be prepared" and "evaluate, release and retry exactly where the payout table allows them". `payments.spec.ts`: "charge: the amount and effect first, a reason, one server command; an unknown outcome is never shown as charged" and "refund: exactly the typed amount is stated and sent; ...".
-- **Box 2, the rules of OD-W6-08.** The sign-in: `payments.spec.ts` "a charge without a fresh sign-in asks for it once and resends the same request" and "a missing second factor replaces the screen with the way to give it"; the server's own refusal of a sign-in older than 15 minutes is in the API's access matrix (`commerce-matrix.integration.test.ts`). The refusals: `refusals.test.ts` "checks every reason a reconciliation can be refused for" and the tests beside it. No second-person rule: `source-scan.test.ts` "D-9: every use of the signed-in person and of the second-person words on a payment page is listed", and the browser tests of section 4f.
+- **Box 2, the rules of OD-W6-08.** The sign-in: `payments.spec.ts` "a charge without a fresh sign-in asks for it once and resends the same request" and "a missing second factor replaces the screen with the way to give it"; the server's own refusal of a sign-in older than 15 minutes is in the API's access matrix (`commerce-matrix.integration.test.ts`). That no staff command is without it, or without a reason, is held for the whole list: `routes/commerce.test.ts`, "every staff command about money (OD-W6-08)". The refusals: `refusals.test.ts` "checks every reason a reconciliation can be refused for" and the tests beside it. No second-person rule: `source-scan.test.ts` "D-9: every use of the signed-in person and of the second-person words on a payment page is listed", and the browser tests of section 4f.
 
 Hand breaks, each to be caught by a named test: an offer added to a wrong state; the version sent plus one; a 202 worded as success; Confirm offered with no known answer; a refusal code unmapped; actions left on while offline; the reason not required; a forwarded operation dropped; an amount formatted through a binary number.
 

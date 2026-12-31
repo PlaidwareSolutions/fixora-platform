@@ -278,6 +278,29 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
   );
 });
 
+describe('FIX-OPSW-008: every staff command about money (OD-W6-08)', () => {
+  const commands = commerceRoutes(stubCommerceRoutes()).filter(
+    (route) => route.method === 'POST' && route.path.startsWith('/api/v1/manage/'),
+  );
+
+  test('asks for a recent sign-in, whichever it is', () => {
+    expect(commands.length).toBeGreaterThan(20);
+    for (const { operationId, access } of commands) {
+      expect(access?.recentAuthentication, operationId).toBe(true);
+    }
+  });
+
+  test('takes a reason: only the replaced first charge and the check that moves no money do not', () => {
+    const without = commands
+      .map(({ operationId }) => operationId)
+      .filter((id) => {
+        const { required } = requestSchema(operation(id)) ?? {};
+        return !((required as string[] | undefined) ?? []).includes('reason');
+      });
+    expect(without.sort()).toEqual(['capturePayment', 'evaluatePayoutEligibility']);
+  });
+});
+
 describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own key', () => {
   test('evaluate, release and the staff read name payout.evaluate, payout.release and payment.staff-read, with a recent sign-in on both commands', () => {
     const access = Object.fromEntries(
