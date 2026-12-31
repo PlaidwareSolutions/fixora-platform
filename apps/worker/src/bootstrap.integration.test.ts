@@ -594,6 +594,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-false-charge-review',
         // FIX-COM-005 box 4
         'commerce-item-settlement',
+        'commerce-payout-list-check',
+        'commerce-found-payout',
         'commerce-request-confirmer',
         // G-COM-005-13: the staff checks of an earlier refund
         'commerce-refund-check',
