@@ -1,7 +1,7 @@
 'use client';
 
 import type { ScreenReads } from '@fixora/staff-shell';
-import { StateView } from '@fixora/staff-shell';
+import { CopyButton, StateView } from '@fixora/staff-shell';
 import { useEffect, useState } from 'react';
 
 import { GEOGRAPHY_MANAGE_PERMISSION, holds } from '../../lib/access';
@@ -104,7 +104,13 @@ function Region({
         </ul>
       )}
       <details className="more">
-        <summary>Version numbers</summary>
+        <summary>Identifier and version numbers</summary>
+        <p>
+          Region identifier: <code>{region.service_region_id}</code>
+        </p>
+        <p>
+          <CopyButton text={region.service_region_id} name="region identifier" />
+        </p>
         <p>
           ZIP coverage: version {String(region.coverage_version)}. Name and state: version{' '}
           {String(region.version)}.

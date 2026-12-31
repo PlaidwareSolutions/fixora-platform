@@ -599,10 +599,11 @@ describe('a dispute that matches no payment (G-COM-005-7)', () => {
     payoutPage(payout({ state, unmatched_dispute_open: true }), options);
 
   it.each(['NOT_ELIGIBLE', 'HOLD', 'FAILED'] as const)(
-    '%s: the page warns before the payout is sent, and takes no action away',
+    '%s: the page says that no payout is sent meanwhile; the buttons stay, and the server refuses (D-9)',
     (state) => {
       const markup = warned(state);
       expect(markup).toContain('data-testid="unmatched-dispute"');
+      expect(markup).not.toContain('You can still send the payout');
       expect(actions(markup)).toEqual(actions(payoutPage(payout({ state }))));
     },
   );
@@ -830,8 +831,8 @@ describe('the lists and the notice', () => {
       show((context) => <CloseUnmatchedForm context={context} item={{ ...unmatched, kind }} />);
     expect(actions(form('UNMATCHED_REFUND'))).toEqual([`close-${ITEM_ID}`]);
     expect(form('UNMATCHED_REFUND')).toContain('Reason (required)');
-    expect(form('UNMATCHED_REFUND')).not.toContain('does not stop a payout');
-    expect(form('UNMATCHED_DISPUTE')).toContain('does not stop a payout');
+    expect(form('UNMATCHED_REFUND')).not.toContain('sends no payout at all');
+    expect(form('UNMATCHED_DISPUTE')).toContain('sends no payout at all while this item is open');
   });
 
   it('reports nobody could read are listed by number, type and account, and closed here', () => {

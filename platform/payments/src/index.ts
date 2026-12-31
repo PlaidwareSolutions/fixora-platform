@@ -197,6 +197,8 @@ export type {
 } from './created-records.js';
 export {
   findCallOfAnswer,
+  listCallsOfAnswer,
+  listCallsSharingAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,

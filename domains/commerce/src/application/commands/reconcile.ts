@@ -52,6 +52,7 @@ import {
   applyFact,
   applyResult,
   closeItem,
+  keepItemOfNextHold,
   openReconciliation,
   openUnlinkedItem,
 } from './advance.js';
@@ -99,7 +100,6 @@ import {
 import {
   holdOfRequest,
   holdToCheckOf,
-  holdsSaidCharged,
   isLastSignOfChargedHold,
   isOtherHoldSaidCharged,
   isChargeOfOther,
@@ -111,7 +111,12 @@ import {
 import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { isUndecidedCharge } from './ended-job-charge.js';
-import { isClosedBeforeNews, isStrayHoldReported, showsOwnHoldGone } from './every-hold.js';
+import {
+  isFoundBesideAnother,
+  isClosedBeforeNews,
+  isStrayHoldReported,
+  showsOwnHoldGone,
+} from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { hasJudged } from './judged.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
@@ -359,7 +364,12 @@ async function confirmHoldGone(
     const items = await itemsToSettle(runtime, tx, intent, actor);
     const extra = readBy === null ? {} : { read_by_user_id: readBy };
     const result = await settled(runtime, tx, input, read, items, extra);
-    await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, payment.id), actor);
+    await keepItemOfNextHold(
+      runtime,
+      tx,
+      await loadPayment(runtime, tx, payment.id),
+      personActor(actor),
+    );
     return result;
   }
   return endPayment(
@@ -417,7 +427,12 @@ async function confirmHoldMade(
     applied.facts,
   );
   const result = await settled(runtime, tx, input, read, items);
-  await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, payment.id), actor);
+  await keepItemOfNextHold(
+    runtime,
+    tx,
+    await loadPayment(runtime, tx, payment.id),
+    personActor(actor),
+  );
   return result;
 }
 
@@ -618,7 +633,12 @@ async function confirmFalseCharge(
     const captures = await runtime.payments.listCaptures(tx, payment.id);
     const ended = endUnchargedPayment(payment, { basis: 'HOLD_GONE', captures });
     const result = await endPayment(runtime, tx, input, read, ended, readByUserId);
-    await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, payment.id), actor);
+    await keepItemOfNextHold(
+      runtime,
+      tx,
+      await loadPayment(runtime, tx, payment.id),
+      personActor(actor),
+    );
     return result;
   }
   // the charge that was asked for is still owed, and nothing else would show it (G-COM-005-24)
@@ -638,7 +658,7 @@ async function confirmFalseCharge(
       actor: personActor(actor),
     });
   }
-  await keepItemOfNextHold(runtime, tx, payment, actor);
+  await keepItemOfNextHold(runtime, tx, payment, personActor(actor));
   await auditPayment(runtime, tx, {
     actor,
     action: 'payment.reconcile.false-charge',
@@ -807,9 +827,9 @@ const contradictsSince = (
 ): boolean =>
   report.storedOrder >= readOrder &&
   (report.outcome === 'DECLINED' ||
+    report.providerReference !== fact.providerReference ||
     (report.outcome === 'CONFIRMED' &&
-      (report.providerReference !== fact.providerReference ||
-        report.amount?.amountMinor !== fact.amount?.amountMinor ||
+      (report.amount?.amountMinor !== fact.amount?.amountMinor ||
         report.amount?.currency !== fact.amount?.currency)));
 
 /**
@@ -1026,7 +1046,7 @@ async function confirmHoldChargedByTwo(
     charge_is_for: job,
   });
   const after = await loadPayment(runtime, tx, payment.id);
-  await keepItemOfNextHold(runtime, tx, after, actor);
+  await keepItemOfNextHold(runtime, tx, after, personActor(actor));
   if (of !== undefined) await keepItemOfSeveral(runtime, tx, after, intent, actor);
   return result;
 }
@@ -1105,28 +1125,8 @@ async function confirmOneOfSeveral(
       : (await itemsAboutRequest(runtime, tx, intent)).filter((item) => item.status === 'OPEN');
   const ids = items.map((item) => item.id);
   const result = await settled(runtime, tx, input, read, ids, extra);
-  await keepItemOfNextHold(runtime, tx, payment, actor);
+  await keepItemOfNextHold(runtime, tx, payment, personActor(actor));
   return result;
-}
-
-/**
- * The items of one hold were closed, and something still says that another hold of the payment was charged: a
- * person keeps an open item about that hold for as long as that lasts (`isLastSignOfChargedHold`).
- */
-async function keepItemOfNextHold(
-  runtime: CommerceRuntime,
-  tx: Transaction,
-  payment: Payment,
-  actor: UserActor,
-): Promise<void> {
-  for (const hold of await holdsSaidCharged(runtime, tx, payment)) {
-    const about = hold.requests[0];
-    if (about === undefined) continue;
-    if ((await openItemsAboutHold(runtime, tx, payment, hold)).length > 0) continue;
-    await openUnlinkedItem(runtime, tx, about, 'PROVIDER_ANSWER_CONFLICT', {
-      actor: personActor(actor),
-    });
-  }
 }
 
 /**
@@ -1609,7 +1609,8 @@ async function confirmRead(
   const after = await runtime.payments.loadPayment(tx, payment.id);
   if (after === undefined) throw new Error('ReconcilePayment: the payment vanished');
   // this charge is recorded, and another hold may still be said to be charged: the item closed above told of it too
-  if (intent.providerOperation === 'capture') await keepItemOfNextHold(runtime, tx, after, actor);
+  if (intent.providerOperation === 'capture')
+    await keepItemOfNextHold(runtime, tx, after, personActor(actor));
   await auditPayment(runtime, tx, {
     actor,
     action: 'payment.reconcile.confirm',
@@ -2151,6 +2152,8 @@ export async function reconcilePaymentCommand(
     if (actor.userId === payment.payerUserId) throw notParticipant();
     const organizations = await organizationsOf(runtime, actor.userId);
     if (organizations.includes(payment.payeeOrganizationId)) throw notParticipant();
+    // what was found is about one hold, and another one is named (G-COM-005-51)
+    if (await isFoundBesideAnother(runtime, tx, intent)) throw notApplicable('REPORT_DISAGREES');
     let item = intent;
     if (intent.reconciliationItemId === null) {
       await openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {

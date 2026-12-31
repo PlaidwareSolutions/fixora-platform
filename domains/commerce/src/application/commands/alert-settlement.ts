@@ -18,6 +18,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import type { ReconciliationKind } from './advance.js';
+import { isOtherHoldNamed, makesHold } from './holds.js';
 import { isRefundListAgreedSince } from './refund-checks.js';
 import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { type CommerceRuntime, requireExpectedVersion } from './runtime.js';
@@ -118,7 +119,8 @@ export interface ItemRequest {
 
 /**
  * The answer to this request was unclear when the item was opened, and the provider's own report settled it since:
- * an ordinary lost answer. Nothing was said about it afterwards, or that would have an item of its own.
+ * an ordinary lost answer. Nothing was said about it afterwards, or that would have an item of its own. It is no
+ * ordinary one when the request is for a hold and another hold is named too (`twoNeededFor`).
  */
 const isAnsweredSince = (
   item: Pick<ReconciliationItem, 'id' | 'kind'>,
@@ -187,12 +189,23 @@ async function isRefundSeenAsRecorded(
 
 /** Why one person cannot close this item, or `null` when one person can. */
 export async function twoNeededFor(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'settlements'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'settlements' | 'intents'>,
   tx: Transaction,
   item: ReconciliationItem,
   about: ItemRequest,
 ): Promise<AlertMeaning | null> {
+  const { payment, request } = about;
   const meaning = meaningOfItem(item, about);
+  // the answer settled one hold and another one is named: this item is all that tells of it (G-COM-005-51)
+  if (
+    meaning === null &&
+    request !== undefined &&
+    makesHold(request) &&
+    isAnsweredSince(item, request) &&
+    (await isOtherHoldNamed(runtime, tx, payment, request))
+  ) {
+    return 'HOLD_SAID_OTHERWISE';
+  }
   if (meaning !== 'REFUND_SAID_OTHERWISE') return meaning;
   return (await isRefundSeenAsRecorded(runtime, tx, item, about)) ? null : meaning;
 }

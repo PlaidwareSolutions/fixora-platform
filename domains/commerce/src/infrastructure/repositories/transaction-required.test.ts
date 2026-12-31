@@ -58,7 +58,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-COM-002 Part 14: the payouts the applied reports of a release named (one)
     // G-COM-002-14: the items of an operation, its reported declines, and the ended requests that may
     // still hold back the next one (three)
-    // G-COM-005-7: whether an unmatched dispute is open (one)
+    // G-COM-005-7: whether an unmatched dispute is open, and the lock of its report and of a send (two)
     // G-COM-005-9, rule E: the captures whose fee could not be read (one)
     // G-COM-002-2: whether a report about a call is recorded (one)
     // G-COM-002-20 part 3: the companies of a payout report's item (one)
@@ -111,7 +111,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-CON-013: the newest reading of a company's account, to show only (one)
     // G-COM-005-56: whose a payout is, the reports that were not applied to a request, and who has a payout on record
     // G-COM-006-1: the card holds to look at, those not shown, what staff were told, and one look (four)
-    expect(entries).toHaveLength(206);
+    expect(entries).toHaveLength(207);
   });
 
   test.each(entries)('$name', async ({ call }) => {
