@@ -115,7 +115,7 @@ HR = `hold-release.integration`, RH = `replacement-hold.integration`. FA = `foun
 
 **Read as written (2026-12-29).** The box says "no retry, replay or concurrent request", without an exception, so it stays open until every point is closed or the owner says otherwise. Refunds: point 5 of G-COM-005-13 and the send of the third case of G-COM-002-29 are built for test money (last part of this file); the end of such a refund (Z-88) is built for test money too. The sandbox run (Z-63) and the owner's answer on Z-88 are still needed and block live keys. **In plain words: the refund part of box 2 is not met by this change alone. It also needs Z-63 (the sandbox run), Z-88 and G-COM-002-16.** Raises and charges that wait: G-COM-002-16. G-COM-002-26 is not a second refund by Fixora; it blocks live keys too.
 
-**What is not met (2026-12-30).** Accepted by an owner for test money only; each stays on the "before live keys" list.
+**What is not met (2026-12-30).** Accepted by an owner for test money only, except the two card hold rows: they wait for an owner's words. Each stays on the "before live keys" list.
 
 | Area | Register | What is still possible |
 | --- | --- | --- |
