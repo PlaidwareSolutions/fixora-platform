@@ -180,6 +180,20 @@ for (const row of SCREENS) {
     // on the pages whose own read is also one of the access check, the test above fails it
     await eachReadCounts(page, refresh(page), reads.take(), LEFT_OUT[row.page] ?? [], ACCESS);
   });
+
+  test(`${row.page}: coming back to the browser tab reads nothing twice`, async ({ page }) => {
+    await openRow(page, row);
+    const read: string[] = [];
+    page.on('request', (request) => {
+      const { pathname, search } = new URL(request.url());
+      if (request.method() === 'GET' && pathname.startsWith('/api/') && !ACCESS.test(pathname))
+        read.push(pathname + search);
+    });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForLoadState('networkidle');
+    await quiet(page);
+    expect(read.filter((one, i) => read.indexOf(one) !== i)).toEqual([]);
+  });
 }
 
 test('a read the page makes by itself says nothing and moves nobody', async ({ page }) => {

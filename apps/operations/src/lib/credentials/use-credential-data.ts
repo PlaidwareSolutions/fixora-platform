@@ -76,6 +76,8 @@ function useRefreshTriggers(refresh: () => void): boolean {
   return offline;
 }
 
+const nothing = (): void => undefined;
+
 export type Loaded<T> =
   | { readonly phase: 'loading' }
   | { readonly phase: 'ready'; readonly data: T; readonly stale?: CredentialRefusal }
@@ -94,6 +96,8 @@ function useRead<T>(
   deps: CredentialDeps | undefined,
   read: ((deps: CredentialDeps) => Promise<CredentialResult<T>>) | undefined,
   reportRoute: string,
+  /** `read` changes with each read of the page, which has these triggers: then it has none itself. */
+  follows = false,
 ): ReadState<T> {
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T>>({ phase: 'loading' });
@@ -104,7 +108,7 @@ function useRead<T>(
   const refresh = useCallback(() => {
     setTick((value) => value + 1);
   }, []);
-  const offline = useRefreshTriggers(refresh);
+  const offline = useRefreshTriggers(follows ? nothing : refresh);
 
   useEffect(() => {
     if (deps === undefined || read === undefined) return;
@@ -419,7 +423,7 @@ export function useCompanyTechnicians(
   const showMore = useCallback(() => {
     setPages((value) => value + 1);
   }, []);
-  return { ...useRead(deps, read, '/ops/credentials'), showMore };
+  return { ...useRead(deps, read, '/ops/credentials', true), showMore };
 }
 
 // the skills (Part 2) --------------------------------------------------------------------------------
@@ -456,7 +460,7 @@ export function useSkills(technicianId: string, record: WorkbenchData): ReadStat
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [technicianId, record],
   );
-  return useRead(deps, read, '/ops/credentials');
+  return useRead(deps, read, '/ops/credentials', true);
 }
 
 // when the technician can work (AC-1) ----------------------------------------------------------------
@@ -475,5 +479,5 @@ export function useAvailability(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [technicianId, record],
   );
-  return useRead(deps, read, '/ops/credentials');
+  return useRead(deps, read, '/ops/credentials', true);
 }
