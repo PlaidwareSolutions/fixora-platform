@@ -267,6 +267,17 @@ describe('payment refusals (D-8)', () => {
     expect(paymentCopy(refusal.id).body).toContain('Nothing was sent');
   });
 
+  it('UNMATCHED_DISPUTE_OPEN says why no payout is sent, and where the dispute is looked at (G-COM-005-7)', () => {
+    const refusal = paymentRefusalOf(
+      api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'UNMATCHED_DISPUTE_OPEN' }),
+    );
+    expect(refusal.effect).toBe('refetch');
+    expect(titleOf(refusal)).toBe('A dispute that matches no payment comes first');
+    expect(paymentCopy(refusal.id).body).toContain('no payout is sent until a person');
+    expect(paymentCopy(refusal.id).body).toContain('“Reports that match no payment”');
+    expect(paymentCopy(refusal.id).body).toContain('Nothing was sent');
+  });
+
   it('PAYOUT_SENT_BY_YOU says why this person cannot set the company up, and who can (OD-COM-002-06)', () => {
     const refusal = paymentRefusalOf(
       api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'PAYOUT_SENT_BY_YOU' }),

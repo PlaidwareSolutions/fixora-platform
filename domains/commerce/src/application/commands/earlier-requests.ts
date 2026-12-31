@@ -51,6 +51,31 @@ const SAME_KIND: Readonly<Record<GuardedOperation, readonly IntentProviderOperat
     refund: ['refund'],
   });
 
+/** Whether two answers about the request disagree: an open item says so, or a saved answer nobody was told about yet. */
+const hasAnswerConflict = async (
+  tx: Transaction,
+  operationId: string,
+  items: readonly Pick<ReconciliationItem, 'kind' | 'status'>[],
+): Promise<boolean> =>
+  items.some((item) => item.status === 'OPEN' && item.kind === 'PROVIDER_ANSWER_CONFLICT') ||
+  // G-COM-002-13: a contradiction that is saved and nobody was told about yet
+  (await readUncomparedAnswer(tx, operationId))?.conflict === true;
+
+/**
+ * The first part of `requestInTheWay` alone, for a charge: the hold that it takes is made, so only a contradiction
+ * about the first hold counts (G-COM-005-60). It does not read the calls' own table, which a send writes to.
+ */
+export const isHoldAnswerInConflict = async (
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  { operationId }: Pick<ProviderCallIntent, 'operationId'>,
+): Promise<boolean> =>
+  hasAnswerConflict(
+    tx,
+    operationId,
+    await runtime.reconciliation.listItemsOfOperation(tx, operationId),
+  );
+
 /**
  * Why this request is still in the way, or `undefined` when it is not:
  *
@@ -82,13 +107,7 @@ export async function requestInTheWay(
       // once two people ended it, that a refund is still owed raises no doubt about it
       !(request.notTakenAt !== null && item.kind === 'PROVIDER_NOT_APPLIED'),
   );
-  if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) {
-    return 'EARLIER_ANSWER_IN_CONFLICT';
-  }
-  // G-COM-002-13: a contradiction that is saved and nobody was told about yet
-  if ((await readUncomparedAnswer(tx, operationId))?.conflict === true) {
-    return 'EARLIER_ANSWER_IN_CONFLICT';
-  }
+  if (await hasAnswerConflict(tx, operationId, open)) return 'EARLIER_ANSWER_IN_CONFLICT';
   if (resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
   // G-COM-002-23: a report that does not say clearly what became of a refund that ended unpaid
   if (

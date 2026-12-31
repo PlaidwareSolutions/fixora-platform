@@ -176,6 +176,26 @@ describe('the equipment step (AC-07, AC-12)', () => {
     expect(markup).toContain('Skip for now');
     expect(markup).not.toMatch(/brand|age of/i);
   });
+  it('says what was just added in a heading that takes the focus, also before the home is read again', () => {
+    const view = (justAdded?: string) =>
+      html(
+        <EquipmentStepView
+          twin={twin(0)}
+          values={values}
+          errors={{}}
+          busy={false}
+          onChange={noop}
+          onAddSystem={noop}
+          onAddEquipment={noop}
+          onFinish={noop}
+          justAdded={justAdded}
+        />,
+      );
+    expect(view('System added: Plumbing')).toMatch(
+      /Added so far<\/h2><h3 tabindex="-1"[^>]*>System added: Plumbing<\/h3>/,
+    );
+    expect(view()).not.toContain('Added so far');
+  });
   it('offers the equipment form and Finish once a system exists', () => {
     const markup = html(
       <EquipmentStepView

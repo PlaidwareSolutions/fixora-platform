@@ -144,6 +144,7 @@ async function equipmentStep(page: Page, owner: TestPrincipal) {
     press: (name: string) => page.getByRole('button', { name, exact: true }).click(),
     unfinished: page.getByRole('heading', { name: 'Finish adding: Furnace' }),
     fresh: page.getByRole('heading', { name: 'Add equipment', exact: true }),
+    added: (text: string) => page.getByRole('heading', { name: text, exact: true }),
   };
 }
 
@@ -187,9 +188,54 @@ test('AC-07: an item whose number could not be saved is shown as unfinished, and
   await page.keyboard.press('Enter');
   await expect(at.fresh).toBeVisible();
   await expect(at.serial).toHaveValue('');
+  await expect(at.added('Equipment added: Furnace')).toBeFocused();
   await expect(at.kind).toBeEnabled();
   expect(await at.items()).toEqual(['furnace FX-100 SN-201']);
   expect(at.saved).toEqual(['FX-100', 'SN-201']);
+});
+
+test('AC-07, AC-12: what was added is said by the heading that takes the focus, each time', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const at = await equipmentStep(page, await signInAs('homeowner'));
+  const said = page.getByTestId('just-added');
+  await expect(said).toHaveCount(0);
+  await page.getByLabel('Kind of system').selectOption('plumbing');
+  await page.getByRole('button', { name: 'Add system' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(at.added('System added: Plumbing')).toBeFocused();
+  await checkAccessibility();
+  await at.press('Add equipment');
+  await expect(at.added('Equipment added: Water softener')).toBeFocused();
+
+  // the same kind once more, sent from a field: the words are the same and are read again
+  await at.model.fill('FX-1');
+  await page.keyboard.press('Enter');
+  await expect(at.model).toHaveValue('');
+  await expect(at.added('Equipment added: Water softener')).toBeFocused();
+  await expect(at.list.getByText('Equipment: Water softener')).toHaveCount(2);
+
+  // a failure says nothing was added
+  await at.serial.fill('SN-BAD');
+  await at.press('Add equipment');
+  await expect(page.getByRole('button', { name: 'Save the serial number' })).toBeFocused();
+  await expect(said).toHaveCount(0);
+  await at.press('Add a different item');
+  await expect(at.fresh).toBeFocused();
+
+  // who has gone on to another field stays there
+  const late = Promise.withResolvers<undefined>();
+  await page.route('**/api/v1/properties/*/systems', async (route) => {
+    await late.promise;
+    return route.continue();
+  });
+  await at.press('Add system');
+  await at.model.focus();
+  late.resolve(undefined);
+  await expect(at.added('System added: Plumbing')).toBeVisible();
+  await expect(at.model).toBeFocused();
 });
 
 test('AC-07: the unfinished item keeps the kind that fitted its system, not the one chosen before', async ({

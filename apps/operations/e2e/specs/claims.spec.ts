@@ -221,7 +221,7 @@ test('after the last step the message is heard, and a person on the keyboard is 
     name: 'Review and confirm: Withdraw the claim (opened in error)',
     exact: true,
   });
-  await expect(review).toHaveText('Review and confirm');
+  await expect(review).toHaveText('Review and confirm: Withdraw the claim (opened in error)');
   // said once: the status keeps its words until it is known whether the focus will say them
   await page.evaluate(() => {
     const seen: string[] = [];
