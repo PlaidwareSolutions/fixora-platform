@@ -1,9 +1,9 @@
 'use client';
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
-import type { Money } from '@fixora/money';
 
 import {
+  type Money,
   amountText,
   formatAmount,
   isWithin,
