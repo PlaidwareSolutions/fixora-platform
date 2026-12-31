@@ -12423,6 +12423,104 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       }
     });
 
+    describe('FIX-COM-005 box 4: a refund that may have been paid holds the pay, and its own items are closed', () => {
+      /** The items about pay that waits, after two runs of the regular check. */
+      const told = async (s: Seeded) => {
+        for (let run = 0; run < 2; run += 1) {
+          const { outcomes } = await app.jobs.tellOfUndecidedPay();
+          expect(outcomes.undecided_pay_failed).toBeUndefined();
+        }
+        const items = await rows<{ kind: string; status: string }>(
+          `SELECT kind, status FROM commerce.reconciliation_items
+            WHERE payment_id = $1 AND kind LIKE 'PAY_WAITS_%'`,
+          [s.payout.paymentId],
+        );
+        return items.map(({ kind, status }) => `${kind}:${status}`).sort();
+      };
+      const UNCLEAR = 'PAY_WAITS_REFUND_UNCLEAR';
+      const STAYS = { details: { reason: 'PAY_UNDECIDED' } };
+
+      test('nobody could read the answer: one item, that stays; shown as not paid, it can be closed, and the company is paid', async () => {
+        const s = await charged();
+        const refund = await tookNothing(s, 'declined');
+        // its own item tells of it, and closed, the refund holds nothing
+        expect(await told(s)).toEqual([]);
+        await lookedAt(s);
+        expect(await told(s)).toEqual([]);
+        await readRefund(s, refund, { ...shows('SUCCEEDED', 're_a'), amount: null });
+        expect(await told(s)).toEqual([]);
+        await lookedAt(s);
+        expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        await expect(lookedAt(s)).rejects.toMatchObject(STAYS);
+        await readRefund(s, refund, shows('DECLINED', 're_a'));
+        await lookedAt(s);
+        expect(await told(s)).toEqual([`${UNCLEAR}:RESOLVED`]);
+        expect(await reasonsNow(s)).toEqual([]);
+        await paidOnce(s);
+      });
+
+      test('sent more than once: a record that shows one try as not paid ends nothing, and the item stays', async () => {
+        const s = await charged();
+        const refund = await askRefund(s);
+        fake.scripts.refund.script(
+          scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'),
+          refundAnswer('DECLINED'),
+        );
+        for (let run = 0; run < 2; run += 1) {
+          await app.providerCalls.advance({ operationId: refund.operationId, read: false });
+        }
+        // past every command, which keep such a request open
+        await rows(
+          `UPDATE commerce.provider_call_intents SET resolution = 'RECONCILIATION', resolved_at = $2
+            WHERE operation_id = $1 AND resolution IS NULL`,
+          [refund.operationId, world.now],
+        );
+        await lookedAt(s);
+        expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        await readRefund(s, refund, shows('DECLINED', 're_a'));
+        await expect(lookedAt(s)).rejects.toMatchObject(STAYS);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+      });
+
+      test('a refund that is still under way, and a report that names no request: no item, each is told elsewhere', async () => {
+        const under = await charged();
+        // one that took nothing, so that the check looks at this payment at all
+        await withdraw(under, await tookNothing(under, 'never sent'));
+        await askRefund(under);
+        expect(await reasonsNow(under)).toEqual(['REFUND_RECORDED']);
+        expect(await told(under)).toEqual([]);
+        const s = await charged();
+        const refund = await tookNothing(s, 'declined');
+        await lookedAt(s);
+        await reported(refund, { named: false });
+        expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+        expect(await told(s)).toEqual([]);
+        await sweepReports();
+        await closeUnmatched();
+        expect(await reasonsNow(s)).toEqual([]);
+      });
+
+      test('recorded as paid since: the item about the unclear refund can be closed, and the one about its share follows', async () => {
+        const s = await charged();
+        const refund = await tookNothing(s, 'declined');
+        await lookedAt(s);
+        await readRefund(s, refund, { ...shows('SUCCEEDED', 're_a'), amount: null });
+        await lookedAt(s);
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        await rows(
+          `UPDATE commerce.refunds SET status = 'COMPLETED', provider_reference = 're_a', completed_at = $2
+            WHERE id = $1`,
+          [refund.refundId, world.now],
+        );
+        expect(await told(s)).toEqual([`${UNCLEAR}:OPEN`]);
+        await lookedAt(s);
+        expect(await told(s)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN', `${UNCLEAR}:RESOLVED`]);
+      });
+    });
+
     test('a refund that waits, is unclear or was paid still refuses, also beside one that took nothing', async () => {
       for (const what of ['waits', 'PENDING', 'SUCCEEDED'] as const) {
         const s = await charged();
