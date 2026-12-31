@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, readFile, writeFile } from 'node:fs/promises';
+import { open, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SecretValue } from '@fixora/platform-config';
@@ -10,21 +10,31 @@ import {
   provisionIsolatedDatabase,
 } from '@fixora/platform-database/testing-isolation';
 
-import { composeLabelReader } from '../label-reading/index.js';
+import { MAX_INPUT_TOKENS, composeLabelReader } from '../label-reading/index.js';
+import { LABEL_EFFORT } from '../label-reading/prompt.js';
 import { LABEL_READ_BUCKET } from '../routes/diagnosis.js';
 import { createPropertyCall, grantHousehold, homeowner } from './home-api.js';
 import { startIdentityApi } from './identity-api.js';
 import { ROOM_FOR_THE_DAY } from './label-reader.js';
 import { activateLabelRollout } from './label-rollout.js';
-import { type LabelAnswer, type LabelTruth, labelPhoto, labelSet, reportOf } from './label-set.js';
+import {
+  type LabelAnswer,
+  type LabelTruth,
+  labelPhoto,
+  labelSet,
+  reportOf,
+  scoresOf,
+} from './label-set.js';
 
 /**
  * The label trial (FIX-DIAG-013, box 7; plan D-40): the synthetic label set, read once by the code a
  * real read runs. It stays out of the repository's main line until the owner approved the trial.
  *
  * - Without a word it is a rehearsal: a scripted provider, no key, no money, nothing written.
- * - A paid run needs `--pay first` or `--pay second`. Each word works once; there is no third.
- * - Only on this machine, against a database made for the run and dropped after it.
+ * - A paid run needs `--pay first` or `--pay second`, and a word that the limit at the provider is set.
+ *   Each run works once; the second only when the first stopped early; there is no third. A run is
+ *   written down in two places before its first call: a private note and the record in the repository.
+ * - Only on this machine, against a database of its own that is dropped after it.
  * - The key comes from one private file. It is never an argument, a setting or a line of output.
  */
 export const LABELS_PER_RUN = 14;
@@ -33,26 +43,31 @@ export const RUN_LIMIT_MICRO_USD = 1_000_000;
 const WORDS = ['first', 'second'] as const;
 type RunWord = (typeof WORDS)[number];
 const KEY_FILE = 'label-trial-key';
+const LIMIT_IS_SET = '--i-saw-the-2-dollar-limit-at-the-provider';
 /** Two calls in a row the provider did not take: a wrong key or setting, not a result. */
 const REFUSED_IN_A_ROW = 2;
 
 /** Something a person has to put right. Its text is shown, so it never holds a value it was given. */
 export class TrialRefusal extends Error {}
 
-type CallOutcome =
-  | { readonly kind: 'ANSWERED' }
-  | { readonly kind: 'TIMED_OUT' }
-  /** `status` is absent when there was no answer at all (no connection). */
-  | { readonly kind: 'REFUSED'; readonly status?: number };
+/** How a call ended: an answer the platform took, or one of the platform's own three failures. */
+interface CallOutcome {
+  readonly kind: 'ANSWERED' | 'TIMEOUT' | 'MALFORMED' | 'PROVIDER';
+  /** With `PROVIDER`: what the provider answered; absent when there was no connection. */
+  readonly status?: number;
+}
 
 export interface TrialRead {
   readonly truth: LabelTruth;
   readonly answer: LabelAnswer;
   readonly call: CallOutcome;
   readonly milliseconds: number;
+  /** Zero when the provider reported none. */
+  readonly inputTokens: number;
 }
 export interface TrialResult {
   readonly model: string;
+  readonly promptChecksum: string;
   readonly reads: readonly TrialRead[];
   /** Why not every label was read; absent for a complete run. */
   readonly stopped?: string;
@@ -100,16 +115,16 @@ export async function runLabelTrial(input: {
         // the limits above already hold this; money gets a second lock
         if (calls > LABELS_PER_RUN) throw new Error('more calls than labels');
         const signal = init?.signal ?? undefined;
-        const call: NonNullable<typeof current> = { outcome: { kind: 'TIMED_OUT' }, signal };
+        const call: NonNullable<typeof current> = { outcome: { kind: 'TIMEOUT' }, signal };
         current = call;
         try {
           const response = await input.fetch(url, init);
           call.outcome = response.ok
             ? { kind: 'ANSWERED' }
-            : { kind: 'REFUSED', status: response.status };
+            : { kind: 'PROVIDER', status: response.status };
           return response;
         } catch (error) {
-          if (signal?.aborted !== true) call.outcome = { kind: 'REFUSED' };
+          if (signal?.aborted !== true) call.outcome = { kind: 'PROVIDER' };
           throw error;
         }
       },
@@ -156,6 +171,7 @@ export async function runLabelTrial(input: {
     await input.beforeFirstCall?.();
     const reads: TrialRead[] = [];
     let refused = 0;
+    let inputTokens = 0;
     let stopped: string | undefined;
     for (const truth of set) {
       current = undefined;
@@ -188,16 +204,24 @@ export async function runLabelTrial(input: {
       }
       const { make, model, serial_number: serialNumber } = data;
       const answer = status === 200 ? ({ make, model, serialNumber } as LabelAnswer) : 'FAILED';
-      // the answer began and did not end in time
-      const cutShort =
-        answer === 'FAILED' && call.outcome.kind === 'ANSWERED' && call.signal?.aborted === true;
-      const outcome: CallOutcome = cutShort ? { kind: 'TIMED_OUT' } : call.outcome;
-      reads.push({ truth, answer, call: outcome, milliseconds });
+      // the provider answered and the platform took nothing from it: too late, or no use
+      const outcome: CallOutcome =
+        answer === 'FAILED' && call.outcome.kind === 'ANSWERED'
+          ? { kind: call.signal?.aborted === true ? 'TIMEOUT' : 'MALFORMED' }
+          : call.outcome;
+      const before = inputTokens;
+      ({ inputTokens } = await used());
+      const tokens = inputTokens - before;
+      reads.push({ truth, answer, call: outcome, milliseconds, inputTokens: tokens });
       await input.afterEach?.(reads);
-      refused = outcome.kind === 'REFUSED' ? refused + 1 : 0;
+      if (tokens > MAX_INPUT_TOKENS) {
+        stopped = `The label ${truth.id} took ${String(tokens)} tokens in. The highest cost of a call is counted with ${String(MAX_INPUT_TOKENS)}, so the money limit no longer holds.`;
+        break;
+      }
+      refused = outcome.kind === 'PROVIDER' ? refused + 1 : 0;
       if (refused === REFUSED_IN_A_ROW) {
         const last =
-          outcome.kind === 'REFUSED' && outcome.status !== undefined
+          outcome.status !== undefined
             ? `it answered with status ${String(outcome.status)}`
             : 'there was no connection';
         stopped = `The provider did not take ${String(REFUSED_IN_A_ROW)} calls in a row (${last}). That is a wrong key or setting, not a result.`;
@@ -206,6 +230,7 @@ export async function runLabelTrial(input: {
     }
     return {
       model: composition.runsAs.modelKey,
+      promptChecksum: composition.runsAs.promptChecksum,
       reads,
       ...(stopped === undefined ? {} : { stopped }),
       ...(await used()),
@@ -217,30 +242,70 @@ export async function runLabelTrial(input: {
 
 const dollars = (microUsd: number) => (microUsd / 1_000_000).toFixed(4);
 
+/** Types and conditions of the set without a single answer: nothing is measured for them. */
+function notMeasured(reads: readonly TrialRead[]): string[] {
+  return (['equipment', 'condition'] as const).flatMap((by) =>
+    [...new Set(labelSet().map((truth) => truth[by]))].filter(
+      (name) => !reads.some(({ truth, answer }) => truth[by] === name && answer !== 'FAILED'),
+    ),
+  );
+}
+
+const COMPLETE = '| Complete | yes |';
+
+/** Whether box 7 is met (plan section 14): every label sent, an answer for every type and condition. */
+function measured({ reads, stopped }: TrialResult): string {
+  if (stopped !== undefined) return 'NO, the run is not complete';
+  const missing = notMeasured(reads);
+  return missing.length === 0 ? 'yes' : `NO, there is no answer at all for: ${missing.join(', ')}`;
+}
+
+const seconds = (milliseconds: number) => (milliseconds / 1000).toFixed(1);
+
 /** Markdown with our own words and numbers only: what the provider answered is untrusted text. */
-export function trialReport(reader: string, day: string, result: TrialResult): string {
-  const { reads, stopped } = result;
-  const timedOut = reads.filter(({ call }) => call.kind === 'TIMED_OUT').length;
-  const refused = reads.filter(({ call }) => call.kind === 'REFUSED').length;
-  const times = reads.map(({ milliseconds }) => milliseconds).sort((a, b) => a - b);
-  const seconds = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
+export function trialReport(
+  run: { readonly reader: string; readonly day: string; readonly commit: string },
+  result: TrialResult,
+): string {
+  const { reads } = result;
+  const duration = reads.reduce((sum, { milliseconds }) => sum + milliseconds, 0);
+  const mostIn = Math.max(0, ...reads.map(({ inputTokens }) => inputTokens));
+  const [totals = ''] = reportOf(
+    run.reader,
+    reads.map(({ truth, answer }) => [truth, answer] as const),
+  ).split('\n- '); // the misses it lists are in the table by label
   return [
     '| What | Value |',
     '| --- | --- |',
-    `| Day (UTC) | ${day} |`,
-    `| Model | ${result.model} |`,
+    `| Day (UTC) | ${run.day} |`,
+    `| Commit | ${run.commit} |`,
+    `| Model, effort | ${result.model}, ${LABEL_EFFORT} |`,
+    `| Checksum of the prompt | ${result.promptChecksum} |`,
     `| Labels sent | ${String(reads.length)} of ${String(LABELS_PER_RUN)} |`,
-    `| Complete | ${stopped === undefined ? 'yes' : `NO, so box 7 stays open. ${stopped}`} |`,
-    `| No answer in time | ${String(timedOut)} |`,
-    `| Not taken by the provider | ${String(refused)} |`,
-    `| Tokens in, out | ${String(result.inputTokens)}, ${String(result.outputTokens)} |`,
-    `| Cost as the limit counts it | ${dollars(result.costMicroUsd)} US dollars |`,
-    `| Seconds for one label: middle, longest | ${seconds(times[Math.floor(times.length / 2)])}, ${seconds(times.at(-1))} |`,
+    result.stopped === undefined ? COMPLETE : `| Complete | NO. ${result.stopped} |`,
+    `| Box 7 is met | ${measured(result)} |`,
+    `| Tokens in, out, as the provider counted them | ${String(result.inputTokens)}, ${String(result.outputTokens)} |`,
+    `| Most tokens in for one label | ${String(mostIn)}; the cost limit assumes at most ${String(MAX_INPUT_TOKENS)} |`,
+    `| Cost, a call without a count at its highest | ${dollars(result.costMicroUsd)} US dollars |`,
+    `| Duration of all calls | ${seconds(duration)} seconds |`,
+    '| What it shows | drawn labels, one reading each, sideways not measured |',
     '',
-    reportOf(
-      reader,
-      reads.map(({ truth, answer }) => [truth, answer] as const),
-    ),
+    '| Label | Type | Condition | Call | make | model | serialNumber | Seconds |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...reads.map(({ truth, answer, call, milliseconds }) => {
+      const scores = scoresOf([[truth, answer]]);
+      const cells = [
+        truth.id,
+        truth.equipment,
+        truth.condition,
+        [call.kind, call.status].join(' ').trim(),
+        ...Object.values(scores).map((score) => Object.keys(score).join()),
+        seconds(milliseconds),
+      ];
+      return `| ${cells.join(' | ')} |`;
+    }),
+    '',
+    totals.trimEnd(),
   ].join('\n');
 }
 
@@ -257,7 +322,8 @@ function assertThisMachine(env: NodeJS.ProcessEnv): string {
     throw new TrialRefusal('DATABASE_URL has to name a PostgreSQL on this computer.');
   }
   const url = new URL(env.DATABASE_URL);
-  url.pathname += '__label_trial';
+  // of its own for each start: another start never takes the database of a run away
+  url.pathname += `__label_trial_${randomUUID().slice(0, 8)}`;
   return url.toString();
 }
 
@@ -265,9 +331,20 @@ function assertThisMachine(env: NodeJS.ProcessEnv): string {
 function wordOf(args: readonly string[]): RunWord | undefined {
   if (args.length === 0) return undefined;
   const word = WORDS.find((one) => one === args[1]);
-  if (args.length !== 2 || args[0] !== '--pay' || word === undefined) {
+  const [pay, , limit] = args;
+  if (
+    args.length > 3 ||
+    pay !== '--pay' ||
+    word === undefined ||
+    (limit ?? LIMIT_IS_SET) !== LIMIT_IS_SET
+  ) {
     throw new TrialRefusal(
-      'Nothing was started. Type nothing after the command for a rehearsal, or --pay first, or --pay second. A key is never typed here; if you typed one, delete it at the provider.',
+      `Nothing was started. Type nothing after the command for a rehearsal, or --pay first ${LIMIT_IS_SET}. A key is never typed here; if you typed one, delete it at the provider.`,
+    );
+  }
+  if (limit === undefined) {
+    throw new TrialRefusal(
+      `Nothing was started. Look at the provider: does the workspace of the key have a monthly limit of 2 US dollars? If you see it there, add ${LIMIT_IS_SET}`,
     );
   }
   return word;
@@ -302,38 +379,86 @@ export async function readTrialKey(folder: string): Promise<SecretValue> {
 }
 
 const noteOf = (folder: string, word: RunWord) => join(folder, `label-trial-${word}-run.json`);
-const exists = (path: string) =>
-  readFile(path).then(
-    () => true,
-    () => false,
-  );
 
-/** A word that was used stays used, whatever became of its run. */
-async function assertWordIsFree(folder: string, word: RunWord): Promise<void> {
-  if (await exists(noteOf(folder, word))) {
-    throw new TrialRefusal(
-      word === 'first'
-        ? 'The first run was already started. The one that is left needs the word: --pay second'
-        : 'Both runs were used. Another one needs a new yes from the owner.',
-    );
+const NOT_RUN = 'Not run.';
+const STARTED = 'Started on';
+const TO_FILL = 'to be filled in';
+const markers = (word: RunWord) =>
+  [`<!-- ${word}-run:start -->\n\n`, `\n\n<!-- ${word}-run:end -->`] as const;
+
+/** What the record form says about a run; refuses a form without its place. */
+function placeIn(form: string, word: RunWord): string {
+  const [start, end] = markers(word);
+  const [, after, more] = form.split(start);
+  const [place, rest] = after?.split(end) ?? [];
+  if (place === undefined || rest === undefined || more !== undefined) {
+    throw new TrialRefusal(`The record form has no place for the ${word} run.`);
   }
-  if (word === 'second' && !(await exists(noteOf(folder, 'first')))) {
-    throw new TrialRefusal('There was no first run yet. Use --pay first');
-  }
+  return place;
 }
 
-const markers = (word: RunWord) =>
-  [`<!-- ${word}-run:start -->`, `<!-- ${word}-run:end -->`] as const;
-const NOT_RUN = 'Not run.';
-
-/** Puts a report into the record form; refuses a place that is gone or already filled. */
-export function intoForm(form: string, word: RunWord, report: string): string {
+export function intoForm(form: string, word: RunWord, text: string): string {
   const [start, end] = markers(word);
-  const empty = `${start}\n\n${NOT_RUN}\n\n${end}`;
-  if (form.split(empty).length !== 2) {
-    throw new TrialRefusal(`The record form has no empty place for the ${word} run.`);
+  const place = placeIn(form, word);
+  return form.replace(`${start}${place}${end}`, () => `${start}${text.trimEnd()}${end}`);
+}
+
+type RunState = 'FREE' | 'STOPPED_EARLY' | 'COMPLETE';
+
+/** From the note and the record: either one is enough to say that a run was started, or completed. */
+async function stateOf(command: TrialCommand, form: string, word: RunWord): Promise<RunState> {
+  const place = placeIn(form, word);
+  const note = await readFile(noteOf(command.folder, word), 'utf8').catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+    throw new TrialRefusal(`The note of the ${word} run cannot be read.`);
+  });
+  if (place === NOT_RUN && note === undefined) return 'FREE';
+  return place.includes(COMPLETE) || note?.includes('"complete": true') === true
+    ? 'COMPLETE'
+    : 'STOPPED_EARLY';
+}
+
+/** A run that was started stays used, whatever became of it. */
+async function assertMayStart(command: TrialCommand, word: RunWord): Promise<string> {
+  const form = await readFile(command.form, 'utf8');
+  if (form.slice(0, form.indexOf(markers('first')[0])).includes(TO_FILL)) {
+    throw new TrialRefusal(
+      'The record form has no approval yet. Fill in the yes of the owner and the limit at the provider first.',
+    );
   }
-  return form.replace(empty, () => `${start}\n\n${report.trimEnd()}\n\n${end}`);
+  const first = await stateOf(command, form, 'first');
+  if (word === 'first' && first !== 'FREE') {
+    throw new TrialRefusal(
+      'The first run was already started. A second one is there only if the first stopped early.',
+    );
+  }
+  if (word === 'second') {
+    if (first === 'FREE') throw new TrialRefusal('There was no first run yet. Use --pay first');
+    if (first === 'COMPLETE') {
+      throw new TrialRefusal(
+        'The first run is complete, so there is no second one. Another run needs a new yes from the owner.',
+      );
+    }
+    if ((await stateOf(command, form, 'second')) !== 'FREE') {
+      throw new TrialRefusal('Both runs were used. Another one needs a new yes from the owner.');
+    }
+  }
+  return form;
+}
+
+/** Writes the run down in both places, before its first call. Of two starts at once, one gets here. */
+async function claim(command: TrialCommand, word: RunWord, note: string, day: string) {
+  const lock = `${command.form}.lock`;
+  await writeFile(lock, '', { flag: 'wx' }).catch(() => {
+    throw new TrialRefusal(`Another start is running. If none is, delete ${lock}`);
+  });
+  try {
+    const form = await assertMayStart(command, word);
+    await writeFile(noteOf(command.folder, word), note, { flag: 'wx', mode: 0o600 });
+    await writeFile(command.form, intoForm(form, word, `${STARTED} ${day}, not finished.`));
+  } finally {
+    await rm(lock);
+  }
 }
 
 /** Answers every label as printed: it rehearses the command and measures nothing. */
@@ -365,6 +490,8 @@ export interface TrialCommand {
   readonly folder: string;
   /** The record form a paid run fills. */
   readonly form: string;
+  /** The commit that runs, or `undefined` when the code differs from it. */
+  readonly commit: () => string | undefined;
   /** The provider of a paid run. */
   readonly fetch: typeof fetch;
   readonly write: (text: string) => void;
@@ -386,9 +513,12 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
       if (command.env.VITEST !== undefined && command.fetch === globalThis.fetch) {
         throw new TrialRefusal('No test reaches the provider.');
       }
-      await assertWordIsFree(folder, word);
-      intoForm(await readFile(command.form, 'utf8'), word, '');
+      await assertMayStart(command, word);
       key = await readTrialKey(folder);
+    }
+    const commit = command.commit();
+    if (word !== undefined && commit === undefined) {
+      throw new TrialRefusal('The code has changes that are not committed. Commit or undo them.');
     }
     say(
       word === undefined
@@ -407,17 +537,8 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
         ...(word === undefined
           ? {}
           : {
-              beforeFirstCall: async () => {
-                // `wx`: of two runs started at once, one is refused here, before it has sent anything
-                await writeFile(noteOf(folder, word), note({ finished: false, reads: [] }), {
-                  flag: 'wx',
-                  mode: 0o600,
-                }).catch(() =>
-                  assertWordIsFree(folder, word).then(() => {
-                    throw new TrialRefusal(`${folder} cannot be written to. Nothing was sent.`);
-                  }),
-                );
-              },
+              beforeFirstCall: () =>
+                claim(command, word, note({ complete: false, reads: [] }), startedAt.slice(0, 10)),
             }),
         afterEach: async (reads) => {
           const last = reads.at(-1);
@@ -425,7 +546,7 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
             `${String(reads.length)} of ${String(LABELS_PER_RUN)}: ${last?.truth.id ?? ''} ${last?.call.kind ?? ''}`,
           );
           if (word !== undefined) {
-            await writeFile(noteOf(folder, word), note({ finished: false, reads }));
+            await writeFile(noteOf(folder, word), note({ complete: false, reads }));
           }
         },
       });
@@ -436,10 +557,16 @@ export async function labelTrialCommand(command: TrialCommand): Promise<number> 
       word === undefined
         ? 'a scripted provider: no accuracy is measured'
         : `${result.model}, the ${word} run of the trial`;
-    const report = trialReport(reader, startedAt.slice(0, 10), result);
+    const report = trialReport(
+      { reader, day: startedAt.slice(0, 10), commit: commit ?? 'with changes not committed' },
+      result,
+    );
     say(`\n${report}`);
     if (word !== undefined) {
-      await writeFile(noteOf(folder, word), note({ finished: true, ...result }));
+      await writeFile(
+        noteOf(folder, word),
+        note({ complete: result.stopped === undefined, ...result }),
+      );
       await writeFile(command.form, intoForm(await readFile(command.form, 'utf8'), word, report));
       say(
         `Written into ${command.form}. The answers themselves are in ${noteOf(folder, word)} only.`,

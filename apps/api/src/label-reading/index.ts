@@ -35,9 +35,10 @@ const LABEL_MODEL = 'claude-sonnet-5-5';
 const MAX_OUTPUT_TOKENS = 4000;
 /**
  * More input than one call can have: the provider scales a photo to at most 4,784 tokens; the prompt,
- * the schema and the provider's own additions are well under the rest.
+ * the schema and the provider's own additions are well under the rest. Our assumption: the provider is
+ * not told it and does not hold it, unlike the output's bound.
  */
-const MAX_INPUT_TOKENS = 12_000;
+export const MAX_INPUT_TOKENS = 12_000;
 /** A 50-megapixel phone photo; a file that declares more is refused before anything decodes it. */
 const MAX_PHOTO_PIXELS = 50_000_000;
 /** The longest side the provider takes; past it the call would be refused and still counted. */
