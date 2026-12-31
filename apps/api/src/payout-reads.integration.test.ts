@@ -73,6 +73,8 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
   let unpaidWorkOrderId = '';
   /** A third one, completed and paid only in the second test, whose payment is disputed. */
   let disputedWorkOrderId = '';
+  /** A fourth one, paid in the third test, whose payout waits because of a dispute of another payment. */
+  let waitingWorkOrderId = '';
   let commerce: ReturnType<typeof composeCommerceApplication>;
 
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -184,6 +186,7 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     // a technician's visits may not overlap
     unpaidWorkOrderId = await pricedWorkOrder(propertyId, 3);
     disputedWorkOrderId = await pricedWorkOrder(propertyId, 6);
+    waitingWorkOrderId = await pricedWorkOrder(propertyId, 9);
     await world.sql(
       `INSERT INTO commerce.payee_provider_references (payee_organization_id, provider, provider_payee_reference, recorded_at)
        VALUES ($1, $2, 'acct_fixture', now())`,
@@ -588,5 +591,34 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
       disposition: 'APPLIED',
     });
     await bothRead(disputedWorkOrderId, payoutId, 'PAID');
+  }, 120_000);
+
+  // G-COM-005-7, option C: the two reads give no reason, so nobody learns of somebody else's dispute here
+  test('a payout withheld because a reported dispute matches no payment: RELEASE_PENDING in both reads, and no hint of the dispute', async () => {
+    const paymentId = await captured(waitingWorkOrderId, 'pi_fixture_4');
+    await workCompleted(waitingWorkOrderId);
+    jobs.set(waitingWorkOrderId, []);
+    const payoutId = await heldPayout(waitingWorkOrderId, paymentId, 'pi_fixture_4');
+    const { followUp } = await ask('releasePayout', payoutId, staff().userId);
+    if (followUp === undefined) throw new Error('no follow-up');
+    await bothRead(waitingWorkOrderId, payoutId, 'RELEASE_PENDING');
+
+    expect(
+      await reported({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: 'dp_fixture_unknown',
+        amount: PRICE,
+        occurredAt: AT,
+        dispute: { stage: 'OPENED', disputedReference: 'pi_fixture_unknown' },
+      }),
+    ).toMatchObject({ disposition: 'KEPT' });
+    const sends = fake.scripts.createPayout.callCount;
+    expect(await commerce.payoutCalls.advance(followUp)).toMatchObject({
+      reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+    });
+    expect(fake.scripts.createPayout.callCount).toBe(sends);
+    // exactly what they answered before the dispute was reported
+    await bothAnswer();
   }, 120_000);
 });
