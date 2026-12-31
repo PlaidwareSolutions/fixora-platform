@@ -41,8 +41,10 @@ request again on its own.
 | Open items `PAYEE_NOT_READY`, one for each company, of many companies within minutes | a wrong or withdrawn key, or an outage longer than the 15 minutes an answer about a company's account counts: no new card hold is made and no payout is sent. **Do not chase each company:** settle the key or the outage first ("First five minutes"), then close the items. An item of one company alone is about that company's account |
 | Log `commerce: a bound status read did not settle the call` (or `the payout call`) with `error_code` | the provider could not be asked either. A wrong or withdrawn key shows here as `PROVIDER_OUTCOME_UNKNOWN`, as an outage does: a `commerce-staff-provider-reads` record with `PROVIDER_REJECTED` points at the key. No record: press **Check with the provider** once; an older record: check its time |
 | Log `commerce reconcile-payments: intents were not advanced`, `commerce reconcile-provider-facts: facts or calls await a person` | the jobs that look after unfinished requests found some they could not finish |
-| Operations app, Job failures: a `commerce-check-...` record | a check of the worker failed for two hours or more. See "A check that keeps failing" below |
-| The HTTP log of `fixora-api`: 401 `WEBHOOK_SIGNATURE_INVALID` at `/webhooks/payments/stripe`; at the provider, failed deliveries to that address | Fixora refuses the provider's reports: the webhook secret is wrong, or the address was made with another API version ("The reports are refused" below). A single one can also be a stranger who tries the address |
+| Operations app, Job failures: `commerce-check-report-arrival`, code `PAYMENT_REPORTS_MISSING` | the check works, and an expected report did not come: the provider accepted a hold, a charge, a refund or a payout, and no report at all was accepted since. It appears 60 minutes after the provider's answer (`PAYMENT_REPORT_WAIT_MINUTES`). "The reports are refused or stay away" below |
+| Operations app, Job failures: `commerce-refused-reports`, code `PAYMENT_REPORTS_REFUSED` | Fixora refused a report that was correctly signed, because of its content. It appears at the first one. The same section below |
+| Operations app, Job failures: any other `commerce-check-...` record | a check of the worker failed for two hours or more. See "A check that keeps failing" below |
+| The HTTP log of `fixora-api`, at `/webhooks/payments/stripe`: 401 `WEBHOOK_SIGNATURE_INVALID` or 400 `WEBHOOK_PAYLOAD_INVALID`; at the provider, failed deliveries to that address | Fixora refuses the provider's reports. 401: the webhook secret is wrong; a single one can also be a stranger who tries the address. 400: the signature was right and the content was not, for example another API version ("The reports are refused or stay away" below) |
 | `commerce.commands{operation,result,error_code}` | the command counter (`debug` log only until a vendor is chosen) |
 | The provider's public status page | provider |
 | Alert | **none yet**: the Job failures record is on a screen and sends no message (PAY-OUT-3 below) |
@@ -163,13 +165,26 @@ minutes after a restart: the job finds what a stopped server did not report.
 3. If the answer is `INTENT_OPEN`, neither is stored, and the homeowner or the company stays on hold. No
    command says which one is right yet: tell the commerce lead (G-COM-002-9).
 
-## The reports are refused
+## The reports are refused or stay away
 
 Card holds and charges can still finish, because their answer comes back at once. Missing are the things only a
 report tells: a dispute, a late change of a refund. A payout that arrived is known late, from the daily comparison of
 the payout lists.
 
-1. Is every delivery refused, or one? One alone can be a stranger. Every one: the secret, or the API version.
+**Which record is open?**
+
+| Record under Job failures | What it means | When it closes |
+| --- | --- | --- |
+| `commerce-refused-reports` | the signature was right and the content was not, for example another API version or a report from live mode. A stranger cannot open it | nothing was refused for 3 days, and a report was accepted in that time. So it stays open for 3 days after the last refusal, also when the repair worked. "Last failed" shows whether refusals go on |
+| `commerce-check-report-arrival` alone | most likely the secret is wrong, or the address at the provider is missing or switched off, or `fixora-api` fails while it takes them | at the next check after a report was accepted (about 5 minutes) |
+| None | no proof that all is well: a quiet time without payments opens nothing, and one kind of report can be missing while others arrive | |
+
+A report with a wrong signature opens no record by itself, because anybody can send one. The records name no payment, and
+nobody is sent a message about them.
+
+1. Look at the deliveries at the provider. Is every one refused, or one? One alone can be a stranger. Every one: the
+   secret, or the API version. No delivery at all: the address. An error 5xx:
+   `fixora-api` itself, tell the engineering lead.
 2. **[owner]** sets the right `PAYMENT_WEBHOOK_SECRET` in the variables of `fixora-api` (not
    `PAYMENT_PROVIDER_SECRET`, which is the key). The API version of the address must be the one in
    `payment-webhook-resend.md`. If it is not, a new address is made at the provider. **A new address has a webhook
@@ -181,6 +196,8 @@ the payout lists.
 4. Before any payout is released, look at the provider for disputes of that time.
 
 ## A check that keeps failing
+
+Not for `commerce-check-report-arrival` and `commerce-refused-reports`: see "The reports are refused or stay away" above.
 
 The worker looks after unfinished payments and payouts every 5 minutes. When a check fails five counted
 times in a row, at least 30 minutes apart, one record appears under **Job failures** in the Operations app.
@@ -250,5 +267,5 @@ statement is worded with counsel (OD-W11-14).
 | --- | --- |
 | PAY-OUT-1 | Who is called (FD-15, OD-W11-09) |
 | PAY-OUT-2 | Whether new bookings or jobs go on while no card can be held. Nothing stops them today |
-| PAY-OUT-3 | From when an alert is raised. OD-W11-22 sets no threshold |
+| PAY-OUT-3 | From when an alert is raised. OD-W11-22 sets no threshold. The 60 minutes before a missing report is shown are a demo value |
 | PAY-OUT-4 | What homeowners and contractors are told, and after how long (with OD-W11-14) |

@@ -1,4 +1,8 @@
-import type { PropertyResponse, PropertyTwinResponse } from '@fixora/api-client';
+import type {
+  PropertyResponse,
+  PropertyTwinResponse,
+  WaitlistEntryResponse,
+} from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -266,6 +270,25 @@ describe('the waitlist view (AC-04, AC-12)', () => {
     expect(markup).toContain('Leave the waitlist');
     expect(markup).toContain('Withdraw my consent');
     expect(markup).toContain(PLACEHOLDER);
+  });
+  it('says that a ZIP code was left only when the list no longer holds it, under any entry', () => {
+    const entry = { waitlist_entry_id: 'w1', postal_code: '99799' } as WaitlistEntryResponse;
+    const view = (entries: readonly WaitlistEntryResponse[]) =>
+      html(
+        <WaitlistView
+          entries={entries}
+          consentGranted
+          busy={false}
+          done={{ kind: 'left', zip: '99799' }}
+          onLeave={noop}
+          onWithdraw={noop}
+        />,
+      );
+    expect(view([])).toMatch(/<p tabindex="-1"[^>]*>You are no longer on the waitlist for ZIP/);
+    expect(view([entry])).not.toContain('You are no longer on the waitlist');
+    const again = { ...entry, waitlist_entry_id: 'w2' };
+    expect(view([again])).not.toContain('You are no longer on the waitlist');
+    expect(view([{ ...again, postal_code: '99798' }])).toContain('You are no longer on');
   });
   it('says so when there are no entries and offers no withdraw without consent', () => {
     const markup = html(

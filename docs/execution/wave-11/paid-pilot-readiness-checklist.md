@@ -6,9 +6,9 @@
 
 ## 1. The short version
 
-**Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
+**Fixora is not ready for real people, paid or unpaid.** 237 of 272 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 315 lines below, **26 are met, 273 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 338 lines below, **27 are met, 295 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -119,7 +119,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | H-14 | The AI provider in Production | Engineering; owner | blocking | RG-12, RG-34 |
 | H-15 | The sign-in provider in Production | Owner | blocking | RG-09; terms and prices to be re-read before first use |
 | H-16 | Staff access to real data | Owner; engineering | blocking | Rule R-1 stands (ADR-0015). RG-10 |
-| H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-006 and FIX-OPSW-007 (in the repository), FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005 is IN PROGRESS; FIX-OPSW-008 is READY |
+| H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-006, FIX-OPSW-007 and FIX-OPSW-008 (in the repository), FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005 is IN PROGRESS |
 | H-18 | Real money waits for Production | Owner | blocking | OD-W6-09. RG-21, RG-22 |
 | H-19 | Counsel and the accountant on money | Counsel; CPA | blocking | Section 8, items 15 to 20 |
 | H-20 | Email and message wording | Counsel | blocking | Section 8, items 10 to 14 |
@@ -304,13 +304,13 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-PROD-006-2 | A way to restart a stopped background job | Engineering | met | An event one consumer failed: `requestEventRedelivery`. An event that never reached the queue: `restartParkedEvent`, for the same administrators (owner decision of 2026-12-25). Both in `docs/runbooks/event-redelivery.md` |
 | G-PROD-006-3 | A count of failed notices | Engineering | met | `fixora-worker` counts them by channel (`engagement.notification.failed_final` and `needs_person`, G-ENG-005-3). No alert uses the count yet: G-9 |
 | G-PROD-006-4 | A signal for failing sign-ins | Engineering | blocking | Open |
-| G-PROD-006-5 | Monitoring of incoming payment reports | Engineering | blocking | Open. Detail with the engineering lead |
+| G-PROD-006-5 | Monitoring of incoming payment reports | Owner; engineering | blocking | Built for test money (#1357): staff see a record under Job failures when an expected report is missing or a correctly signed one is refused. Still open: it messages nobody (G-9); the owner decides the wait, 60 minutes is a demo value (OD-W11-22); and a payment provider is switched on only once every `fixora-api` runs this version |
 
 ## 11. Requirements the sign-off waits for
 
 The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines read on the date above.
 
-4 met, 14 blocking, 0 not checked.
+5 met, 13 blocking, 0 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -331,7 +331,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-OPSW-007 | Staff credentials screen | Engineering | met | DONE in the repository, 2026-12-25; no real staff data before the live proof of FIX-SEC-005, which has its own line |
 | FIX-OPSW-011 | Staff service-exceptions screen | Engineering | met | DONE |
 | FIX-SVC-007 | Service part of that screen | Engineering | met | DONE |
-| FIX-OPSW-008 | Staff payment screen | Engineering | blocking | READY |
+| FIX-OPSW-008 | Staff payment screen | Engineering | met | DONE in the repository, 2026-12-31, for test money; no real staff data before the live proof of FIX-SEC-005, which has its own line |
 
 ## 12. Exit criteria of Wave 11
 
@@ -355,15 +355,15 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-6 met, 90 blocking, 6 not checked.
+6 met, 113 blocking, 6 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
 | Z-1 | G-COM-002-9: a payer can stay on hold after an unclear customer record | Engineering | blocking | "Blocks live keys". A staff command exists for test money. Still open: the sandbox run, nothing found after 23 hours, and two different answers, which no command settles: the payer or the company then stays held until an engineer acts. Since G-COM-002-28 that also happens when the first answer arrives during a repeat and differs |
 | Z-2 | G-COM-002-10: a payout the provider never confirms | Engineering | met | Built and merged (FIX-COM-002 plan, Part 13) |
 | Z-3 | G-COM-002-11: no new sign-up link for a contractor whose link lapsed | Engineering | blocking | Due before real payouts. Staff can make a new one for test money. Still open: the Stripe adapter withholds the call, and the sandbox run |
-| Z-4 | G-COM-002-12: a disputed payout can drop out of sight | Owner; engineering | blocking | "Blocks live keys"; one question waits for the owner |
-| Z-5 | G-COM-005-2: a dispute that arrives before its charge | Engineering | blocking | The stop is built and merged (FIX-COM-005 plan, section G-COM-005-2); its follow-up fix, pull request #739, is merged too. The payout after a dispute the homeowner lost is approved and not merged (#740) |
+| Z-4 | G-COM-002-12: a disputed payout can drop out of sight | Owner; engineering | blocking | "Blocks live keys". Built for test money 2026-12-29: two people settle such a payout from the provider's own record (`owner-decision-2026-12-29-payout-outcome-by-two-people.md`). Still needed: the owner's confirmation of that rule, and the sandbox proof |
+| Z-5 | G-COM-005-2: a dispute that arrives before its charge | Engineering | blocking | The stop is built and merged (FIX-COM-005 plan, section G-COM-005-2); its follow-up fix, pull request #739, is merged too. The payout after a dispute the homeowner lost is merged for test money (#740). Looked at again before live keys |
 | Z-6 | G-COM-005-3: two reports at the same moment | Engineering | blocking | Built and merged; its plan records two races that were not raced |
 | Z-7 | OD-COM-002-02: the list of refund reasons | Owner | blocking | Open |
 | Z-8 | OD-COM-002-03: may staff charge for their own company | Owner | blocking | Decided for testing 2026-12-24; again before real money |
@@ -388,7 +388,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-27 | OUT-01: approved policy versions in the Production database | Owner; engineering | not checked | Twenty-one policies are declared in the code; their values live in a database that does not exist yet. The gate check lists them |
 | Z-28 | Open "/security-review" boxes | Engineering | not checked | Fifteen requirement files hold an unticked box; each was not read against its pull request |
 | Z-29 | The live state of Staging and Development | Engineering | not checked | This part contacts no environment; the last recorded smoke run is cited in B-15 |
-| Z-30 | G-COM-005-4: two people to release a payout after a dispute | Engineering | blocking | Not on `main`; pull request #744 is a draft |
+| Z-30 | G-COM-005-4: two people to release a payout after a dispute | Engineering | blocking | Merged for test money (#744): whoever closed an item about a dispute may not release or repeat that payout. Still needed: a record of the refused try (Z-107), and a look at the rule again for real money |
 | Z-31 | Sealed secrets: whether each holds the right value | Owner | not checked | The repository holds names only, by design |
 | Z-32 | G-COM-004-1 (b) and (c): a card hold already placed is not released when a job is cancelled (paid pilot) | Engineering | blocking | Due before a payment provider is composed. New asks are refused; the old hold stays until a person acts. Decided for test money: the whole hold is freed by itself, with nothing charged, when work never started; otherwise a person decides (`owner-decision-2026-12-24-cancelled-job-card-hold.md`, narrowed by `owner-decision-2026-12-28-card-hold-only-before-work.md`; ADR-0023). Real money is a separate decision. Built in two parts (#910, #912); done in an environment once `docs/runbooks/card-hold-release.md` was followed there. "Blocks live keys": the sandbox run of a release that was sent and did not free the hold, and of the staff commands that end such a case (built for test money, FIX-COM-005 box 4); the charge for unfinished work (Z-100); and failure counts kept by one worker. A cancellation fee stays undecided |
 | Z-33 | G-COM-006-1: a card hold that lapses after 7 days has no record and no rule | Engineering | blocking | Due before a payment provider is composed |
@@ -436,7 +436,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-76 | G-COM-002-30: an answer from before migration 0152 that contradicted its record was never kept | Engineering | not checked | Before live keys: confirm that no real payout request is older than that migration |
 | Z-77 | G-COM-002-25: a refused refund that is later reported as declined can never be asked for again | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys". What real Stripe sends is not known |
 | Z-78 | G-COM-002-26: a refund is still sent when the payment becomes disputed after staff asked for it | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys". A dispute reported after the send cannot be stopped |
-| Z-79 | G-COM-002-27: a charge for a job that was taken back or cancelled before its work was completed | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-30, its own pull request: staff get one item, also when the job ended after the charge, and it stays until the homeowner has everything back or the work reads completed. Giving everything back takes two refunds (OD-COM-003-01). Still needed: the approved wording, and the owner's rule for what a company is paid when work was started and not completed (also Z-100) |
+| Z-79 | G-COM-002-27: a charge for a job that was taken back or cancelled before its work was completed | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-30 (#1291): staff get one item, also when the job ended after the charge, and it stays until the homeowner has everything back or the work reads completed. Giving everything back takes two refunds (OD-COM-003-01). Still needed: the approved wording, and the owner's rule for what a company is paid when work was started and not completed (also Z-100) |
 | Z-80 | G-COM-002-28: a second, different customer record or company account can go unnoticed when the server stops at the wrong moment | Engineering | blocking | "Blocks live keys". No money moves. Built on its branch, not merged: the second one is kept and a person is told, also after a stop. Still open: an answer that never reached Fixora's database; a record staff saw by looking and then did not confirm; a first answer that is kept but that no page shows (register) |
 | Z-81 | OD-COM-002-06: one person can receive a company's setup address and later release its payouts | Owner | blocking | To be answered before live keys. Since 2026-12-29 the server refuses it for test money (option B). One administrator role still holds both permissions |
 | Z-82 | G-COM-005-21: a charge tried twice with different fees, and made after all, cannot be recorded | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-29: the read keeps the fee that the provider names on the charge, and the split follows the try for the charged amount that asked for exactly that fee. A fee that fits no such try, or no fee after tries at different rates: since 2026-12-30 two people record the charge with no fee, no payout follows, and the company's pay waits. Still needed: the sandbox proof that Stripe names it (Z-66) |
@@ -457,10 +457,33 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-99 | G-COM-002-33: an unclear look at an ended refund can hold back the rest of the payment | Engineering | blocking | "Blocks live keys". Built for test money. Built 2026-12-30 for test money: one that was shown as pending is asked for by the provider's own number. Still needed: an owner's answer for a refund that is never shown clearly. Fails closed: no money goes out twice |
 | Z-100 | G-COM-004-1: staff can charge a part of a card hold for a job that ended after work was started | Owner and counsel; then engineering | blocking | "Blocks live keys". Built for test money 2026-12-28: two people, a reason, a record of the job, never more than the hold or the approved price, once. Still needed: the approved words for the homeowner and the legal side; a message to the homeowner; how the company is paid for it (the payout stays refused); an open support line for objections; and the sandbox run of a charge below the hold, which must free the rest |
 | Z-101 | G-COM-005-33: a card hold could be made for a price that the payment page did not show | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-29: a hold, and raising it, names the approved scope that the homeowner saw, and is refused when another one stands. Still needed: the approved wording |
-| Z-102 | G-COM-005-34: disputes of a payment that was partly refunded | Engineering | blocking | "Blocks live keys". Built 2026-12-29; done when its pull request merges |
+| Z-102 | G-COM-005-34: disputes of a payment that was partly refunded | Engineering | blocking | "Blocks live keys". Built for test money (#1160, #1203). Still needed: the sandbox proof, how the item of a payout ends when the bank gave a part back and the rest was refunded (with Z-106), and an owner's answer for the disputed part |
 | Z-103 | G-COM-005-40: a refund the provider cannot return to the card needs an owner's rule | An owner's rule | blocking | "Blocks live keys". Seen in the sandbox on 2026-12-29. Built for test money: two people record that it was given back another way, and Fixora moves no money by it. Left: which way is allowed and who does it. Until then nobody uses it for real money |
 | Z-104 | G-COM-005-41: Fixora's fee stays returned when a refund fails later | Engineering | blocking | "Blocks live keys". Seen in the sandbox on 2026-12-29. Built for test money: staff see what the provider says Fixora kept. Shown in test mode on 2026-12-30 with a full test key. Left: the same read with a restricted key, and an owner's answer on whether the company gives that share back. The company is not paid too much by a payout |
-| Z-105 | G-COM-005-42: a refund made by hand at the provider, recorded and then failed, cannot be taken out of the record | Engineering | blocking | "Blocks live keys". It fails closed: it does not count as given back and no further refund goes out, but the payment stays held. Built 2026-12-30, in force once its pull request is merged. One that is paid once more after that stays with a person |
+| Z-105 | G-COM-005-42: a refund made by hand at the provider, recorded and then failed, cannot be taken out of the record | Engineering | blocking | "Blocks live keys". It fails closed: it does not count as given back and no further refund goes out, but the payment stays held. Built for test money 2026-12-30 (#1254). One that is paid once more after that stays with a person |
+| Z-106 | G-COM-005-6: who bears the loss and the fee when a homeowner wins a dispute | Owner; counsel | blocking | "Blocks live keys". The company's payout stays refused, and staff have an item that says so. When the payout went out before the dispute, nothing takes it back |
+| Z-107 | G-COM-005-10: a refused second-person try leaves no record | Engineering | blocking | Due before real money. The refusal itself is safe |
+| Z-108 | G-COM-005-20: a request whose own answer and the provider's record name different amounts | Engineering | blocking | "Blocks live keys". Built for test money: two people settle a charge and a refund. Still needed: the sandbox proof |
+| Z-109 | G-COM-005-35: what Fixora learns when a company's bank account changes later | Engineering | blocking | To be decided with the sandbox run before payouts are switched on |
+| Z-110 | G-COM-005-36: how many card setups and refused cards one person may have | Owner (OD-SEC-002-01); then engineering | blocking | No limit is set, and none is assumed |
+| Z-111 | G-COM-005-38: two refunds for different reasons can read as one | Engineering | blocking | Due before live keys. The amount still owed can read wrong and no alert says so. Fixora asks for no more than the charge, as far as it knows |
+| Z-112 | G-COM-005-39: records whose order rests on the clock | Engineering | blocking | Built for test money for the order of refunds and checks (#1290). Still needed: the lead's look at the other places that order by time |
+| Z-113 | G-COM-005-43: the list of waiting pay reads every given-back charge of a company | Engineering | blocking | "Before live keys". Speed only |
+| Z-114 | G-COM-005-45: more was given back than Fixora can record | Engineering | blocking | "Before live keys". Refunds and the payout stay held, and staff see the refund. The customer's total reads too low |
+| Z-115 | G-COM-005-47: money given back another way, beside a refund made by hand | Engineering | blocking | Built for test money (#1310). What is left is Z-114 |
+| Z-116 | G-COM-005-49: the order of refund records when the clock is set back | Engineering | blocking | "Before live keys". The amount still owed can read wrong and no alert says so. Fixora asks for no more than the charge, as far as it knows |
+| Z-117 | G-COM-005-50: when a closed refund opens again | Engineering | blocking | "Before live keys", with Z-116. Whether it opens again does not always follow what staff said |
+| Z-118 | G-COM-005-51: a request for a hold whose lost answer was found later, with more than one hold named | Engineering | blocking | Built for test money (#1337): two people settle it. Looked at again before live keys |
+| Z-119 | G-COM-005-52: an item about the setup of a company's account is ended by one person | Engineering | blocking | "Before live keys". No money moves by it. Two people are the better rule, as for a customer record |
+| Z-120 | G-COM-005-53: who had a part in a request before the two-person rule was deployed | Engineering | blocking | "Before live keys". The version with the rule has to run in every process before the first live key is set |
+| Z-121 | G-COM-005-54: a payout that did not pay was never seen in the provider's list | Engineering | blocking | "Before live keys". Still needed: seen once at the provider |
+| Z-122 | G-COM-005-55: one record stands for all companies whose payouts are not compared | Engineering | blocking | "Before live keys". A second company that fails does not show |
+| Z-123 | G-COM-005-56: whose a payout is, when that is not clear | Engineering | blocking | Built for test money (#1349): nothing goes out, each payout has an alert, and two people settle it. Looked at again before live keys |
+| Z-124 | G-COM-005-57: the alert that a company's pay waits, for a job that ended | Engineering | blocking | Built for test money (#1349). Looked at again before live keys |
+| Z-125 | G-COM-005-58: a way out when the provider's data changes after two people have settled a payout | Engineering | blocking | "Before live keys". Nothing is sent and the alert stays open, but staff cannot end it. A rule for two people is needed |
+| Z-126 | G-COM-005-59: a new hold that was declined and is reported as made | Engineering | blocking | Built for test money (#1344): an alert of its own, and two people settle it. Still needed: seen once in the sandbox, where possible |
+| Z-127 | G-COM-005-60: another hold is reported under the number of a decided request | Engineering | blocking | Built for test money (#1344). Left: a report in the moment between a saved answer and its use, when the process stops there, is told later |
+| Z-128 | G-COM-005-61: the checks of payouts read whole tables | Engineering | blocking | "Before live keys". Speed only |
 
 ## 14. Refusals that stay
 

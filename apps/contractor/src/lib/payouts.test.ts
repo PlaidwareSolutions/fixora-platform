@@ -164,16 +164,14 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     ]) {
       expect(jobs(job(over)), JSON.stringify(over)).toBeUndefined();
     }
-    // the words are the contract's outcomes, and the export stays a list of payouts
+    // the words are the contract's outcomes
     const outcomes =
       CONTRACT.components.schemas.ContractorPayoutsV2Response?.properties?.unfinished_jobs?.items
         ?.properties?.outcome?.enum ?? [];
     expect(Object.keys(UNFINISHED_JOB_WORDS).sort()).toEqual([...outcomes].sort());
-    const report = readPayouts(body({ unfinished_jobs: [job()] }), ORG);
-    expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
   });
 
-  it('G-COM-005-16: the jobs whose pay waits are read whole or not at all, and never exported', () => {
+  it('G-COM-005-16: the jobs whose pay waits are read whole or not at all', () => {
     const job = (over: Record<string, unknown> = {}) => ({
       work_order_id: '0a1b2c3d-4e5f-4a6b-8c7d-000000000901',
       since: '2026-11-30T10:00:00.000Z',
@@ -181,7 +179,6 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     });
     const report = readPayouts(body({ pay_waiting: [job()] }), ORG);
     expect(report?.payWaiting.map((r) => r.sinceText)).toEqual(['Nov 30, 2026, 10:00 AM UTC']);
-    expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
     // an API older than this app sends no such list
     expect(readPayouts(body(), ORG)?.payWaiting).toEqual([]);
     for (const bad of [
@@ -348,11 +345,48 @@ describe('the CSV export (D-7)', () => {
     expect(lines[0]).toBe('"Report as of (UTC)","2026-12-01T14:05:09.123Z"');
     expect(lines[1]).toBe(CSV_HEADER.map((h) => `"${h}"`).join(','));
     expect(lines[2]).toBe(
-      `"${P1}","${W1}","Waiting for Fixora to release it","HOLD","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
+      `"Payout","${P1}","${W1}","Waiting for Fixora to release it","HOLD","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
     );
     expect(lines[3]).toContain('"Paid to your company","PAID","0.01","USD"');
     expect(lines).toHaveLength(5);
     expect(payoutsFileName(report)).toBe('fixora-payouts-2026-12-01.csv');
+  });
+
+  it('box 5: holds the rows of the two other lists after the payouts, by kind, never with an amount', () => {
+    const read = readPayouts(
+      body({
+        pay_waiting: [{ work_order_id: W1, since: '2026-11-30T10:00:00.000Z', amount: 4_000 }],
+        unfinished_jobs: [
+          {
+            work_order_id: W1,
+            outcome: 'CHARGED',
+            decided_at: '2026-11-28T10:00:00.000Z',
+            // an API older than this app still sends it
+            amount: { amount_minor: 4_000, currency: 'USD' },
+          },
+        ],
+      }),
+      ORG,
+    );
+    if (read === undefined) throw new Error('unreadable');
+    const lines = payoutsCsv(read).trimEnd().split('\r\n');
+    expect(lines).toHaveLength(3 + read.rows.length + 1);
+    expect(lines.slice(-2)).toEqual([
+      `"Pay on hold","","${W1}","Waiting for Fixora","","","","2026-11-30T10:00:00.000Z",""`,
+      `"Job that ended unfinished","","${W1}","The homeowner was charged","CHARGED","","","2026-11-28T10:00:00.000Z",""`,
+    ]);
+    expect(lines.slice(-2).join()).not.toMatch(/40\.00|4000|USD/);
+    for (const line of lines.slice(1)) expect(line.split('","')).toHaveLength(CSV_HEADER.length);
+  });
+
+  it('the injection guard holds for the cells of the two other lists too', () => {
+    const csv = payoutsCsv({
+      ...good(),
+      rows: [],
+      payWaiting: [{ workOrderId: '=1+1', since: '+2', sinceText: '' }],
+      unfinishedJobs: [{ workOrderId: '@a', outcome: 'CHARGED', decidedAt: '-3', decidedText: '' }],
+    });
+    for (const cell of ["'=1+1", "'+2", "'@a", "'-3"]) expect(csv).toContain(`"${cell}"`);
   });
 
   it('every cell of a file starts with a quote, so no cell can begin with a formula character', () => {
