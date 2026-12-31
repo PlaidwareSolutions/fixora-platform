@@ -30,6 +30,7 @@ import {
   visitDayHasCome,
 } from '../harness/index.js';
 import { PHONE, axe, structural } from '../harness/a11y-baseline.js';
+import { tabTo } from '../harness/keyboard.js';
 import { scrollPast } from '../harness/scroll-past.js';
 
 /**
@@ -339,6 +340,48 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
     expect(kept).not.toContain(sent[0]?.photo.slice(0, 40) ?? '');
   });
 
+  test('AC-1 with the keyboard alone: from the empty form over the photo and a correction to the recorded part', async ({
+    page,
+  }) => {
+    const job = await startedJob();
+    const sent = await reader(page, answer(READ));
+    await open(page, job);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const file = await photo(page);
+    // one click to stand in the form; from here on no mouse and no touch
+    await page.getByTestId('part-description').click();
+    await page.keyboard.type('Igniter');
+    await tabTo(page, page.getByTestId('part-quantity'));
+    await page.keyboard.type('1');
+    await tabTo(page, button('Photograph the label'));
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('Enter');
+    await (await chooser).setFiles(file);
+    await expect(title(page, 'Check these against the photo')).toBeFocused();
+    await expect(serial(page)).toHaveValue('SYN24H0071936');
+    // from the result the way leads over its own button into the fields it filled, in their order
+    await tabTo(page, button('Take another photo'), 1);
+    await tabTo(page, maker(page), 2);
+    await tabTo(page, model(page), 1);
+    await tabTo(page, serial(page), 1);
+    await page.keyboard.press('ArrowRight'); // Tab selected the whole number: go to its end
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('8');
+    await tabTo(page, page.getByTestId('record-part'));
+    expect(await recorded(job)).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('part-result')).toContainText('Part recorded.');
+    expect(await recorded(job)).toEqual([
+      expect.objectContaining({
+        description: 'Igniter',
+        manufacturer: 'Northvale',
+        model_number: 'NVC-3614A',
+        serial_number: 'SYN24H0071938',
+      }),
+    ]);
+    expect(sent).toHaveLength(1);
+  });
+
   test('AC-2 from the photo to the home: the label is read, corrected and saved, and the home learns the saved values, not the ones that were read', async ({
     page,
   }) => {
@@ -531,6 +574,24 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
       await checkAccessibility();
     });
   }
+
+  test('AC-3: a read that never answers ends by itself, was sent once and keeps what was typed', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const sent = await reader(page, () => new Promise<void>(() => undefined)); // the server is silent
+    await open(page, shared);
+    await model(page).fill('TYPED-1');
+    await take(page);
+    await expect.poll(() => sent.length).toBe(1);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'reading');
+    await page.clock.fastForward(16_000); // the shared client waits 15 seconds
+    await expect(title(page, 'The photo could not be read this time')).toBeFocused();
+    await page.clock.fastForward(16_000); // no repeat, however long the person waits
+    await page.waitForTimeout(300);
+    expect(sent).toHaveLength(1);
+    await expect(model(page)).toHaveValue('TYPED-1');
+  });
 
   test('offline: the panel says so and sends nothing, not even when the connection is back', async ({
     page,
