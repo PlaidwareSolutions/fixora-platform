@@ -41,6 +41,7 @@ import {
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
+  isSaidOfKnownGone,
   isSaidOfTakenOut,
   tellOfKnownPayment,
 } from './provider-webhook.js';
@@ -489,6 +490,7 @@ async function decide(
       (await tellOfKnownPayment(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
     if (await isSaidOfTakenOut(runtime, tx, fact, kept.event)) return write('ALREADY_APPLIED');
+    if (await isSaidOfKnownGone(runtime, tx, fact, kept.event)) return write('ALREADY_APPLIED');
     return awaiting('STILL_HELD');
   }
   const intent = await runtime.intents.lockIntent(tx, ask.operationId);

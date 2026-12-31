@@ -291,6 +291,11 @@ export type StatusAnswer =
        * nothing about a request that is still on its way.
        */
       readonly nothingTaken?: true;
+      /**
+       * G-COM-005-46: on a read of a hold, that very hold when the provider shows it as cancelled and never
+       * charged. It says that nothing is held now, never whether something was held before.
+       */
+      readonly holdGone?: ProviderReference;
     }
   | {
       readonly found: true;
