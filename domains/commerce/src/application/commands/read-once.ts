@@ -4,7 +4,7 @@ type Query = Transaction['query'];
 
 /** A statement that takes a lock has to run every time, and what was read before it may be out of date after it. */
 const PLAIN_READ =
-  /^\s*select\b(?!.*\b(?:for\s+(?:no\s+key\s+|key\s+)?(?:update|share)|pg_advisory\w*))/is;
+  /^\s*select\b(?!.*\b(?:for\s+(?:no\s+key\s+|key\s+)?(?:update|share)|pg_(?:try_)?advisory\w*))/is;
 
 /**
  * The same transaction for a judgement that only reads: a statement that it already ran, with the same values, is
