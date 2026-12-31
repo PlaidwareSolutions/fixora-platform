@@ -132,6 +132,23 @@ const REPLACES_REPEATED_ITEM: ReadonlySet<ReconciliationKind> = new Set([
   'CONFIRMATION_REQUIRED',
 ]);
 
+/**
+ * G-COM-005-56: whether another payout of Fixora has this provider payout on record. It can be recorded once only, so
+ * whatever names it for `payout` is told to a person and not applied. The unique key of the table holds two that
+ * come at the same moment: the later one fails, and finds the first one when it comes again.
+ */
+export async function isRecordedElsewhere(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  provider: string,
+  providerReference: string | null,
+): Promise<boolean> {
+  if (providerReference === null) return false;
+  const holder = await runtime.payoutRecords.loadPayoutOfReference(tx, provider, providerReference);
+  return holder !== undefined && holder.id !== payout.id;
+}
+
 /** One item per intent (Part 1 D-5): an intent already holding one keeps it. */
 export async function openItem(
   runtime: PayoutRuntime,
@@ -426,6 +443,9 @@ export async function applyPayoutOutcome(
   if (fact === null) throw new Error('payout advance: a money call answered without a fact');
   // ADR-0019 PC-5a option B: a fact that settles a lost answer waits for a person
   if (fact.needsConfirmation) return item('CONFIRMATION_REQUIRED', false, fact);
+  if (await isRecordedElsewhere(runtime, tx, payout, intent.provider, fact.providerReference)) {
+    return item('PROVIDER_ANSWER_CONFLICT', true, fact);
+  }
   // the rule takes the fact with how it reached Commerce (review C6): the call's own answer here; a
   // fact from an event or a read always needs a person and stopped above
   const evidence = {

@@ -32,8 +32,7 @@ import {
 import { RECONCILIATION_KINDS, asksReconciliation, closeItem, isWriteConflict } from './advance.js';
 import { keepConfirmer } from './confirmers.js';
 import { reasonText } from './reason-text.js';
-import { openItem, openItemForRelease } from './payout-advance.js';
-import { requestsOfPayout } from './payout-claims.js';
+import { isRecordedElsewhere, openItem, openItemForRelease } from './payout-advance.js';
 import {
   type PayoutCommandResult,
   type PayoutRuntime,
@@ -341,24 +340,6 @@ async function confirmRead(
   });
 }
 
-/** Whether another payout of Fixora already has this provider payout. */
-async function isRecordedElsewhere(
-  runtime: PayoutRuntime,
-  tx: Transaction,
-  payout: Payout,
-  provider: string,
-  providerReference: string | null,
-): Promise<boolean> {
-  if (providerReference === null) return false;
-  const { requests } = await requestsOfPayout(runtime, tx, { provider, providerReference });
-  for (const payoutId of new Set(requests.map((request) => request.payoutId))) {
-    if (payoutId === payout.id) continue;
-    const other = await runtime.payoutRecords.loadPayout(tx, payoutId);
-    if (other?.providerPayoutReference === providerReference) return true;
-  }
-  return false;
-}
-
 /** Before the provider is asked: one open item shows the request until its outcome is recorded. */
 async function showUndecided(
   runtime: PayoutRuntime,
@@ -484,8 +465,16 @@ export async function reconcilePayoutCommand(
     let kind: 'APPLIED' | 'ALREADY_APPLIED' | 'RECONCILIATION';
     let after = payout;
     try {
-      applied =
-        fact.outcome === 'DECLINED'
+      // G-COM-005-56: one that another payout has on record is not this one's: handed over, as a refusal is
+      applied = (await isRecordedElsewhere(
+        runtime,
+        tx,
+        payout,
+        intent.provider,
+        fact.providerReference,
+      ))
+        ? undefined
+        : fact.outcome === 'DECLINED'
           ? failPayoutRelease(payout, moveInput)
           : confirmPayoutRelease(payout, moveInput);
     } catch (error) {

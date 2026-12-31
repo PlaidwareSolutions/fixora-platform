@@ -24,7 +24,7 @@ import {
 } from '../../domain/state-machines/payout-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
-import { openItem, openItemForRelease } from './payout-advance.js';
+import { isRecordedElsewhere, openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { requestsInOrder } from './payout-claims.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
@@ -420,6 +420,11 @@ export async function applyPayoutFact(
   if (!turnedDown && (await context.contradicts())) return linked('PROVIDER_ANSWER_CONFLICT', true);
   if (await conflictsWithKept()) {
     return unlinked('PROVIDER_ANSWER_CONFLICT');
+  }
+  // G-COM-005-56: the report is kept and a person looks; the payout that has it on record is told of too. An applied
+  // release needs no such look: its payout has a provider payout already, and the rules refuse any other one
+  if (await isRecordedElsewhere(runtime, tx, payout, intent.provider, fact.providerReference)) {
+    return linked('PROVIDER_ANSWER_CONFLICT', true);
   }
   let applied;
   // a paid report before its release was applied (G-COM-002-10): the payout was released, and paid

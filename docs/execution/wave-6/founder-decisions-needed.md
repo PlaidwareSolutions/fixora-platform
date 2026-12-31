@@ -1727,7 +1727,7 @@ Area: pay that waits for an owner's rule (`PAY_WAITS_CHARGE_DIFFERS`). **Built 2
 
 ### G-COM-005-58 A way out when the provider's data changes after two people have settled a payout (lead item; raised by the review of row 4, 2026-12-30). **Before live keys.**
 
-Area: payouts, and how staff settle whose a payout is. **Now:** when a later report contradicts what two people confirmed, nothing more is sent for the payouts concerned and their alert stays open; staff cannot end it themselves and tell the commerce lead. Held by a test. **Remedy:** a rule for how two people end it, without a way to pay twice. Owner: the lead.
+Area: payouts, and how staff settle whose a payout is. **Now:** when a report contradicts what two people confirmed, nothing more is sent for the payouts concerned and their alert stays open; staff cannot end it themselves and tell the commerce lead. The same when the report came first and two people then confirm, for another payout, that it failed. The first order is held by a test. **Remedy:** a rule for how two people end it, without a way to pay twice. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

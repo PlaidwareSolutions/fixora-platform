@@ -817,6 +817,12 @@ export interface PayoutRepository {
   createPayout(tx: Transaction, input: NewPayout): Promise<Payout>;
   loadPayout(tx: Transaction, id: string): Promise<Payout | undefined>;
   loadPayoutForPayeeAmount(tx: Transaction, payeeAmountId: string): Promise<Payout | undefined>;
+  /** The payout of Fixora that has this provider payout on record: never more than one (G-COM-005-56). */
+  loadPayoutOfReference(
+    tx: Transaction,
+    provider: string,
+    providerReference: string,
+  ): Promise<Payout | undefined>;
   savePayout(tx: Transaction, next: PayoutChange): Promise<Payout>;
   appendAdjustment(
     tx: Transaction,

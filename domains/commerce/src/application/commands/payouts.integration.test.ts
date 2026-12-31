@@ -7543,10 +7543,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           action: 'READ' | 'CONFIRM',
           actor: string,
           providerReadId?: string,
+          beforeCommit?: () => Promise<void>,
         ) => {
           const { version } = await payoutNow(s.payout.id);
-          return inTx((tx) =>
-            app.commands.reconcilePayout(tx, {
+          return inTx(async (tx) => {
+            const done = await app.commands.reconcilePayout(tx, {
               actor: person(actor),
               payoutId: s.payout.id,
               operationId,
@@ -7554,9 +7555,15 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               reason: 'the reports do not agree',
               expectedVersion: version,
               ...(providerReadId === undefined ? {} : { providerReadId }),
-            }),
-          );
+            });
+            await beforeCommit?.();
+            return done;
+          });
         };
+        const waitingForAnyLock = () =>
+          rows(
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+          );
         interface Listed {
           readonly reference: string;
           readonly status: 'SUCCEEDED' | 'DECLINED';
@@ -7567,6 +7574,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             (request) => request.operation_id === operationId,
           );
         /** One person asks the provider, which shows these payouts, one by one or as the company's list. */
+        /** The payouts that the latest look asked about one by one. */
+        const askedAbout: string[] = [];
         const look = async (party: Party, payouts: readonly Listed[]) => {
           await inTx((tx) => setTestPaymentCall(tx, party.operationId, 'LONG_AGO'));
           const asked = await ask(party, 'READ', PEOPLE[0]);
@@ -7583,22 +7592,37 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               })),
             }),
           );
-          fake.scripts.getPayoutStatus.reset();
-          fake.scripts.getPayoutStatus.script(
-            ...[...payouts]
-              .sort((a, b) => (a.reference < b.reference ? -1 : 1))
-              .map(({ reference, status }) =>
-                succeed({
-                  found: true as const,
-                  subject: 'PAYOUT_RELEASE' as const,
-                  status,
-                  providerReference: reference,
-                  amount: usd(8_700n),
-                  occurredAt: PROVIDER_TIME,
-                }),
-              ),
+          askedAbout.length = 0;
+          // each payout answers for itself, in whatever order they are asked about
+          const reader = composeFor(
+            db(),
+            world,
+            registerPaymentProviders({
+              gateway: fake.gateway,
+              payouts: {
+                ...fake.payouts,
+                getPayoutStatus: (query) => {
+                  const providerReference =
+                    'providerReference' in query ? query.providerReference : '';
+                  askedAbout.push(providerReference);
+                  const status = payouts.find((one) => one.reference === providerReference)?.status;
+                  return Promise.resolve(
+                    status === undefined
+                      ? { found: false }
+                      : {
+                          found: true,
+                          subject: 'PAYOUT_RELEASE',
+                          status,
+                          providerReference,
+                          amount: usd(8_700n),
+                          occurredAt: PROVIDER_TIME,
+                        },
+                  );
+                },
+              },
+            }),
           );
-          await app.payoutCalls.advance(followUpOf(asked), { resolverUserId: PEOPLE[0] });
+          await reader.payoutCalls.advance(followUpOf(asked), { resolverUserId: PEOPLE[0] });
           return (await shownOf(party))?.provider_read;
         };
         const lookAndConfirm = async (party: Party, payouts: readonly Listed[]) => {
@@ -8155,7 +8179,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             list.filter(({ reference }) => [one.reference, unknown].includes(reference)),
           );
           expect(read?.found).toBe('NOTHING');
-          expect(fake.scripts.getPayoutStatus.callCount).toBe(0);
+          expect(askedAbout).toEqual([]);
           expect(await openOf(one.s)).toHaveLength(1);
           expect(await reasonFor(retry(one.s.payout.id))).toMatch(/^EARLIER_/);
           expect((await payoutNow(one.s.payout.id)).state).toBe('FAILED');
@@ -8175,23 +8199,112 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           ];
           const [ofOne, ofTwo] = [await look(one, list), await look(two, list)];
           expect([ofOne?.found, ofTwo?.found]).toEqual(['PAID', 'PAID']);
-          const takenOr = async (work: Promise<unknown>) => {
-            const [said] = await Promise.allSettled([work]);
-            return said.status === 'fulfilled' ? 'taken' : reasonFor(work);
-          };
-          const both = await Promise.all([
-            takenOr(ask(one, 'CONFIRM', PEOPLE[1], ofOne?.id)),
-            takenOr(ask(two, 'CONFIRM', PEOPLE[1], ofTwo?.id)),
-          ]);
-          expect(both.filter((said) => said === 'taken')).toHaveLength(1);
-          expect(both.find((said) => said !== 'taken')).toMatch(
-            /^(REPORT_DISAGREES|REPORT_SINCE_READ)$/,
-          );
-          const states = await Promise.all(
-            [one, two].map(async ({ s }) => (await payoutNow(s.payout.id)).state),
-          );
-          expect([...states].sort()).toEqual(['FAILED', 'PAID']);
+          let reached: () => void = () => undefined;
+          let commit: () => void = () => undefined;
+          const isTaken = new Promise<void>((resolve) => (reached = resolve));
+          const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+          // the first one is confirmed and not committed yet, when the second one is confirmed
+          const first = ask(one, 'CONFIRM', PEOPLE[1], ofOne?.id, () => {
+            reached();
+            return mayCommit;
+          });
+          await isTaken;
+          const second = reasonFor(ask(two, 'CONFIRM', PEOPLE[1], ofTwo?.id));
+          await vi.waitFor(async () => {
+            expect(await waitingForAnyLock()).not.toEqual([]);
+          }, WAITS);
+          commit();
+          await first;
+          expect(await second).toBe('REPORT_DISAGREES');
+          expect((await payoutNow(one.s.payout.id)).state).toBe('PAID');
+          expect((await payoutNow(two.s.payout.id)).state).toBe('FAILED');
           nothingSent();
+        });
+
+        /** One payout is paid at the provider and on record; what then names it for another payout of the company. */
+        const onePaid = async () => {
+          const one = await inFlight();
+          await one.answer(finalAnswer('PENDING', one.reference));
+          await say('paid', one.reference, { key: one.operationId });
+          expect((await payoutNow(one.s.payout.id)).state).toBe('PAID');
+          return one;
+        };
+
+        for (const what of ['made', 'paid', 'failed'] as const) {
+          test(`a report (${what}) joins an open call and names a payout that another one has on record: it is kept, both are shown, and nothing moves`, async () => {
+            const one = await onePaid();
+            const two = await inFlight({ payeeOrganizationId: one.s.payeeOrganizationId });
+            expect(
+              await say(what, one.reference, { key: two.operationId }, { at: 2 }),
+            ).toMatchObject({ disposition: 'RECONCILIATION' });
+            for (const { s } of [one, two]) expect(await openOf(s)).toEqual([CONFLICT]);
+            expect((await payoutNow(one.s.payout.id)).state).toBe('PAID');
+            expect((await payoutNow(two.s.payout.id)).state).toBe('RELEASE_PENDING');
+            await two.answer(finalAnswer('PENDING', two.reference));
+            expect(await reasonFor(retry(two.s.payout.id))).toBe(
+              'COMMERCE_INVALID_STATE_TRANSITION',
+            );
+            // the way out (PN-5): two people settle the one it belongs to first, and then the second one
+            const list: readonly Listed[] = [
+              { reference: one.reference, status: 'SUCCEEDED', names: one.operationId },
+              { reference: two.reference, status: 'DECLINED', names: two.operationId },
+            ];
+            await lookAndConfirm(one, list);
+            await lookAndConfirm(two, list);
+            expect((await payoutNow(two.s.payout.id)).state).toBe('FAILED');
+            expect((await payoutNow(one.s.payout.id)).state).toBe('PAID');
+            nothingSent();
+          });
+        }
+
+        test('the release was applied, and a report names a payout that another one has on record: it joins nothing, and both are shown', async () => {
+          const one = await onePaid();
+          const two = await inFlight({ payeeOrganizationId: one.s.payeeOrganizationId });
+          await two.answer(finalAnswer('SUCCEEDED', two.reference));
+          expect((await payoutNow(two.s.payout.id)).state).toBe('RELEASED');
+          expect(await say('paid', one.reference, { key: two.operationId }, { at: 2 })).toEqual(
+            HELD,
+          );
+          await sweepReports();
+          for (const { s } of [one, two]) expect(await openOf(s)).toEqual([CONFLICT]);
+          expect((await payoutNow(two.s.payout.id)).state).toBe('RELEASED');
+        });
+
+        for (const status of ['SUCCEEDED', 'DECLINED'] as const) {
+          test(`the call's own answer (${status}) is a payout that another one has on record: it is shown, and nothing moves`, async () => {
+            const one = await onePaid();
+            const two = await inFlight({ payeeOrganizationId: one.s.payeeOrganizationId });
+            await two.answer(finalAnswer(status, one.reference));
+            expect(await openOf(two.s)).toEqual([CONFLICT]);
+            expect((await payoutNow(two.s.payout.id)).state).toBe('RELEASE_PENDING');
+            expect((await payoutNow(one.s.payout.id)).state).toBe('PAID');
+            expect(await reasonFor(retry(two.s.payout.id))).toBe(
+              'COMMERCE_INVALID_STATE_TRANSITION',
+            );
+          });
+        }
+
+        test('a report settled a lost answer with a payout that another one has on record: confirming it hands it over, and nothing moves', async () => {
+          const one = await onePaid();
+          const s = await held(one.s.payeeOrganizationId);
+          const { operationId } = followUpOf(await release(s.payout.id));
+          fake.scripts.createPayout.script(
+            scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'createPayout'),
+          );
+          await app.payoutCalls.advance({ operationId });
+          await deliver({
+            subject: 'PAYOUT_RELEASE',
+            outcome: 'CONFIRMED',
+            providerReference: one.reference,
+            operationId,
+            settles: true,
+          });
+          const two = { s, operationId, reference: one.reference };
+          expect((await ask(two, 'CONFIRM', PEOPLE[1])).data).toMatchObject({
+            result: 'RECONCILIATION',
+          });
+          expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+          expect((await openOf(s)).length).toBeGreaterThan(0);
         });
 
         test('two payouts at the provider name different requests of one payout: it has one alert, also with two sweeps at once', async () => {
