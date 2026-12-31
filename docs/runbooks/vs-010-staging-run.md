@@ -101,7 +101,7 @@ node scripts/staff/staff-call.mjs call failNotificationForDrill --environment st
 ### 4. Closing (also when the session stops early)
 
 1. The lead clears `ENGAGEMENT_DELIVERY_DRILL_RECIPIENT` and waits for the deployment. Staff A **signs in again** (the route needs a sign-in from the last 15 minutes) and sends the command once more, without the two `--repeat` options: 404 `ENGAGEMENT_DELIVERY_DRILL_OFF`.
-2. When no offer is open any more, the lead sets `FULFILLMENT_MATCHING_ENABLED` back to `false` on `fixora-worker`; its start line says `fulfillment_matching: false`. The dispatch rules go back as the dispatch run's phase 12 says, when no other run needs them.
+2. The lead sets `FULFILLMENT_MATCHING_ENABLED` back to `false` on `fixora-worker` at once; its start line says `fulfillment_matching: false`. The dispatch rules go back as the dispatch run's phase 12 says, when no offer is open any more and no other run needs them.
 3. `apply.mjs verify` reports no difference for `fixora-api` **and** for `fixora-worker`.
 4. The Homeowner cancels J1 and J2, unless another run uses them.
 5. Agent's role ends when no other run needs it. Everyone signs out.
