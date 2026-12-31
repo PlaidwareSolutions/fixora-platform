@@ -90,7 +90,7 @@ import {
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { isOutcomeUndecided } from './payout-outcome.js';
+import { isOutcomeUndecided, isPayoutContested } from './payout-outcome.js';
 import { isStuck } from './payout-stuck.js';
 import {
   isEverSaidCharged,
@@ -2516,7 +2516,14 @@ export async function closeItemOfPayment(
   let settled: ItemSettlement | undefined;
   if (ended === undefined) {
     const about = { payment: locked, request, release, payout };
-    const meaning = await twoNeededFor(runtime, tx, item, about);
+    const meaning =
+      (await twoNeededFor(runtime, tx, item, about)) ??
+      // G-COM-005-56: whatever the alert says, more payouts or more requests are named than fit together
+      (release !== undefined &&
+      payout !== undefined &&
+      (await isPayoutContested(runtime, tx, payout, release))
+        ? 'PAYOUT_SAID_OTHERWISE'
+        : null);
     if (step === undefined) {
       if (meaning !== null) throw notApplicable('OUTSIDE_NEEDS_TWO');
     } else {

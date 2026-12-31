@@ -19,6 +19,7 @@ interface ReviewRow extends QueryRow {
   readonly operation_id: string;
   readonly finding: PayoutOutcomeReview['finding'];
   readonly read_at: Date;
+  readonly read_order: number;
   readonly read_by_user_id: string;
   readonly confirmed: boolean;
 }
@@ -60,6 +61,7 @@ export const payoutOutcomeReviewRepository: PayoutOutcomeReviewRepository = Obje
     assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
     const { rows } = await tx.query<ReviewRow>(
       `SELECT provider_read_id, payout_id, operation_id, finding, read_at, read_by_user_id,
+              ${checkPlaceSql('payout_outcome_reviews', 'read_at')} AS read_order,
               confirmed_at IS NOT NULL AS confirmed
          FROM commerce.payout_outcome_reviews WHERE payout_id = $1
         ORDER BY ${checkPlaceSql('payout_outcome_reviews', 'read_at')} DESC, created_at DESC, provider_read_id`,
@@ -73,6 +75,7 @@ export const payoutOutcomeReviewRepository: PayoutOutcomeReviewRepository = Obje
           operationId: row.operation_id,
           finding: row.finding,
           readAt: row.read_at,
+          readOrder: row.read_order,
           readByUserId: row.read_by_user_id,
           confirmed: row.confirmed,
         }),

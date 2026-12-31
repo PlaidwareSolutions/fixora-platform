@@ -28,6 +28,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
   findCallOfAnswer,
+  listCallsOfAnswer,
+  listCallsSharingAnswer,
   listOwnAnswers,
   listUncomparedAnswers,
   markAnswerCompared,
@@ -2407,6 +2409,44 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await find({ providerReference: `${c.reference}x` })).toBeUndefined();
       await expect(find({ operation: 'getPayoutStatus' })).rejects.toThrow(TypeError);
       await expect(findCallOfAnswer(db() as never, {} as never)).rejects.toThrow(TypeError);
+    });
+
+    test('G-COM-005-56: every call whose own answer named one provider object, and the calls that share one', async () => {
+      const one = await contradicted();
+      const other = await contradicted();
+      const operation = one.call.operation as 'authorize';
+      const list = () =>
+        inTx((tx) =>
+          listCallsOfAnswer(tx, {
+            provider: one.fake.providers.provider,
+            operation,
+            providerReference: one.reference,
+          }),
+        );
+      const sharing = async () =>
+        (await inTx((tx) => listCallsSharingAnswer(tx, operation))).filter((id) =>
+          [one.operationId, other.operationId].includes(id),
+        );
+      expect([await list(), await sharing()]).toEqual([[], []]);
+      await inTx((tx) => completeWithConflict(tx, one.dispatched));
+      await inTx((tx) => completeWithConflict(tx, other.dispatched));
+      expect([await list(), await sharing()]).toEqual([[one.operationId], []]);
+      await inTx(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(
+          'UPDATE platform.payment_call_answers SET provider_reference = $1 WHERE operation_id = $2',
+          [one.reference, other.operationId],
+        );
+      });
+      expect(await list()).toEqual([one.operationId, other.operationId]);
+      expect((await sharing()).sort()).toEqual([one.operationId, other.operationId].sort());
+      expect(await inTx((tx) => listCallsSharingAnswer(tx, 'refund'))).not.toContain(
+        one.operationId,
+      );
+      for (const call of [listCallsOfAnswer, listCallsSharingAnswer]) {
+        await expect(call(db() as never, { operation } as never)).rejects.toThrow(TypeError);
+        await expect(inTx((tx) => call(tx, 'getPayoutStatus' as never))).rejects.toThrow(TypeError);
+      }
     });
 
     test('a completion that rolls back keeps no answer; an unknown outcome is no answer', async () => {

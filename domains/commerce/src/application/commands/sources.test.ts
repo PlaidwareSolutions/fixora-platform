@@ -64,9 +64,9 @@ const TIMES_THAT_STAY: readonly string[] = [
   'application/commands/every-hold.ts: item.updatedAt.getTime() >= lastAt',
   'application/commands/not-taken.ts: read.startedAt > call.answerPossibleUntil',
   'application/commands/not-taken.ts: read.startedAt >= until',
+  'application/commands/payout-claims.ts: one.askedAt.getTime() - other.askedAt.getTime',
+  'application/commands/payout-claims.ts: one.createdAt.getTime() - other.createdAt.getTime',
   'application/commands/payout-commands.ts: request.updatedAt >= answer.savedAt',
-  'application/commands/payout-facts.ts: one.askedAt.getTime() - other.askedAt.getTime',
-  'application/commands/payout-facts.ts: one.createdAt.getTime() - other.createdAt.getTime',
   'application/commands/provider-sweep.ts: kept.fact.recordedAt.getTime() >= decision.now.getTime(',
   'application/commands/refund-checks.ts: c.startedAt > call.answerPossibleUntil',
   'application/commands/refund-checks.ts: r.updatedAt < startedAt',
@@ -112,6 +112,7 @@ const TIMES_THAT_STAY: readonly string[] = [
   'infrastructure/repositories/payout-release-repository.ts: ORDER BY r.asked_at',
   'infrastructure/repositories/payout-release-repository.ts: ORDER BY r.resolved_at',
   'infrastructure/repositories/payout-release-repository.ts: ORDER BY r.resolved_at',
+  'infrastructure/repositories/payout-release-repository.ts: f.recorded_at < $1',
   'infrastructure/repositories/payout-release-repository.ts: i.detected_at >= r.resolved_at',
   'infrastructure/repositories/payout-release-repository.ts: r.resolved_at < $1',
   'infrastructure/repositories/payout-repository.ts: ORDER BY created_at',
@@ -126,6 +127,7 @@ const TIMES_THAT_STAY: readonly string[] = [
   'infrastructure/repositories/records-repositories.ts: ORDER BY i.detected_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY known.created_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY o.detected_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY r.asked_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY r.created_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY r.recorded_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY r.recorded_at',
@@ -404,6 +406,26 @@ describe('G-COM-005-39: what came first is counted, and not read from a clock', 
   test('no new comparison of these times: which of two things came first is asked of their orders', () => {
     // each of these asks how long ago something was, or is named in the plan as one that stays a time
     expect(found).toEqual(TIMES_THAT_STAY);
+  });
+});
+
+describe('G-COM-005-56: what is read once is only the judgement of the regular check of payouts', () => {
+  const uses = (name: string): string[] =>
+    sources.flatMap(({ name: module, text }) =>
+      [...text.matchAll(new RegExp(`(?<!function )\\b${name}\\b(?!\\.js)`, 'g'))].map(() => module),
+    );
+
+  test('no send, release, retry or confirmation reads through it', () => {
+    // the import and the one use, in `showUndecidedRequest`, which only the sweep calls
+    expect(uses('readOnce')).toEqual(['commands/payout-outcome.ts', 'commands/payout-outcome.ts']);
+    expect(new Set(uses('showUndecidedRequest'))).toEqual(new Set(['commands/payout-sweep.ts']));
+    const outcome = sources.find(({ name }) => name === 'commands/payout-outcome.ts')?.text ?? '';
+    const shows = outcome.slice(outcome.indexOf('export async function showUndecidedRequest('));
+    // the locks come first; what it reads goes to the two questions; the alert is opened by the transaction itself
+    expect(shows).toMatch(
+      /await lockReleaseRequests\(runtime, tx, .*const reading = readOnce\(tx\);\s*if \(\s*!\(await isPayoutContested\(runtime, reading, payout, intent\)\) &&\s*!\(await isOutcomeUndecided\(runtime, reading, payout, intent\)\)\s*\) \{\s*return undefined;\s*\}\s*await openItemForRelease\(runtime, tx, /s,
+    );
+    expect(shows.match(/\breading\b/g)).toHaveLength(3);
   });
 });
 

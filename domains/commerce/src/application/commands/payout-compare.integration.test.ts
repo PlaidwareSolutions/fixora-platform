@@ -269,6 +269,7 @@ describe('the provider made a payout that it never reported', () => {
       providerReference: second,
       subject: 'PAYOUT_PAID',
       outcome: 'CONFIRMED',
+      namesTwo: false,
     });
     // a day later the same list tells nobody again, also once the alert is closed
     expect((await compare(3 * HOUR)).examined).toBe(0);

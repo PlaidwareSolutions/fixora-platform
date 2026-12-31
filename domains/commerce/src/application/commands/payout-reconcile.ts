@@ -32,7 +32,7 @@ import {
 import { RECONCILIATION_KINDS, asksReconciliation, closeItem, isWriteConflict } from './advance.js';
 import { keepConfirmer } from './confirmers.js';
 import { reasonText } from './reason-text.js';
-import { openItem, openItemForRelease } from './payout-advance.js';
+import { isRecordedElsewhere, openItem, openItemForRelease } from './payout-advance.js';
 import {
   type PayoutCommandResult,
   type PayoutRuntime,
@@ -262,6 +262,12 @@ async function confirmRead(
     if (review === undefined) throw notApplicable('READ_REPLACED');
     if (review.readByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
   }
+  // after the requests and before the item, as for a report: of two people who confirm one provider payout for
+  // two payouts of Fixora, the second one sees the first
+  const { provider } = intent;
+  if (fact.providerReference !== null) {
+    await runtime.reconciliation.lockProviderObject(tx, provider, fact.providerReference);
+  }
   const itemId =
     (basis === undefined
       ? await openSilenceItem(runtime, tx, intent)
@@ -299,6 +305,10 @@ async function confirmRead(
   const result = applied === undefined ? ('ALREADY_APPLIED' as const) : ('APPLIED' as const);
   let after = payout;
   if (applied !== undefined) {
+    // G-COM-005-56: a provider payout is recorded for one payout of Fixora only
+    if (await isRecordedElsewhere(runtime, tx, payout, provider, fact.providerReference)) {
+      throw notApplicable('REPORT_DISAGREES');
+    }
     after = await runtime.payoutRecords.savePayout(tx, applied.change);
     await handOver(runtime, tx, name, applied.transitions, personActor(actor));
     if (after.state === 'RELEASED') {
@@ -455,8 +465,16 @@ export async function reconcilePayoutCommand(
     let kind: 'APPLIED' | 'ALREADY_APPLIED' | 'RECONCILIATION';
     let after = payout;
     try {
-      applied =
-        fact.outcome === 'DECLINED'
+      // G-COM-005-56: one that another payout has on record is not this one's: handed over, as a refusal is
+      applied = (await isRecordedElsewhere(
+        runtime,
+        tx,
+        payout,
+        intent.provider,
+        fact.providerReference,
+      ))
+        ? undefined
+        : fact.outcome === 'DECLINED'
           ? failPayoutRelease(payout, moveInput)
           : confirmPayoutRelease(payout, moveInput);
     } catch (error) {

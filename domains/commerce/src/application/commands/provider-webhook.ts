@@ -48,9 +48,10 @@ import {
   applyPayoutFact,
   isPayoutFactSubject,
   lockPayoutRelease,
-  lockRequestsOfHeldReport,
+  lockRequestsOfReport,
   lockCompanyOfHeldReport,
   namedRequestToKeep,
+  tellOfEveryPayout,
 } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
 import { paidRefundOf } from './refund-paid.js';
@@ -789,6 +790,11 @@ async function record(
       known !== undefined && makesHold(known) ? await runtime.intents.lockIntent(tx, about) : known;
     if (held !== undefined) await runtime.payments.lockPayment(tx, held.paymentId);
   }
+  // G-COM-002-20: before the event is inserted, as every lock of a request is; the oldest first, so before
+  // the one that the report joins
+  if (payouts !== undefined && intent === undefined) {
+    await lockRequestsOfReport(payouts, tx, provider, fact, input.named?.request ?? null);
+  }
   // FIX-COM-002 Part 5 (G-COM-002-8): a payout fact joins the release's recorded call, not a
   // payment intent; its release intent is locked as a payment intent is
   const release =
@@ -798,16 +804,12 @@ async function record(
     isPayoutFactSubject(fact.subject)
       ? await lockPayoutRelease(payouts, tx, ask.operationId)
       : undefined;
-  // G-COM-002-20: before the event is inserted, as every lock of a request is
-  if (payouts !== undefined) {
-    await lockRequestsOfHeldReport(payouts, tx, provider, fact, input.named);
-  }
   // part 3: after the requests, as the claim of a send takes the two
   const payeeProviderReferenceId =
     payouts === undefined
       ? null
       : await lockCompanyOfHeldReport(payouts, tx, provider, fact, input.payoutAccount);
-  const namedRequest = await namedRequestToKeep(payouts, tx, provider, input.named);
+  const namedRequest = await namedRequestToKeep(payouts, tx, provider, input.named, named);
   // FIX-COM-002 Part 12: a dispute joins no ask; its payment is the one whose capture it disputes
   const disputedPaymentId =
     intent === undefined && release === undefined && ask.kind !== 'HELD'
@@ -838,6 +840,14 @@ async function record(
       providerEventId: event.id,
       actor: RUN.actor,
       contradicts: () => contradictsRecordedAnswer(tx, fact),
+    });
+    await tellOfEveryPayout(payouts, tx, {
+      provider,
+      fact,
+      namedRequest,
+      providerEventId: event.id,
+      actor: RUN.actor,
+      applied: release.payout,
     });
   } else if (disputedPaymentId !== undefined) {
     outcome = await applyDisputeFact(runtime, tx, disputedPaymentId, fact, {
