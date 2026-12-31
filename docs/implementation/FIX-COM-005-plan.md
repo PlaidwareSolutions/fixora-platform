@@ -284,7 +284,7 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 
 1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
 2. ~~Boxes 2 and 4.~~ Recorded as not met; an owner accepted that for test money only (2026-12-30).
-3. **First on `main`:** #1318 (an alert about money is ended by two people), #1338 (payouts compared with the provider's list), #1337 (G-COM-005-51), the change for payouts whose reports are mixed up (G-COM-005-56), the stop of a payout while a reported dispute matches no payment (G-COM-005-7), and a declined new hold that is reported as made (G-COM-005-57).
+3. **First on `main`:** #1318 (an alert about money is ended by two people), #1338 (payouts compared with the provider's list), #1337 (G-COM-005-51), the change for payouts whose reports are mixed up (G-COM-005-56, -57), the stop of a payout while a reported dispute matches no payment (G-COM-005-7), and a declined new hold that is reported as made (G-COM-005-59).
 4. Then, in one commit of #1061: the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head. FIX-CON-010, FIX-TECH-013 and FIX-OPSW-008 follow after it.
 
 **Blocks live keys, not DONE:** the "before live keys" list is section 13 of `docs/execution/wave-11/paid-pilot-readiness-checklist.md`, one row for each gap; the runs at the provider that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
