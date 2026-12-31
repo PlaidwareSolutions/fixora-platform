@@ -34,7 +34,7 @@ Points 1, 3 and 4 touch staff sign-in on Staging. They give nobody a login, a pa
 
 ## Not decided here
 
-- **A person on the suppression list who still gets a send request** (G-VS-011-2). That is how the product works everywhere, not a matter of the test site, so it waits for an owner.
+- **A person on the suppression list who still gets a send request** (G-VS-011-2). That is how the product works everywhere, not a matter of the test site, so this record does not decide it. A part-owner decided it later on the same day, for every environment: [owner-decision-2026-12-31-campaign-entry-for-a-blocked-person.md](owner-decision-2026-12-31-campaign-entry-for-a-blocked-person.md).
 - **When rule R-1 ends, for any environment** (item 2 of the amendment of ADR-0015). No Production host is bound by this.
 - A way to make one notice fail on Staging (FIX-VS-010).
 
