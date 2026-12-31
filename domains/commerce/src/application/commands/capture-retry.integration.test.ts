@@ -49,6 +49,7 @@ import {
 } from '../../infrastructure/repositories/records-repositories.js';
 import { translateWriteFailure } from '../../infrastructure/repositories/sql.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -270,7 +271,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,
@@ -979,7 +980,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       const closes = await Promise.allSettled(
         open.map((item) =>
           inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               paymentId: p.paymentId,
               reconciliationItemId: item.id,
@@ -1003,7 +1004,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       const closes = await Promise.allSettled(
         open.map((item) =>
           inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               paymentId,
               reconciliationItemId: item.id,

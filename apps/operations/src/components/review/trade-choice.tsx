@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { CODE_PATTERN, NO_TRADE } from '../../lib/review/bodies';
+import { CODE_PATTERN, CODE_RULE, NO_TRADE } from '../../lib/review/bodies';
 import { type ReviewDeps, readBookableTrades } from '../../lib/review/review-api';
 import { readableCode } from '../../lib/words';
 import { CheckedField } from '../checked-field';
@@ -62,7 +62,7 @@ export function TradeChoice({
           label="Trade the household can book (capital letters, digits, underscore)"
           value={none ? '' : trade}
           invalid={!none && trade !== '' && !CODE_PATTERN.test(trade)}
-          error="Use capital letters, digits and underscores only."
+          error={CODE_RULE}
           hint="The list of trades could not be read, so type the code. Fixora checks it."
           onChange={onChange}
         />

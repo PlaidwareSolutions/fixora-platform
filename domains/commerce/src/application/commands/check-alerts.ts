@@ -79,6 +79,9 @@ const NOT_ANSWERING = 'PROVIDER_NOT_ANSWERING';
 /** The provider refused every question of the run: a wrong key, or one payment it refuses. */
 const REFUSED = 'PROVIDER_REFUSED';
 
+/** The payouts of a company were not compared with the provider's list for days (FIX-COM-005 box 4). */
+const NOT_COMPARED = 'PAYOUTS_NOT_COMPARED';
+
 /** Failures of a run that gave nobody an item, by the count keys of the sweeps. */
 function untold(check: AlertedCheck, of: (key: string) => number): number {
   if (check === 'PROVIDER_REPORTS') return of('fact_handoff_failed') + of('handoff_failed');
@@ -121,6 +124,10 @@ export function verdictOf(check: AlertedCheck, run: CheckRun): Verdict {
     // nothing was asked, or only a capture was refused that a person already has
     // (`fee_read_refused_with_person`): that says nothing
     return { kind: 'UNDECIDED' };
+  }
+  if (check === 'PAYOUT_LISTS') {
+    if (of('payouts_not_compared') > 0) return { kind: 'FAILED', code: NOT_COMPARED };
+    return { kind: run.ended === 'COMPLETE' ? 'WORKED' : 'UNDECIDED' };
   }
   if (untold(check, of) > 0) return { kind: 'FAILED', code: STEP_FAILED };
   if (run.ended === 'OUT_OF_TIME') return { kind: 'FAILED', code: OUT_OF_TIME };

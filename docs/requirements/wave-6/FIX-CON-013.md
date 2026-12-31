@@ -29,6 +29,7 @@ The company's administrator (`contractor_admin`). No technician, no other compan
 1. The administrator opens the payouts page and reads how far the payment setup is.
 2. They start it, or go on with it, and enter the company's details on the payment provider's own page.
 3. Back in the app they see the provider's last answer and when it was given.
+4. Every administrator of the company finds a notice of such a request in the app, under Notifications, and gets from there to the payouts page (Part 3).
 
 ## Business Rules / Invariants
 

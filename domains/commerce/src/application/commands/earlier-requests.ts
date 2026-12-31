@@ -16,7 +16,7 @@ import { type Precondition, precondition } from '../../domain/state-machines/com
 import { tookNothing } from './capture-attempts.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
 import { holdNewsAfterTheEnd } from './every-hold.js';
-import { makesHold } from './holds.js';
+import { isOtherHoldNamed, makesHold } from './holds.js';
 import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
@@ -51,6 +51,31 @@ const SAME_KIND: Readonly<Record<GuardedOperation, readonly IntentProviderOperat
     refund: ['refund'],
   });
 
+/** Whether two answers about the request disagree: an open item says so, or a saved answer nobody was told about yet. */
+const hasAnswerConflict = async (
+  tx: Transaction,
+  operationId: string,
+  items: readonly Pick<ReconciliationItem, 'kind' | 'status'>[],
+): Promise<boolean> =>
+  items.some((item) => item.status === 'OPEN' && item.kind === 'PROVIDER_ANSWER_CONFLICT') ||
+  // G-COM-002-13: a contradiction that is saved and nobody was told about yet
+  (await readUncomparedAnswer(tx, operationId))?.conflict === true;
+
+/**
+ * The first part of `requestInTheWay` alone, for a charge: the hold that it takes is made, so only a contradiction
+ * about the first hold counts (G-COM-005-60). It does not read the calls' own table, which a send writes to.
+ */
+export const isHoldAnswerInConflict = async (
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  { operationId }: Pick<ProviderCallIntent, 'operationId'>,
+): Promise<boolean> =>
+  hasAnswerConflict(
+    tx,
+    operationId,
+    await runtime.reconciliation.listItemsOfOperation(tx, operationId),
+  );
+
 /**
  * Why this request is still in the way, or `undefined` when it is not:
  *
@@ -82,13 +107,7 @@ export async function requestInTheWay(
       // once two people ended it, that a refund is still owed raises no doubt about it
       !(request.notTakenAt !== null && item.kind === 'PROVIDER_NOT_APPLIED'),
   );
-  if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) {
-    return 'EARLIER_ANSWER_IN_CONFLICT';
-  }
-  // G-COM-002-13: a contradiction that is saved and nobody was told about yet
-  if ((await readUncomparedAnswer(tx, operationId))?.conflict === true) {
-    return 'EARLIER_ANSWER_IN_CONFLICT';
-  }
+  if (await hasAnswerConflict(tx, operationId, open)) return 'EARLIER_ANSWER_IN_CONFLICT';
   if (resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
   // G-COM-002-23: a report that does not say clearly what became of a refund that ended unpaid
   if (
@@ -216,6 +235,7 @@ export async function earlierRequestInTheWay(
       if (!kinds.includes(intent.providerOperation) || intent.operationId === except) continue;
       const reason = await requestInTheWay(runtime, tx, intent);
       if (reason !== undefined) return reason;
+      if (await isOtherHoldOpen(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
       const refund = refunds.find((r) => r.id === intent.refundId);
       // G-COM-005-37: recorded as paid, and the last word is that it failed, whatever became of the alert:
       // staff check it with the provider beside that refund
@@ -259,6 +279,22 @@ export async function earlierRequestInTheWay(
     return 'EARLIER_REQUEST_UNDECIDED';
   }
   return undefined;
+}
+
+/**
+ * Whether another hold than the one this request ended with is named for it, and the item that tells of it is still
+ * open: that one may stand on the card, also when the request itself was declined (G-COM-005-51).
+ */
+async function isOtherHoldOpen(
+  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'payments' | 'intents'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (!makesHold(intent)) return false;
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+  if (!items.some((item) => item.status === 'OPEN')) return false;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  return payment !== undefined && isOtherHoldNamed(runtime, tx, payment, intent);
 }
 
 /** Refuses a new request of this kind while an earlier one is in the way. */

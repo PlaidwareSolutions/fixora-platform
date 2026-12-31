@@ -33,6 +33,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type World,
   OTHER_STAFF,
   STAFF,
@@ -206,7 +207,7 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN' || kinds?.includes(item.kind) === false) continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,

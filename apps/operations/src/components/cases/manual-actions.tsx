@@ -267,8 +267,8 @@ function ProposeKind({
             />
           </div>
           <p className="hint" id="propose-target-hint">
-            The reference as the credential workbench shows it, for a credential of {caseSubject}.
-            Fixora decides whether it may be changed.
+            Both are on the page of {caseSubject} under Credential review: open “Reference and
+            version” at the credential. Fixora decides whether it may be changed.
           </p>
         </>
       ) : (
