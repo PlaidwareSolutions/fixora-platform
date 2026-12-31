@@ -27,7 +27,7 @@ Run the homeowner web server on its default port 3101 (`E2E_WEB_PORT` unset or `
 on any other port.
 
 ```sh
-pnpm --filter @fixora/e2e-tests exec playwright install chromium   # once per Playwright version
+pnpm --filter @fixora/e2e-tests exec playwright install chromium firefox   # once per Playwright version
 DATABASE_URL=postgres://<user>@localhost:5432/<dedicated test database> pnpm test:e2e
 ```
 

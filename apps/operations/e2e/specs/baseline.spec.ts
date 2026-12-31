@@ -201,7 +201,7 @@ test('every page of the app has a row, and every row names a page that exists (D
 
 for (const row of SCREENS) {
   test.describe(row.page, () => {
-    test('ready: accessible, reached by keyboard, and nothing of it leaves the page', async ({
+    test('ready: accessible, reached by keyboard, and nothing of it leaves the page @second-browser', async ({
       page,
     }) => {
       const seen = record(page);
@@ -386,7 +386,7 @@ for (const row of SCREENS) {
   });
 }
 
-test('the gate states: sign in, the code, a refused code, no access, the server down, signed out', async ({
+test('the gate states: sign in, the code, a refused code, no access, the server down, signed out @second-browser', async ({
   page,
 }) => {
   expectConsoleErrors(/Failed to load resource|\[Stytch\]/);

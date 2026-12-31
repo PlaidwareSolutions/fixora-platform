@@ -49,7 +49,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // the second desktop browser of OD-W8-26 A: the tests with this in their title
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, grep: /@second-browser/ },
+  ],
   webServer: {
     command: `node ${nextBin} start --port ${String(PORT)} --hostname 127.0.0.1`,
     cwd: appDir,

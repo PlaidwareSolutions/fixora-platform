@@ -4,8 +4,24 @@ import { describe, test } from 'node:test';
 
 import { DEPS_ATTEMPT_TIMEOUT_MS, LAUNCH_CHECK, install, warningLine } from './e2e-install.mjs';
 
-const BROWSER = ['--filter', '@fixora/e2e-tests', 'exec', 'playwright', 'install', 'chromium'];
-const DEPS = ['--filter', '@fixora/e2e-tests', 'exec', 'playwright', 'install-deps', 'chromium'];
+const BROWSER = [
+  '--filter',
+  '@fixora/e2e-tests',
+  'exec',
+  'playwright',
+  'install',
+  'chromium',
+  'firefox',
+];
+const DEPS = [
+  '--filter',
+  '@fixora/e2e-tests',
+  'exec',
+  'playwright',
+  'install-deps',
+  'chromium',
+  'firefox',
+];
 const LAUNCH = [
   '--filter',
   '@fixora/e2e-tests',
@@ -85,7 +101,7 @@ describe('e2e-install', () => {
     assert.deepEqual(h.warnings, []);
   });
 
-  test('three failed attempts but Chromium starts: success with a warning naming exit and font', async () => {
+  test('three failed attempts but the browsers start: success with a warning naming exit and font', async () => {
     const h = harness((k) => (k === 'deps' ? 100 : 0));
     assert.equal(await install(h.options), 0);
     assert.deepEqual(kinds(h), ['browser', 'deps', 'deps', 'deps', 'launch']);
@@ -94,16 +110,17 @@ describe('e2e-install', () => {
     assert.match(h.warnings[0], /DejaVu Sans/);
   });
 
-  test('three failed attempts and Chromium does not start: failure', async () => {
+  test('three failed attempts and a browser does not start: failure', async () => {
     const h = harness((k) => (k === 'deps' || k === 'launch' ? 1 : 0));
     assert.equal(await install(h.options), 1);
     assert.deepEqual(h.warnings, []);
     assert.match(h.lines.at(-1), /does not start/);
   });
 
-  test('the launch check launches Chromium with the suites defaults, loads a page and fails closed', () => {
+  test('the launch check launches both browsers with the suites defaults, loads a page and fails closed', () => {
     assert.match(LAUNCH_CHECK, /from '@playwright\/test'/);
-    assert.match(LAUNCH_CHECK, /chromium\.launch\(\)/);
+    assert.match(LAUNCH_CHECK, /for \(const type of \[chromium, firefox\]\) \{/);
+    assert.match(LAUNCH_CHECK, /type\.launch\(\)/);
     assert.doesNotMatch(LAUNCH_CHECK, /channel|headless|process\.exit|catch/);
     assert.match(LAUNCH_CHECK, /page\.setContent\('<p>ok<\/p>'\)/);
     assert.match(LAUNCH_CHECK, /!== 'ok'\) throw new Error/);

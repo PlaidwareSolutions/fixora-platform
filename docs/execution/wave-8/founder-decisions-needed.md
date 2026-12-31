@@ -447,6 +447,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) A second Playwright project (WebKit or Firefox) in both staff suites, installed in CI, at the baseline rows. (B) Earlier, with each screen row.
 - **Engineering recommendation.** A.
 - **Placeholder until decided.** Chromium only.
+- **Built 2026-12-31 as A**, with Firefox: section 13 of `docs/implementation/FIX-OPSW-015-plan.md`. Closed when that pull request merges.
 
 ### G-RISK-014-1 The policy preview cannot simulate a draft version (lead item; raised by the FIX-RISK-014 plan; links OD-W8-21, FIX-MGMT-005)
 
