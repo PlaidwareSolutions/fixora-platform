@@ -2385,19 +2385,23 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
       const { rows } = await tx.query<{ readonly operation_id: string } & QueryRow>(
-        `SELECT r.operation_id FROM commerce.payout_release_intents r
-          WHERE r.provider = $1 AND (
-            EXISTS (
-              SELECT 1 FROM commerce.provider_events e
-                JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
-                LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
-               WHERE e.provider = $1 AND e.provider_object_reference = $2
-                 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
-                 AND (${NAMES_REQUEST('f', 'r')} OR r.operation_id = s.restored_operation_id))
-            OR EXISTS (
-              SELECT 1 FROM commerce.found_payouts l
-               WHERE l.provider = $1 AND l.provider_reference = $2
-                 AND l.operation_id = r.operation_id))
+        // from the reports of this payout to the requests they name, never from every request: a company's
+        // requests grow, and this is read for each report
+        `WITH named AS MATERIALIZED (
+           SELECT names.operation_id
+             FROM commerce.provider_events e
+             JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+             LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
+            CROSS JOIN LATERAL (SELECT operation_id FROM ${REQUESTS_NAMED('f')} AS r (operation_id)
+                                 UNION ALL SELECT s.restored_operation_id) AS names
+            WHERE e.provider = $1 AND e.provider_object_reference = $2
+              AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+           UNION
+           SELECT l.operation_id FROM commerce.found_payouts l
+            WHERE l.provider = $1 AND l.provider_reference = $2)
+         SELECT r.operation_id FROM named n
+           JOIN commerce.payout_release_intents r
+             ON r.operation_id = n.operation_id AND r.provider = $1
           ORDER BY r.asked_at, r.created_at, r.operation_id`,
         [input.provider, input.providerReference],
       );
