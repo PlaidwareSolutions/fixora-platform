@@ -418,6 +418,18 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       expect(await again(call, afterDecline(kind))).toBe(1);
     });
 
+    test(`${kind}: declined, then reported as made: no other one is asked for until people looked at it`, async () => {
+      const call = await inFlight(kind);
+      await call.answer(answered('DECLINED', call.reference, null));
+      await report(call, 'CONFIRMED', true);
+      const open = await openKinds(call.paymentId);
+      expect(open.filter((one) => one === 'PROVIDER_ANSWER_CONFLICT')).toHaveLength(1);
+      await refusedAgain(call, CONFLICT);
+      await anHourLater(call.operationId);
+      await closeItems(call.paymentId);
+      expect(await again(call, afterDecline(kind))).toBe(1);
+    });
+
     test(`${kind}: a contradicting report between the request and the send: nothing is sent, and a person is told`, async () => {
       const call = await inFlight(kind);
       await call.answer(answered('DECLINED', call.reference, null));

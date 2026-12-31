@@ -285,7 +285,7 @@
       "code": [
         {
           "file": "apps/management/src/components/management-home.tsx",
-          "text": "<p>No management screens are available yet. (Placeholder text, not for release.)</p>"
+          "text": "<p>No management screens are available yet. (Placeholder)</p>"
         },
         {
           "file": "packages/staff-shell/src/about-app.tsx",
@@ -293,11 +293,11 @@
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
-          "text": "(support path). Who to contact: a placeholder, not for release."
+          "text": "(support path). Who to contact: the Fixora administrator of your team. (Placeholder)"
         },
         {
           "file": "packages/staff-shell/src/state-view.tsx",
-          "text": "<p className=\"help\">Who to contact: a placeholder, not for release.</p>"
+          "text": "<p className=\"help\">Who to contact: the Fixora administrator of your team. (Placeholder)</p>"
         }
       ],
       "settings": [

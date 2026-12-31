@@ -492,6 +492,9 @@ The ledger below is the complete record for the current wave: every requirement 
 
 | Seq | Requirement | Title | Status | Evidence |
 |---|---|---|---|---|
+| 01 | FIX-DIAG-013 | Diagnosis & AI: read make, model and serial number from an equipment label photo | IN PROGRESS | six of seven boxes shown on a scripted provider; open: a real provider has not read the label set: `docs/implementation/FIX-DIAG-013-plan.md`, section 13 |
+| 02 | FIX-HO-023 | Homeowner: photograph an equipment label instead of typing it | IN PROGRESS | four of five boxes; open: a person listens with a screen reader; waits for FIX-DIAG-013 |
+| 03 | FIX-TECH-023 | Technician: photograph a part or equipment label instead of typing it | IN PROGRESS | all four boxes; waits for FIX-DIAG-013 |
 | 04 | FIX-ID-010 | Customer & Identity: consent to voice input for homeowners and technicians | DONE | completed by pull request #1244 on 2026-12-30; built and closed: voice may not be used, because no composition names a current wording and no environment variable can. One consent type (`voice_input`), its own record stream, bound to the version of its wording; a newer wording is a new grant, the same one a repeat; whoever granted can always withdraw; one read (`GET /api/v1/me/voice-input-consent`) and one facade question for FIX-PLAT-012; both consent events stay at version 1; one migration of one row. A newer wording of the other five consents is still open (G-HO-CONSENT-1, Z-98) |
 
 ## 7. Key Architecture and Product Decisions
