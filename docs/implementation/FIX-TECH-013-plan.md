@@ -145,7 +145,16 @@ It answers "Not shown: `FAILED` on a created payout" of section 5. The provider 
 
 ### 6.3 Results
 
-**2026-12-30, on `main` at `5f2158bdd`** (what FIX-COM-005 still changes is run again in the completing pull request):
+**2026-12-31, on `main` at `ec28fb3db`** (option C of G-COM-005-7 included; run again in the completing pull request):
+
+| Check | Result |
+| --- | --- |
+| Commerce `earnings`; Service Execution `completed-work` | 7 of 7; 5 of 5 |
+| `apps/api`: `payout-reads`, `technician-earnings`, `authorization-matrix`, `vs-007` | 31 of 31 |
+| Technician unit tests | 1829 passed, 1 todo |
+| Browser: `tech-013`, `vs-007` | 12 of 12 |
+
+**Earlier, 2026-12-30, on `main` at `5f2158bdd`:**
 
 | Check | Result |
 | --- | --- |
