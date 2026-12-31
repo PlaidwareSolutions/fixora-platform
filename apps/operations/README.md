@@ -319,10 +319,10 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Twenty-seven Commerce staff commands are called,
-only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has two: closing an item
-without a payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`), and a company's lost
-account (below). What is offered is
+Staff act straight from the payment (owner decision 2026-12-24). Twenty-eight Commerce staff commands are called,
+only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has three: closing an item
+without a payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`), the end of an alert by two
+people (`settleReconciliationItemOutside`), and a company's lost account (below). What is offered is
 `src/lib/payments/offer.ts`, a presentation copy of Commerce's transition tables held to them by
 `offer.test.ts`: charge, refund, ask the provider, confirm its answer, close an item; check, send and
 retry a payout. "Charge again" is beside it in `charge-again.ts`: shown when the newest charge request is

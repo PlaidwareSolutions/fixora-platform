@@ -281,7 +281,7 @@ describe('source scans', () => {
     const incidents = ['getIncident', 'listIncidents', 'openIncident'].map(
       (operation) => `lib/incidents/incident-api.ts:${operation}`,
     );
-    // FIX-OPSW-008: six reads and 27 commands of Commerce, one literal call each (the retired
+    // FIX-OPSW-008: six reads and 28 commands of Commerce, one literal call each (the retired
     // `capturePayment` is not among them)
     const payments = [
       'capturePaymentV2',
