@@ -1520,17 +1520,21 @@ describe.each([
 
   test('owner decision 2026-12-30: version 2 answers exactly the named fields, at every level', () => {
     const [answer] = responseSchemas(operation('listContractorPayoutsV2'));
-    const envelope = resolve(answer as Schema).properties as Record<string, Schema>;
+    const named = (schema: Schema | undefined): Schema => {
+      if (!schema) throw new Error('the published answer has no such part');
+      return resolve(schema);
+    };
+    const envelope = named(answer).properties as Record<string, Schema>;
     const fieldsOf = (schema: Schema | undefined): string[] => {
-      const { properties, required, additionalProperties } = resolve(schema as Schema);
+      const { properties, required, additionalProperties } = named(schema);
       const names = Object.keys(properties as object).sort();
       // nothing can be added unseen, and nothing named can be missing
       expect(additionalProperties).toBe(false);
       expect([...(required as string[])].sort()).toEqual(names);
       return names;
     };
-    const lists = resolve(envelope.data as Schema).properties as Record<string, Schema>;
-    const row = (list: string) => resolve(lists[list] as Schema).items as Schema;
+    const lists = named(envelope.data).properties as Record<string, Schema>;
+    const row = (list: string) => named(lists[list]).items as Schema;
     expect(fieldsOf(envelope.data)).toEqual([
       'as_of',
       'contractor_id',
