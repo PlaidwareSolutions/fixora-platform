@@ -124,11 +124,14 @@ export async function namedRequestToKeep(
 interface Release {
   readonly intent: PayoutReleaseIntent;
   readonly payout: Payout;
+  /** The provider payout is known for this request itself, not only for another one of the same payout. */
+  readonly known: boolean;
 }
 
 /**
  * Every request that this provider payout is known for: a report, the provider's list or an own answer names both.
- * With `more`, those too. They are locked in the order they were asked, as `lockReleaseRequests` takes them.
+ * With `more`, those too, and with every other request of the same payouts of Fixora, because one open alert is
+ * shared by them. All are locked in the order they were asked, as `lockReleaseRequests` takes them.
  */
 async function lockRequestsOfPayout(
   runtime: PayoutRuntime,
@@ -145,10 +148,16 @@ async function lockRequestsOfPayout(
     }
     ids.add((await findCallOfAnswer(tx, { ...named, operation: 'createPayout' })) ?? null);
   }
+  const known = await requestsInOrder(runtime, tx, [...ids]);
+  const requests: string[] = [];
+  for (const payoutId of new Set(known.map((request) => request.payoutId))) {
+    const ofPayout = await runtime.releaseIntents.listReleaseIntents(tx, payoutId);
+    requests.push(...ofPayout.map((request) => request.operationId));
+  }
   const locked: Release[] = [];
-  for (const { operationId } of await requestsInOrder(runtime, tx, [...ids])) {
+  for (const { operationId } of await requestsInOrder(runtime, tx, requests)) {
     const release = await lockPayoutRelease(runtime, tx, operationId);
-    if (release !== undefined) locked.push(release);
+    if (release !== undefined) locked.push({ ...release, known: ids.has(operationId) });
   }
   return locked;
 }
@@ -197,7 +206,7 @@ export async function tellOfEveryPayout(
   const told = new Set<string>(applied === undefined ? [] : [applied.id]);
   const items: string[] = [];
   for (const release of releases) {
-    if (told.has(release.payout.id)) continue;
+    if (!release.known || told.has(release.payout.id)) continue;
     told.add(release.payout.id);
     // the request of this payout that an open alert is about already, or the one that was asked first
     const ofPayout = releases.filter(({ payout }) => payout.id === release.payout.id);

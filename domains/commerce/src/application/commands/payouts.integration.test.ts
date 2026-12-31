@@ -7336,16 +7336,19 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }
         });
 
-        test('its own answer names the payout: the data is not believed, and only that one gets the alert', async () => {
+        test('its own answer names the payout too: each of the two gets one alert, and neither goes out again', async () => {
           const one = await onceFailed();
           const other = await onceFailed(one.s.payeeOrganizationId);
           expect(
             await naming(other.operationId, accountOf(one.s), one.reference, 'CONFIRMED'),
           ).toEqual(HELD);
           await sweepReports();
-          expect(await openOf(one.s)).toEqual([{ kind: CONFLICT, version: 1 }]);
-          expect(await openOf(other.s)).toEqual([]);
-          expect((await retry(other.s.payout.id)).outcome).toBe('changed');
+          for (const { s } of [one, other]) {
+            expect(await openOf(s)).toEqual([{ kind: CONFLICT, version: 1 }]);
+            await expect(retry(s.payout.id)).rejects.toMatchObject({
+              details: { precondition: expect.stringMatching(/^EARLIER_/) as unknown },
+            });
+          }
         });
 
         test.each(['the first one', 'the second one'] as const)(
@@ -7869,6 +7872,95 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           },
         );
 
+        /** The first request is known for a payout; the second one, of the same company, still waits for its answer. */
+        const oneKnownOneWaiting = async () => {
+          const one: Party = await onceFailed();
+          const unknown = newPayout();
+          await failedReport({ operationId: one.operationId, reference: unknown });
+          await sweepReports();
+          await closeAll(one.s);
+          const two = await inFlight({ payeeOrganizationId: one.s.payeeOrganizationId });
+          return { one, two, unknown };
+        };
+        const CONFLICT = expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT' }) as unknown;
+
+        test('a report joins the call of the second request: the first one is told at once, and its send waits and is stopped', async () => {
+          const { one, two, unknown } = await oneKnownOneWaiting();
+          const again = followUpOf(await retry(one.s.payout.id));
+          let saved: () => void = () => undefined;
+          let commit: () => void = () => undefined;
+          const isSaved = new Promise<void>((resolve) => (saved = resolve));
+          const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+          const sentBefore = fake.scripts.createPayout.callCount;
+          const reporting = say(
+            'made',
+            unknown,
+            { key: two.operationId },
+            {
+              beforeCommit: () => {
+                saved();
+                return mayCommit;
+              },
+            },
+          );
+          await isSaved;
+          const sending = app.payoutCalls.advance(again);
+          await vi.waitFor(async () => {
+            const sent = fake.scripts.createPayout.callCount - sentBefore;
+            expect(sent + (await waitingForRequest()).length).toBeGreaterThan(0);
+          }, WAITS);
+          commit();
+          expect((await reporting).disposition).toBe('APPLIED');
+          expect(await openOf(one.s)).toEqual([CONFLICT]);
+          expect(await sending).toMatchObject(notSent);
+          expect(fake.scripts.createPayout.callCount).toBe(sentBefore);
+          await sweepReleases();
+          // the send that was stopped has its own alert besides
+          const conflicts = async (s: Seeded) =>
+            (await openOf(s)).filter((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT');
+          for (const { s } of [one, two]) expect(await conflicts(s)).toHaveLength(1);
+        });
+
+        test('the answer of the second request names it: the first one is told by the next check', async () => {
+          const { one, two, unknown } = await oneKnownOneWaiting();
+          await two.answer(finalAnswer('PENDING', unknown));
+          expect(await reasonFor(retry(one.s.payout.id))).toBe('EARLIER_REQUEST_UNDECIDED');
+          expect(await openOf(one.s)).toEqual([]);
+          await sweepReleases();
+          await sweepReleases();
+          expect(await openOf(one.s)).toEqual([CONFLICT]);
+        });
+
+        test('two requests of one payout share one alert, and a check does not bring it back once two people closed it', async () => {
+          const one = await onceFailed();
+          const next = followUpOf(await retry(one.s.payout.id));
+          fake.scripts.createPayout.script(
+            succeed({
+              status: 'DECLINED',
+              providerReference: newPayout(),
+              amount: null,
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          await app.payoutCalls.advance(next);
+          expect((await payoutNow(one.s.payout.id)).state).toBe('FAILED');
+          await say('failed', one.unknown, {
+            key: one.operationId,
+            data: next.operationId,
+            account: accountOf(one.s),
+          });
+          for (let round = 0; round < 2; round += 1) {
+            await sweepReports();
+            await sweepReleases();
+          }
+          const open = await openOf(one.s);
+          expect(open).toEqual([CONFLICT]);
+          await together(one.s, await only(one.s));
+          await sweepReleases();
+          await sweepReleases();
+          expect(await openOf(one.s)).toEqual([]);
+        });
+
         test('a request that already has its alert keeps that one, and the other one gets its own', async () => {
           const { one, two, unknown } = await twoRequests();
           await say('paid', unknown, { key: one.operationId });
@@ -7910,6 +8002,59 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await together(one.s, await only(one.s));
           expect((await retry(one.s.payout.id)).outcome).toBe('changed');
           nothingSent();
+        });
+
+        for (const owner of ['one', 'two'] as const) {
+          test(`it was paid: only the request that the provider's list names can take it, and the other one can then go out again (${owner})`, async () => {
+            const parties = await twoRequests();
+            const { one, two, unknown } = parties;
+            const [taker, other] = owner === 'one' ? [one, two] : [two, one];
+            await say('paid', unknown, {
+              key: one.operationId,
+              data: two.operationId,
+              account: accountOf(one.s),
+            });
+            await sweepReports();
+            const list: readonly Listed[] = [
+              { reference: one.reference, status: 'DECLINED', names: one.operationId },
+              { reference: two.reference, status: 'DECLINED', names: two.operationId },
+              { reference: unknown, status: 'SUCCEEDED', names: taker.operationId },
+            ];
+            expect((await look(other, list))?.found).toBe('NOTHING');
+            await lookAndConfirm(taker, list);
+            expect((await payoutNow(taker.s.payout.id)).state).toBe('PAID');
+            expect(await openOf(taker.s)).toEqual([]);
+            // it is the other one's no more, and that one is ended and sent again under the usual rules
+            expect((await payoutNow(other.s.payout.id)).state).toBe('FAILED');
+            await expect(retry(other.s.payout.id)).rejects.toMatchObject({
+              code: 'COMMERCE_PRECONDITION_NOT_MET',
+            });
+            await together(other.s, await only(other.s));
+            expect((await retry(other.s.payout.id)).outcome).toBe('changed');
+            nothingSent();
+          });
+        }
+
+        test('another payout has it already: whoever confirms it for this one is refused with a reason', async () => {
+          const one = await inFlight();
+          await one.answer(finalAnswer('PENDING', one.reference));
+          await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'CONFIRMED',
+            providerReference: one.reference,
+            operationId: one.operationId,
+          });
+          expect((await payoutNow(one.s.payout.id)).state).toBe('PAID');
+          const two = await sameCompany(one);
+          await say('paid', newPayout(), { data: two.operationId, account: accountOf(one.s) });
+          await sweepReports();
+          const read = await look(two, [
+            { reference: one.reference, status: 'SUCCEEDED', names: two.operationId },
+          ]);
+          expect(await reasonFor(ask(two, 'CONFIRM', PEOPLE[1], read?.id))).toMatch(
+            /^(REPORT_DISAGREES|NOTHING_TO_CONFIRM|REPORT_SINCE_READ)$/,
+          );
+          expect((await payoutNow(two.s.payout.id)).state).toBe('FAILED');
         });
 
         test('it is said once more after that: it is open again', async () => {

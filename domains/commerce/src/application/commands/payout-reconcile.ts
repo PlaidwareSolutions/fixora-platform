@@ -33,6 +33,7 @@ import { RECONCILIATION_KINDS, asksReconciliation, closeItem, isWriteConflict } 
 import { keepConfirmer } from './confirmers.js';
 import { reasonText } from './reason-text.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
+import { requestsOfPayout } from './payout-claims.js';
 import {
   type PayoutCommandResult,
   type PayoutRuntime,
@@ -299,6 +300,11 @@ async function confirmRead(
   const result = applied === undefined ? ('ALREADY_APPLIED' as const) : ('APPLIED' as const);
   let after = payout;
   if (applied !== undefined) {
+    // G-COM-005-55: a provider payout is recorded for one payout of Fixora only
+    const { provider } = intent;
+    if (await isRecordedElsewhere(runtime, tx, payout, provider, fact.providerReference)) {
+      throw notApplicable('REPORT_DISAGREES');
+    }
     after = await runtime.payoutRecords.savePayout(tx, applied.change);
     await handOver(runtime, tx, name, applied.transitions, personActor(actor));
     if (after.state === 'RELEASED') {
@@ -328,6 +334,24 @@ async function confirmRead(
     aggregateId: payout.id,
     data: Object.freeze({ payout: toPayoutDto(after), result }),
   });
+}
+
+/** Whether another payout of Fixora already has this provider payout. */
+async function isRecordedElsewhere(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  provider: string,
+  providerReference: string | null,
+): Promise<boolean> {
+  if (providerReference === null) return false;
+  const { requests } = await requestsOfPayout(runtime, tx, { provider, providerReference });
+  for (const payoutId of new Set(requests.map((request) => request.payoutId))) {
+    if (payoutId === payout.id) continue;
+    const other = await runtime.payoutRecords.loadPayout(tx, payoutId);
+    if (other?.providerPayoutReference === providerReference) return true;
+  }
+  return false;
 }
 
 /** Before the provider is asked: one open item shows the request until its outcome is recorded. */

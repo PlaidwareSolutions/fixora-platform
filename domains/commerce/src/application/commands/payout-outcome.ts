@@ -377,13 +377,12 @@ export async function showUndecidedRequest(
       if (shared !== undefined) return undefined;
     }
     if ((await readPaymentCallStanding(tx, operationId))?.answerExpected === true) return undefined;
-    if (
-      !(await isPayoutContested(runtime, tx, payout, intent)) &&
-      !(await isOutcomeUndecided(runtime, tx, payout, intent))
-    ) {
-      return undefined;
-    }
-    if (await isSettledSince(runtime, tx, intent)) return undefined;
+    // a contest looks at everything that names its payouts, also what is said of another request
+    const waits =
+      (await isPayoutContested(runtime, tx, payout, intent)) ||
+      ((await isOutcomeUndecided(runtime, tx, payout, intent)) &&
+        !(await isSettledSince(runtime, tx, intent)));
+    if (!waits) return undefined;
     await openItemForRelease(runtime, tx, { intent, payout }, 'PROVIDER_ANSWER_CONFLICT', {
       actor: RECONCILE_PAYMENTS_ACTOR,
     });
