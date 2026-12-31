@@ -104,16 +104,14 @@ export async function resolveJobFailure(
 }
 
 /**
- * Closes the open record of something that fails and works by turns (G-PROD-006-5): only when it worked at
- * `workedAt` (a database time, as text) after the last failure and nothing failed for `quietMs`. `true` when
- * it closed.
+ * Closes the open record of something that fails and works by turns (G-PROD-006-5): only when nothing failed
+ * for `quietMs`. The caller knows that it works. `true` when it closed.
  */
 export async function resolveQuietJobFailure(
   tx: Transaction,
   input: {
     readonly jobType: string;
     readonly jobId: string;
-    readonly workedAt: string;
     readonly quietMs: number;
   },
 ): Promise<boolean> {
@@ -124,7 +122,6 @@ export async function resolveQuietJobFailure(
   const result = await tx.query(RESOLVE_QUIET_JOB_FAILURE_SQL, [
     input.jobType,
     input.jobId,
-    input.workedAt,
     input.quietMs,
   ]);
   return result.rowCount === 1;

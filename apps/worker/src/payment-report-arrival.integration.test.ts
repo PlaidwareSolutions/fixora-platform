@@ -7,10 +7,15 @@ import {
   BUNDLED_MIGRATION_TABLES,
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
+  migrationSql,
 } from '@fixora/platform-database/testing';
-import { receiveOnce } from '@fixora/platform-idempotency';
+import { readLastWebhookReceipt, receiveOnce } from '@fixora/platform-idempotency';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
-import { readOpenJobFailures, recordJobFailure } from '@fixora/platform-outbox';
+import {
+  readOpenJobFailures,
+  recordJobFailure,
+  resolveQuietJobFailure,
+} from '@fixora/platform-outbox';
 import { REFUSED_REPORT_ALERT, REPORT_ARRIVAL_ALERT } from '@fixora/platform-payments';
 import {
   STRIPE_REPORTED_OPERATIONS,
@@ -22,7 +27,8 @@ import { createPaymentReportArrivalJob } from './payment-report-arrival.js';
 
 /**
  * G-PROD-006-5 over a real PostgreSQL. Receipts are written by `receiveOnce`, as the webhook route does; the
- * calls and the ages of rows are set by hand, because no test waits an hour.
+ * calls and the ages of rows are set by hand, because no test waits an hour. What came first follows the order in
+ * which a test makes the rows, because the database numbers them.
  */
 const IDENTITY = {
   service_name: 'fixora-worker',
@@ -104,6 +110,8 @@ describe('commerce-check-report-arrival', () => {
     readonly state?: string;
     readonly settledBy?: 'ANSWER' | 'READ';
     readonly alreadyEnded?: boolean;
+    /** From before migration 0200. */
+    readonly unnumbered?: boolean;
   }
   /** A provider call that began, and was answered, so many minutes ago. */
   const call = async ({
@@ -114,7 +122,9 @@ describe('commerce-check-report-arrival', () => {
     state = 'SUCCEEDED',
     settledBy = 'ANSWER',
     alreadyEnded,
+    unnumbered = false,
   }: CallShape): Promise<void> => {
+    const operationId = randomUUID();
     const settled = ['SUCCEEDED', 'DECLINED', 'PENDING'].includes(state);
     await ta().rows(
       `INSERT INTO platform.payment_provider_calls
@@ -122,7 +132,7 @@ describe('commerce-check-report-arrival', () => {
           provider_reference, provider_occurred_at, answered_at, settled_by, created_at, hold_already_ended)
        VALUES ($1, $2, $3, $4, $5, 1, now(), $6, $7, $8, $9, now() - make_interval(mins => $10::int), $11)`,
       [
-        randomUUID(),
+        operationId,
         operation,
         provider,
         'a'.repeat(64),
@@ -135,6 +145,12 @@ describe('commerce-check-report-arrival', () => {
         alreadyEnded ?? null,
       ],
     );
+    if (unnumbered) {
+      await ta().rows(
+        'UPDATE platform.payment_provider_calls SET claimed_no = NULL WHERE operation_id = $1',
+        [operationId],
+      );
+    }
   };
   /** A report accepted so many minutes ago. */
   const accepted = async (minutesAgo = 0, source = 'payments.stripe'): Promise<void> => {
@@ -240,12 +256,119 @@ describe('commerce-check-report-arrival', () => {
   });
 
   test('a report from before the call does not count, nor one of another source', async () => {
-    await call({ began: 90 });
     await accepted(91);
+    await call({ began: 90 });
     await accepted(0, 'payments.acme');
     await accepted(0, 'messaging.stripe');
     await run();
     expect(await open()).toEqual(missing);
+  });
+
+  test('a clock that is set back turns nothing around: the numbers say what came first', async () => {
+    // the report came first, and its time is later than that of the call
+    await accepted(10);
+    await call({ began: 90 });
+    await run();
+    expect(await open()).toEqual(missing);
+    // the report came after the call, and its time is earlier
+    await accepted(200);
+    await run();
+    expect(await open()).toEqual([]);
+  });
+
+  test('a call from before the numbers opens nothing; the next call shows that reports stay away', async () => {
+    await call({ began: 100, unnumbered: true });
+    await run();
+    expect(await open()).toEqual([]);
+    await call({ began: 90 });
+    await run();
+    expect(await open()).toEqual(missing);
+  });
+
+  test('a report without a number does not count as the last one, and hides nothing', async () => {
+    await call({ began: 90 });
+    await accepted();
+    await ta().rows('UPDATE platform.idempotency_records SET accepted_no = NULL');
+    await run();
+    expect(await open()).toEqual(missing);
+    await accepted();
+    await run();
+    expect(await open()).toEqual([]);
+  });
+
+  test('a report that is still being kept while a call begins neither hides that call nor counts for it', async () => {
+    let commit = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    let kept = (): void => undefined;
+    const numbered = new Promise<void>((resolve) => {
+      kept = resolve;
+    });
+    const older = db().transaction((tx) =>
+      receiveOnce(
+        tx,
+        { source: 'payments.stripe', eventId: 'evt_overlap', fingerprint: 'b'.repeat(64) },
+        () => {
+          kept();
+          return held;
+        },
+      ),
+    );
+    try {
+      await numbered;
+      await call({ began: 90 });
+      await run();
+      expect(await open()).toEqual(missing);
+    } finally {
+      commit();
+      await older;
+    }
+    // it is committed last and was numbered first
+    await run();
+    expect(await open()).toEqual(missing);
+    await accepted();
+    await run();
+    expect(await open()).toEqual([]);
+  });
+
+  test('migration 0200 numbers no row that is there, writes no table again, and numbers the calls that follow', async () => {
+    await call({ began: 90 });
+    await accepted();
+    const undo = new Error('undo');
+    await expect(
+      db().transaction(async (tx) => {
+        await tx.query('ALTER TABLE platform.payment_provider_calls DROP COLUMN claimed_no');
+        await tx.query('ALTER TABLE platform.idempotency_records DROP COLUMN accepted_no');
+        const files = async () =>
+          (
+            await tx.query(
+              "SELECT pg_relation_filenode('platform.payment_provider_calls') AS calls, pg_relation_filenode('platform.idempotency_records') AS receipts",
+            )
+          ).rows[0];
+        const before = await files();
+        await tx.query(migrationSql('0200_platform-report-order.sql'));
+        expect(await files()).toEqual(before);
+        const numbers = async () =>
+          (
+            await tx.query(
+              "SELECT claimed_no IS NOT NULL AS numbered FROM platform.payment_provider_calls UNION ALL SELECT accepted_no IS NOT NULL FROM platform.idempotency_records WHERE operation LIKE 'webhook:%'",
+            )
+          ).rows;
+        expect(await numbers()).toEqual([{ numbered: false }, { numbered: false }]);
+        await tx.query(
+          `INSERT INTO platform.payment_provider_calls
+             (operation_id, operation, provider, request_fingerprint, state, attempt, lease_expires_at)
+           VALUES ($1, 'capture', 'stripe', $2, 'IN_FLIGHT', 1, now())`,
+          [randomUUID(), 'a'.repeat(64)],
+        );
+        await tx.query(
+          "INSERT INTO platform.idempotency_records (operation, idempotency_key, status) VALUES ('webhook:other', 'k', 'completed')",
+        );
+        expect((await numbers()).filter((row) => row.numbered === true)).toHaveLength(1);
+        throw undo;
+      }),
+    ).rejects.toBe(undo);
   });
 
   test('a call older than receipts are kept opens nothing, and an open record is not closed by time', async () => {
@@ -283,14 +406,51 @@ describe('commerce-check-report-arrival', () => {
     expect(Number(row?.last) - Number(row?.first)).toBeGreaterThan(23 * 3_600_000);
   });
 
-  test('the record of refused reports closes after 3 days without one, and only if a report was accepted since', async () => {
-    await refusedAt(3 * DAY + 5);
-    await accepted(3 * DAY + 10);
+  test.each([
+    ['the last refusal is just under 3 days old', 3 * DAY - 1, 0, 1],
+    ['the last refusal is just over 3 days old', 3 * DAY + 1, 0, 0],
+    ['the last accepted report is just under 3 days old', 3 * DAY + 5, 3 * DAY - 1, 0],
+    ['the last accepted report is just over 3 days old', 3 * DAY + 5, 3 * DAY + 1, 1],
+    // the clock was set back by two hours after it: the refusal lies ahead of now
+    ['the last refusal has a time ahead of now', -120, 0, 1],
+  ])('the record of refused reports: %s', async (_name, refusal, acceptance, records) => {
+    await refusedAt(refusal);
+    await accepted(acceptance);
+    await run();
+    expect(await open()).toHaveLength(records);
+  });
+
+  test('without an accepted report the record of refused reports stays open at any age', async () => {
+    await refusedAt(40 * DAY);
     await run();
     expect(await open()).toHaveLength(1);
-    await accepted(60);
-    await run();
-    expect(await open()).toEqual([]);
+  });
+
+  test('at exactly 3 days a refusal is over, and an accepted report no longer recent', async () => {
+    await refusedAt(0);
+    await accepted();
+    await db().transaction(async (tx) => {
+      const age = async (seconds: number): Promise<void> => {
+        await tx.query(
+          'UPDATE platform.job_failures SET last_failed_at = now() - make_interval(secs => $1::int)',
+          [seconds],
+        );
+        await tx.query(
+          'UPDATE platform.idempotency_records SET created_at = now() - make_interval(secs => $1::int)',
+          [seconds],
+        );
+      };
+      const { jobType, jobId } = REFUSED_REPORT_ALERT;
+      const quietMs = STRIPE_REPORT_RETRY_MS;
+      const recent = async () =>
+        (await readLastWebhookReceipt(tx, 'payments.stripe', quietMs)).recent;
+      await age(quietMs / 1_000 - 1);
+      expect(await recent()).toBe(true);
+      expect(await resolveQuietJobFailure(tx, { jobType, jobId, quietMs })).toBe(false);
+      await age(quietMs / 1_000);
+      expect(await recent()).toBe(false);
+      expect(await resolveQuietJobFailure(tx, { jobType, jobId, quietMs })).toBe(true);
+    });
   });
 
   test('a database that fails is a failed run, and the log holds no reference', async () => {

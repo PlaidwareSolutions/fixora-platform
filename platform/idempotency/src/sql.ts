@@ -87,12 +87,14 @@ export const WEBHOOK_OPERATION_PREFIX = 'webhook:';
  * in review). The marker is written `completed` inside the transaction that carries the handler's
  * effects. The body hash is kept for diagnosis only. A payment receipt is stamped with the
  * `webhook-receipt-marker` window (`$4` years, `$5` days, UTC); any other receipt with none (both null).
+ * It also takes the next number of the counter `platform.event_order_seq`, which says what came first
+ * (G-PROD-006-5); no other row of the table does.
  */
 export const TRY_WEBHOOK_LOCK_SQL =
   'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked';
 
 export const CLAIM_WEBHOOK_RECEIPT_SQL =
-  "INSERT INTO platform.idempotency_records (operation, idempotency_key, request_hash, status, expires_at) VALUES ($1, $2, $3, 'completed', CASE WHEN $4::int IS NULL THEN NULL ELSE (now() AT TIME ZONE 'UTC' + make_interval(years => $4::int, days => $5::int)) AT TIME ZONE 'UTC' END) ON CONFLICT (operation, idempotency_key) DO NOTHING";
+  "INSERT INTO platform.idempotency_records (operation, idempotency_key, request_hash, status, expires_at, accepted_no) VALUES ($1, $2, $3, 'completed', CASE WHEN $4::int IS NULL THEN NULL ELSE (now() AT TIME ZONE 'UTC' + make_interval(years => $4::int, days => $5::int)) AT TIME ZONE 'UTC' END, CASE WHEN $1 LIKE 'webhook:payments.%' THEN nextval('platform.event_order_seq') END) ON CONFLICT (operation, idempotency_key) DO NOTHING";
 
 /**
  * G-COM-006-2: expiry of the class `webhook-receipt-marker`, as the consumer markers'. The statement
@@ -146,8 +148,8 @@ export const RELEASE_RUNNING_KEY_SQL =
   'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 AND expires_at = $3::timestamptz';
 
 /**
- * G-PROD-006-5: when the last kept receipt of a source was written, as text so that no microsecond is lost.
- * A receipt past its window counts as gone, whether or not the expiry job has removed it.
+ * G-PROD-006-5: the highest number of the kept receipts of a source (`$1`), and whether one of them is younger than
+ * `$2` milliseconds. A receipt past its window counts as gone, whether or not the expiry job has removed it.
  */
 export const LAST_WEBHOOK_RECEIPT_SQL =
-  'SELECT max(created_at)::text AS last_at FROM platform.idempotency_records WHERE operation = $1 AND (expires_at IS NULL OR expires_at > now())';
+  'SELECT max(accepted_no)::float8 AS last_no, COALESCE(bool_or(created_at > now() - make_interval(secs => $2::float8 / 1000)), false) AS recent FROM platform.idempotency_records WHERE operation = $1 AND (expires_at IS NULL OR expires_at > now())';

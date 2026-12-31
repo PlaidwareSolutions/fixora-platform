@@ -162,18 +162,30 @@ const DUPLICATE_UNKNOWN: ReceiveOutcome<never> = Object.freeze({
 });
 
 /**
- * When the last verified delivery of a source was accepted, also one that was acknowledged and not applied, as
- * the database wrote it (G-PROD-006-5); `null` when no receipt is kept. A read; it changes nothing.
+ * What the kept receipts of a payment source say (G-PROD-006-5): the order of the last accepted report, a number of
+ * `platform.event_order_seq` (`null`: none is kept), and whether one was accepted within `recentMs`. Reports that
+ * were acknowledged and not applied count too. A read; it changes nothing.
  */
 export async function readLastWebhookReceipt(
   tx: Transaction,
   source: string,
-): Promise<string | null> {
+  recentMs: number,
+): Promise<{ readonly order: number | null; readonly recent: boolean }> {
+  const where = 'readLastWebhookReceipt';
   if (!isTransaction(tx)) {
-    throw new TypeError('readLastWebhookReceipt: tx must be a Transaction (an object with query)');
+    throw new TypeError(`${where}: tx must be a Transaction (an object with query)`);
   }
-  const result = await tx.query<{ last_at: string | null }>(LAST_WEBHOOK_RECEIPT_SQL, [
-    webhookOperation(source),
-  ]);
-  return result.rows[0]?.last_at ?? null;
+  if (!Number.isSafeInteger(recentMs) || recentMs < 1) {
+    throw new TypeError(`${where}: recentMs must be a positive whole number`);
+  }
+  const operation = webhookOperation(source);
+  if (!operation.startsWith(PAYMENT_RECEIPT_PREFIX)) {
+    throw new TypeError(`${where}: only payment receipts are numbered`);
+  }
+  const result = await tx.query<{ last_no: number | null; recent: boolean }>(
+    LAST_WEBHOOK_RECEIPT_SQL,
+    [operation, recentMs],
+  );
+  const row = result.rows[0];
+  return Object.freeze({ order: row?.last_no ?? null, recent: row?.recent === true });
 }

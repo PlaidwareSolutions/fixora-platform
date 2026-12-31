@@ -172,10 +172,10 @@ Only with a payment provider, so in no environment today. Every 5 minutes `comme
 calls the provider accepted with the last report Fixora accepted. It asks the provider nothing. One record per kind stands
 on the list of failed jobs (Operations app, Job failures):
 
-| Job type                        | Code                      | Opened by                                                                           | Closes when                                                                                                            |
-| ------------------------------- | ------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `commerce-check-report-arrival` | `PAYMENT_REPORTS_MISSING` | this job, after the wait                                                            | a report is accepted                                                                                                   |
-| `commerce-refused-reports`      | `PAYMENT_REPORTS_REFUSED` | `fixora-api`, at once, for a correctly signed report refused because of its content | a report was accepted after the last refusal, and none was refused for 3 days, as long as the provider sends one again |
+| Job type                        | Code                      | Opened by                                                                           | Closes when                                                                                                 |
+| ------------------------------- | ------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `commerce-check-report-arrival` | `PAYMENT_REPORTS_MISSING` | this job, after the wait                                                            | a report is accepted                                                                                        |
+| `commerce-refused-reports`      | `PAYMENT_REPORTS_REFUSED` | `fixora-api`, at once, for a correctly signed report refused because of its content | none was refused for 3 days, as long as the provider sends one again, and a report was accepted within them |
 
 `PAYMENT_REPORT_WAIT_MINUTES` is the wait: whole minutes, 10 to 4320, 60 when unset. 60 is a demo value until the owner
 decides (OD-W11-22).

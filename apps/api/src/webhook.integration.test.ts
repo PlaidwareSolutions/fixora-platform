@@ -5,9 +5,10 @@ import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
 import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
-  migrationSql,
 } from '@fixora/platform-database/testing';
 import { loadEventContracts } from '@fixora/platform-events';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
@@ -70,16 +71,12 @@ describe('FIX-API-005 webhook delivery against the real database', () => {
       logger,
     });
     admin = createDatabaseTestAdmin(database, {
-      migrations: [
-        migrationSql('0003_outbox-events.sql'),
-        migrationSql('0004_idempotency-records.sql'),
-        migrationSql('0005_outbox-dispatch.sql'),
-      ],
+      applyBundledMigrations: true,
       probeTables: [
         { name: PROBE, columns: 'id bigserial PRIMARY KEY, provider_event_id text NOT NULL' },
       ],
-      tables: ['platform.job_failures', 'platform.outbox_events', 'platform.idempotency_records'],
-      functions: ['platform.outbox_events_event_immutable()'],
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
     });
     await admin.assertDedicated();
     await admin.tearDown();

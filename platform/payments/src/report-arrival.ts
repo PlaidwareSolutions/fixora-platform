@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 
 import { assertTransaction } from './calls.js';
+import { type EventOrder, isCounted } from './event-order.js';
 import { type MutatingOperation, isMutatingOperation } from './ports.js';
 import { REPORT_OVERDUE_SQL } from './sql.js';
 
@@ -27,8 +28,8 @@ export interface ReportArrivalQuestion {
   readonly provider: string;
   /** The operations the provider always reports; the adapter names them. */
   readonly operations: readonly MutatingOperation[];
-  /** The database's time of the last accepted report, as the database wrote it; `null`: none is kept. */
-  readonly lastReportAt: string | null;
+  /** The order of the last accepted report; `null`: none is kept. */
+  readonly lastReport: EventOrder | null;
   readonly waitMinutes: number;
   /** How long receipts are kept; `null` while they never expire. An older call says nothing. */
   readonly receiptWindow: { readonly years: number; readonly days: number } | null;
@@ -36,8 +37,9 @@ export interface ReportArrivalQuestion {
 
 /**
  * Whether a call the provider accepted waits longer than `waitMinutes` for a report, while no report at
- * all was accepted since the call began. Fixora's own records only. Compared with the call's start and
- * not with its answer, because a report can arrive before the answer. A read; it changes nothing.
+ * all was accepted since the call was claimed. Fixora's own records only. The claim is committed before the
+ * provider is asked, so the call's own report always has a higher number, also when it arrives before the
+ * answer. A read; it changes nothing.
  */
 export async function isPaymentReportOverdue(
   tx: Transaction,
@@ -45,10 +47,13 @@ export async function isPaymentReportOverdue(
 ): Promise<boolean> {
   const where = 'isPaymentReportOverdue';
   assertTransaction(tx, where);
-  const { provider, operations, lastReportAt, waitMinutes, receiptWindow } = question;
+  const { provider, operations, lastReport, waitMinutes, receiptWindow } = question;
   if (!PROVIDER.test(provider)) throw new TypeError(`${where}: provider must be a provider label`);
   if (operations.length === 0 || !operations.every(isMutatingOperation)) {
     throw new TypeError(`${where}: operations must name provider operations`);
+  }
+  if (lastReport !== null && !isCounted(lastReport)) {
+    throw new TypeError(`${where}: lastReport must be a number of the counter`);
   }
   if (!Number.isSafeInteger(waitMinutes) || waitMinutes < 1) {
     throw new TypeError(`${where}: waitMinutes must be a positive whole number`);
@@ -56,7 +61,7 @@ export async function isPaymentReportOverdue(
   const result = await tx.query<{ overdue: boolean }>(REPORT_OVERDUE_SQL, [
     provider,
     [...operations],
-    lastReportAt,
+    lastReport,
     waitMinutes,
     receiptWindow?.years ?? null,
     receiptWindow?.days ?? null,

@@ -147,6 +147,8 @@ const TIMES_THAT_STAY: readonly string[] = [
   'payments: sql.ts: a.saved_at <= $2',
   'payments: sql.ts: a.saved_at <= $2',
   'payments: sql.ts: clock_timestamp() < created_at',
+  // G-PROD-006-5: whether a call is younger than the 30 days that receipts are kept, so only how long ago it was
+  'payments: sql.ts: created_at > (now(',
   'payments: sql.ts: created_at > clock_timestamp(',
 ];
 

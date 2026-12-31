@@ -206,8 +206,10 @@ A payment receipt (`webhook:payments.*`) expires 30 days after the claim (class
 for less, and Stripe's horizons are recorded. Receipts of other senders keep a null `expires_at` and
 nothing deletes them (deferred class `other-webhook-receipt-marker`), because their horizons are not
 recorded. After a marker is gone a replay runs `handle` again, so the owning domain must keep its own
-record of the event, as Commerce does. `readLastWebhookReceipt(tx, source)` says when the last kept receipt of a source
-was written, as the database wrote it (G-PROD-006-5).
+record of the event, as Commerce does. A payment receipt also takes a number of the counter
+`platform.event_order_seq` (`accepted_no`, migration `0200`); no other row of the table does.
+`readLastWebhookReceipt(tx, source, recentMs)` gives the highest number that is kept for a payment source, and whether
+one of its reports was accepted within `recentMs` (G-PROD-006-5).
 
 ## Tests
 

@@ -22,8 +22,8 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  *
  * - An expected report that did not arrive within the wait opens one record on the list of failed jobs. It
  *   closes when a report is accepted, never because time passed.
- * - The record of refused reports, which `fixora-api` opens, closes once a report was accepted after the last
- *   refusal and no refusal came for as long as the provider sends one again. So a mix of refused and accepted
+ * - The record of refused reports, which `fixora-api` opens, closes once no refusal came for as long as the
+ *   provider sends one again and a report was accepted within that time. So a mix of refused and accepted
  *   reports leaves it open, with the time of the last refusal.
  */
 export const PAYMENT_REPORT_ARRIVAL_JOB_NAME = 'commerce-check-report-arrival';
@@ -62,11 +62,11 @@ export function createPaymentReportArrivalJob(deps: {
     if (context.signal.aborted) return { outcome: 'interrupted', summary: {} };
     try {
       const overdue = await deps.database.transaction(async (tx) => {
-        const lastReportAt = await readLastWebhookReceipt(tx, `payments.${deps.provider}`);
+        const last = await readLastWebhookReceipt(tx, `payments.${deps.provider}`, deps.retryMs);
         const missing = await isPaymentReportOverdue(tx, {
           provider: deps.provider,
           operations: deps.operations,
-          lastReportAt,
+          lastReport: last.order,
           waitMinutes: deps.waitMinutes,
           receiptWindow: WEBHOOK_RECEIPT_WINDOW,
         });
@@ -82,14 +82,14 @@ export function createPaymentReportArrivalJob(deps: {
             failedAt: clock(),
             correlationId: context.correlationId,
           });
-        } else if (lastReportAt !== null) {
+        } else if (last.order !== null) {
           await resolveJobFailure(tx, jobType, jobId);
         }
-        if (lastReportAt !== null) {
+        // both are ages, so a clock that is set back cannot turn an order around
+        if (last.recent) {
           await resolveQuietJobFailure(tx, {
             jobType: REFUSED_REPORT_ALERT.jobType,
             jobId: REFUSED_REPORT_ALERT.jobId,
-            workedAt: lastReportAt,
             quietMs: deps.retryMs,
           });
         }
