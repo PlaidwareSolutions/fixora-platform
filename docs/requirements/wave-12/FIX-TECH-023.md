@@ -55,10 +55,14 @@ Set by the plan. Typing is the fallback of every flow in this wave, so no Operat
 
 ## Acceptance Criteria
 
-- [ ] A technician records a part with its three identifiers read from a photo, without typing.
-- [ ] The fact the home learns holds the values as the technician saved them, not as the reader returned them.
-- [ ] Offline, refused, failed and "not available" reads all leave a working typed form.
-- [ ] A technician not assigned to the work order is refused.
+- [x] A technician records a part with its three identifiers read from a photo, without typing.
+  `tech-023-label-photo.spec.ts`, "AC-1" (with touch, and with the keyboard alone); the read is scripted, everything else is the real API.
+- [x] The fact the home learns holds the values as the technician saved them, not as the reader returned them.
+  `tech-023-label-photo.spec.ts`, "AC-2 from the photo to the home".
+- [x] Offline, refused, failed and "not available" reads all leave a working typed form.
+  `tech-023-label-photo.spec.ts`, "AC-3" (a server that never answers included) and "offline".
+- [x] A technician not assigned to the work order is refused.
+  `label-read.integration.test.ts`, "only the assigned technician the work order" and "a technician whose assignment has ended is refused".
 
 ## Tests
 
