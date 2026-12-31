@@ -483,3 +483,12 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **Section 6, invariant 2, one exception.** This notice type, by its name, is sent whatever the person's own preference is. A suppression, a refused consent and a closed or suspended account still stop it. Every other type needs the preference as before. OD-W7-12 (which notices are essential) stays open for the owner.
 - **Nobody to tell.** A company without an administrator, or an administrator who may not open notices, is recorded for a person (`engagement.consumer.needs-person`, reasons `NO_ADMINISTRATOR` and `RECIPIENT_CANNOT_READ`) with the number of people and never who. No staff screen shows these records (G-CON-013-4).
 - **The wording is a template** under the same key, written and activated by staff. Without one no notice is made.
+
+# Amendment 2026-12-31: The delivery drill (FIX-VS-010, plan section 12)
+
+**Accepted under the part-owner's standing instruction of 2026-12-31, recommended option taken**, with the ADR-0012 amendment of the same date. It is not a separate answer of a part-owner. The permission row is in every database, Production included, where the route cannot act.
+
+- **Section 7, Commands.** `FailNotificationForDrill`: a person who holds `notification.delivery-drill` makes one waiting in-app notice of the one named made-up customer fail. In one transaction it runs `SendMessage` and then `RecordDeliveryStatus` with `FAILED_PERMANENT`, both as the system actor `engagement.delivery-drill`, and writes a third audit row with the person and a reason code. What follows is the product: `RetryDelivery` ends the notice `FAILED_FINAL` and `NOTIFICATION_FAILED` is published.
+- **Where.** Development and Staging only, and only while `ENGAGEMENT_DELIVERY_DRILL_RECIPIENT` names that customer. It is off everywhere until the owner sets it. Production refuses it.
+- **What it refuses.** Every other recipient, the caller's own notices, a promotional notice, a notice the customer's choices withhold, and a call that would match more than one notice.
+- It adds no state, arrow, event or table, and it calls no provider: a real channel that fails is not proved by it.

@@ -276,6 +276,21 @@ export interface NotificationRepository {
     limit: number,
   ): Promise<readonly Notification[]>;
   /**
+   * FIX-VS-010 plan section 12: the notices of one person, type, record and channel that wait in
+   * `state` and were never withheld, oldest first. At most two: the drill acts on exactly one and
+   * only needs to know that there is more.
+   */
+  findWaitingNotices(
+    tx: Transaction,
+    match: {
+      readonly state: NotificationState;
+      readonly channel: DeliveryChannel;
+      readonly recipientUserId: string;
+      readonly notificationType: string;
+      readonly relatedRecordId: string;
+    },
+  ): Promise<readonly Notification[]>;
+  /**
    * Review m-1: marks a stale notice surfaced, once (compare-and-bump on the mark itself);
    * `false` when it was already marked or is no longer in `state`.
    */

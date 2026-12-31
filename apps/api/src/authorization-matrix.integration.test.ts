@@ -305,6 +305,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'message-template.version.create',
     'suppression.create',
     'notification.delivery-status.read',
+    // FIX-VS-010 (the identity-delivery-drill-permission migration): the delivery drill of a test
+    // environment, platform_admin only
+    'notification.delivery-drill',
     // FIX-COM-002 (0072): the audited money fallback (OD-W6-08 option A), platform_admin only
     'payment.capture',
     'payment.refund',

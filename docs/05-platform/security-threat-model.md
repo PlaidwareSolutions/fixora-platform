@@ -178,6 +178,7 @@ The price is part of this journey only as text that a person agrees to. How it i
 | TM-A-27 | TB-7 | S, T | A false report from outside says that an email arrived, or a report is sent twice | Reports are signed and counted once (`apps/api/src/http/webhook.test.ts`, `apps/api/src/email-webhook.integration.test.ts`) | Nothing found | Medium | mitigated | Engagement |
 | TM-A-28 | TB-7 | D, R | A message about a visit never arrives and nobody notices | A failed sending is stored (`domains/engagement/src/application/commands/failures.integration.test.ts`, `domains/engagement/src/application/commands/provider-outage-drill.integration.test.ts`) | Sending it again, and telling staff when the result is unknown (G-PROD-004-2, G-PROD-004-3) | Low | open: G-PROD-004-2, G-PROD-004-3 | Engagement |
 | TM-A-29 | TB-1 | T, D | Somebody switches off another person's messages, or misuses the unsubscribe route | Only a signed link works, it is checked before the database is asked, and every answer looks the same (`domains/engagement/src/domain/value-objects/unsubscribe-token.ts`; `domains/engagement/src/domain/value-objects/unsubscribe-token.test.ts`, `apps/api/src/engagement-unsubscribe.integration.test.ts`) | A limit by sender address (G-ENG-007-8). Detail with the engineering lead | Low | owner decision: G-ENG-007-8 | Owner, platform |
+| TM-A-64 | TB-10, TB-11 | T, D | A staff member makes a real customer's message fail, so that the customer is not told | The drill that can do it is off, works for one named made-up customer in Development and Staging only, and is refused in Production at the start, on every call and by the manifest check. Only a platform administrator with a recent sign-in may ask, never for themselves, and an audit row names them (`domains/engagement/src/application/commands/delivery-drill.ts`; `domains/engagement/src/application/commands/delivery-drill.integration.test.ts`, `apps/api/src/delivery-drill.integration.test.ts`, `apps/api/src/bootstrap.test.ts`) | Nothing found | Low | mitigated | Engagement; owner |
 
 ### 5.8 Export and erase
 
@@ -227,7 +228,7 @@ section 5, no case was found in which one person reads another person's data wit
 | --- | --- | --- |
 | High | TM-A-08, 09, 51, 53, 54, 55, 63 | TM-A-01, 02, 04, 07, 14, 19, 21, 26, 30, 36, 39, 43, 45, 46, 47, 48, 49, 50, 52, 59, 60 |
 | Medium | TM-A-03, 10, 11, 12, 13, 15, 17, 18, 22, 24, 25, 31, 32, 33, 34, 37, 38, 42, 44, 56, 57, 58, 61, 62 | TM-A-16, 23, 27 |
-| Low | TM-A-05, 06, 20, 28, 29, 35, 40 | TM-A-41 |
+| Low | TM-A-05, 06, 20, 28, 29, 35, 40 | TM-A-41, 64 |
 
 TM-A-08, 09, 51, 53, 54, 55 and 63 must be fixed before the pilot, or accepted in writing by the owner, each on its own
 (OD-W11-18). TM-A-51, 53, 54, 55 and 63 are about money and bite only once real money is allowed (gates RG-21 and RG-22);

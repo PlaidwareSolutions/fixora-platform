@@ -304,7 +304,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-PROD-006-2 | A way to restart a stopped background job | Engineering | met | An event one consumer failed: `requestEventRedelivery`. An event that never reached the queue: `restartParkedEvent`, for the same administrators (owner decision of 2026-12-25). Both in `docs/runbooks/event-redelivery.md` |
 | G-PROD-006-3 | A count of failed notices | Engineering | met | `fixora-worker` counts them by channel (`engagement.notification.failed_final` and `needs_person`, G-ENG-005-3). No alert uses the count yet: G-9 |
 | G-PROD-006-4 | A signal for failing sign-ins | Engineering | blocking | Open |
-| G-PROD-006-5 | Monitoring of incoming payment reports | Engineering | blocking | Open. Detail with the engineering lead |
+| G-PROD-006-5 | Monitoring of incoming payment reports | Owner; engineering | blocking | Built for test money (#1357): staff see a record under Job failures when an expected report is missing or a correctly signed one is refused. Still open: it messages nobody (G-9); the owner decides the wait, 60 minutes is a demo value (OD-W11-22); and a payment provider is switched on only once every `fixora-api` runs this version |
 
 ## 11. Requirements the sign-off waits for
 
@@ -484,6 +484,7 @@ The gate check lists these apart and does not count them. Every entry of its reg
 | PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
 | PR-13 | A sample support contact is neither approved, used nor shown in Production; the real contact is not decided (RG-20) | Protection |
 | PR-14 | The draft wording of the voice input consent can open nothing; nobody can give that consent until counsel's wording exists (OD-W12-06) | Protection |
+| PR-15 | A message to a customer cannot be made to fail on purpose in Production; the drill for it exists for Development and Staging only and is off | Protection |
 | OUT-01 | A policy with no approved, active version in the Production database refuses what it governs | Outside the repository (line Z-27) |
 | OUT-02 | Without an approved list of claim outcomes, complaint categories or incident reasons, the command that needs it refuses | Outside the repository |
 | OUT-03 | A notice without an active template is not sent, and a trial without approved variants does not start | Outside the repository |

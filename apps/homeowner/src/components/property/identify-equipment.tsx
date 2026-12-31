@@ -55,8 +55,27 @@ export function IdentifyEquipment({
   useEffect(() => {
     if (notice !== undefined && document.activeElement === document.body) button.current?.focus();
   }, [notice]);
+  // a success is heard as well: the focus goes to the heading that says what was saved, unless the
+  // person has gone on to something else since the press
+  const [justSaved, setJustSaved] = useState<
+    { readonly text: string; readonly pressedFrom: Element | null } | undefined
+  >(undefined);
+  const savedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (justSaved === undefined) return;
+    const { activeElement } = document;
+    if (activeElement === document.body || activeElement === justSaved.pressedFrom)
+      savedHeading.current?.focus();
+  }, [justSaved]);
+  // it stays when the last number was saved and the form is gone
+  const said =
+    justSaved === undefined ? null : (
+      <h2 ref={savedHeading} tabIndex={-1} data-testid="just-saved">
+        {justSaved.text}
+      </h2>
+    );
   const missing = FIELDS.filter(({ type }) => equipment.identifiers[type] === null);
-  if (missing.length === 0) return null;
+  if (missing.length === 0) return said;
 
   const typed = missing.filter(({ type }) => values[type].trim() !== '');
   const errors = {
@@ -68,6 +87,8 @@ export function IdentifyEquipment({
   const save = async (): Promise<void> => {
     setAsked(true);
     setNotice(undefined);
+    setJustSaved(undefined);
+    const pressedFrom = document.activeElement;
     if (typed.length === 0 || typed.some(({ type }) => errors[type] !== undefined)) return;
     setTried(true);
     const start = Math.max(version, lastVersion);
@@ -99,6 +120,8 @@ export function IdentifyEquipment({
       setValues((current) => ({ ...current, [type]: '' }));
     }
     setAsked(false);
+    const saved = typed.map(({ label }) => label).join(' and ');
+    setJustSaved({ text: `${saved.charAt(0)}${saved.slice(1).toLowerCase()} saved`, pressedFrom });
     void onReread();
   };
 
@@ -107,76 +130,79 @@ export function IdentifyEquipment({
     document.getElementById(`identify-${missing[0]?.type ?? 'model'}`)?.focus();
   };
   return (
-    <form
-      className="card"
-      aria-labelledby="identify-heading"
-      data-testid="identify-equipment"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <h2 id="identify-heading">Add the {names}</h2>
-      <p>It helps a technician bring the right parts.</p>
-      <LabelPhoto
-        propertyId={propertyId}
-        wanted={missing.map(({ type }) => type)}
-        current={values}
-        saved={saves}
-        nothingSaved={!tried}
-        onUse={(numbers) => {
-          setValues((current) => ({ ...current, ...numbers }));
+    <>
+      {said}
+      <form
+        className="card"
+        aria-labelledby="identify-heading"
+        data-testid="identify-equipment"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
         }}
-        onType={focusFirst}
-      />
-      <div className="fields pairs">
-        {missing.map(({ type, label }) => {
-          const error = errors[type];
-          return (
-            <p key={type}>
-              <label htmlFor={`identify-${type}`}>{label}</label>
-              <input
-                id={`identify-${type}`}
-                type="text"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                value={values[type]}
-                aria-invalid={error === undefined ? undefined : true}
-                aria-describedby={error === undefined ? undefined : `identify-${type}-error`}
-                onChange={(event) => {
-                  const { value } = event.target;
-                  setValues((current) => ({ ...current, [type]: value }));
-                }}
-              />
-              {error === undefined ? null : (
-                <span id={`identify-${type}-error`} role="alert" className="field-error">
-                  {error}
-                </span>
-              )}
-            </p>
-          );
-        })}
-      </div>
-      {nothing ? (
-        <p role="alert" className="field-error">
-          Type a number first, or leave this for later.
-        </p>
-      ) : null}
-      <ReadingAgain on={commands.rereading !== undefined} />
-      {notice === undefined ? null : (
-        <StateView
-          state={notice.state}
-          change
-          reference={notice.reference}
-          retryAfterMs={notice.retryAfterMs}
-          alwaysRetry
-          onRetry={() => void save()}
+      >
+        <h2 id="identify-heading">Add the {names}</h2>
+        <p>It helps a technician bring the right parts.</p>
+        <LabelPhoto
+          propertyId={propertyId}
+          wanted={missing.map(({ type }) => type)}
+          current={values}
+          saved={saves}
+          nothingSaved={!tried}
+          onUse={(numbers) => {
+            setValues((current) => ({ ...current, ...numbers }));
+          }}
+          onType={focusFirst}
         />
-      )}
-      <button ref={button} type="submit" disabled={commands.pending !== undefined}>
-        Save
-      </button>
-    </form>
+        <div className="fields pairs">
+          {missing.map(({ type, label }) => {
+            const error = errors[type];
+            return (
+              <p key={type}>
+                <label htmlFor={`identify-${type}`}>{label}</label>
+                <input
+                  id={`identify-${type}`}
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  value={values[type]}
+                  aria-invalid={error === undefined ? undefined : true}
+                  aria-describedby={error === undefined ? undefined : `identify-${type}-error`}
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    setValues((current) => ({ ...current, [type]: value }));
+                  }}
+                />
+                {error === undefined ? null : (
+                  <span id={`identify-${type}-error`} role="alert" className="field-error">
+                    {error}
+                  </span>
+                )}
+              </p>
+            );
+          })}
+        </div>
+        {nothing ? (
+          <p role="alert" className="field-error">
+            Type a number first, or leave this for later.
+          </p>
+        ) : null}
+        <ReadingAgain on={commands.rereading !== undefined} />
+        {notice === undefined ? null : (
+          <StateView
+            state={notice.state}
+            change
+            reference={notice.reference}
+            retryAfterMs={notice.retryAfterMs}
+            alwaysRetry
+            onRetry={() => void save()}
+          />
+        )}
+        <button ref={button} type="submit" disabled={commands.pending !== undefined}>
+          Save
+        </button>
+      </form>
+    </>
   );
 }
