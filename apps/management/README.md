@@ -283,8 +283,9 @@ health (FIX-OBS-003) has no staff read and is not shown (G-MGMT-011-1). Record:
 
 ## The access screens (FIX-MGMT-012)
 
-`/manage/access` (gate and navigation: `user.read`) finds an account by exact email
-(`findUsersByEmail`, the address in the body only), lists accounts by status and role a page at a time
+`/manage/access` (gate and navigation: `user.read`) finds an account by the exact contact email its
+person saved (`findUsersByEmail`, the address in the body only; when none is found the page says how to
+find the account by its number), lists accounts by status and role a page at a time
 (`listUsers`), and shows the staff role changes waiting for a second person (`listRoleChangeRequests`)
 with approve and decline. `/manage/access/{userId}` shows one account by identifier, status and roles
 (`getUser`), its role history (`listRoleAssignments`) and, for the holder of each key: give a role, only

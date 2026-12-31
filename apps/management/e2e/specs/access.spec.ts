@@ -146,12 +146,25 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     const steps = page.getByTestId('add-colleague');
     await expect(steps.getByRole('listitem')).toHaveCount(4);
     await expect(steps).toContainText('Propose giving a staff role');
+    // the search may not know the sign-in email, so the steps do not promise that it does
+    await expect(steps).not.toContainText('Find their account here by the work email');
     await axe(page);
     await page.getByLabel('Email address').fill('nobody@example.test');
     await page.getByRole('button', { name: 'Find', exact: true }).click();
-    await expect(page.getByTestId('no-account-help')).toContainText(
-      /no Fixora account yet.*ask an engineer/,
-    );
+    await expect(page.getByTestId('no-users')).toHaveText('No account found with this email.');
+    const wayOn = page.getByTestId('no-account-help');
+    await expect(wayOn).toContainText('The person can still have an account');
+    await expect(wayOn).not.toContainText('no Fixora account yet');
+    await expect(wayOn.getByRole('listitem')).toHaveCount(3);
+    await axe(page);
+    // the way it names: the list starts each account with the first eight characters, and the
+    // account's page shows the whole number to compare
+    await page.getByLabel('Holding the role').selectOption('');
+    await list.getByRole('button', { name: 'Show more accounts' }).click();
+    const row = list.locator(`[data-user="${PERSON}"]`).getByRole('link');
+    await expect(row).toHaveText(`Account ${PERSON.slice(0, 8)}`);
+    await row.click();
+    await openAccount(page, PERSON);
     expect(as.requests.filter((r) => r.path.includes('example'))).toEqual([]);
     expect(as.violations).toEqual([]);
   });
