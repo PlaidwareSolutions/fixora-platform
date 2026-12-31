@@ -1389,7 +1389,7 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Section 7, Command contract. `SettleReconciliationItemOutside`** (Mutation; `payment.reconcile`, staff, two factors within 15 minutes, the item's version). `STATE`: one person says what was found and done at the provider, in one of six fixed findings, with a reason. `CONFIRM`: another person, who neither asked for that money nor recorded what became of it, confirms, and the item is `RESOLVED` by that person. `WITHDRAW`: whoever stated it takes it back. News in between, and the loss of the staff role, void a statement. It changes no payment and no payout, and lifts no refusal.
 - **Who judged.** Both people count as having closed the item, wherever this document asks for another person than that one.
 - **Section 8.** Staff see `outside` on an open item that two people end, with the statement that waits and whether it still stands, and `waits_for_second_person` in the list.
-- **Section 16.** New: `commerce.item_settlements`, what was stated, by whom, and who confirmed it; and `commerce.request_confirmers`, who confirmed by `ReconcilePayment` or `ReconcilePayout` what became of a request. Both CONFIDENTIAL, never deleted, kept like the item. The words of the reason are in the audit record only.
+- **Section 16.** New: `commerce.item_settlements`, what was stated, by whom, and who confirmed it; and `commerce.request_confirmers`, who confirmed by `ReconcilePayment` or `ReconcilePayout` what became of a request, or sent it once more. Both CONFIDENTIAL, never deleted, kept like the item. The words of the reason are in the audit record only.
 
 # Amendment 2026-12-30: the company starts its own payment setup (FIX-CON-013 Part 2; sections 7, 8 and 16)
 

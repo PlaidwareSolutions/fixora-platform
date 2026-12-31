@@ -119,18 +119,20 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
  * Whoever asked for the money that the request `$1` moved, or recorded what became of it. For a payout every
  * request of it counts, because the alert may be about a payout that went out twice. The same for a hold
  * or a charge: a report names only the hold, so everybody counts who asked for a hold or a charge of the payment,
- * decided what to charge of a kept hold, or confirmed what was charged. And whoever confirmed what became
- * of any of these requests (`request_confirmers`). An alert about a refund that Fixora never
- * asked for names the request that was asked about, so whoever recorded such a refund, or took its
- * record back, counts for the payment too. So does whoever wrote down, confirmed or withdrew that money was given back
- * another way: it changes which refunds one made by hand covers (G-COM-005-47).
+ * decided what to charge of a kept hold, or confirmed what was charged. The same for a refund: one that was not paid
+ * is asked for once more, by `RetryDeclinedRefund` or as a new one, and then both may be paid. And whoever confirmed
+ * what became of any of these requests, or sent one of them again (`request_confirmers`). An alert about a refund that
+ * Fixora never asked for names the request that was asked about, so whoever recorded such a refund, or took its record
+ * back, counts for the payment too. So does whoever wrote down, confirmed or withdrew that money was given back another
+ * way: it changes which refunds one made by hand covers (G-COM-005-47).
  */
 const ACTORS_SQL = `WITH release AS (
     SELECT o.operation_id, o.asked_by_user_id FROM commerce.payout_release_intents r
       JOIN commerce.payout_release_intents o ON o.payout_id = r.payout_id WHERE r.operation_id = $1),
   refund AS (
-    SELECT refund_id FROM commerce.provider_call_intents
-     WHERE operation_id = $1 AND refund_id IS NOT NULL),
+    SELECT o.operation_id, o.refund_id, o.asked_by_user_id FROM commerce.provider_call_intents i
+      JOIN commerce.provider_call_intents o ON o.payment_id = i.payment_id AND o.refund_id IS NOT NULL
+     WHERE i.operation_id = $1 AND i.refund_id IS NOT NULL),
   card AS (
     SELECT o.operation_id, o.payment_id, o.asked_by_user_id, o.kept_hold_decision_id FROM commerce.provider_call_intents i
       JOIN commerce.provider_call_intents o ON o.payment_id = i.payment_id AND o.refund_id IS NULL
@@ -138,9 +140,8 @@ const ACTORS_SQL = `WITH release AS (
   requests AS (
     SELECT operation_id FROM release
     UNION SELECT operation_id FROM card
-    UNION SELECT operation_id FROM commerce.provider_call_intents
-           WHERE refund_id IN (SELECT refund_id FROM refund))
-  SELECT asked_by_user_id AS user_id FROM commerce.provider_call_intents WHERE operation_id = $1
+    UNION SELECT operation_id FROM refund)
+  SELECT asked_by_user_id AS user_id FROM refund
   UNION SELECT asked_by_user_id FROM card
   UNION SELECT confirmed_by_user_id FROM commerce.request_confirmers
          WHERE operation_id IN (SELECT operation_id FROM requests)

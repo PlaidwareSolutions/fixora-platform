@@ -1150,7 +1150,7 @@ export interface ItemSettlementRepository {
       'id' | 'reconciliationItemId' | 'finding' | 'evidence' | 'statedByUserId' | 'statedAt'
     >,
   ): Promise<void>;
-  /** Keeps who confirmed what became of a request for money, for `actorsOf`. */
+  /** Keeps who confirmed what became of a request for money, or sent it once more, for `actorsOf`. */
   recordConfirmer(
     tx: Transaction,
     input: {
