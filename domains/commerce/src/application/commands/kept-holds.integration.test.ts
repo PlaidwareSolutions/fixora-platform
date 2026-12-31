@@ -3814,8 +3814,15 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
   });
 
   describe('a report that Fixora could not match waits on the list of unmatched reports', () => {
-    /** The regular check hands a report that joined nothing to a person, ten minutes after it came. */
-    const handOver = () => app.jobs.reconcileProviderFacts({ now: new Date(Date.now() + 660_000) });
+    /**
+     * The regular check hands a report that joined nothing to a person, ten minutes after it came. One run takes the
+     * oldest reports first, so its batch here is larger than what the test files before this one left behind.
+     */
+    const handOver = async () => {
+      const now = new Date(Date.now() + 660_000);
+      const { facts } = await app.jobs.reconcileProviderFacts({ now, factBatch: 1_000 });
+      expect(facts).toBeLessThan(1_000);
+    };
     const listed = async (of: Kept) =>
       'unmatched_report_open' in (await app.queries.getPaymentAsStaff(of.paymentId));
     const openItem = async (reference: string) =>
