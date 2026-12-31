@@ -118,7 +118,7 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 
 ## 6. Ready to complete (2026-12-24)
 
-**Status:** still IN PROGRESS. FIX-COM-002 and FIX-COM-004 are DONE; FIX-COM-005 is not, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
+**Status:** DONE in pull request #1370 (2026-12-31). FIX-COM-002, FIX-COM-004 and FIX-COM-005 are DONE. The 3 boxes were checked again on that day against the code and the tests of 6.1 (results in 6.3), and all are ticked. "IN PROGRESS" in older sections describes the day they were written.
 
 **Brought up to date 2026-12-30.** The read and its answer are the same as on 2026-12-24. The company's report has a new version (`/payouts/v2`, FIX-CON-010) with two lists about unfinished jobs and waiting pay; a technician's list has neither.
 
@@ -147,12 +147,14 @@ It answers "Not shown: `FAILED` on a created payout" of section 5. The provider 
 
 ### 6.3 Results
 
+**2026-12-31, in pull request #1370, on the closing of FIX-COM-005:** `workspace:test` 2001 of 2001, architecture 36 and 254, and Commerce, API and route suites (1875, 68 and 143, `payout-reads` among them) on a local copy that also held FIX-CON-010 and FIX-OPSW-008. Every suite runs again in the CI of this pull request.
+
 **2026-12-31, on `main` at `ec28fb3db`** (option C of G-COM-005-7 included; run again in the completing pull request):
 
 | Check | Result |
 | --- | --- |
 | Commerce `earnings`; Service Execution `completed-work` | 7 of 7; 5 of 5 |
-| `apps/api`: `payout-reads`, `technician-earnings`, `authorization-matrix`, `vs-007` | 31 of 31, and the new test |
+| `apps/api`: `payout-reads`, `technician-earnings`, `authorization-matrix`, `vs-007` | 31 of 31; then `payout-reads` with the new test 3 of 3 |
 | Technician unit tests | 1829 passed, 1 todo |
 | Browser: `tech-013`, `vs-007` | 12 of 12 |
 
@@ -190,7 +192,7 @@ All on the `main` of that day, after the merge of the dispute changes.
 
 ### 6.5 Not proved, or for someone else
 
-- **Dependencies:** FIX-COM-005 DONE (FIX-COM-002 and FIX-COM-004 are).
+- **Dependencies:** met on 2026-12-31: FIX-COM-002, FIX-COM-004 and FIX-COM-005 are DONE.
 - **No real payout has been read.** Every payout in these tests comes from the scripted stand-in for the provider. Nothing here was shown on Staging or with Stripe. As written on 2026-12-24: no environment composes a provider or has an active fee or release version (G-COM-002-6, OD-W6-05, OD-W6-07, OD-W6-17), so there was none to read.
 - **Owner:** an amount for a technician needs a decision that makes a technician a payee (OD-W6-20).
 - **Words that may promise too much (not changed; the read gives no reason, so the screen cannot tell the cases apart):** a payout withheld at the last check, or while a reported dispute matches no payment (G-COM-005-7), stays `RELEASE_PENDING` and reads "Being sent to your company" (G-COM-005-9); a payout refused for good after a lost dispute still reads "Not ready for payout yet" or "Waiting for Fixora to release it"; a payment disputed before its payout exists reads "No payout recorded yet".
