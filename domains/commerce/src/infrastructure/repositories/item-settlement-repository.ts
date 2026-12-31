@@ -122,7 +122,8 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
  * decided what to charge of a kept hold, or confirmed what was charged. And whoever confirmed what became
  * of any of these requests (`request_confirmers`). An alert about a refund that Fixora never
  * asked for names the request that was asked about, so whoever recorded such a refund, or took its
- * record back, counts for the payment too.
+ * record back, counts for the payment too. So does whoever wrote down, confirmed or withdrew that money was given back
+ * another way: it changes which refunds one made by hand covers (G-COM-005-47).
  */
 const ACTORS_SQL = `WITH release AS (
     SELECT o.operation_id, o.asked_by_user_id FROM commerce.payout_release_intents r
@@ -152,10 +153,13 @@ const ACTORS_SQL = `WITH release AS (
   UNION SELECT t.confirmed_by_user_id FROM commerce.provider_call_intents i
           JOIN commerce.found_refund_take_backs t ON t.payment_id = i.payment_id
          WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
-  UNION SELECT proposed_by_user_id FROM commerce.refund_outside_records
-         WHERE refund_id IN (SELECT refund_id FROM refund)
-  UNION SELECT decided_by_user_id FROM commerce.refund_outside_decisions
-         WHERE refund_id IN (SELECT refund_id FROM refund)
+  UNION SELECT o.proposed_by_user_id FROM commerce.provider_call_intents i
+          JOIN commerce.refund_outside_records o ON o.payment_id = i.payment_id
+         WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
+  UNION SELECT d.decided_by_user_id FROM commerce.provider_call_intents i
+          JOIN commerce.refund_outside_records o ON o.payment_id = i.payment_id
+          JOIN commerce.refund_outside_decisions d ON d.record_id = o.id
+         WHERE i.operation_id = $1 AND i.provider_operation IN ('refund', 'capture')
   UNION SELECT confirmed_by_user_id FROM commerce.false_charge_reviews
          WHERE payment_id IN (SELECT payment_id FROM card)
   UNION SELECT asked_by_user_id FROM release

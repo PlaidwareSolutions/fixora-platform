@@ -1981,19 +1981,16 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly provider_reference: string;
           readonly read_by_user_id: string;
           readonly recorded_by_user_id: string;
-          readonly recorded_order: number;
           readonly started_at: Date;
           readonly started_order: number;
         } & QueryRow
       >(
         `SELECT l.id, l.refund_id, c.operation_id, r.provider_reference, l.read_by_user_id,
                 r.confirmed_by_user_id AS recorded_by_user_id,
-                ${eventOrderSql('r.recorded_no', 'refund.created_at')} AS recorded_order,
                 c.started_at, ${eventOrderSql('c.started_no', 'c.started_at')} AS started_order
            FROM commerce.found_refund_looks l
            JOIN commerce.refund_checks c ON c.id = l.refund_check_id
            JOIN commerce.found_refund_records r ON r.refund_id = l.refund_id
-           JOIN commerce.refunds refund ON refund.id = r.refund_id
           WHERE l.shown = 'FAILED' AND NOT ${isStartUnknownSql('c')}
             AND c.id = (
               SELECT last.id FROM commerce.refund_checks last WHERE last.payment_id = $1
@@ -2012,7 +2009,6 @@ export function createProviderEventRepository(): ProviderEventRepository {
             providerReference: row.provider_reference,
             readByUserId: row.read_by_user_id,
             recordedByUserId: row.recorded_by_user_id,
-            recordedOrder: row.recorded_order,
             startedAt: row.started_at,
             startedOrder: row.started_order,
           }),
