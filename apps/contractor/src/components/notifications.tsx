@@ -184,7 +184,7 @@ function NoticeList({
       </ul>
       {next === null ? null : older ? (
         // it takes the place of the button that had the focus
-        <div tabIndex={-1} ref={focusOnMount}>
+        <div tabIndex={-1} ref={focusOnMount} data-notices>
           <OlderNotices after={next} unread={left} now={now} card={card} />
         </div>
       ) : (
@@ -250,7 +250,13 @@ function ReadFailure({
     <StateView
       state={result.state}
       reference={result.failure.correlationId}
-      onRetry={onRetry}
+      onRetry={() => {
+        // the button goes with the first press: the focus stays with the list it belongs to
+        document.activeElement
+          ?.closest<HTMLElement>('main, [data-notices]')
+          ?.focus({ preventScroll: true });
+        onRetry();
+      }}
       alwaysRetry
     />
   );
@@ -262,6 +268,16 @@ const REFUSED: ReadonlySet<ClientState> = new Set([
   'account_restricted',
   'not_registered',
 ]);
+
+/** After a notice was marked: the unread number that the menu's next answer should give. */
+interface Awaited {
+  /** The answer that was shown when it was marked. */
+  readonly after: number;
+  /** Undefined: the number was not known, so nothing can be told from the next one. */
+  readonly count: number | undefined;
+  /** Older pages were open, so the list was not read again. */
+  readonly older: boolean;
+}
 
 function Notifications({ organizationId }: { readonly organizationId: string }) {
   const { api } = useServices();
@@ -280,16 +296,28 @@ function Notifications({ organizationId }: { readonly organizationId: string }) 
   const [read, setRead] = useState<ReadonlyMap<string, ReadState>>(new Map());
   const [pressed, setPressed] = useState<string>();
   const sending = useRef(false);
-  const menuNumber = useShownUnread();
-  // the number of before a press stays until the server gave the next one: it no longer fits the list
-  const [outdated, setOutdated] = useState<number>();
-  const unread = menuNumber === outdated ? undefined : menuNumber;
+  const menu = useShownUnread();
+  // after a press the number of before stays until the server gave the next one: it no longer fits the list
+  const [awaited, setAwaited] = useState<Awaited>();
+  if (awaited !== undefined && menu.answer > awaited.after) {
+    setAwaited(undefined);
+    // one arrived meanwhile, and the open older pages keep the list from being read again
+    if (awaited.older && (menu.count ?? 0) > (awaited.count ?? Infinity)) setMaybeNewer(true);
+  }
+  // no word about older ones while the newest ones may be missing on the page
+  const unread =
+    awaited !== undefined || maybeNewer || result.phase !== 'success' ? undefined : menu.count;
+  // what a press finds once its answer is there
+  const latest = useRef({ older, menu, awaited });
+  useEffect(() => {
+    latest.current = { older, menu, awaited };
+  });
 
   /** From the newest notice on: the older pages belong to the list as it was. */
   const again = useCallback(() => {
     setOlder(false);
     setMaybeNewer(false);
-    setOutdated(undefined);
+    setAwaited(undefined);
     retry();
   }, [retry]);
   useEffect(() => noticesWanted.subscribe(again), [again]);
@@ -330,7 +358,15 @@ function Notifications({ organizationId }: { readonly organizationId: string }) 
     if (outcome.ok) {
       const { id, read_at, version } = outcome.data.notification;
       setRead((known) => new Map(known).set(id, { read_at, version }));
-      setOutdated(menuNumber);
+      const { older: isOlder, menu: shown, awaited: earlier } = latest.current;
+      const before = earlier === undefined ? shown.count : earlier.count;
+      setAwaited({
+        after: shown.answer,
+        count: before === undefined ? undefined : before - 1,
+        older: isOlder,
+      });
+      // the menu reads its number again, and the list has to fit it
+      if (!isOlder) retry();
     }
     // also after a refusal: the number may be the one thing that is out of date
     noticesChanged.tell();

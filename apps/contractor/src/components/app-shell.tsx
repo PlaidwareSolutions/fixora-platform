@@ -45,18 +45,19 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     entries.some(({ href }) => href === ROUTES.notifications),
     pathname,
   );
-  // an entry pressed on its own page: nothing opens, so the menu closes, the focus goes to the page as
-  // after a navigation, and the notifications are read again
+  // an entry pressed on its own page: nothing opens, so the menu closes, the page goes back to its
+  // top with the focus as after a navigation, and the notifications are read again
   const [presses, setPresses] = useState(0);
   const pressed = (href: string) => {
     if (href !== pathname) return;
     setPresses((value) => value + 1);
     main.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
     if (href !== ROUTES.notifications) return;
     noticesWanted.tell();
     noticesChanged.tell();
   };
-  const said = unreadBadge(unread)?.words;
+  const said = unreadBadge(unread.count)?.words;
   return (
     <div className={signedIn ? 'workspace' : undefined}>
       <a className="skip" href="#main">
@@ -66,7 +67,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <Link href={signedIn ? ROUTES.dashboard : ROUTES.entry} className="brand">
           Fixora for contractors
         </Link>
-        <MainMenu opened={`${pathname}#${String(presses)}`} unread={unread}>
+        <MainMenu opened={`${pathname}#${String(presses)}`} unread={unread.count}>
           <ul>
             {entries.map((entry) => (
               <li key={entry.href} data-icon={NAV_ICON[entry.href]}>
@@ -83,7 +84,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                   }
                 >
                   {entry.label}
-                  {entry.href === ROUTES.notifications ? <UnreadBadge count={unread} /> : null}
+                  {entry.href === ROUTES.notifications ? (
+                    <UnreadBadge count={unread.count} />
+                  ) : null}
                 </Link>
               </li>
             ))}
