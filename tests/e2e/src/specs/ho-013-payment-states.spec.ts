@@ -40,12 +40,23 @@ const EARLIER_WO = '55555555-5555-4555-8555-555555555550';
 const PAY = '99999999-9999-4999-8999-999999999999';
 const PAY2 = '99999999-9999-4999-8999-999999999990';
 const V1 = '77777777-7777-4777-8777-777777777771';
+const V2 = '77777777-7777-4777-8777-777777777772';
 const AT = '2030-03-01T15:30:00.000Z';
 const CORS = {
   'access-control-allow-origin': WEB_ORIGIN,
   'access-control-expose-headers': 'x-correlation-id,idempotency-replayed',
   'access-control-allow-headers': '*',
   'access-control-allow-methods': 'GET,POST,OPTIONS',
+};
+const WAITING_CHANGE = {
+  id: '66666666-6666-4666-8666-666666666666',
+  work_order_id: WO,
+  base_scope_version_id: V1,
+  proposed_scope_version_id: V2,
+  status: 'PENDING',
+  requested_at: AT,
+  decided_at: null,
+  version: 1,
 };
 const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
 const PRICE = {
@@ -138,6 +149,8 @@ interface Stub {
   afterRaise: Partial<PaymentState>;
   /** The approved scope version and its total, once extra work was approved elsewhere. */
   newScope?: { readonly id: string; readonly total: number };
+  /** A change to the work waits for the homeowner's answer (`pending_change`). */
+  changeWaits?: boolean;
   /** While set, no read of the scope is answered before it is settled. */
   scopeHeld?: Promise<void> | undefined;
   readonly sent: { path: string; method: string; key: string | undefined; body: unknown }[];
@@ -332,7 +345,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
                   lines: [{ kind: 'LABOR', amount: usd(stub.newScope.total) }],
                 },
         },
-        pending_change: null,
+        pending_change: stub.changeWaits === true ? WAITING_CHANGE : null,
         work_order_version: 3,
         can_confirm_scope: false,
         can_start_work: false,
@@ -2196,7 +2209,6 @@ test('H-5: an offer that is out of date: the refusal is a changed payment, the p
   expect(posts(stub, '/adjust-authorization/v2')).toHaveLength(1);
 });
 
-const V2 = '77777777-7777-4777-8777-777777777772';
 const OUT_OF_DATE = { status: 409, code: 'VERSION_CONFLICT' };
 
 /** Holds back every read of the scope until the answer is called. */
@@ -2271,6 +2283,91 @@ test('G-COM-005-33: the same for the first hold', async ({ page, signInAs }) => 
   expect(
     posts(stub, '/authorize/v2').map((s) => (s.body as Record<string, unknown>).scope_version_id),
   ).toEqual([V1, V2]);
+});
+
+test('a change waits for an answer: the page left open asks for the card by itself once it was answered elsewhere', async ({
+  page,
+  signInAs,
+}) => {
+  await page.clock.install();
+  await signInAs('homeowner');
+  const stub = await install(page, { payment: created(PAY), changeWaits: true });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-not-now')).toHaveAttribute('data-why', 'change_waits');
+  await expect(page.getByTestId('payment-start')).toHaveCount(0);
+  const reads = stub.reads;
+  await page.clock.runFor(61_000);
+  await expect.poll(() => stub.reads).toBeGreaterThan(reads);
+  await expect(page.getByTestId('payment-not-now')).toBeVisible();
+  // approved on another device, so the price is another one too
+  stub.changeWaits = false;
+  stub.newScope = { id: V2, total: 24000 };
+  await page.clock.runFor(61_000);
+  await expect(page.getByTestId('payment-start')).toBeVisible();
+  await expect(page.getByTestId('payment-not-now')).toHaveCount(0);
+  await expect(page.getByTestId('payment-price-total')).toHaveText('$240.00');
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+/** The person comes back to the page, which reads again. */
+const comeBack = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+test('a change arrives while the card form is open: the form closes for good and the page says why', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await page.clock.install();
+  await signInAs('homeowner');
+  const stub = await install(page, { payment: created(PAY) });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-start').click();
+  await expect(page.getByTestId('payment-entry')).toHaveAttribute('data-entry', 'fixture');
+  // a read that brings no news leaves the form open
+  const reads = stub.reads;
+  await comeBack(page);
+  await expect.poll(() => stub.reads).toBeGreaterThan(reads);
+  await expect(page.getByTestId('payment-entry')).toBeVisible();
+  stub.changeWaits = true;
+  await comeBack(page);
+  const why = page.getByTestId('payment-not-now');
+  await expect(why).toHaveAttribute('data-why', 'change_waits');
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+  // the focus went with the form, so it goes to the reason
+  await expect(why.locator('p').first()).toBeFocused();
+  await expect(why.getByRole('link', { name: 'See the change' })).toBeVisible();
+  await checkAccessibility();
+  // the page goes on reading by itself, and the closed form does not come back
+  stub.changeWaits = false;
+  await page.clock.runFor(61_000);
+  await expect(page.getByTestId('payment-start')).toBeVisible();
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+  expect(posts(stub, '/authorize/v2')).toEqual([]);
+});
+
+test('a change arrives while an entered card waits to be sent: it is let go, and nothing is sent', async ({
+  page,
+  context,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { payment: created(PAY) });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-start').click();
+  await context.setOffline(true);
+  await page.getByTestId('payment-entry-fixture').click();
+  await expect(page.getByTestId('payment-step-up')).toHaveAttribute('data-step', 'offline');
+  stub.changeWaits = true;
+  await context.setOffline(false);
+  await expect(page.getByTestId('payment-not-now')).toHaveAttribute('data-why', 'change_waits');
+  await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
+  // answered with the same price: the card is entered anew, never sent from before
+  stub.changeWaits = false;
+  await comeBack(page);
+  await expect(page.getByTestId('payment-start')).toBeVisible();
+  await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
+  expect(posts(stub, '/authorize/v2')).toEqual([]);
 });
 
 test('H-5, D-9: a stale sign-in asks to sign in again; the person asks once more with the same key', async ({
