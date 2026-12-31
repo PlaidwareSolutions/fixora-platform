@@ -109,6 +109,40 @@ export const ENGAGEMENT_REFERRAL_NOT_FOUND = defineError({
   owner: 'FIX-ENG-008',
 });
 
+/** FIX-VS-010 plan section 12: the delivery drill is off here, or this environment never has it. */
+export const ENGAGEMENT_DELIVERY_DRILL_OFF = defineError({
+  code: 'ENGAGEMENT_DELIVERY_DRILL_OFF',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The delivery drill is not available here.',
+  owner: 'FIX-VS-010',
+});
+
+/**
+ * FIX-VS-010 plan section 12: no waiting notice matches. It is not there yet, or it was already
+ * sent. Nothing was changed; the operator's script asks again.
+ */
+export const ENGAGEMENT_DELIVERY_DRILL_NOT_READY = defineError({
+  code: 'ENGAGEMENT_DELIVERY_DRILL_NOT_READY',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: true,
+  message: 'No waiting message matches. It is not there yet, or it was already sent.',
+  owner: 'FIX-VS-010',
+});
+
+/** FIX-VS-010 plan section 12: a rule of the drill refused the call and nothing was changed. */
+export const ENGAGEMENT_DELIVERY_DRILL_REFUSED = defineError({
+  code: 'ENGAGEMENT_DELIVERY_DRILL_REFUSED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The delivery drill refused this message. Nothing was changed.',
+  owner: 'FIX-VS-010',
+  description: 'details.reason is the closed code of the rule that refused.',
+});
+
 export const ENGAGEMENT_APPLICATION_ERRORS = Object.freeze([
   ENGAGEMENT_REQUEST_INVALID,
   ENGAGEMENT_IDEMPOTENCY_MISMATCH,
@@ -118,4 +152,7 @@ export const ENGAGEMENT_APPLICATION_ERRORS = Object.freeze([
   ENGAGEMENT_DELIVERY_FACT_UNMATCHED,
   ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID,
   ENGAGEMENT_REFERRAL_NOT_FOUND,
+  ENGAGEMENT_DELIVERY_DRILL_OFF,
+  ENGAGEMENT_DELIVERY_DRILL_NOT_READY,
+  ENGAGEMENT_DELIVERY_DRILL_REFUSED,
 ]);

@@ -483,6 +483,7 @@ The gate check lists these apart and does not count them. Every entry of its reg
 | PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
 | PR-13 | A sample support contact is neither approved, used nor shown in Production; the real contact is not decided (RG-20) | Protection |
 | PR-14 | The draft wording of the voice input consent can open nothing; nobody can give that consent until counsel's wording exists (OD-W12-06) | Protection |
+| PR-15 | A message to a customer cannot be made to fail on purpose in Production; the drill for it exists for Development and Staging only and is off | Protection |
 | OUT-01 | A policy with no approved, active version in the Production database refuses what it governs | Outside the repository (line Z-27) |
 | OUT-02 | Without an approved list of claim outcomes, complaint categories or incident reasons, the command that needs it refuses | Outside the repository |
 | OUT-03 | A notice without an active template is not sent, and a trial without approved variants does not start | Outside the repository |

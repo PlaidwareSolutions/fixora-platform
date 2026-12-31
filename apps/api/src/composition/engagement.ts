@@ -4,6 +4,7 @@ import {
   IDENTITY_CHANNEL_KEYS,
   composeEngagementApplication,
   createContactFactsAdapter,
+  deliveryDrillFrom,
 } from '@fixora/domain-engagement/application';
 
 /**
@@ -27,4 +28,4 @@ export function createEngagementContactFactsAdapter(facade: ContactFactsReader):
   return createContactFactsAdapter(facade);
 }
 
-export { composeEngagementApplication };
+export { composeEngagementApplication, deliveryDrillFrom };

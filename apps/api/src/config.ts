@@ -153,6 +153,13 @@ export const apiSection = defineSection('api', {
       owner: 'FIX-TECH-004',
     })
     .withDefault('off'),
+  ENGAGEMENT_DELIVERY_DRILL_RECIPIENT: field
+    .string({
+      description:
+        'The user id of the one made-up customer whose waiting in-app message an administrator may make fail (FIX-VS-010). Optional; unset, the drill is off and its route answers not found. Accepted only when APP_ENV is development or staging',
+      owner: 'FIX-VS-010',
+    })
+    .optional(),
   API_LOG_LEVEL: field
     .enum(LOG_LEVELS, {
       description: 'Minimum level the API process logs; debug shows the identifier replacements',

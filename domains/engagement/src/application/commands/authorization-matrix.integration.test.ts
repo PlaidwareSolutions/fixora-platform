@@ -281,6 +281,26 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
         ),
     },
     {
+      // FIX-VS-010 plan section 12: the permission is the route's (`notification.delivery-drill`,
+      // staff, power action). This world names no test customer, so the drill is off for everybody;
+      // what it does when it is on is `delivery-drill.integration.test.ts`
+      key: 'commands.failNotificationForDrill',
+      stage: 'QUEUED',
+      allow: USERS,
+      allowed: 'ENGAGEMENT_DELIVERY_DRILL_OFF',
+      denied: userDenied,
+      run: (a, f) =>
+        uow((tx) =>
+          app().commands.failNotificationForDrill(tx, {
+            actor: a,
+            recipientUserId: f.recipient,
+            notificationType: 'WORK_COMPLETED',
+            relatedRecordId: newId(),
+            reasonCode: 'MATRIX',
+          }),
+        ),
+    },
+    {
       key: 'commands.submitReview',
       stage: 'REVIEW',
       allow: ['recipient'],
@@ -564,7 +584,8 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
     expect(ROWS.map((r) => r.key).sort()).toEqual(keys);
     // FIX-ENG-006: + deliverEmail, processEmailDeliveryWebhook; FIX-HO-014 Part 4: + getReviewForWorkOrder
     // FIX-ENG-008: + createReferral, markReferralShared, attributeReferral, getReferral
-    expect(keys).toHaveLength(23);
+    // FIX-VS-010 plan section 12: + failNotificationForDrill
+    expect(keys).toHaveLength(24);
   });
 
   async function fixture(row: Row): Promise<Fixture> {

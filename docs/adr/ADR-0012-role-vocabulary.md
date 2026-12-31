@@ -135,6 +135,14 @@ Recorded by the FIX-ID-009 plan (`docs/implementation/FIX-ID-009-plan.md`, decis
 
 Recommended option taken under the part-owner's standing instruction; no owner was asked it separately. Three permissions with no resource type, held by `platform_admin` only and by no other role: `business-setting.read` (see each setting: the value in use, the one before it and the open change), `business-setting.draft` (draft and validate a change) and `business-setting.decide` (approve, activate, decline). Approval is by a person who did not draft the change, and approval and activation need a recent sign-in (ADR-0024, BS-4). The public read of the support contact is `anonymous` and needs no permission. Corrected the same day: this note first said that the read permission shows the history. It does not; older versions, the reasons and who took each step are in the stored versions and the audit rows, which no route of this package shows.
 
+## Amendment, 2026-12-31 (FIX-VS-010: the delivery drill permission; proposed, waiting for the owner)
+
+**Proposed. Nobody has approved it.** The pull request that carries it may not merge before the owner's own word on this amendment and on the permission.
+
+1. One new permission, `notification.delivery-drill`, with no resource type and no recovery mark, held by `platform_admin` only and by no other role. It lets that person make one waiting in-app message of one named made-up customer fail (`failNotificationForDrill`; `docs/implementation/FIX-VS-010-plan.md`, section 12). It is a power action: two factors and a recent sign-in.
+2. The two rows that hold it are reference data, so **every database gets them, Production included**. The route cannot act there: the API does not start in Production with the drill's setting, and the command refuses every environment but Development and Staging.
+3. One new system actor, `engagement.delivery-drill` (R4, R7), is the actor of the send and of the failed answer. The administrator has an audit row of their own in the same transaction.
+
 ## Consequences
 
 - **FIX-ID-001:** `Role` gains kind and scope type, assignments a scope id; `Permission` gains resource type and the recovery mark (R17, R18); `PropertyAccessGrant` gains a grantee type; seeds `homeowner` and `platform_admin`; `HouseholdRole` seeds `owner` and `member` (R20); creates the system-actor registry; `AuthIdentityReference` closes Z-3.

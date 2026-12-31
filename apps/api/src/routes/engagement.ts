@@ -6,6 +6,7 @@ import {
   type EngagementPermission,
   LIST_LIMIT,
   MESSAGE_TEMPLATE_VERSION_CREATE,
+  NOTIFICATION_DELIVERY_DRILL,
   NOTIFICATION_DELIVERY_STATUS_READ,
   NOTIFICATION_MARK_READ,
   NOTIFICATION_READ,
@@ -443,6 +444,44 @@ export function engagementRoutes(options: EngagementRoutesOptions): RouteDefinit
           reasonCode: body.reason_code,
         });
         return result.outcome === 'created' ? created(result.data) : ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/notifications/delivery-drill',
+      operationId: 'failNotificationForDrill',
+      permission: NOTIFICATION_DELIVERY_DRILL,
+      audience: 'staff',
+      // FIX-VS-010 plan section 12: it makes a person's message fail on purpose. Off (404) unless this
+      // deployment names its one test customer, which Production never can
+      powerAction: true,
+      errors: [
+        REQUEST_INVALID,
+        VERSION_CONFLICT,
+        error('ENGAGEMENT_DELIVERY_DRILL_OFF'),
+        error('ENGAGEMENT_DELIVERY_DRILL_NOT_READY'),
+        error('ENGAGEMENT_DELIVERY_DRILL_REFUSED'),
+        error('ENGAGEMENT_PORT_UNAVAILABLE'),
+        error('ENGAGEMENT_IDEMPOTENCY_MISMATCH'),
+        error('ENGAGEMENT_INVALID_STATE_TRANSITION'),
+        error('ENGAGEMENT_WRITE_CONFLICT'),
+        error('ENGAGEMENT_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'recipient_user_id',
+          'notification_type',
+          'related_record_id',
+          'reason_code',
+        ]);
+        const result = await commands.failNotificationForDrill(transactionOf(request), {
+          actor: actingUser(request),
+          recipientUserId: body.recipient_user_id,
+          notificationType: body.notification_type,
+          relatedRecordId: body.related_record_id,
+          reasonCode: body.reason_code,
+        });
+        return ok(result.data);
       },
     }),
     route({

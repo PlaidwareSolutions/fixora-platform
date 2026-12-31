@@ -223,6 +223,8 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 
 ## 12. Design: the audited failure script for Staging (2026-12-29; not built, not approved)
 
+**Now built as a draft (2026-12-31); section 12.1. It is still not approved.**
+
 **Why.** Section 8 item 4 needs one notice that fails for good on Staging. An in-app notice never fails by itself, and no route or script can make one fail today. This is a proposal for the lead and the owner. It is a deployable change and its own HIGH row.
 
 **What it does.** A named engineer makes **one** notice of **one** synthetic homeowner fail. Everything after that is the product as deployed: the worker's `RetryDelivery` ends the notice `FAILED_FINAL`, `NOTIFICATION_FAILED` is published, the Operations case opens, and an `ops_agent` resolves it.
@@ -245,3 +247,29 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 **Considered and not chosen.** A failure switch inside the send job: it puts a test path into the worker's normal delivery. A program that holds the database credentials: no staff authorization and more access than needed.
 
 **Open owner approvals.** (1) A route that makes a notice fail, on Staging only. (2) The new permission (ADR-0012 amendment). Until both are given nothing is built, and the Staging half of criterion 3 stays open.
+
+### 12.1 Built as a draft (2026-12-31; waiting for the owner)
+
+The code exists in a draft pull request, HIGH tier. It may not merge before the owner's own word on the two approvals above. Nothing is switched on: no manifest holds the setting. Where the build differs from the design:
+
+| Point | Design | Built | Why |
+| --- | --- | --- | --- |
+| Reason | `reason`, words | `reason_code`, a code (letters, digits, underscore) | Audit rows hold closed values only, so no personal detail can be typed into one |
+| Setting | A list of recipients | `ENGAGEMENT_DELIVERY_DRILL_RECIPIENT`: one user id; a list or a wildcard does not start | One run needs one customer |
+| Production | The API refuses to start | Also refused on every call by the command, and by the manifest check. The environments are a list of what is allowed | Code and setting each refuse alone |
+| "Not there yet" | No notice yet | `ENGAGEMENT_DELIVERY_DRILL_NOT_READY` (409) also when the notice was sent already, never queued, or withheld | Only a `QUEUED` notice is looked for. The answer does not say which |
+| Withheld | Not described | Refused, and the withheld mark is rolled back with the rest | The worker's own next run decides it, as without the drill |
+| More than one match | Not described | Refused | One call, one notice |
+| Own notices | Not described | Refused | Nobody makes their own message fail |
+
+**The script.** `staff-call.mjs` has `--repeat-on <CODE> --repeat-for <seconds>`: the same call, once a second, under one idempotency key, for at most 120 seconds (`docs/runbooks/staff-script.md`).
+
+**Permission rows.** `notification.delivery-drill` and its link to `platform_admin` are reference rows, so the Production database gets them as well. The route cannot act there.
+
+**Migration number.** Versions must follow each other without a gap, so the branch uses the next free number; it is fixed at landing.
+
+**Not checked.** Whether the named customer also holds a staff role: no cheap read of another domain answers it. The single named id is the limit.
+
+**Not covered.** A real email or text provider that fails; and the Staging run itself. Criterion 3 stays open, and the requirement stays in progress.
+
+**Broken by hand.** One rule at a time, then restored. Each turned a test red: the environment asked on every call (D1) and at the start (D2); the named customer only (D3); not one's own (D4); not promotional (D5); one match only (D6); withheld (D7); the version (D8); the person's audit row (D9); the record bound in the search (D10); withheld notices not looked for (D11); the Production manifest (D12); the setting's form (D13); the script repeats for one code only (D14) and stops when a pass is not recorded (D15); a recent sign-in (D16); `platform_admin` only (D17).

@@ -120,6 +120,44 @@ describe('startApi', () => {
     },
   );
 
+  test.each([
+    ['production', '00000000-0000-4000-8000-00000000d211'],
+    ['production', 'off'],
+    ['staging', 'everybody'],
+  ])(
+    'FIX-VS-010 plan section 12: in %s the delivery drill for "%s" is refused before anything opens, naming the key and never the value',
+    async (environment, recipient) => {
+      let created = 0;
+      const error = await startApi({
+        source: {
+          APP_ENV: environment,
+          NODE_ENV: 'test',
+          SERVICE_NAME: 'fixora-api',
+          SERVICE_VERSION: 'test',
+          DATABASE_URL: [
+            'postgres://fixture-user',
+            'fixture-secret@localhost:5432/fixture_db',
+          ].join(':'), // assembled so no credential URL is in the source
+          PORT: '0',
+          API_BODY_LIMIT_BYTES: '65536',
+          API_REQUEST_TIMEOUT_MS: '5000',
+          API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+          API_CORS_ALLOWED_ORIGINS: 'none',
+          ENGAGEMENT_DELIVERY_DRILL_RECIPIENT: recipient,
+        },
+        signal: new AbortController().signal,
+        createDatabase: () => {
+          created += 1;
+          throw new Error('not reached');
+        },
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as TypeError).message).toContain('ENGAGEMENT_DELIVERY_DRILL_RECIPIENT');
+      expect((error as TypeError).message).not.toContain(`${recipient} `);
+      expect(created).toBe(0);
+    },
+  );
+
   test('FIX-HO-001 D5: an AUTH_PROVIDER outside the closed set is refused before opening anything', async () => {
     let created = 0;
     const error = await startApi({

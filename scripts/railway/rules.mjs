@@ -362,6 +362,9 @@ export const LABEL_READING_DAY_LIMIT_KEYS = Object.freeze([
   'LABEL_READING_DAILY_LIMIT',
   'LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD',
 ]);
+/** One user id, as `isUuid` of the Engagement domain reads it. */
+const DRILL_RECIPIENT = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /** The AI worker's processing settings (FIX-DIAG-009 D-4), set together or not at all. */
 export const PROCESSING_SETTING_KEYS = Object.freeze([
   'DIAGNOSIS_PROCESSING_CONCURRENCY',
@@ -1120,6 +1123,11 @@ function checkCrossField(service, variables) {
   if (disclosure !== undefined && !['off', 'test-data'].includes(disclosure)) {
     fail('TECHNICIAN_CUSTOMER_DISCLOSURE must be off or test-data');
   }
+  // FIX-VS-010 plan section 12. MIRROR: `deliveryDrillFrom` in the Engagement domain
+  const drill = variables.ENGAGEMENT_DELIVERY_DRILL_RECIPIENT;
+  if (drill !== undefined && drill !== '' && !DRILL_RECIPIENT.test(drill)) {
+    fail('ENGAGEMENT_DELIVERY_DRILL_RECIPIENT must be empty or one user id');
+  }
   // FIX-DIAG-013 step 3. MIRROR: `labelReadingFrom` in apps/api/src/label-reading/index.ts
   if ((variables.LABEL_READING_PROVIDER ?? 'none') !== 'none') {
     const absent = [
@@ -1665,6 +1673,8 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   INTEGRATION_SCRIPTED_PARTNER: 'off',
   // OD-W4-09: no real address is told to a technician before the answer of counsel is recorded
   TECHNICIAN_CUSTOMER_DISCLOSURE: 'off',
+  // FIX-VS-010 plan section 12: no message to a real customer is ever made to fail
+  ENGAGEMENT_DELIVERY_DRILL_RECIPIENT: '',
 });
 
 /**
@@ -1741,7 +1751,7 @@ export function checkProduction(manifest, unproven = undefined) {
     for (const [key, off] of Object.entries(PRODUCTION_ADAPTERS_OFF)) {
       if (Object.hasOwn(variables, key) && variables[key] !== off) {
         fail(
-          `${key} is not ${off}: no adapter is switched on in Production by this manifest (FIX-PROD-008)`,
+          `${key} is not ${off === '' ? 'empty' : off}: no adapter is switched on in Production by this manifest (FIX-PROD-008)`,
         );
       }
     }

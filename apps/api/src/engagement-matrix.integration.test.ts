@@ -20,7 +20,7 @@ import { type Person, SupplyWorld } from './test-support/supply-world.js';
 /**
  * FIX-ENG-005 (plan D-1 to D-7, D-9, D-11; section 3): every Engagement route against every actor
  * kind over the real HTTP pipeline, PostgreSQL, the real Customer & Identity `Authorizer` with the
- * migrated seeds and the real `ContactFacts` adapter on the decision pool. One row per route (11, the
+ * migrated seeds and the real `ContactFacts` adapter on the decision pool. One row per route (12, the
  * two feedback routes of FIX-HO-014 Part 4 and the three referral routes of FIX-ENG-008 included);
  * the inventory holds the rows equal to the route table. Every kind meets every route: the row names
  * who is ALLOWED and what an allowed call shows; every other kind is DENIED (401 anonymous, the
@@ -147,7 +147,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-ENG-005: the Engagement authorization matrix (11 routes x 12 actor kinds)', () => {
+describe('FIX-ENG-005: the Engagement authorization matrix (12 routes x 12 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -536,6 +536,30 @@ describe('FIX-ENG-005: the Engagement authorization matrix (11 routes x 12 actor
         Promise.resolve(got.status === 201 ? undefined : `status ${String(got.status)}`),
     },
     {
+      // FIX-VS-010 plan section 12: this API names no test customer, as every deployment on main, so
+      // the one role that may ask is told it is not available; `delivery-drill.integration.test.ts`
+      // has the API that names one
+      operationId: 'failNotificationForDrill',
+      permission: 'notification.delivery-drill',
+      staff: true,
+      method: 'POST',
+      path: () => '/manage/notifications/delivery-drill',
+      body: () =>
+        Promise.resolve({
+          recipient_user_id: person('recipient').userId,
+          notification_type: 'WORK_COMPLETED',
+          related_record_id: randomUUID(),
+          reason_code: 'MATRIX',
+        }),
+      allow: ['staff'],
+      check: (_kind, got) =>
+        Promise.resolve(
+          got.status === 404 && got.code === 'ENGAGEMENT_DELIVERY_DRILL_OFF'
+            ? undefined
+            : `status ${String(got.status)} ${String(got.code)}`,
+        ),
+    },
+    {
       operationId: 'getNotificationDeliveryStatus',
       permission: 'notification.delivery-status.read',
       staff: true,
@@ -550,7 +574,11 @@ describe('FIX-ENG-005: the Engagement authorization matrix (11 routes x 12 actor
         ),
     },
   ];
-  const POWER = new Set(['createMessageTemplateVersion', 'createSuppression']);
+  const POWER = new Set([
+    'createMessageTemplateVersion',
+    'createSuppression',
+    'failNotificationForDrill',
+  ]);
 
   const callRow = async (row: Row, f: Fixture, kind: Kind) =>
     call(
@@ -586,7 +614,7 @@ describe('FIX-ENG-005: the Engagement authorization matrix (11 routes x 12 actor
     return reference;
   };
 
-  test('the inventory: the matrix covers exactly the 11 Engagement routes, each with the permission it declares; the staff rows are exactly the /manage ones, the power actions exactly the two writes', () => {
+  test('the inventory: the matrix covers exactly the 12 Engagement routes, each with the permission it declares; the staff rows are exactly the /manage ones, the power actions exactly the three writes', () => {
     // FIX-ENG-007 D-10: the two anonymous unsubscribe routes declare no permission and take no
     // actor, so no actor kind can be tried on them; `engagement-unsubscribe.integration.test.ts`
     // covers them. Every other Engagement route is a row here.
@@ -598,7 +626,7 @@ describe('FIX-ENG-005: the Engagement authorization matrix (11 routes x 12 actor
         .map((r) => r.operationId)
         .sort(),
     ).toEqual(['unsubscribeFromMarketing', 'unsubscribeFromMarketingOneClick']);
-    expect(ROWS).toHaveLength(11);
+    expect(ROWS).toHaveLength(12);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
