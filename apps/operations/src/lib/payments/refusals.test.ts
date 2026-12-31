@@ -149,7 +149,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(21);
+    expect(applicable).toHaveLength(22);
   });
 
   const bodyOf = (code: string, details: Record<string, string>): string =>

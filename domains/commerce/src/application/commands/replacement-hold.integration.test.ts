@@ -34,6 +34,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { consumedFactRepository } from '../../infrastructure/repositories/repositories.js';
 import {
   type Job,
   type World,
@@ -50,6 +51,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  settleOpenCaptures,
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
@@ -1658,6 +1660,53 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await openItems()).toEqual([]);
         return { reportRefund, listOnce, asked };
       };
+
+      test('an item about pay that waits for a rule says nothing of the earlier hold either: that one gets an item of its own (FIX-COM-005 box 4)', async () => {
+        // the charges of earlier tests have no payout yet: the run below sees only this one
+        await inTx(settleOpenCaptures);
+        await recordedByHand();
+        // the work is done and its payout waits, so the refund leaves the company's pay to a rule that is missing
+        await inTx((tx) =>
+          consumedFactRepository.recordServiceFact(tx, {
+            kind: 'WORK_COMPLETED',
+            subjectId: randomUUID(),
+            workOrderId: job.workOrderId,
+            eventId: randomUUID(),
+            occurredAt: new Date(world.now.getTime() - 3_600_000),
+          }),
+        );
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'CAPTURE',
+            status: 'SUCCEEDED',
+            providerReference: NEW,
+            amount: NEW_TOTAL,
+            occurredAt: new Date(),
+            processingFee: usd(300n),
+          }),
+        );
+        await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 3_600_000) });
+        await app.jobs.tellOfUndecidedPay();
+        const pay = 'PAY_WAITS_REFUND_PAID:OPEN';
+        expect(await openItems()).toEqual([pay]);
+        await saidCharged(OLD);
+        // the item about the hold is closed in the table: staff can no longer close the last one
+        await inTx((tx) =>
+          tx.query(
+            `UPDATE commerce.reconciliation_items
+                SET status = 'RESOLVED', resolved_by_user_id = $1, resolved_at = detected_at
+              WHERE status = 'OPEN' AND kind NOT LIKE 'PAY_WAITS_%'`,
+            [randomUUID()],
+          ),
+        );
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        expect((await openItems()).sort()).toEqual(['CONFIRMATION_REQUIRED:OPEN', pay]);
+        await confirm(old);
+        expect(await staffView()).toMatchObject({ reported_charge: null });
+        expect(await openItems()).toEqual([pay]);
+      });
 
       test.each(['the refund first', 'the word about the hold first'] as const)(
         'a refund whose record was taken back is called paid, and the hold is in doubt too, %s: one alert stays when the other question ends (G-COM-005-42)',
