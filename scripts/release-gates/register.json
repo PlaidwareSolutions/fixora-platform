@@ -1172,6 +1172,10 @@
           "text": "export const PRICE_NOT_FOR_RELEASE = 'Placeholder price wording, not for release (OD-W6-12).';"
         },
         {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "{text} <Placeholder status=\"not-for-release\" testId=\"payment-ask-not-for-release\" />"
+        },
+        {
           "file": "apps/homeowner/src/components/payment/payment-view.tsx",
           "text": "{BEING_PREPARED} <Placeholder status=\"not-for-release\" testId=\"payment-not-for-release\" />"
         },

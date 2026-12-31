@@ -34,6 +34,7 @@ import { requestSteps } from '../../lib/tracking/request-steps';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
 import { RequestFootLinks, RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
+import { PaymentAskCard, usePaymentAsk } from '../payment/payment-ask';
 import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
@@ -280,6 +281,7 @@ function ServiceWork({
     `service-work:${requestId}`,
   );
   const work = state.phase === 'success' ? state.data : undefined;
+  const ask = usePaymentAsk(work?.kind === 'work' ? work : undefined, tick);
   useEffect(() => {
     // review m3: a closed or cancelled work order is not asked for again on a poll tick
     if (tick > 0 && refreshesWork(work)) retry();
@@ -331,8 +333,9 @@ function ServiceWork({
           completeHref={ROUTES.serviceComplete(requestId)}
         />
       ) : null}
+      <PaymentAskCard requestId={requestId} ask={ask} />
       {steps}
-      {work?.kind === 'work' ? <PaymentLink requestId={requestId} /> : null}
+      {work?.kind === 'work' && ask === 'none' ? <PaymentLink requestId={requestId} /> : null}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import type { ClientSettings } from '../settings';
-import type { ServicePayment } from './load';
+import type { PaymentAsk, ServicePayment } from './load';
 import { howMuchBack, orderOf } from './money';
 import type { ChargedFor, HoldRaise, PaymentState, PaymentView, RaiseView } from './read';
 
@@ -303,6 +303,35 @@ export function undecidedObject(payment: PaymentView): string {
     all: UNFINISHED_COPY.allBack,
   }[back];
 }
+
+/**
+ * What the pages of the work say while the payment page waits for the person, with the way there. Drafts like every
+ * sentence of the payment page (OD-W6-12). The work does not wait for a card, so nothing here says so.
+ */
+export const ASK_COPY: Readonly<
+  Record<PaymentAsk, { readonly title: string; readonly text: string; readonly link: string }>
+> = Object.freeze({
+  card: {
+    title: 'Authorize your card for this work',
+    text: 'Your technician confirmed the work and its price. The card provider then holds that amount on your card. A hold is not a charge.',
+    link: 'See the price and authorize',
+  },
+  another_card: {
+    title: 'No card is authorized for this work',
+    text: 'You can try again with the same card or with another one.',
+    link: 'Go to the payment',
+  },
+  new_total: {
+    title: 'The new total is not held on your card yet',
+    text: 'You approved a new total for this work. You can ask the card provider to hold it. A hold is not a charge.',
+    link: 'See the new total',
+  },
+  hold_again: {
+    title: 'The hold on your card has run out',
+    text: 'You can ask the card provider to hold the total again. A hold is not a charge.',
+    link: 'Go to the payment',
+  },
+});
 
 export type Offer =
   /** No payment exists and the server's current scope carries a price: create it, then authorize. */

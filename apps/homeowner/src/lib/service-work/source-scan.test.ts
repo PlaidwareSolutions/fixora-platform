@@ -40,6 +40,10 @@ const MONEY_LANE_HANDOFF: Readonly<Record<string, readonly string[]>> = Object.f
     "import type { ChangePrices } from '../../lib/payment/change-price';",
     "import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';",
   ],
+  // FIX-HO-013 plan section 15: one element, handed only the work order's id and outcome
+  'components/service-work/scope-change-screen.tsx': [
+    "import { NextMoneyStep } from '../payment/payment-ask';",
+  ],
 });
 const raw = (f: string): string => readFileSync(f, 'utf8');
 const code = (f: string): string => {

@@ -206,9 +206,14 @@ async function approveNewTotal(page: Page, job: Job): Promise<void> {
   await expect(page.getByTestId('change-outcome')).toHaveText(
     'Fixora recorded your approval of the change.',
   );
+  // the way on to the new total stands on the page of the change
+  const ask = page.getByTestId('payment-ask');
+  await expect(ask).toHaveAttribute('data-ask', 'new_total');
+  await expect(ask.getByRole('link')).toHaveAttribute('href', `/service/${job.requestId}/payment`);
 }
 
 const paymentPage = (job: Job): string => `${WEB_ORIGIN}/service/${job.requestId}/payment`;
+const requestPage = (job: Job): string => `${WEB_ORIGIN}/diagnose/request?request=${job.requestId}`;
 const card = (): string => `pm_standin_${randomUUID()}`;
 const title = (page: Page) => page.getByTestId('payment-status-title');
 
@@ -245,7 +250,12 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     const method = card();
     const form = await cardFormStandIn(page, method);
     await signIn(page, job.owner);
-    await page.goto(paymentPage(job));
+    // the request's page says that a card is asked for, and leads there
+    await page.goto(requestPage(job));
+    await expect(page.getByTestId('payment-ask')).toHaveAttribute('data-ask', 'card');
+    await checkAccessibility();
+    await page.getByTestId('service-payment-link').click();
+    await expect(page).toHaveURL(paymentPage(job));
     await expect(page.getByTestId('payment-scope-text')).toHaveText('Clear the condensate line');
     await expect(page.getByTestId('payment-price-total')).toHaveText('$125.50');
     await expect(title(page)).toHaveText('Not authorized yet');
@@ -275,6 +285,11 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     expect(await holdsAsked(method)).toEqual([String(PRICE)]);
     // the page asked nobody but Fixora and the provider's address, which the stand-in answers
     expect(new Set(outside)).toEqual(new Set(['https://js.stripe.com/v3/']));
+
+    // once the card is held, the request's page asks for nothing and keeps the plain way there
+    await page.goto(requestPage(job));
+    await expect(page.getByTestId('service-payment-link')).toHaveText('Payment for this work');
+    await expect(page.getByTestId('payment-ask')).toHaveCount(0);
   });
 
   test('a declined card holds nothing, and another card can be tried', async ({ page }) => {
@@ -393,6 +408,11 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     // the refused raise, and one new hold on the other card: the two taps asked once
     expect(await raisesAsked(hold)).toEqual([String(NEW_TOTAL)]);
     expect(await newHoldsAsked(hold)).toEqual([{ amount: String(NEW_TOTAL), method: other }]);
+
+    // both the first card and the new total are settled: the request's page asks for nothing
+    await page.goto(requestPage(job));
+    await expect(page.getByTestId('service-payment-link')).toHaveText('Payment for this work');
+    await expect(page.getByTestId('payment-ask')).toHaveCount(0);
   });
 
   test('H-5: when the answer about the new total is lost, the page shows the first hold only and offers no second request, also after a reload', async ({

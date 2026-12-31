@@ -348,3 +348,18 @@ Found by walking the page on a phone, against the real server with the scripted 
 | Times in UTC | In the reader's own time zone, named, as on the page of the work |
 
 The new sentences are drafts on the OD-W6-12 list. Tests: `status.test.ts` ("the next step is always said ..."), `ho-013-payment-live.spec.ts`.
+
+## 15. The pages of the work lead to the payment (2026-12-30)
+
+Found by walking the journey on a phone: once the technician confirmed the work and its price, nothing told the homeowner that a card is asked for. The request's page showed the same quiet link "Payment for this work" before and after. After an approved change, its page had no way to the new total.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| PA-1 | The request's page and the page of a change say what the payment page waits for, with the way there: a card, another card, a new total, a hold that ran out. Only what the server's reads state; nothing is worked out from amounts (`loadPaymentAsk`) | A line in "What happens next": the work does not wait for a card, so it is no step of it |
+| PA-2 | One read more for each refresh of these pages (`getPaymentStatus`), two while no card is authorized (the confirmed price must exist). None before the scope is confirmed, after the work ended, and where the payment wording is not shown | The payment page's own four or five reads |
+| PA-3 | A reader whom the server refuses sees neither the card nor the link, and is not asked for again: the link led them to a refusal | The link for everybody |
+| PA-4 | A failed or unreadable read asks for nothing and keeps the plain link; the payment page says what went wrong | An error on the page of the work |
+| PA-5 | Nobody is asked again for a card that was given: not while the answer is awaited, held, charged, with a person, nor once the job ended and its hold is freed (`state` then reads `CREATED` again, so `hold_release` is read too). After a new approved price only the new total is spoken of | `state` alone |
+| PA-6 | Nothing says that the work waits for a card (OD-W6-03: it does not) | A stronger sentence |
+
+This changes D-1 ("it reads nothing") for the time in which a card can be asked for. No contract, route, permission or migration changes. The new sentences are drafts on the OD-W6-12 list. Tests: `load.test.ts`, `payment-ask.test.tsx`, `ho-013-payment-live.spec.ts`.

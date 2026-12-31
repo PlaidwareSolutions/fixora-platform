@@ -11,7 +11,7 @@ import {
   statusBody,
   type PaymentOptions,
 } from './fixtures.test-support';
-import { loadServicePayment } from './load';
+import { loadPaymentAsk, loadServicePayment } from './load';
 import { refreshDelay } from './status';
 
 const C = '12121212-1212-4121-8121-121212121212';
@@ -26,7 +26,7 @@ function fake(answers: Record<string, unknown>, status: Record<string, number> =
       if (code !== undefined)
         return Promise.resolve({
           ok: false,
-          failure: { kind: 'http', status: code, code: 'AUTH_FORBIDDEN', correlationId: C },
+          failure: { kind: 'api', status: code, code: 'TEST_FAILURE', correlationId: C },
         });
       return Promise.resolve({
         ok: true,
@@ -480,5 +480,74 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     });
     const answer = await loadServicePayment(api, REQUEST, C);
     expect(answer !== 'pending' && answer.ok ? answer.data.kind : '').toBe('unreadable');
+  });
+});
+
+describe('what the pages of the work say that the payment page waits for', () => {
+  const asked = async (
+    payment: Parameters<typeof statusBody>[0],
+    scope: Parameters<typeof scopeBody>[0] = {},
+    failing: Record<string, number> = {},
+  ) => {
+    const { api, calls } = fake(
+      { getPaymentStatus: statusBody(payment), getCurrentScope: scopeBody(scope) },
+      failing,
+    );
+    const answer = await loadPaymentAsk(api, WO, C);
+    return {
+      said: answer !== 'pending' && answer.ok ? answer.data : answer,
+      calls: calls.map((call) => call.operation),
+    };
+  };
+
+  it('a card, while a confirmed price has none; another one after a refusal', async () => {
+    expect((await asked(null)).said).toBe('card');
+    expect((await asked({ state: 'CREATED' })).said).toBe('card');
+    expect((await asked({ state: 'AUTH_FAILED' })).said).toBe('another_card');
+    // the payment page has nothing to authorize then
+    expect((await asked(null, { priced: false })).said).toBe('none');
+    expect((await asked(null, { current: false })).said).toBe('none');
+  });
+
+  it('a new total, or a hold that ran out, only while the server lets the person ask', async () => {
+    const held = (raise: string, reason?: string) =>
+      asked({
+        state: 'AUTHORIZED',
+        raise,
+        ...(reason === undefined
+          ? {}
+          : { newHold: { reason, standing: raise, both_holds_may_show: false } }),
+      });
+    expect(await held('NEEDED')).toEqual({ said: 'new_total', calls: ['getPaymentStatus'] });
+    expect((await held('NOT_RAISED')).said).toBe('new_total');
+    expect((await held('NEEDED', 'NEW_TOTAL')).said).toBe('new_total');
+    expect((await held('NEEDED', 'HOLD_RAN_OUT')).said).toBe('hold_again');
+    for (const raise of ['WAITING', 'CHECKING']) expect((await held(raise)).said).toBe('none');
+  });
+
+  it('nothing while a card is held, charged or awaited, or while an earlier charge stands beside', async () => {
+    for (const state of ['AUTHORIZATION_PENDING', 'AUTHORIZED', 'CAPTURE_PENDING', 'CAPTURED']) {
+      expect(await asked({ state }), state).toEqual({ said: 'none', calls: ['getPaymentStatus'] });
+    }
+    expect((await asked({ state: 'AUTH_FAILED', beside: [OTHER] })).said).toBe('none');
+    // the job ended and its hold is being freed, or was
+    for (const release of ['PENDING', 'RELEASED']) {
+      for (const state of ['CREATED', 'AUTH_FAILED', 'AUTHORIZED']) {
+        expect((await asked({ state, release, raise: null })).said).toBe('none');
+      }
+    }
+  });
+
+  it('a reader who does not pay is refused by the first read; a failed read asks for nothing', async () => {
+    for (const code of [403, 404]) {
+      expect(await asked(null, {}, { getPaymentStatus: code })).toEqual({
+        said: 'refused',
+        calls: ['getPaymentStatus'],
+      });
+    }
+    expect((await asked(null, {}, { getPaymentStatus: 500 })).said).toBe('none');
+    expect((await asked(null, {}, { getCurrentScope: 500 })).said).toBe('none');
+    // an ended session is the screen's own sign-in, never read as "nothing"
+    expect((await asked(null, {}, { getPaymentStatus: 401 })).said).toMatchObject({ ok: false });
   });
 });

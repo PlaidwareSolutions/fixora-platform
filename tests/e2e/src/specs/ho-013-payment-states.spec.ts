@@ -755,6 +755,84 @@ test('AC-4: a non-payer is refused with the non-participant answer; nothing of t
   await checkAccessibility();
 });
 
+test('the page of the request leads the payer to the payment, and shows a reader who does not pay no way to it', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const asked: string[] = [];
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+  await install(page, { statusAnswer: 403 });
+  await page.goto(`/diagnose/request?request=${REQUEST}`);
+  await expect(page.getByTestId('service-work-title')).toBeVisible();
+  await expect.poll(() => asked.filter((p) => p.endsWith('/payment-status')).length).toBe(1);
+  // the refusal is read: no link comes afterwards either
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId('service-payment-link')).toHaveCount(0);
+  await expect(page.getByTestId('payment-ask')).toHaveCount(0);
+  expect(asked.filter((p) => /\/work-orders\/[^/]+\/scope$/.test(p))).toEqual([]);
+
+  // the same page for the payer, whose card was not accepted
+  await install(page, { payment: { ...created(PAY), state: 'AUTH_FAILED' } });
+  await page.reload();
+  await expect(page.getByTestId('payment-ask')).toHaveAttribute('data-ask', 'another_card');
+  await page.getByTestId('service-payment-link').click();
+  await expect(page.getByTestId('payment-status-title')).toHaveText('No card is authorized');
+});
+
+test('the page of the request, while the payment cannot be read: nothing is asked for, the plain way stays, and the payment page says what is wrong', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { statusAnswer: 503 });
+  await page.goto(`/diagnose/request?request=${REQUEST}`);
+  const link = page.getByTestId('service-payment-link');
+  await expect(link).toHaveText('Payment for this work');
+  await expect(page.getByTestId('payment-ask')).toHaveCount(0);
+  await link.click();
+  await expect(page.getByRole('heading', { name: 'Payment', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  // nothing to press that the server would refuse
+  await expect(page.getByTestId('payment-start')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'You do not have access' })).toHaveCount(0);
+  stub.statusAnswer = 200;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('payment-start')).toBeVisible();
+});
+
+test('the page of the request never asks again for a card that was given, also right after the price changed', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const ask = page.getByTestId('payment-ask');
+  const link = page.getByTestId('service-payment-link');
+  const show = async (payment: PaymentState): Promise<void> => {
+    await install(page, { payment });
+    await page.goto(`/diagnose/request?request=${REQUEST}`);
+    await expect(link).toBeVisible();
+  };
+  const held = { ...toRaise(), raise: undefined };
+  const asked = { ...created(PAY), state: 'AUTHORIZATION_PENDING', requests: ['WAITING' as const] };
+  // given and waiting, held, the new total being asked for, with a person, charged
+  for (const payment of [
+    asked,
+    held,
+    { ...toRaise(), raise: 'WAITING' as const },
+    { ...toRaise(), raise: 'CHECKING' as const },
+    { ...held, state: 'CAPTURED', capture: 12500 },
+  ]) {
+    await show(payment);
+    await expect(link).toHaveText('Payment for this work');
+    await expect(ask).toHaveCount(0);
+  }
+  // another price was approved: only that the new total is not held, never "authorize your card"
+  await show(toRaise());
+  await expect(ask).toHaveAttribute('data-ask', 'new_total');
+  await expect(ask).not.toContainText(/authorize|enter your card/i);
+});
+
 test('AC-4, D-9: a stale sign-in asks to sign in again; after the in-place sign-in the person sends once more, with the same key; nothing is sent by itself', async ({
   page,
   signInAs,

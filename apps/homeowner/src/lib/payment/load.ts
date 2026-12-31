@@ -1,4 +1,4 @@
-import { type ApiClient, classifyFailure, isRetryable } from '@fixora/api-client';
+import { type ApiClient, type ApiFailure, classifyFailure, isRetryable } from '@fixora/api-client';
 
 import { readRequest } from '../booking/request-view';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
@@ -251,4 +251,53 @@ async function loadEndedWork(
   return past.data.length === 0
     ? inactive
     : { ok: true, data: Object.freeze({ kind: 'ended', past: past.data }) };
+}
+
+/** What the payment page would ask of the person now, for the pages of the work that lead there. */
+export type PaymentAsk = 'card' | 'another_card' | 'new_total' | 'hold_again';
+
+/**
+ * What the payer is asked for on the payment page now, or `none`. ONE call, two while no card was authorized (a
+ * confirmed price must exist then). Anything but a clear answer is `none`: the plain way to the payment page stays,
+ * and that page says what went wrong. `refused`: this reader does not pay for the work, so nobody asks again.
+ */
+export async function loadPaymentAsk(
+  api: Caller,
+  workOrderId: string,
+  correlationId: string,
+  signal?: AbortSignal,
+): Promise<LoadAnswer<PaymentAsk | 'none' | 'refused'>> {
+  const extra = {
+    params: { workOrderId },
+    correlationId,
+    ...(signal === undefined ? {} : { signal }),
+  };
+  const quiet = (answer: { readonly ok: false; readonly failure: ApiFailure }) => {
+    const kind = classifyFailure(answer.failure);
+    if (kind === 'session_expired') return answer;
+    const data = kind === 'forbidden' || kind === 'not_found' ? 'refused' : 'none';
+    return { ok: true, data } as const;
+  };
+  const status = await api.call('getPaymentStatus', extra);
+  if (!status.ok) return quiet(status);
+  const parsed = parsePaymentStatus(status.data, workOrderId);
+  if (parsed.kind === 'unreadable') return { ok: true, data: 'none' };
+  if (parsed.kind === 'payment') {
+    // an earlier payment of the same work was charged, or the job ended: the payment page takes no card then
+    if (parsed.chargedBeside.length > 0 || parsed.ended === true) return { ok: true, data: 'none' };
+    const { raise, state } = parsed;
+    if (raise?.standing === 'NEEDED' || raise?.standing === 'NOT_RAISED') {
+      return {
+        ok: true,
+        data: raise.newHold?.reason === 'HOLD_RAN_OUT' ? 'hold_again' : 'new_total',
+      };
+    }
+    if (state !== 'CREATED' && state !== 'AUTH_FAILED') return { ok: true, data: 'none' };
+  }
+  const scope = await api.call('getCurrentScope', extra);
+  if (!scope.ok) return quiet(scope);
+  const read = parseAuthorizedScope(scope.data, workOrderId);
+  if (read.kind === 'unreadable' || !read.view?.price) return { ok: true, data: 'none' };
+  const isRefusedCard = parsed.kind === 'payment' && parsed.state === 'AUTH_FAILED';
+  return { ok: true, data: isRefusedCard ? 'another_card' : 'card' };
 }
