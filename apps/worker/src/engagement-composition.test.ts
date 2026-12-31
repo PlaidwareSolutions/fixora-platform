@@ -13,7 +13,10 @@ function answererOf(
   const never = () => Promise.reject(new Error('not asked here'));
   return createNoticeRecipients(
     { caseOwner: never, requestFacts: never, workOrderFacts: never, homeownerQuestion: question },
-    { getPropertyAccess: async (userId) => ({ userId, propertyIds: await homes() }) },
+    {
+      getPropertyAccess: async (userId) => ({ userId, propertyIds: await homes() }),
+      listOrganizationAdministrators: never,
+    },
   ).homeownerQuestionAnswerer('request');
 }
 const open = () => Promise.resolve({ waitsFor: { requesterUserId: REQUESTER, propertyId: HOME } });
