@@ -486,7 +486,7 @@ Recorded under the owner's standing delegation for specification amendments (202
 
 # Amendment 2026-12-31: The delivery drill (FIX-VS-010, plan section 12)
 
-**Proposed, waiting for the owner**, with the ADR-0012 amendment of the same date. It takes effect when both are given.
+**Accepted under the part-owner's standing instruction of 2026-12-31, recommended option taken**, with the ADR-0012 amendment of the same date. It is not a separate answer of a part-owner. The permission row is in every database, Production included, where the route cannot act.
 
 - **Section 7, Commands.** `FailNotificationForDrill`: a person who holds `notification.delivery-drill` makes one waiting in-app notice of the one named made-up customer fail. In one transaction it runs `SendMessage` and then `RecordDeliveryStatus` with `FAILED_PERMANENT`, both as the system actor `engagement.delivery-drill`, and writes a third audit row with the person and a reason code. What follows is the product: `RetryDelivery` ends the notice `FAILED_FINAL` and `NOTIFICATION_FAILED` is published.
 - **Where.** Development and Staging only, and only while `ENGAGEMENT_DELIVERY_DRILL_RECIPIENT` names that customer. It is off everywhere until the owner sets it. Production refuses it.

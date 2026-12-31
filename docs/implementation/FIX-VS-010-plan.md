@@ -221,9 +221,9 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 - `@fixora/api` unit tests 1836 of 1836; its types and lint clean.
 - Not run: the full API integration suite (CI runs it), the browser suites (no file of theirs changed), Staging.
 
-## 12. Design: the audited failure script for Staging (2026-12-29; not built, not approved)
+## 12. Design: the audited failure script for Staging (2026-12-29; built 2026-12-31, section 12.1)
 
-**Now built as a draft (2026-12-31); section 12.1. It is still not approved.**
+**Now built (2026-12-31); section 12.1. Accepted under the part-owner's standing instruction of 2026-12-31, recommended option taken; not a separate answer of a part-owner.**
 
 **Why.** Section 8 item 4 needs one notice that fails for good on Staging. An in-app notice never fails by itself, and no route or script can make one fail today. This is a proposal for the lead and the owner. It is a deployable change and its own HIGH row.
 
@@ -246,11 +246,11 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 
 **Considered and not chosen.** A failure switch inside the send job: it puts a test path into the worker's normal delivery. A program that holds the database credentials: no staff authorization and more access than needed.
 
-**Open owner approvals.** (1) A route that makes a notice fail, on Staging only. (2) The new permission (ADR-0012 amendment). Until both are given nothing is built, and the Staging half of criterion 3 stays open.
+**The two approvals this needs.** (1) A route that makes a notice fail, on Staging only. (2) The new permission (ADR-0012 amendment). Both are accepted under the part-owner's standing instruction of 2026-12-31, recommended option taken. The Staging half of criterion 3 stays open until the run.
 
-### 12.1 Built as a draft (2026-12-31; waiting for the owner)
+### 12.1 Built (2026-12-31)
 
-The code exists in a draft pull request, HIGH tier. It may not merge before the owner's own word on the two approvals above. Nothing is switched on: no manifest holds the setting. Where the build differs from the design:
+HIGH tier. Nothing is switched on: no manifest holds the setting, and switching the drill on at Staging is a separate, later step. Where the build differs from the design:
 
 | Point | Design | Built | Why |
 | --- | --- | --- | --- |
@@ -266,7 +266,7 @@ The code exists in a draft pull request, HIGH tier. It may not merge before the 
 
 **Permission rows.** `notification.delivery-drill` and its link to `platform_admin` are reference rows, so the Production database gets them as well. The route cannot act there.
 
-**Migration number.** Versions must follow each other without a gap, so the branch uses the next free number; it is fixed at landing.
+**Migration number.** 0201, the next free one. Versions follow each other without a gap.
 
 **Not checked.** Whether the named customer also holds a staff role: no cheap read of another domain answers it. The single named id is the limit.
 

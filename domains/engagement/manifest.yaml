@@ -50,7 +50,8 @@ operations:
     # of a sign-up (a registered system actor only; no route)
     - MarkReferralShared
     - AttributeReferral
-    # Amendment 2026-12-30 (FIX-VS-010 plan section 12, proposed): one notice of a test customer made
+    # Amendment 2026-12-31 (FIX-VS-010 plan section 12, accepted under the part-owner's standing
+    # instruction of 2026-12-31, recommended option taken): one notice of a test customer made
     # to fail, in Development and Staging only; off unless its setting names that customer
     - FailNotificationForDrill
   # Section 8

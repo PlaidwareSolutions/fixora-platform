@@ -1,9 +1,9 @@
--- 0198_identity-delivery-drill-permission.sql (FIX-VS-010, plan section 12)
+-- 0201_identity-delivery-drill-permission.sql (FIX-VS-010, plan section 12)
 -- owner: customer-identity
 --
 -- The permission Engagement declares for the delivery failure drill of a test environment
--- (`FailNotificationForDrill`; ADR-0012 R11, R16, R17, amendment proposed 2026-12-30), landed as a Customer &
--- Identity migration because only Customer & Identity writes identity rows (R11). Expand only: reference rows, no
+-- (`FailNotificationForDrill`; ADR-0012 R11, R16, R17, amendment 2026-12-31, accepted under the part-owner's
+-- standing instruction of 2026-12-31, recommended option taken), landed as a Customer & Identity migration because only Customer & Identity writes identity rows (R11). Expand only: reference rows, no
 -- table, no function, no index. Only SQL valid on PostgreSQL 16 and 18.
 --
 -- 1. identity.permissions: 1 key, notification.delivery-drill, with no resource type. No R18 recovery mark.
