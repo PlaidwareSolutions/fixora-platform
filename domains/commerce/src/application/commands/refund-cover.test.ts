@@ -835,7 +835,11 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         readonly id: string;
         readonly recorded: number;
         free: number;
-        covers: { readonly of: Booked; readonly amount: number; readonly closing: number | null }[];
+        covers: {
+          readonly of: Booked;
+          readonly dollars: number;
+          readonly closing: number | null;
+        }[];
       }
       /** Drawn with a fixed seed. */
       const drawFrom = (seed: number) => {
@@ -858,7 +862,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         if (isGivenUp) of.givenUp -= amount;
         else of.owed -= amount;
         hand.free -= amount;
-        hand.covers.push({ of, amount, closing: isGivenUp ? of.closing : null });
+        hand.covers.push({ of, dollars: amount, closing: isGivenUp ? of.closing : null });
       };
 
       /** One history; what it says when the two differ, or whether they could be compared to the end. */
@@ -983,14 +987,14 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
                 : r,
             );
             const others = standing.filter((h) => h !== hand);
-            for (const { of, amount, closing } of hand.covers) {
+            for (const { of, dollars, closing } of hand.covers) {
               if (closing === null) {
-                of.owed += amount;
+                of.owed += dollars;
                 of.givenUp = 0;
                 of.closing += 1;
                 of.isEnded = false;
               } else if (closing === of.closing) {
-                of.givenUp += amount;
+                of.givenUp += dollars;
               }
               for (const other of others) cover(other, of);
             }
@@ -1034,7 +1038,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
             const covers = hands
               .filter((h) => refunds.some((one) => one.id === h.id && one.isTakenOut !== true))
               .flatMap((h) => h.covers.filter((c) => c.closing === null));
-            const wanted = only.isEnded ? 0 : covers.reduce((all, c) => all + c.amount, only.owed);
+            const wanted = only.isEnded ? 0 : covers.reduce((all, c) => all + c.dollars, only.owed);
             const room = outsideRoom(read()).get(only.id);
             const has =
               room === undefined ? 0 : Number(room.owed.amountMinor + room.byHand.amountMinor);
@@ -1063,7 +1067,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
       /** What Fixora asked for, in that order. `late`: it was declined, and the provider said then that it was paid. */
       interface Ask {
         readonly id: string;
-        readonly amount: number;
+        readonly dollars: number;
         readonly isPaid: boolean;
         late?: number;
       }
@@ -1073,8 +1077,8 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         for (const [minute, one] of asked.entries()) {
           // one that the provider paid before this one was asked for has no part in it
           const earlier = [...left.keys()].filter(({ late = 100 }) => late > minute);
-          let gives = one.amount;
-          let own = one.amount;
+          let gives = one.dollars;
+          let own = one.dollars;
           for (const other of earlier) {
             const rest = left.get(other) ?? 0;
             if (one.isPaid || one.late !== undefined) {
@@ -1086,10 +1090,10 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
               if (rest > gives) continue;
               left.set(other, 0);
               gives -= rest;
-            } else if (other.amount <= gives) {
+            } else if (other.dollars <= gives) {
               // it stood in for one that was paid after all, so as much less is owed
-              own -= other.amount;
-              gives -= other.amount;
+              own -= other.dollars;
+              gives -= other.dollars;
             }
           }
           if (!one.isPaid) left.set(one, own);
@@ -1110,10 +1114,10 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
             if (step === 'late' && one !== undefined) one.late = asked.length;
             const id = `r${String(minute)}`;
             const isPaid = step !== 'declined';
-            asked.push({ id, amount: draw([10, 20, 30, 40, 50]) ?? 0, isPaid });
+            asked.push({ id, dollars: draw([10, 20, 30, 40, 50]) ?? 0, isPaid });
             const refunds = asked.map((a, index) => {
               const paid = a.isPaid ? index : a.late;
-              return refund(a.id, index, a.amount, paid === undefined ? {} : { paid });
+              return refund(a.id, index, a.dollars, paid === undefined ? {} : { paid });
             });
             const want = ledger(asked);
             const open = Object.fromEntries(Object.keys(want).map((key) => [key, 'OWED' as const]));
