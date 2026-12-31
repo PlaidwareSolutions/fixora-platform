@@ -28,7 +28,8 @@ import { READ_CALL_SQL, REPEATABLE_UNTIL_SQL } from './sql.js';
  * its own:
  *
  * - a first hold: no hold of the customer since the request was made carries its id, in a list that was read
- *   to its end (never a search, which can lag behind);
+ *   to its end (never a search, which can lag behind); or the only one that does is cancelled and was never
+ *   charged, so the request keeps nothing on the card (`holdGone`, G-COM-005-46);
  * - a refund: the same for the refunds of the charge. One that carries its id and failed or was cancelled proves
  *   it too, and so does one the owning domain recorded for another refund (`recordedElsewhere`);
  * - a charge: the hold is still on the card and was not charged. A hold is charged at most once;
@@ -50,8 +51,10 @@ export interface NotTakenScope extends StatusReadScope {
 
 export interface NotTakenRead extends AskStart {
   readonly nothingTaken: boolean;
-  /** A raise: the provider shows its hold as gone, and never charged. No charge and no raise can follow. */
+  /** The provider shows the hold as gone, and never charged: that of a raise, or the one the request itself made. */
   readonly holdGone: boolean;
+  /** The hold that the request itself made and that is gone, by reference; else `null`. */
+  readonly goneHold: ProviderReference | null;
   /**
    * The provider shows something that the request may have done. Without it, a read that is no proof says
    * nothing either way.
@@ -101,7 +104,7 @@ function proofOf(
           answer.subject === 'REFUND' &&
           (answer.status === 'DECLINED' ||
             (answer.status === 'SUCCEEDED' && recordedElsewhere.includes(answer.providerReference)))
-        : answer.nothingTaken === true;
+        : answer.nothingTaken === true || goneHoldOf(row, answer) !== null;
     return {
       ask: (providers, context) => readBoundStatus(providers, subject, query, context),
       proves,
@@ -146,6 +149,15 @@ function proofOf(
   };
 }
 
+/** The hold that this very request made, when the provider shows it as gone (G-COM-005-46). */
+const goneHoldOf = (
+  { operation }: Pick<CallRow, 'operation'>,
+  answer: StatusAnswer,
+): ProviderReference | null =>
+  (operation === 'authorize' || operation === 'replaceAuthorization') && !answer.found
+    ? (answer.holdGone ?? null)
+    : null;
+
 /** A hold that was cancelled or ran out before it was charged: the provider's answer about its charge. */
 const isHoldGone = (answer: StatusAnswer, holdReference: ProviderReference | undefined): boolean =>
   answer.found &&
@@ -184,9 +196,13 @@ export async function readNothingTaken(
   if (proof === undefined) return undefined;
   try {
     const answer = await proof.ask(providers, context);
+    const goneHold = goneHoldOf(row, answer);
     return Object.freeze({
       nothingTaken: proof.proves(answer),
-      holdGone: row.operation === 'adjustAuthorization' && isHoldGone(answer, scope.holdReference),
+      holdGone:
+        goneHold !== null ||
+        (row.operation === 'adjustAuthorization' && isHoldGone(answer, scope.holdReference)),
+      goneHold,
       showsRequest: proof.showsRequest(answer),
       startedAt,
       startedOrder,
@@ -197,6 +213,7 @@ export async function readNothingTaken(
     return Object.freeze({
       nothingTaken: false,
       holdGone: false,
+      goneHold: null,
       showsRequest: false,
       startedAt,
       startedOrder,
