@@ -1518,6 +1518,39 @@ describe.each([
     expect(operation('listContractorPayouts').deprecated).toBe(true);
   });
 
+  test('owner decision 2026-12-30: version 2 answers exactly the named fields, at every level', () => {
+    const [answer] = responseSchemas(operation('listContractorPayoutsV2'));
+    const envelope = resolve(answer as Schema).properties as Record<string, Schema>;
+    const fieldsOf = (schema: Schema | undefined): string[] => {
+      const { properties, required, additionalProperties } = resolve(schema as Schema);
+      const names = Object.keys(properties as object).sort();
+      // nothing can be added unseen, and nothing named can be missing
+      expect(additionalProperties).toBe(false);
+      expect([...(required as string[])].sort()).toEqual(names);
+      return names;
+    };
+    const lists = resolve(envelope.data as Schema).properties as Record<string, Schema>;
+    const row = (list: string) => resolve(lists[list] as Schema).items as Schema;
+    expect(fieldsOf(envelope.data)).toEqual([
+      'as_of',
+      'contractor_id',
+      'has_more',
+      'pay_waiting',
+      'payouts',
+      'unfinished_jobs',
+    ]);
+    expect(fieldsOf(row('payouts'))).toEqual([
+      'amount',
+      'payout_id',
+      'recorded_at',
+      'status',
+      'status_changed_at',
+      'work_order_id',
+    ]);
+    expect(fieldsOf(row('pay_waiting'))).toEqual(['since', 'work_order_id']);
+    expect(fieldsOf(row('unfinished_jobs'))).toEqual(['decided_at', 'outcome', 'work_order_id']);
+  });
+
   test('the published answer names the amount paid out and no share, fee, payment, provider or reference (D-6)', () => {
     const names = responseSchemas(operation(operationId)).flatMap((schema) =>
       propertyNames(schema),

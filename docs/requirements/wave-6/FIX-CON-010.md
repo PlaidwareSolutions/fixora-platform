@@ -65,7 +65,7 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 Written 2026-12-24 from `docs/implementation/FIX-CON-010-plan.md` section 3, adopted by the lead (OD-W6-20 option A; OD-W3-12 is superseded by the move to Wave 6). Nothing is added to that section.
 
 - [ ] A contractor administrator reads their own company's payouts, in every state, with amounts, newest first and bounded with `has_more`; a company with none recorded gets an empty list.
-- [ ] Another company's payouts are never listed, and the answer holds only the named fields.
+- [x] Another company's payouts are never listed, and the answer holds only the named fields.
 - [ ] Only the company's administrator may read it: a technician of the company, another company's administrator, an unknown company, a homeowner and staff are refused (403).
 - [ ] The screen shows the status in words, the amounts and the empty state; a list that could not be read again is shown as not current, with its export withdrawn; there is no payout action.
 - [ ] The CSV holds exactly the rows shown, quoted, with the injection guard.

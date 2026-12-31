@@ -130,7 +130,7 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 ## 6. Ready to complete (2026-12-24)
 
-**Status:** still IN PROGRESS. FIX-COM-002 and FIX-COM-004 are DONE; FIX-COM-005 is not, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
+**Status:** still IN PROGRESS. FIX-COM-002 and FIX-COM-004 are DONE; FIX-COM-005 is not. Box 2 is ticked (6.1.2), no other box yet. This section is what the completing pull request checks again on the `main` of that day.
 
 **Brought up to date 2026-12-30.** The report is read at `/payouts/v2` and has two more lists than on 2026-12-24 (`unfinished_jobs` and `pay_waiting`, both added by FIX-COM-005). New here: the export holds the rows of these lists too (6.1.1), and the page says "The export holds every row on this page. Only payouts have an amount."
 
@@ -141,7 +141,7 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 | Box of the requirement | Code | Tests |
 | --- | --- | --- |
 | 1. Own payouts, every state, amounts, newest first, bounded, empty | `queries/contractor-payouts.ts`, `PAYOUTS_OF_PAYEE_SQL` in `payout-repository.ts` | Commerce `contractor-payouts.integration.test.ts` (every state, 100 and `has_more`, none); `payout-reads.integration.test.ts` (a payout the system created) |
-| 2. Never another company's; only the named fields | the payee filter in that SQL; `ContractorPayoutsV2Response` in `openapi.yaml` | the same two suites (exact keys) |
+| 2. Never another company's; only the named fields | the payee filter in that SQL; `ContractorPayoutsV2Response` in `openapi.yaml` | the same two suites (exact keys); `routes/commerce.test.ts` "exactly the named fields, at every level"; for the rows of the later lists 6.1.2 |
 | 3. The administrator only | migration `0129`; the route's `contractor.payout-report.read` | `apps/api` `contractor-payouts.integration.test.ts`; `commerce-matrix` and `authorization-matrix`; the homeowner's refusal is in `commerce-matrix` and, on `/payouts/v2`, in `vs-007-payment-payout.integration.test.ts` |
 | 4. Words, amounts, empty, "Not current" without export, no payout action | `apps/contractor` `lib/payouts.ts`, `components/payouts.tsx` | `lib/payouts.test.ts`, `components/payouts.test.tsx`, `source-scan.test.ts` |
 | 5. The CSV: every row shown, quoted, guarded (see 6.1.1) | `csvCell`, `payoutsCsv`, `CSV_KIND`; `EXPORT_NOTE` in `components/payouts.tsx` | `lib/payouts.test.ts` (the rows of all three lists, no amount outside the payouts, the guard for the later lists); `components/payouts.test.tsx` (the note); the file itself, also with the other lists, in `con-010-payouts-states.spec.ts` |
@@ -158,14 +158,14 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 #### 6.1.2 The two later lists
 
-**Box 2 is open.** Its first half holds. Its second half, "only the named fields", does not hold as written: D-6 does not name these two lists. No amount is in them. An owner has to say whether a company may see them, and a third item with them.
+**Box 2 holds, by the owner's decision of 2026-12-30** (`docs/01-business/founder-decisions/owner-decision-2026-12-30-company-payout-lists.md`). D-6 does not name these two lists; the decision does, with every field. No amount is in them.
 
 | List | What it tells | Tests |
 | --- | --- | --- |
 | `unfinished_jobs` | What was decided about the card payment of a job that ended unfinished, and when; never what the homeowner was charged or got back | Commerce `kept-holds` and `ended-charge` integration suites; `components/payouts.test.tsx`; `con-010-payouts-states.spec.ts` |
 | `pay_waiting` | A job whose pay waits for a decision of a person at Fixora; no amount | Commerce `ended-charge` and `closed-charge` integration suites; the same two of the app |
 
-The third item is a field of its own change, which is merged only after that word: `payouts[].with_fixora`, yes or no. It says that Fixora has this payout, so it does not go on by itself; no reason, and no amount beside the payout's own.
+The decision names a third item, `payouts[].with_fixora`: Fixora has this payout, so it does not go on by itself. **It is not built here and box 2 does not wait for it:** the box asks that the answer holds only named fields, and it does. The field comes in a change of its own, with its tests.
 
 ### 6.2 Against the dispute changes of 2026-12-24 (#740, #744)
 

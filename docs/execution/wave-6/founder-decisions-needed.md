@@ -317,6 +317,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **Corrected 2026-12-29: the built answer follows option A again.** FIX-COM-005 had added to the report what the homeowner of an unfinished job was charged and got back. That is not a payout amount of the company, so it was wider than option A. It is gone from the query, the contract and the page (`listContractorPayoutsV2`): the company sees the job, what was decided and the date, and its own payout with its amount if there is one. The owner may widen it again.
 
+**Decided 2026-12-30 (a part-owner):** a company may see `pay_waiting`, `unfinished_jobs` and, once it is built, `payouts[].with_fixora`, with exactly the fields in `docs/01-business/founder-decisions/owner-decision-2026-12-30-company-payout-lists.md`. Never an amount of the customer.
+
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
 
 **Option A confirmed 2026-12-02 (owner, decision card 16:19 UTC).** A staff member starts the provider's hosted onboarding for each contractor company; no contractor screen yet. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. B and C stay open before real payouts.
