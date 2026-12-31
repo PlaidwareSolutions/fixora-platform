@@ -3,6 +3,8 @@ import type {
   ReconciliationItemListResponse,
   RecoverCustomerRecordResponse,
   PayeeOnboardingAddressResponse,
+  PayeeOnboardingResponse,
+  PayeeSetupResponse,
   RecoverPayeeAccountResponse,
   StaffPaymentResponse,
   StaffPayoutResponse,
@@ -235,6 +237,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   resolve: ['expected_version', 'reason'],
   'dispute-check': ['expected_version', 'reason'],
   'resolve-loose': ['expected_version', 'reason'],
+  'settle-outside': ['action', 'expected_version', 'reason'],
   'refund-retry': ['expected_version', 'reason'],
   'refund-withdraw': ['expected_version', 'reason'],
   'refund-given-back': ['amount', 'expected_version', 'given_back_on', 'reason', 'reference'],
@@ -259,8 +262,10 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
     /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconciliation-items\/([0-9a-f-]{36})\/customer-record$/,
   ],
   ['payee-account', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/payee-account$/],
+  ['company-setup', /^\/api\/v1\/manage\/payees\/([0-9a-f-]{36})\/onboarding$/],
   ['setup-address', /^\/api\/v1\/manage\/payees\/([0-9a-f-]{36})\/onboarding-address$/],
   ['resolve-loose', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/resolve$/],
+  ['settle-outside', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/settle-outside$/],
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
   ['capture-retry', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/retry$/],
   ['capture-check', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/check-again$/],
@@ -364,6 +369,9 @@ export class PaymentStub {
   refundInList: ReturnType<typeof usd> | undefined;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
+  /** Who stated how an item ended outside Fixora, and whether this person asked for its money. */
+  statedBy = OTHER_STAFF_ID;
+  askedByMe = false;
   /** What the server says about the kept hold of payment 1; the proposal follows from the decisions. */
   keptHold: Partial<KeptHoldOptionsResponse> = {};
   /** Outside Production one person may do both steps. */
@@ -399,6 +407,11 @@ export class PaymentStub {
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
   /** The answers to "Make a new setup address", in turn: an address, or the code of a refusal. */
   setupAddresses: string[] = [];
+  /** How far the setup of the company is, and the answers to its start, in turn, as above. */
+  companySetup: PayeeSetupResponse['state'] = 'HAS_ACCOUNT';
+  setupStarts: string[] = [];
+  /** Whether this environment makes setup addresses at all. */
+  addressesAvailable = true;
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
   loseAnswers = 0;
   readonly requests: Recorded[] = [];
@@ -462,6 +475,10 @@ export class PaymentStub {
             }
           : { unreadable_events: [], unreadable_events_total: 0 }),
         provider_record: this.providerRecords.get(item.id) ?? null,
+        ...(item.outside === undefined ? {} : { outside: item.outside }),
+        ...(item.outside?.statement?.stands === true
+          ? { waits_for_second_person: true as const }
+          : {}),
       });
       return ok({
         items: [
@@ -515,6 +532,14 @@ export class PaymentStub {
       });
     }
     if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
+    const setup = /^\/api\/v1\/manage\/payees\/([^/]+)\/onboarding$/.exec(path);
+    if (setup !== null) {
+      return ok({
+        payee_organization_id: setup[1] ?? '',
+        state: this.companySetup,
+        addresses_available: this.addressesAvailable,
+      } satisfies PayeeSetupResponse);
+    }
     const kept = /^\/api\/v1\/manage\/payments\/([^/]+)\/kept-hold$/.exec(path);
     if (kept !== null) {
       const found = this.payments.find((p) => p.id === kept[1]);
@@ -545,6 +570,10 @@ export class PaymentStub {
         if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
         return this.recover(name, match[1] ?? '', match[2], body as Record<string, unknown>);
       }
+      if (name === 'company-setup') {
+        if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
+        return this.startSetup(match[1] ?? '', body as Record<string, unknown>);
+      }
       if (name === 'setup-address') {
         if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
         return this.renew(match[1] ?? '', body as Record<string, unknown>);
@@ -559,10 +588,20 @@ export class PaymentStub {
       const extra = sent.filter((f) => !allowed.includes(f));
       const confirmsRead =
         name.endsWith('-reconcile') &&
-        ['CONFIRM', 'CONFIRM_NOT_TAKEN', 'RECORD_FOUND_REFUND'].includes(String(fields.action));
+        ['CONFIRM', 'CONFIRM_NOT_TAKEN', 'RECORD_FOUND_REFUND', 'TAKE_BACK_FOUND_REFUND'].includes(
+          String(fields.action),
+        );
+      // what is stated, or the statement that is confirmed or taken back
+      const ends =
+        name !== 'settle-outside'
+          ? undefined
+          : fields.action === 'STATE'
+            ? 'finding'
+            : 'statement_id';
       if (
+        (ends !== undefined && !sent.includes(ends)) ||
         allowed.some((f) => !sent.includes(f)) ||
-        extra.some((f) => !(confirmsRead && f === 'provider_read_id'))
+        extra.some((f) => !(confirmsRead && f === 'provider_read_id') && f !== ends)
       ) {
         this.violations.push(`${path}: body fields ${JSON.stringify(sent)}`);
         return err(400, 'COMMERCE_REQUEST_INVALID', { fields: sent });
@@ -592,6 +631,38 @@ export class PaymentStub {
       return answer;
     }
     return undefined;
+  }
+
+  /**
+   * `StartPayeeOnboarding`: `NO_ADDRESS` makes the account without one. A refusal leaves the state the server
+   * would leave.
+   */
+  private startSetup(companyId: string, fields: Record<string, unknown>): ApiAnswer {
+    const { reason } = fields;
+    if (Object.keys(fields).join() !== 'reason' || typeof reason !== 'string' || !reason.trim()) {
+      this.violations.push(`company-setup: body ${JSON.stringify(fields)}`);
+    }
+    if (this.companySetup === 'NOT_AVAILABLE' || this.companySetup === 'NEEDS_PERSON') {
+      this.violations.push(`company-setup: a start while ${this.companySetup}`);
+    }
+    if (this.companySetup === 'HAS_ACCOUNT') return err(409, 'COMMERCE_PAYEE_ALREADY_ONBOARDED');
+    const next = this.setupStarts.shift() ?? 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE';
+    if (next === 'AUTH_FORBIDDEN') return err(403, next);
+    if (next === 'COMMERCE_PRECONDITION_NOT_MET')
+      return err(409, next, { precondition: 'PAYOUT_SENT_BY_YOU' });
+    if (next === 'COMMERCE_PAYEE_ONBOARDING_HELD') this.companySetup = 'NEEDS_PERSON';
+    if (next === 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE') this.companySetup = 'STARTED';
+    if (next.startsWith('COMMERCE_')) return err(next.endsWith('_UNAVAILABLE') ? 503 : 409, next);
+    this.companySetup = 'HAS_ACCOUNT';
+    return ok(
+      {
+        payee_organization_id: companyId,
+        provider: 'stripe',
+        onboarding:
+          next === 'NO_ADDRESS' ? null : { url: next, valid_until: '2026-12-25T11:00:00.000Z' },
+      } satisfies PayeeOnboardingResponse,
+      201,
+    );
   }
 
   /** `RenewPayeeOnboardingAddress`: each request is answered anew, and nothing is kept of it. */
@@ -740,6 +811,7 @@ export class PaymentStub {
       return this.runPayout(name, id, fields);
     }
     if (name === 'resolve-loose') return this.resolveLoose(id, fields);
+    if (name === 'settle-outside') return this.settleOutside(id, fields);
     const payment = this.payments.find((p) => p.id === id);
     if (payment === undefined) return err(404, 'COMMERCE_PAYMENT_NOT_FOUND');
     if (name === 'resolve') return this.resolve(payment, inner, fields);
@@ -905,6 +977,7 @@ export class PaymentStub {
       const one = payment.found_refunds?.find((f) => f.id === fields.provider_read_id);
       if (one === undefined) return refused('READ_REPLACED');
       if (one.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+      if (payment.failed_found_refunds !== undefined) return refused('RECORDED_REFUND_FAILED');
       delete payment.found_refunds;
       payment.refunds = [
         ...payment.refunds,
@@ -918,6 +991,22 @@ export class PaymentStub {
         },
       ];
       payment.state = 'PARTIALLY_REFUNDED';
+      payment.version += 1;
+      return ok({ payment, result: 'APPLIED' });
+    }
+    if (fields.action === 'TAKE_BACK_FOUND_REFUND') {
+      const look = payment.failed_found_refunds?.find((f) => f.id === fields.provider_read_id);
+      if (look === undefined) return refused('READ_REPLACED');
+      if ([look.read_by_user_id, look.recorded_by_user_id].includes(ME_ID)) {
+        return refused('SECOND_PERSON_NEEDED');
+      }
+      delete payment.failed_found_refunds;
+      payment.refunds = payment.refunds.map((r) =>
+        r.id === look.refund_id
+          ? { ...r, status: 'REQUESTED', completed_at: null, failed_at: AT, taken_back: true }
+          : r,
+      );
+      payment.state = 'CAPTURED';
       payment.version += 1;
       return ok({ payment, result: 'APPLIED' });
     }
@@ -1112,6 +1201,58 @@ export class PaymentStub {
   }
 
   /** `ResolveUnmatchedReconciliationItem`: the version is checked before the status, as the server does. */
+  /** Two people end an alert about money (FIX-COM-005 box 4): `statedBy` is who stated it. */
+  private settleOutside(id: string, fields: Record<string, unknown>): ApiAnswer {
+    const refused = (reason: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    const payment = this.payments.find((p) => p.reconciliation_items.some((i) => i.id === id));
+    const item = (payment?.reconciliation_items ?? this.looseItems).find((i) => i.id === id);
+    if (item === undefined) return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
+    if (fields.expected_version !== item.version) {
+      return err(409, 'VERSION_CONFLICT', { current_version: item.version });
+    }
+    if (item.status !== 'OPEN') return refused('RESOLVED');
+    if (item.outside === undefined) return refused('ONE_PERSON_CLOSES');
+    const waits = item.outside.statement;
+    let next: StubItem;
+    if (fields.action === 'STATE') {
+      if (waits?.stands === true) return refused('ALREADY_STATED');
+      this.counter += 1;
+      this.statedBy = ME_ID;
+      const finding = fields.finding as NonNullable<typeof waits>['finding'];
+      const statement = { id: operationId(this.counter), finding, stated_at: AT, stands: true };
+      next = { ...item, outside: { statement } };
+    } else {
+      if (waits === null || fields.statement_id !== waits.id) return refused('STATEMENT_REPLACED');
+      if (fields.action === 'WITHDRAW') {
+        if (this.statedBy !== ME_ID) return refused('NOT_YOUR_STATEMENT');
+        next = { ...item, outside: { statement: null } };
+      } else {
+        if (!waits.stands) return refused('STATEMENT_VOID');
+        if (this.statedBy === ME_ID) return refused('SECOND_PERSON_NEEDED');
+        if (this.askedByMe) return refused('OWN_ACT');
+        const closed = { status: 'RESOLVED', resolved_by_user_id: ME_ID, resolved_at: AT } as const;
+        const rest: Omit<StubItem, 'outside'> & { outside?: unknown } = { ...item };
+        delete rest.outside;
+        next = { ...(rest as Omit<StubItem, 'outside'>), ...closed };
+      }
+    }
+    next = { ...next, version: item.version + 1 };
+    const swap = (items: readonly StubItem[]) => items.map((i) => (i === item ? next : i));
+    if (payment === undefined) this.looseItems = swap(this.looseItems);
+    else payment.reconciliation_items = swap(payment.reconciliation_items);
+    return ok({
+      reconciliation_item: {
+        id,
+        kind: next.kind,
+        status: next.status,
+        resolved_at: next.resolved_at,
+        version: next.version,
+        statement: next.outside?.statement ?? null,
+      },
+    });
+  }
+
   private resolveLoose(id: string, fields: Record<string, unknown>): ApiAnswer {
     const refused = (reason: string) =>
       err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });

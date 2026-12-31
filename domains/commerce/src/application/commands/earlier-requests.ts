@@ -22,6 +22,7 @@ import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provid
 import { wasRefundSaidPaid } from './refund-record.js';
 import { readRefundNews } from './refund-news.js';
 import type { CommerceRuntime } from './runtime.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * Whether an earlier request may still move money (G-COM-002-14). A provider report can say
@@ -66,12 +67,12 @@ const SAME_KIND: Readonly<Record<GuardedOperation, readonly IntentProviderOperat
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
  */
 export async function requestInTheWay(
-  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'intents' | 'payments'>,
-  tx: Transaction,
-  request: Pick<
-    ProviderCallIntent,
-    'operationId' | 'paymentId' | 'providerOperation' | 'resolution' | 'notTakenAt' | 'updatedAt'
+  runtime: Pick<
+    CommerceRuntime,
+    'reconciliation' | 'providerEvents' | 'intents' | 'payments' | 'keptHolds'
   >,
+  tx: Transaction,
+  request: ProviderCallIntent,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
@@ -98,6 +99,20 @@ export async function requestInTheWay(
   }
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return undefined;
+  // one hold of this request that is gone says nothing about another one (ADR-0023 RH-16)
+  if (
+    makesHold(request) &&
+    (
+      await unsettledHoldsOf(
+        runtime,
+        tx,
+        await runtime.payments.loadPayment(tx, request.paymentId),
+        request,
+      )
+    ).length > 0
+  ) {
+    return 'EARLIER_REQUEST_UNDECIDED';
+  }
   // two people saw at the provider that it never arrived (G-COM-002-16), and nothing was said about it since
   if (
     request.notTakenAt !== null &&
@@ -118,6 +133,15 @@ export async function requestInTheWay(
     if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;
     const declines = await runtime.providerEvents.reportedDeclineReferences(tx, operationId);
     if (call.ownAnswer === 'SUCCEEDED' && declines.length === 0) return undefined;
+    // G-COM-002-16, G-COM-002-33, G-COM-005-44: the call answered "pending", and a person confirmed what Fixora's
+    // latest read shows: that it was done. The confirmation gives request and item one time, as below
+    if (open.length === 0 && declines.length === 0) {
+      const read = await latestClosedCallRead(tx, operationId);
+      // of a hold "succeeded" says that it was charged; that it was made is a value of its own
+      if (makesHold(request) ? read?.holdShown === 'MADE' : read?.finding === 'SUCCEEDED') {
+        return undefined;
+      }
+    }
   }
   const tookNothing = call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED';
   if (tookNothing && call.attempts === 1) return undefined;
@@ -148,10 +172,17 @@ export async function requestInTheWay(
 export function isCheckByPerson(
   item: ReconciliationItem,
   call: PaymentCallStanding,
-  request: Pick<ProviderCallIntent, 'updatedAt'>,
+  request: Pick<ProviderCallIntent, 'updatedAt' | 'changedOrder'>,
 ): boolean {
   if (item.status !== 'RESOLVED' || item.updatedAt < call.answerPossibleUntil) return false;
-  return call.settledAfterLoss || item.updatedAt > request.updatedAt;
+  if (call.settledAfterLoss) return true;
+  // both: the clock knows when the closing's transaction began, the counter whether the clock was set back since
+  // (G-COM-005-39)
+  return (
+    item.updatedAt > request.updatedAt &&
+    item.closedOrder !== null &&
+    item.closedOrder > request.changedOrder
+  );
 }
 
 /**

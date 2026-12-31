@@ -177,9 +177,11 @@ getOpsCaseSlaStatus
 getOpsCaseTimeline
 getOrganizationMemberships
 getOverrideHistory
+getOwnPayeeSetup
 getPartner
 getPartnerEntitlements
 getPartnerEntitlementsV2
+getPayeeSetup
 getPayment
 getPaymentAsStaff
 getPaymentStatus
@@ -361,6 +363,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+renewOwnPayeeSetupAddress
 renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestAccountDeletion
@@ -406,12 +409,14 @@ setContractorServiceZones
 setMyAvailability
 setTechnicianAvailability
 setTechnicianServiceZones
+settleReconciliationItemOutside
 startCampaignRun
 startClaimRemediation
 startComplaintInvestigation
 startCredentialVerification
 startHumanReview
 startMatching
+startOwnPayeeSetup
 startPayeeOnboarding
 startPayoutAgain
 startWork

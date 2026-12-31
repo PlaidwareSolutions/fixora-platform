@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { ONBOARDING_PATH, STATUS_COPY, copyFor, pathIndex } from './status-copy';
+import { ONBOARDING_PATH, STATUS_COPY, copyFor, pathIndex, stepName } from './status-copy';
 
 /** The statuses the contract lists, read from the OpenAPI document so a new value fails here. */
 function contractStatuses(): string[] {
@@ -34,6 +34,13 @@ describe('technician status copy (FIX-TECH-001 D6)', () => {
     for (const status of ['APPROVED', 'ACTIVE']) expect(copyFor(status).tone).toBe('ready');
   });
 
+  it('says of an ended profile that a new invitation does not start another yet', () => {
+    for (const status of ['REJECTED', 'INACTIVE']) {
+      expect(copyFor(status).meaning).toContain('you cannot start again at this company yet');
+    }
+    expect(copyFor('SUSPENDED').meaning).not.toContain('start again');
+  });
+
   it('says nothing about the content of the training and practice steps (OD-W3-10 is open)', () => {
     for (const status of ['TRAINING_PENDING', 'SANDBOX_TEST']) {
       expect(copyFor(status).meaning).toMatch(/not available in this app yet/);
@@ -53,6 +60,21 @@ describe('technician status copy (FIX-TECH-001 D6)', () => {
     expect(ONBOARDING_PATH.at(-1)).toBe('ACTIVE');
     expect(pathIndex('REVIEW')).toBeGreaterThan(pathIndex('SANDBOX_TEST'));
     expect(pathIndex('SUSPENDED')).toBe(-1);
+  });
+
+  it('names a step without "pending", so that no finished step reads "pending (done)"', () => {
+    expect(stepName('DOCUMENTS_PENDING')).toBe('Documents');
+    for (const step of ONBOARDING_PATH) expect(stepName(step), step).not.toMatch(/pending/i);
+  });
+
+  it('says for every status what the person does next, or whom to ask', () => {
+    for (const [status, copy] of Object.entries(STATUS_COPY)) {
+      if (copy.tone === 'blocked') expect(copy.meaning, status).toMatch(/Ask your company/);
+      else expect(copy.next, status).toBeTruthy();
+      expect(`${copy.heading} ${copy.meaning} ${copy.next ?? ''}`, status).not.toMatch(
+        /[A-Z]_[A-Z]/,
+      );
+    }
   });
 
   it('names no operation of its own (copy over a server value, no decision)', () => {

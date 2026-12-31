@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 54,
+  version: 56,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1362,6 +1362,26 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 54,
       description:
         "The Engagement consumer of REQUEST_CLOSED_BEFORE_WORK (G-FUL-002-1, Q7a; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one REQUEST_CLOSED_BEFORE_WORK in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.",
+    }),
+    // G-ID-009-4, part 2: the homeowner is told that a question waits (version 55)
+    Object.freeze({
+      key: 'engagement.homeowner-question-asked',
+      actor_id: 'a07198f1-dbf7-4995-b9f7-b63bc15c0aee',
+      kind: 'consumer',
+      owner: 'engagement',
+      since: 55,
+      description:
+        "The Engagement consumer of HOMEOWNER_QUESTION_ASKED (G-ID-009-4, part 2; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one HOMEOWNER_QUESTION_ASKED in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.",
+    }),
+    // FIX-CON-013 Part 3: a company's administrators are told that its payment setup was asked for
+    Object.freeze({
+      key: 'engagement.payee-setup-requested',
+      actor_id: '6288b9f8-f8dd-46ef-9e44-d7dccca8e210',
+      kind: 'consumer',
+      owner: 'engagement',
+      since: 56,
+      description:
+        'The Engagement consumer of PAYEE_SETUP_REQUESTED (FIX-CON-013 Part 3; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one PAYEE_SETUP_REQUESTED in-app notice for each current administrator of the company, as Customer & Identity names them, only when that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.',
     }),
   ]),
 });

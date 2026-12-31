@@ -25,6 +25,7 @@ import {
 import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import { payeeStatusRepository } from '../../infrastructure/repositories/payee-status-repository.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -376,7 +377,7 @@ describe('G-COM-002-7: a company is charged for only while the provider says it 
       });
       const close = (userId: string) =>
         inTx((tx) =>
-          app.commands.resolveUnmatchedReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(userId),
             reconciliationItemId: item.id,
             expectedVersion: item.version,

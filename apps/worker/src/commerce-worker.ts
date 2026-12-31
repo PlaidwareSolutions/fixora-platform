@@ -62,6 +62,9 @@ import type { JobEndPorts } from './composition/job-ends.js';
  *   (ADR-0011 P1), through the provider's public entry, as `fixora-api` composes them. Without the
  *   decision pool and the declared policies (the tests' plain composition) nothing is eligible. It
  *   never releases and calls no provider.
+ * - FIX-COM-005 box 4: the same job then compares the provider's whole list of payouts of each company with
+ *   what Fixora knows (`ComparePayouts`), once a day per company. It moves nothing; a payout that nobody
+ *   reported is told to staff.
  * - G-COM-002-31: a check that keeps failing opens one record on the list of failed jobs
  *   (`platform.job_failures`, which staff read in the Operations app) and closes it when it works again.
  */
@@ -105,6 +108,7 @@ export const CHECK_ALERT_JOB_TYPES: Readonly<Record<AlertedCheck, string>> = Obj
   PAYMENT_REQUESTS: 'commerce-check-payment-requests',
   PROVIDER_REPORTS: 'commerce-check-provider-reports',
   PROVIDER_ANSWERS: 'commerce-check-provider-answers',
+  PAYOUT_LISTS: 'commerce-check-payout-lists',
 });
 
 /**
@@ -328,6 +332,8 @@ export function createCommerceWorker(deps: {
         // bound; the eligible ones are held for a person's release and nothing is released. A run
         // told to stop reads and evaluates nothing there, and its summary says so
         const evaluated = await commerce.jobs.evaluatePayouts({ shouldStop });
+        // FIX-COM-005 box 4: and staff are told of the pay that only an owner's rule can move
+        const undecided = await commerce.jobs.tellOfUndecidedPay({ shouldStop });
         // every step of the run that failed, and every item for a person that could not be written
         const failed = [
           summary.outcomes.failed,
@@ -338,10 +344,11 @@ export function createCommerceWorker(deps: {
           summary.outcomes.payout_handoff_failed,
           evaluated.outcomes.evaluation_failed,
           evaluated.outcomes.evaluation_handoff_failed,
+          undecided.outcomes.undecided_pay_failed,
         ].reduce<number>((sum, counted) => sum + (counted ?? 0), 0);
-        const interrupted = summary.interrupted || evaluated.interrupted;
+        const interrupted = summary.interrupted || evaluated.interrupted || undecided.interrupted;
         await note('PAYMENT_REQUESTS', {
-          outcomes: { ...summary.outcomes, ...evaluated.outcomes },
+          outcomes: { ...summary.outcomes, ...evaluated.outcomes, ...undecided.outcomes },
           // one page of payouts without a fault does not show that the others can be told of
           ended:
             interrupted || evaluated.walkedClean
@@ -355,6 +362,8 @@ export function createCommerceWorker(deps: {
             ...summary.outcomes,
             evaluation_examined: evaluated.examined,
             ...evaluated.outcomes,
+            undecided_pay_examined: undecided.examined,
+            ...undecided.outcomes,
           },
         });
       } catch (error) {
@@ -460,12 +469,33 @@ export function createCommerceWorker(deps: {
           error_code: isAppError(error) ? error.code : 'INTERNAL',
         });
       }
+      // noted before the comparison: one slow list may use up the time of the job
       const run = {
         outcomes: { ...summary.outcomes, ...payouts.outcomes },
         ended: endOf(summary.interrupted || payouts.interrupted, deps.signal?.aborted === true),
       };
       await note('PROVIDER_REPORTS', run);
       await note('PROVIDER_ANSWERS', run);
+      // FIX-COM-005 box 4: last, and within the same bound, the provider's lists of payouts are compared with
+      // what Fixora knows; a payout that nobody reported is told to staff
+      try {
+        const compared = await commerce.jobs.comparePayouts({
+          shouldStop: () =>
+            deps.signal?.aborted === true ||
+            Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+        });
+        deps.logger.info('commerce compare-payouts run', {
+          examined: compared.examined,
+          interrupted: compared.interrupted,
+          ...compared.outcomes,
+        });
+        await note('PAYOUT_LISTS', {
+          outcomes: compared.outcomes,
+          ended: compared.interrupted ? 'INCONCLUSIVE' : 'COMPLETE',
+        });
+      } catch (error) {
+        await note('PAYOUT_LISTS', { error });
+      }
     },
     async onExhausted(job: EventJob, error: unknown): Promise<void> {
       deps.logger.error('commerce payments job failed; the next slot runs again', {

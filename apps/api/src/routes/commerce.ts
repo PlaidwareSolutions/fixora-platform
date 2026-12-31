@@ -14,6 +14,8 @@ import {
   PAYMENT_STAFF_READ,
   PAYOUT_EVALUATE,
   PAYEE_ONBOARD,
+  type OwnPayeeSetupInput,
+  PAYEE_ONBOARD_OWN,
   PAYOUT_RELEASE,
   type PayoutFollowUp,
   CONTRACTOR_PAYOUT_REPORT_READ,
@@ -434,6 +436,72 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
             pathId(request, 'contractorId', 'contractor_id'),
           );
           return ok(v2 ? report : { ...report, unfinished_jobs: [] });
+        },
+      }),
+    ),
+    route({
+      // FIX-CON-013: how far the company's own payment setup is. The staff read refuses the company's members
+      // and says more than a company is told. It asks no provider and never names the account
+      method: 'GET',
+      path: '/contractors/:contractorId/payment-setup',
+      operationId: 'getOwnPayeeSetup',
+      permission: CONTRACTOR_PAYOUT_REPORT_READ,
+      audience: 'contractor',
+      errors: READ_ERRORS,
+      handle: async (request) =>
+        ok(await payeeOnboarding.readOwn(pathId(request, 'contractorId', 'contractor_id'))),
+    }),
+    // FIX-CON-013 Part 2: the company's administrator starts that setup, or gets another address for it. As the
+    // staff routes: no request transaction, and no idempotency record, which would keep the address
+    ...(
+      [
+        [
+          'startOwnPayeeSetup',
+          '',
+          (input: OwnPayeeSetupInput) => payeeOnboarding.startOwn(input),
+          ['COMMERCE_PAYEE_ALREADY_ONBOARDED', 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE'],
+        ],
+        [
+          'renewOwnPayeeSetupAddress',
+          '/address',
+          (input: OwnPayeeSetupInput) => payeeOnboarding.renewOwnAddress(input),
+          [
+            'COMMERCE_PAYEE_NOT_ONBOARDED',
+            'COMMERCE_PAYEE_SETUP_FINISHED',
+            'COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE',
+          ],
+        ],
+      ] as const
+    ).map(([operationId, path, command, refusals]) =>
+      route({
+        method: 'POST',
+        path: `/contractors/:contractorId/payment-setup${path}`,
+        operationId,
+        permission: PAYEE_ONBOARD_OWN,
+        audience: 'contractor',
+        transactional: false,
+        recent: true,
+        errors: [
+          REQUEST_INVALID,
+          PORT,
+          error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+          error('COMMERCE_PAYEE_NOT_FOUND'),
+          error('COMMERCE_PAYEE_SETUP_BEING_PREPARED'),
+          error('COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED'),
+          ...refusals.map(error),
+          error('COMMERCE_PRECONDITION_NOT_MET'),
+          error('COMMERCE_WRITE_CONFLICT'),
+          error('COMMERCE_WRITE_REJECTED'),
+        ],
+        handle: async (request) => {
+          readBody(request.body, []);
+          return created(
+            await command({
+              actor: actingUser(request),
+              contractorId: pathId(request, 'contractorId', 'contractor_id'),
+              cancellation: request.signal,
+            }),
+          );
         },
       }),
     ),
@@ -1120,6 +1188,44 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-005 box 4: an alert that money may be in the wrong place, of a payment or of none, that nothing in
+      // Fixora settles; one person states how it ended at the provider and another confirms
+      method: 'POST',
+      path: '/manage/reconciliation-items/:reconciliationItemId/settle-outside',
+      operationId: 'settleReconciliationItemOutside',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_WRITE_CONFLICT'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'action',
+          'finding',
+          'statement_id',
+          'reason',
+        ]);
+        const result = await commands.settleReconciliationItemOutside(transactionOf(request), {
+          actor: actingUser(request),
+          reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+          expectedVersion: request.expectedVersion,
+          action: body.action,
+          reason: body.reason,
+          ...(body.finding === undefined ? {} : { finding: body.finding }),
+          ...(body.statement_id === undefined ? {} : { statementId: body.statement_id }),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
       // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): a person looks for, confirms or asks
       // again for a customer record whose answer was lost. The command calls the provider itself,
       // outside any transaction (ADR-0019 PC-4), and is safe to repeat on its own terms
@@ -1329,6 +1435,23 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           }),
         );
       },
+    }),
+    route({
+      // FIX-OPSW-008: how far a company's payment setup is, so that the page offers its start only where it
+      // can work. It asks no provider and never names the account
+      method: 'GET',
+      path: '/manage/payees/:organizationId/onboarding',
+      operationId: 'getPayeeSetup',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_PAYEE_NOT_FOUND')],
+      handle: async (request) =>
+        ok(
+          await payeeOnboarding.read({
+            actor: actingUser(request),
+            payeeOrganizationId: pathId(request, 'organizationId', 'organization_id'),
+          }),
+        ),
     }),
     route({
       // G-COM-002-11 (a): another setup address for a company that has its account. Each request asks

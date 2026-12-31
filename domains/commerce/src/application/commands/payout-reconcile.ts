@@ -30,6 +30,7 @@ import {
   releasePaidPayout,
 } from '../../domain/state-machines/payout-operations.js';
 import { RECONCILIATION_KINDS, asksReconciliation, closeItem, isWriteConflict } from './advance.js';
+import { keepConfirmer } from './confirmers.js';
 import { reasonText } from './reason-text.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
 import {
@@ -367,7 +368,7 @@ export async function reconcilePayoutCommand(
   const name = 'ReconcilePayout';
   const actor = userActor(input.actor, name);
   const payoutId = readId(input.payoutId, 'payout_id');
-  return observed(runtime, name, payoutId, async () => {
+  const work = async () => {
     const operationId = readId(input.operationId, 'operation_id');
     const action = input.action;
     if (action !== 'READ' && action !== 'CONFIRM') throw requestInvalid(['action']);
@@ -499,5 +500,9 @@ export async function reconcilePayoutCommand(
       aggregateId: payoutId,
       data: Object.freeze({ payout: toPayoutDto(after), result: kind }),
     });
-  });
+  };
+  const { action, operationId } = input;
+  return observed(runtime, name, payoutId, () =>
+    keepConfirmer(runtime, tx, { action, operationId, userId: actor.userId }, work),
+  );
 }

@@ -4,6 +4,8 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   COMMERCE_PRODUCER,
   type CommerceEventIdentity,
+  PAYEE_SETUP_REQUESTED,
+  type PayeeSetupRequestedPayloadV1,
   PAYMENT_AUTHORIZATION_FAILED,
   PAYMENT_AUTHORIZATION_VOIDED,
   PAYMENT_AUTHORIZED,
@@ -140,6 +142,7 @@ export const EVENT_OF_FACT: Readonly<Record<CommerceFact['kind'], CommerceEventI
     DISPUTE_OPENED,
     DISPUTE_RESOLVED,
     RECONCILIATION_ITEM_OPENED: RECONCILIATION_EXCEPTION_CREATED,
+    PAYEE_SETUP_REQUESTED,
   });
 
 export interface SinkReaders {
@@ -207,6 +210,19 @@ async function eventOfFact(
       { type: 'ReconciliationItem', id: item.id },
       actor,
       item.detectedAt,
+      payload,
+    );
+  }
+  if (fact.kind === 'PAYEE_SETUP_REQUESTED') {
+    const payload: PayeeSetupRequestedPayloadV1 = {
+      payee_organization_id: fact.payeeOrganizationId,
+      requested_at: fact.requestedAt.toISOString(),
+    };
+    return envelope(
+      PAYEE_SETUP_REQUESTED,
+      { type: 'Payee', id: fact.payeeOrganizationId },
+      actor,
+      fact.requestedAt,
       payload,
     );
   }

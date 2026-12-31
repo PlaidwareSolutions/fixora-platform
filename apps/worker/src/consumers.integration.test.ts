@@ -452,6 +452,37 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     expect(duplicates.length - duplicatesBefore).toBe(2);
   });
 
+  test('D9: the consumer respects an earlier decision on the same home', async () => {
+    const identity = createCustomerIdentityWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      retentionHolds: UNRESOLVED_RETENTION_HOLDS,
+      accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+    });
+    const { router, owner, job, created } = await directRouter(identity.consumers);
+    const [decided] = await ta().rows<{ id: string }>(
+      `INSERT INTO identity.property_access_grants (property_id, grantee_type, household_id)
+       VALUES ($1, 'household', $2) RETURNING id`,
+      [created.propertyId, owner.householdId],
+    );
+    await ta().rows('UPDATE identity.property_access_grants SET revoked_at = now() WHERE id = $1', [
+      decided?.id ?? '',
+    ]);
+    const before = await grants(created.propertyId);
+    await router.process(job(1));
+    await router.process(job(2));
+    expect(await grants(created.propertyId)).toEqual(before);
+    expect(
+      await failures('event-consumer:customer-identity.property-created', created.eventId),
+    ).toEqual([]);
+    const lines = sink.records.filter(
+      (r) => r.message === 'event consumer' && r.event_id === created.eventId,
+    );
+    expect(lines.map((line) => line.outcome)).toEqual(['skipped', 'duplicate']);
+  });
+
   test('AC-07, AC-11: a failing consumer rolls back its effect and marker, retries, and after the last attempt leaves one failure record; an unknown version is counted', async () => {
     const effects: string[] = [];
     const failing = defineEventConsumer({

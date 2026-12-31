@@ -74,7 +74,7 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
 
   it('without a stated zone the times are in the zone of the device and say so', () => {
     expect(html(form({ zone: deviceZone() }))).toContain(
-      'Fixora did not state this area&#x27;s time zone. Times are in Central Time (America/Winnipeg), the time zone of this device.',
+      'Fixora did not state this area&#x27;s time zone. Times are in Central Time (America/Indiana/Knox), the time zone of this device.',
     );
   });
 

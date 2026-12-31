@@ -394,6 +394,43 @@ describe('an item', () => {
     expect(itemKind('UNMATCHED_SOMETHING').dispute).toBe(true);
   });
 
+  it('pay that waits for a rule: says so, that nothing failed, and to pay nothing outside Fixora', () => {
+    for (const code of [
+      'PAY_WAITS_CHARGE_DIFFERS',
+      'PAY_WAITS_UNFINISHED_JOB',
+      'PAY_WAITS_DISPUTE_LOST',
+      'PAY_WAITS_REFUND_PAID',
+    ]) {
+      const { label, before } = itemKind(code);
+      expect(label).toContain('Fixora does not know how much the company gets');
+      expect(before).toContain('Nothing went wrong technically');
+      expect(before).toContain('Tell the commerce lead');
+      expect(before).toContain('Never pay the company outside Fixora');
+      expect(before).toContain('once the reason is gone, a person closes it');
+    }
+    // the reports may not agree, or the dispute is still open: only the inquiry is no fault
+    const { label, before } = itemKind('PAY_WAITS_DISPUTE_UNSETTLED');
+    expect(label).toContain('Fixora does not know how much the company gets');
+    expect(before).toContain(
+      'If an inquiry ended without a decision, nothing went wrong technically',
+    );
+    expect(before.match(/went wrong technically/g)).toHaveLength(1);
+    expect(before).toContain('once the reason is gone, a person closes it');
+    expect(before).toContain('Never pay the company outside Fixora');
+    expect(itemKind('PAY_WAITS_DISPUTE_UNSETTLED').before).toMatch(
+      /^This does not say that the customer won/,
+    );
+  });
+
+  it('pay that waits for an unclear refund: says what to press first, and claims no missing rule', () => {
+    const { label, before } = itemKind('PAY_WAITS_REFUND_UNCLEAR');
+    expect(label).toContain('not certain whether a refund was paid');
+    expect(before).toContain('First press “Check with the provider” at that refund');
+    expect(before).toContain('tell the commerce lead');
+    expect(before).toContain('Never pay the company outside Fixora');
+    expect(before).not.toContain('a rule of the owners is missing');
+  });
+
   it('the five kinds of the dispute runbook are treated as about a dispute', () => {
     expect(
       Object.entries(ITEM_KIND)

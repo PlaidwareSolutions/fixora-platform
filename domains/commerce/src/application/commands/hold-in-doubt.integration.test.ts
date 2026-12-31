@@ -37,6 +37,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -288,7 +289,7 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
   const closeByHand = async (of: Asked, kind: string) => {
     const item = (await paymentOf(of.id)).reconciliation_items.find((i) => i.kind === kind);
     return inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId: of.id,
         reconciliationItemId: item?.id,
@@ -513,6 +514,10 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
     test.each<readonly [string, (of: Asked) => readonly Step[]]>([
       ['a hold of it on this card', (of) => [found(of)]],
       ['a hold of it on another card', (of) => [NOTHING, found(of)]],
+      [
+        'a cancelled hold of the other request on this card',
+        (of) => [succeed({ found: false as const, holdGone: of.hold })],
+      ],
       ['a list that was not read', () => [NOT_FOUND]],
       ['no answer about this card', () => [silent]],
       ['no answer about the other cards', () => [NOTHING, silent]],

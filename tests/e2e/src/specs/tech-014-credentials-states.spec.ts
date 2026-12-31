@@ -118,6 +118,8 @@ async function mock(
           id: TECHNICIAN,
           contractor_id: CONTRACTOR,
           status: technicianStatus,
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: '2026-10-30T18:00:00.000Z',
           status_changed_at: '2026-11-02T00:00:00Z',
           version: 3,
           service_profile_approved: true,
@@ -323,7 +325,7 @@ test.describe('Credential alerts (mocked states)', () => {
     await expect(panel.getByTestId('credential-status-unavailable')).toBeVisible();
     await expect(panel.getByTestId('eligibility-answer')).toHaveCount(0);
     // the profile card is unaffected: it comes from its own read
-    await expect(page.getByTestId('technician-status-code')).toHaveText('ACTIVE');
+    await expect(page.getByTestId('technician-status')).toHaveAttribute('data-status', 'ACTIVE');
     await checkAccessibility();
   });
 });

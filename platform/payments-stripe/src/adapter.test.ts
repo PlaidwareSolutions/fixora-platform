@@ -620,14 +620,19 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
       cancellation_reason: 'automatic',
       amount_capturable: 0,
     });
-    for (const intent of [raised, capturedAfterRaise, lapsed]) {
-      const p = ports([ok(intent, DATE)]);
-      expect(
-        await p.gateway.getPaymentStatus(
-          { subject: 'AUTHORIZATION', providerReference: reference },
-          CONTEXT,
-        ),
-      ).toEqual({ found: false });
+    // G-COM-005-46: that a cancelled one is gone is told only from the customer's own list
+    for (const intent of [
+      raised,
+      capturedAfterRaise,
+      { ...lapsed, amount_received: 0 },
+      { ...raised, status: 'canceled', amount_received: 0 },
+    ]) {
+      for (const subject of ['AUTHORIZATION', 'AUTHORIZATION_REPLACEMENT'] as const) {
+        const p = ports([ok(intent, DATE)]);
+        expect(
+          await p.gateway.getPaymentStatus({ subject, providerReference: reference }, CONTEXT),
+        ).toEqual({ found: false });
+      }
     }
     // an intent that never held (still waiting for a payment method) is a provable decline
     const never = ports([
@@ -887,6 +892,17 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
     const answer = await noFee.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT);
     expect(answer).toMatchObject({ status: 'SUCCEEDED', processingFee: null });
   });
+
+  test.each(['succeeded', 'processing'])(
+    'an answer about another hold (%s) says nothing of this charge: its outcome stays unknown',
+    async (status) => {
+      const p = ports([ok(object('payment_intent_captured', { id: 'pi_Fx0000000005', status }))]);
+      expect(
+        await failureCode(p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+      expect(p.sent).toHaveLength(1);
+    },
+  );
 
   test('a card refused on this very capture (402 card_error naming its intent) is a DECLINED answer', async () => {
     const p = ports([error('capture_card_declined')]);
@@ -1440,6 +1456,54 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     ).toEqual({ found: false, holdStands: true, heldAmount: USD(12_550n) });
   });
 
+  test('the hold of a request, looked for in the list of the customer: gone when it is the only one (G-COM-005-46)', async () => {
+    const one = (id: string, status: string) => ({
+      ...object('payment_intent_requires_capture'),
+      id,
+      status,
+      amount_received: 0,
+      metadata: { fixora_operation_id: OP },
+    });
+    const look = (...holds: object[]) =>
+      ports([ok({ object: 'list', data: holds, has_more: false })]).gateway.getPaymentStatus(
+        {
+          subject: 'AUTHORIZATION',
+          operationId: OP,
+          accountReference: ACCOUNT,
+          customerReference: `${ACCOUNT}/cus_Fx0000000001`,
+          notBefore: new Date(DATE),
+        },
+        CONTEXT,
+      );
+    const gone = one('pi_Fx0000000001', 'canceled');
+    expect(await look(gone)).toEqual({
+      found: false,
+      holdGone: `${ACCOUNT}/pi_Fx0000000001`,
+    });
+    // not when money was received or nothing is said about it, and not after a raise
+    for (const other of [
+      { amount_received: 1 },
+      { amount_received: null },
+      { metadata: { ...gone.metadata, fixora_adjustment_operation_id: OP } },
+    ]) {
+      expect(await look({ ...gone, ...other })).toEqual({ found: false });
+    }
+    // a search of the whole account may be behind, so it proves nothing
+    const searched = ports([ok({ object: 'search_result', data: [gone], has_more: false })]);
+    expect(
+      await searched.gateway.getPaymentStatus(
+        { subject: 'AUTHORIZATION', operationId: OP, accountReference: ACCOUNT },
+        CONTEXT,
+      ),
+    ).toEqual({ found: false });
+    // beside a second one under the same number nobody can say what the request keeps, whatever that one is
+    for (const status of ['requires_capture', 'canceled']) {
+      expect(await failureCode(look(gone, one('pi_Fx0000000002', status)))).toBe(
+        'PROVIDER_INVALID_RESPONSE',
+      );
+    }
+  });
+
   test('a hold that was raised says what it keeps now (G-COM-002-16)', async () => {
     const p = ports([
       ok({
@@ -1453,7 +1517,22 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
         { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
         CONTEXT,
       ),
-    ).toEqual({ found: false, holdStands: true, heldAmount: USD(15_500n) });
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(15_500n), raisedBy: OP });
+  });
+
+  test('a name of a raise that is no request of Fixora is left out (G-HO-013-H5-2)', async () => {
+    const p = ports([
+      ok({
+        ...object('payment_intent_requires_capture'),
+        metadata: { fixora_adjustment_operation_id: 'something else' },
+      }),
+    ]);
+    expect(
+      await p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      ),
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(12_550n) });
   });
 
   test('a refund read by its reference names that refund', async () => {
@@ -1826,6 +1905,10 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       ),
     ).toBe('PROVIDER_REJECTED');
     expect(p.sent).toHaveLength(0);
+    // so nobody is offered it: it says so exactly while the configuration is there
+    expect(p.payouts.onboardsPayees).toBe(false);
+    expect(ports([], { payeeOnboarding: null }).payouts.onboardsPayees).toBe(false);
+    expect(ports([], { payeeOnboarding: ONBOARDING }).payouts.onboardsPayees).toBe(true);
   });
 
   test('with a decided configuration: the account under the key, its payouts held, then a hosted onboarding link', async () => {
@@ -2829,6 +2912,89 @@ describe('the search for a record whose answer was lost (SC-7, amendment 2026-12
       const { p, found } = customers([], query);
       expect(await failureCode(found())).toBe('PROVIDER_REJECTED');
       expect(p.sent).toHaveLength(0);
+    }
+  });
+});
+
+/**
+ * G-COM-005-44 (ADR-0021 SC-8): with its key a hold that was never completed could still be completed in a browser.
+ * No answer, error or log line of the adapter carries it, so only Fixora's server can.
+ */
+describe('the key of a hold never leaves the adapter', () => {
+  const SECRET = 'pi_Fx0000000002_secret_Fx000000000000000002';
+  const reference = `${ACCOUNT}/pi_Fx0000000002`;
+  const amount = USD(12_550n);
+  const intent = (status: string) =>
+    object('payment_intent_requires_capture', {
+      id: 'pi_Fx0000000002',
+      status,
+      client_secret: SECRET,
+    });
+  const refused = (): Reply => ({
+    status: 402,
+    body: {
+      error: {
+        type: 'card_error',
+        code: 'authentication_required',
+        message: `the bank wants to see the customer (${SECRET})`,
+        payment_intent: intent('requires_payment_method'),
+      },
+    },
+  });
+  type Gateway = ReturnType<typeof ports>['gateway'];
+  const CALLS: readonly (readonly [string, (gateway: Gateway) => Promise<unknown>])[] = [
+    ['a first hold', (gateway) => gateway.authorize({ ...AUTHORIZE, amount }, CONTEXT)],
+    [
+      'a new hold in place of another',
+      (gateway) =>
+        gateway.replaceAuthorization(
+          {
+            operationId: OP,
+            replacedAuthorizationReference: `${ACCOUNT}/pi_Fx0000000001`,
+            customerReference: AUTHORIZE.customerReference,
+            paymentMethodReference: AUTHORIZE.paymentMethodReference,
+            amount,
+          },
+          CONTEXT,
+        ),
+    ],
+    ...(['AUTHORIZATION', 'AUTHORIZATION_REPLACEMENT', 'CAPTURE'] as const).map(
+      (subject) =>
+        [
+          `the read of ${subject}`,
+          (gateway: Gateway) =>
+            gateway.getPaymentStatus({ subject, providerReference: reference }, CONTEXT),
+        ] as const,
+    ),
+  ];
+  const STATUSES = [
+    'requires_payment_method',
+    'requires_confirmation',
+    'requires_action',
+    'processing',
+    'requires_capture',
+    'canceled',
+    'a status that nobody knows',
+  ];
+
+  test.each(CALLS)('%s', async (_name, call) => {
+    const lines: unknown[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void lines.push(args)),
+    );
+    try {
+      for (const reply of [...STATUSES.map((status) => ok(intent(status))), refused()]) {
+        const p = ports([reply, reply, reply]);
+        const outcome: unknown = await call(p.gateway).catch((caught: unknown) => caught);
+        expect(p.sent.length).toBeGreaterThan(0);
+        expect(outcome).toBeDefined();
+        const shown = inspect(outcome, { depth: null, showHidden: true });
+        expect(shown).not.toContain(SECRET);
+        expect(JSON.stringify(outcome)).not.toContain(SECRET);
+      }
+      expect(inspect(lines, { depth: null })).not.toContain(SECRET);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
     }
   });
 });

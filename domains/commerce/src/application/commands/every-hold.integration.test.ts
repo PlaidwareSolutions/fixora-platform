@@ -26,10 +26,12 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
   STAFF,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -373,7 +375,8 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     [
       'a charge of one of the two',
       (of) => report(of, { reference: of.second, subject: 'CAPTURE' }),
-      'REPORT_DISAGREES',
+      // each is asked about by itself then
+      'NOTHING_TO_CONFIRM',
     ],
     [
       'another answer of the request itself',
@@ -394,12 +397,96 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     expect(await refusal(of, () => confirm(of))).toBe(reason);
   });
 
-  test('one of the two was reported as charged before the read: nobody ends it this way', async () => {
-    const of = await twoHolds();
-    await report(of, { reference: of.second, subject: 'CAPTURE' });
-    await age(of);
-    expect(await look(of, bothGone(of))).toMatchObject({ nothing_taken: false });
-    expect(await refusal(of, () => confirm(of))).toBe('NOTHING_TO_CONFIRM');
+  describe('one of the two was reported as charged: each is asked about by itself (ADR-0023 RH-16)', () => {
+    const one = (status: 'SUCCEEDED' | 'DECLINED', reference: string, amount: Money | null) =>
+      succeed({
+        found: true,
+        subject: 'CAPTURE',
+        status,
+        providerReference: reference,
+        amount,
+        occurredAt: AT,
+      } as never);
+    const gone = (reference: string) => one('DECLINED', reference, null);
+    /** One person asks about the next hold; answers which one the provider was asked about. */
+    const ask = async (of: Asked, answered: unknown, actor = STAFF) => {
+      fake.scripts.getPaymentStatus.script(answered as never);
+      await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', actor)), {
+        resolverUserId: actor,
+      });
+      return (fake.sentInputs('getPaymentStatus').at(-1) as { readonly providerReference?: string })
+        .providerReference;
+    };
+    const settle = async (of: Asked, answered: unknown) => {
+      const about = await ask(of, answered);
+      const read = (await requestOf(of)).provider_read?.id;
+      expect(await refusal(of, () => reconcile(of, 'CONFIRM', STAFF, read))).toBe(
+        'SECOND_PERSON_NEEDED',
+      );
+      await reconcile(of, 'CONFIRM', OTHER_STAFF, read);
+      return about;
+    };
+    const chargeReported = async () => {
+      const of = await twoHolds();
+      await report(of, { reference: of.second, subject: 'CAPTURE' });
+      await age(of);
+      return of;
+    };
+
+    test('the charged one first; both are gone: the payment ends and a new card works', async () => {
+      const of = await chargeReported();
+      expect((await requestOf(of)).not_taken).toBeNull();
+      expect((await paymentOf(of.id)).reported_charge).toMatchObject({
+        operation_id: of.ask.operationId,
+        holds_to_settle: 2,
+      });
+      expect(await settle(of, gone(of.second))).toBe(of.second);
+      expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
+      expect(await openItems(of)).not.toEqual([]);
+      expect(await settle(of, gone(of.hold))).toBe(of.hold);
+      expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+      expect(await openItems(of)).toEqual([]);
+      const next = await askHold(of.job);
+      fake.scripts.authorize.script(answer(next.hold, next.job.price));
+      expect(await app.providerCalls.advance(next.ask)).toMatchObject({ kind: 'APPLIED' });
+    });
+
+    test('it was charged: that is recorded, and the other one is settled after it', async () => {
+      const of = await chargeReported();
+      await settle(of, one('SUCCEEDED', of.second, wrong(of)));
+      expect(await paymentOf(of.id)).toMatchObject({
+        state: 'CAPTURED',
+        reported_charge: { holds_to_settle: 1 },
+      });
+      expect(await openItems(of)).toHaveLength(1);
+      await ask(of, gone(of.hold));
+      await reconcile(of, 'CONFIRM', OTHER_STAFF, (await requestOf(of)).provider_read?.id);
+      expect(await openItems(of)).toEqual([]);
+      expect(await paymentOf(of.id)).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+    });
+
+    test('the other one was charged: gone first, then the charge', async () => {
+      const of = await chargeReported();
+      await settle(of, gone(of.second));
+      await settle(of, one('SUCCEEDED', of.hold, wrong(of)));
+      expect((await paymentOf(of.id)).state).toBe('CAPTURED');
+      expect(await openItems(of)).toEqual([]);
+    });
+
+    test('a hold without a name was reported too: the homeowner’s whole list comes after both', async () => {
+      const of = await twoHolds();
+      await report(of, { reference: null });
+      await report(of, { reference: of.second, subject: 'CAPTURE' });
+      await age(of);
+      await settle(of, gone(of.second));
+      await settle(of, gone(of.hold));
+      expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
+      expect(await openItems(of)).not.toEqual([]);
+      expect(await look(of, bothGone(of))).toMatchObject({ nothing_taken: true });
+      await confirm(of);
+      expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+      expect(await openItems(of)).toEqual([]);
+    });
   });
 
   test('a newer read replaces the one a colleague looks at', async () => {
@@ -488,7 +575,7 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     for (const item of await openItems(of)) {
       const { version } = item;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: of.id,
           reconciliationItemId: item.id,
@@ -628,7 +715,7 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
       await tx.query('SELECT now()');
       begun();
       await gate;
-      await app.commands.resolveReconciliationItem(tx, {
+      await closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId: of.id,
         reconciliationItemId: item?.id,
@@ -665,7 +752,7 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
       });
       const close = () =>
         inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: of.id,
             reconciliationItemId: seen?.id,
@@ -712,9 +799,12 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
         await age(of);
         expect(await look(of, third(of))).toMatchObject({ nothing_taken: true });
         await report(of, { reference: `${of.hold}_3`, subject });
-        expect(await refusal(of, () => confirm(of))).toBe('REPORT_DISAGREES');
-        // and the next list does not count either
-        expect(await look(of, third(of))).toMatchObject({ nothing_taken: false });
+        expect(await refusal(of, () => confirm(of))).toBe('NOTHING_TO_CONFIRM');
+        // each of the three is asked about by itself now
+        expect((await paymentOf(of.id)).reported_charge).toMatchObject({
+          operation_id: of.ask.operationId,
+          holds_to_settle: 3,
+        });
       },
     );
 
@@ -755,6 +845,24 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     await late;
     expect(await refusal(of, () => confirm(of))).toBe('REPORT_DISAGREES');
   });
+
+  test.each([
+    ['without a reference', { reference: null }],
+    ['that names no request', { reference: 'pi_third', stray: true }],
+  ] as const)(
+    'G-COM-005-39: the clock is set back after the read, and then a hold %s is reported: it refuses the confirmation until a newer read',
+    async (_name, told) => {
+      const of = await twoHolds();
+      await age(of);
+      const old = await look(of, bothGone(of));
+      expect(old).toMatchObject({ nothing_taken: true });
+      await inTx((tx) => clockWasAhead(tx, of.id));
+      await report(of, told);
+      expect(await refusal(of, () => confirm(of))).toBe('REPORT_DISAGREES');
+      const next = await look(of, bothGone(of));
+      expect(next?.id).not.toBe(old?.id);
+    },
+  );
 
   describe('the answer is lost, and only a hold that names no request was reported', () => {
     const strayAfterLoss = async () => {

@@ -5,6 +5,8 @@ import {
   type Intent,
   type KeptHoldOptionsResponse,
   type PayeeOnboardingAddressResponse,
+  type PayeeOnboardingResponse,
+  type PayeeSetupResponse,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
   type ProposeKeptHoldChargeRequest,
@@ -15,6 +17,7 @@ import {
   type RecoverPayeeAccountResponse,
   type ResolveReconciliationItemResponse,
   type ResolveUnmatchedReconciliationItemResponse,
+  type SettleReconciliationItemOutsideResponse,
   type StaffPaymentResponse,
   type StaffPayoutResponse,
   createCorrelation,
@@ -31,11 +34,14 @@ import {
 } from '../dispatch/dispatch-api';
 import type { ActionResult } from '../review/use-action';
 import { amountToSend } from './money';
+import type { Finding } from './outside';
 import {
   type PaymentRefusal,
   mayHaveActed,
   paymentRefusalOf,
   recoveryRefusalOf,
+  companySetupReadRefusalOf,
+  companySetupRefusalOf,
   setupAddressRefusalOf,
 } from './refusals';
 import type {
@@ -182,13 +188,20 @@ export function checkCaptureAgain(
  * request again that the provider did not take (`SEND_AGAIN`). A question never sends anything.
  * `CONFIRM_NOT_TAKEN` ends a request that never arrived, by naming the read that a colleague asked for.
  * `RECORD_FOUND_REFUND` records a refund that Fixora never asked for, by naming the one that was found.
+ * `TAKE_BACK_FOUND_REFUND` takes that record back when a later look shows it as failed, by naming that look.
  */
 export function reconcilePayment(
   deps: PaymentDeps,
   paymentId: string,
   version: number,
   operationId: string,
-  action: 'READ' | 'CONFIRM' | 'SEND_AGAIN' | 'CONFIRM_NOT_TAKEN' | 'RECORD_FOUND_REFUND',
+  action:
+    | 'READ'
+    | 'CONFIRM'
+    | 'SEND_AGAIN'
+    | 'CONFIRM_NOT_TAKEN'
+    | 'RECORD_FOUND_REFUND'
+    | 'TAKE_BACK_FOUND_REFUND',
   reason: string,
   providerReadId?: string,
 ): Promise<PaymentResult<PaymentCommandResponse>> {
@@ -434,6 +447,27 @@ export function closeUnmatchedItem(
   return submit(deps, `${unmatchedScope(itemId)}:close`, body, (intent) =>
     deps.api.call('resolveUnmatchedReconciliationItem', {
       params: { reconciliationItemId: itemId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+export type OutsideStep =
+  | { readonly action: 'STATE'; readonly finding: Finding }
+  | { readonly action: 'CONFIRM' | 'WITHDRAW'; readonly statement_id: string };
+
+/** One step of the two people who end an alert outside Fixora, at the ITEM's version (FIX-COM-005 box 4). */
+export function settleOutside(
+  deps: PaymentDeps,
+  item: { readonly id: string; readonly version: number },
+  step: OutsideStep,
+  reason: string,
+): Promise<PaymentResult<SettleReconciliationItemOutsideResponse>> {
+  const body = { expected_version: item.version, reason, ...step };
+  return submit(deps, `${unmatchedScope(item.id)}:outside:${step.action}`, body, (intent) =>
+    deps.api.call('settleReconciliationItemOutside', {
+      params: { reconciliationItemId: item.id },
       body,
       ...keyed(intent),
     }),
@@ -721,6 +755,32 @@ export const renewSetupAddress = (
 ): Promise<PaymentResult<PayeeOnboardingAddressResponse>> =>
   askOnce(deps, setupAddressRefusalOf, (correlationId) =>
     deps.api.call('renewPayeeOnboardingAddress', {
+      params: { organizationId: companyId },
+      body: { reason },
+      correlationId,
+    }),
+  );
+
+/** How far a company's setup at the provider is, from Fixora's own records; the provider is not asked. */
+export const readCompanySetup = (
+  deps: PaymentDeps,
+  companyId: string,
+): Promise<PaymentResult<PayeeSetupResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('getPayeeSetup', { params: { organizationId: companyId }, correlationId }),
+    companySetupReadRefusalOf,
+  );
+
+/** Starts a company's setup at the provider (G-COM-002-7). The answer may carry a secret (L-6). */
+export const startCompanySetup = (
+  deps: PaymentDeps,
+  companyId: string,
+  reason: string,
+): Promise<PaymentResult<PayeeOnboardingResponse>> =>
+  askOnce(deps, companySetupRefusalOf, (correlationId) =>
+    deps.api.call('startPayeeOnboarding', {
       params: { organizationId: companyId },
       body: { reason },
       correlationId,

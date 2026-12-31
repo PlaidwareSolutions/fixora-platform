@@ -7,7 +7,7 @@ import {
   paymentCallRepeatableUntil,
 } from '@fixora/platform-payments';
 
-import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
+import type { FalseChargeRead } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
@@ -22,7 +22,7 @@ import {
   disputeReturnOf,
   leftAsideForDisputes,
 } from '../commands/given-back.js';
-import { needsEveryHold } from '../commands/every-hold.js';
+import { needsEveryHold, showsOwnHoldGone } from '../commands/every-hold.js';
 import {
   holdOfRequest,
   holdsToCheck,
@@ -37,12 +37,19 @@ import { holdInDoubt, isNumberOfOtherCharge } from '../commands/provider-record.
 import { isPaidSince, isRefundListAsked, listRequestOf } from '../commands/refund-checks.js';
 import {
   foundRefundsInQuestion,
+  paidOnceMore,
   isRefundInQuestion,
   showsRecordedFailed,
 } from '../commands/refund-failed.js';
-import { amountsStillOwed, refundsNotPaidOf } from '../commands/refund-cover.js';
+import { amountsStillOwed, outsideRoom, refundsNotPaidOf } from '../commands/refund-cover.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
+import {
+  isAnyReportedSince,
+  readOfHold,
+  severalHoldsOf,
+  unsettledHoldsOf,
+} from '../commands/several-holds.js';
 import { notParticipant } from '../commands/runtime.js';
 import type {
   IntentDto,
@@ -51,6 +58,7 @@ import type {
   ReportedChargeDto,
   StaffPaymentFacts,
 } from './dto.js';
+import { type AlertViewRuntime, outsideOfPaymentItems } from './alert-view.js';
 import { type ProviderAnswerDto, providerAnswerOf } from './provider-answer.js';
 
 /**
@@ -69,15 +77,18 @@ export async function readPaymentFacts(
   const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const inQuestion = new Set(await foundRefundsInQuestion(runtime, tx, payment));
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
+  const inQuestion = new Set([
+    ...(await foundRefundsInQuestion(runtime, tx, payment)),
+    ...(await paidOnceMore(runtime, tx, payment, refunds)),
+  ]);
   for (const refund of refunds) {
     const intent = intents.find((i) => i.refundId === refund.id);
     if (intent !== undefined && (await isRefundInQuestion(runtime, tx, payment, refund, intent))) {
       inQuestion.add(refund.id);
     }
   }
-  const owed = amountsStillOwed({ refunds, notPaid });
+  const owed = amountsStillOwed(now);
   const recordedChargeJob = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
   const recorded = recordedChargeJob !== null;
   const disputesCounted = await areDisputesCounted(runtime, tx, payment);
@@ -94,7 +105,7 @@ export async function readPaymentFacts(
     decisionCarriedOut:
       recordedChargeJob === 'ENDED'
         ? await decisionCarriedOut(runtime, tx, { payment, captures, intents, keptHoldDecisions })
-        : null,
+        : await runtime.keptHolds.chargedDecision(tx, paymentId),
     disputesCounted,
     disputeReturn: disputesCounted
       ? await disputeReturnOf(runtime, tx, payment)
@@ -107,13 +118,12 @@ export async function readPaymentFacts(
           !other.besideLive &&
           PAYMENT_STATES_CHARGED.includes(other.state),
       ),
-    refundsNotPaid: notPaid,
+    refundsNotPaid: now.notPaid,
     refundsInQuestion: inQuestion,
     refundsCovered: new Set([...owed].filter(([, left]) => isZero(left)).map(([id]) => id)),
     refundsStillOwed: owed,
-    refundsGivenBack: new Set(
-      refunds.filter((r) => isPaidSince(r, { refunds, notPaid })).map((r) => r.id),
-    ),
+    refundsRoomByHand: new Map([...outsideRoom(now)].filter(([, room]) => !isZero(room.byHand))),
+    refundsGivenBack: new Set(refunds.filter((r) => isPaidSince(r, now)).map((r) => r.id)),
   });
 }
 
@@ -152,14 +162,16 @@ const NOBODY_CAN_ASK: ReportedChargeDto = Object.freeze({
 async function reportedChargeOf(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { payment, intents }: PaymentFacts,
+  { payment, intents, captures }: PaymentFacts,
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReportedChargeDto | null> {
   const toCheck = await isReportToCheck(runtime, tx, payment);
   const holds = await holdsOf(runtime, tx, payment);
   const said = await holdsToCheck(runtime, tx, payment);
   const charged = PAYMENT_STATES_CHARGED.includes(payment.state);
+  const recorded = captures.map((charge) => charge.providerReference);
   let asked: string | null = null;
+  let holdsToSettle: number | undefined;
   let read: ClosedCallRead | undefined;
   let kept: FalseChargeRead | undefined;
   for (const intent of intents) {
@@ -177,7 +189,9 @@ async function reportedChargeOf(
       hold.madeBy.some((request) => request.operationId === intent.operationId),
     );
     // while the payment waits, one person confirms what a read shows, unless it was kept for two
-    if (!waitsForTwo && !isSaid) continue;
+    // one of several holds that one request made, each settled by itself (ADR-0023 RH-16)
+    const several = await severalHoldsOf(runtime, tx, payment, intent);
+    if (!waitsForTwo && !isSaid && several.length === 0) continue;
     // the newest answer about the hold is the one to confirm, whichever request it was asked for
     if (asked !== null && (!waitsForTwo || kept !== undefined)) continue;
     if ((await readStandingOf(runtime, tx, intent)) !== 'ASK') continue;
@@ -195,10 +209,30 @@ async function reportedChargeOf(
     ) {
       continue;
     }
+    const ofHold =
+      several.length === 0 || latest === undefined
+        ? undefined
+        : await readOfHold(tx, intent, latest.id);
+    const isOlderNews =
+      ofHold !== undefined &&
+      (await isAnyReportedSince(runtime, tx, payment, intent, several, ofHold.readOrder, recorded));
     // a read from before the dispute is not an answer to it: the provider is asked again
     const confirmable =
-      waitsForTwo && !(await isDisputedChargeDenied(runtime, tx, payment, intent, forTwo.result));
+      waitsForTwo &&
+      !isOlderNews &&
+      !(await isDisputedChargeDenied(
+        runtime,
+        tx,
+        payment,
+        intent,
+        forTwo.result,
+        ofHold?.reference ?? null,
+      ));
     asked = intent.operationId;
+    holdsToSettle =
+      several.length === 0
+        ? undefined
+        : (await unsettledHoldsOf(runtime, tx, payment, intent)).length;
     // a second charge beside a recorded one: nobody can confirm it here, and staff are told what was shown
     const second = !waitsForTwo && forTwo === undefined && charged && latest?.ofHold === 'CHARGED';
     read = confirmable || second ? latest : undefined;
@@ -221,6 +255,7 @@ async function reportedChargeOf(
     read_by_user_id: kept?.readByUserId ?? null,
     shown,
     charged_amount: amount === undefined || amount === null ? null : toWire(amount),
+    ...(holdsToSettle === undefined ? {} : { holds_to_settle: holdsToSettle }),
   });
 }
 
@@ -264,7 +299,7 @@ async function notTakenOf(
             : Object.freeze({
                 id: check.id,
                 nothing_taken: check.nothingTaken,
-                hold_gone: check.holdGone,
+                hold_gone: showsOwnHoldGone(intent, check),
                 read_at: check.startedAt.toISOString(),
                 read_by_user_id: check.readByUserId,
               }),
@@ -327,9 +362,7 @@ async function refundsFailedOf(
 /** An engineering bound on the payouts of one payment (it has one per payee share). */
 export const PAYMENT_PAYOUT_LIMIT = 50;
 
-export interface StaffPaymentRuntime extends CommerceRuntime {
-  readonly payoutRecords: PayoutRepository;
-}
+export type StaffPaymentRuntime = AlertViewRuntime;
 
 export async function readStaffPaymentFacts(
   runtime: StaffPaymentRuntime,
@@ -352,10 +385,8 @@ export async function readStaffPaymentFacts(
   const answers = new Map<string, ProviderAnswerDto>();
   const reads = new Map<string, ClosedCallRead>();
   for (const intent of facts.intents) {
-    if (intent.providerOperation !== 'adjustAuthorization') {
-      const read = await latestClosedCallRead(tx, intent.operationId);
-      if (read !== undefined) reads.set(intent.operationId, read);
-    }
+    const read = await latestClosedCallRead(tx, intent.operationId);
+    if (read !== undefined) reads.set(intent.operationId, read);
     answers.set(
       intent.operationId,
       await providerAnswerOf(tx, {
@@ -384,11 +415,13 @@ export async function readStaffPaymentFacts(
     ...facts,
     refundListToAsk,
     foundRefunds: await runtime.providerEvents.listFoundRefunds(tx, facts.payment.id),
+    failedFoundRefunds: await runtime.providerEvents.listFailedFoundLooks(tx, facts.payment.id),
     platformFeeReading:
       (await runtime.providerEvents.latestPlatformFee(tx, facts.payment.id)) ?? null,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,
+    itemsOutside: await outsideOfPaymentItems(runtime, tx, facts.payment, facts.intents, items),
     itemSubjects,
     disputes,
     disputeEvents: new Set(reports.map((report) => report.id)),

@@ -23,7 +23,7 @@ interface Printed {
   failed: number;
   notReached: { case: string; reason: string; anotherRunMayReachIt: boolean }[];
   results: { case: string; madeBy: string; outcome: string; stripe: string[] }[];
-  beyond: { case: string; outcome: string; stripe: string[] }[];
+  beyond: { case: string; outcome: string; reason?: string; stripe: string[] }[];
   fixtures: {
     objects: { fixture: string; differs: string[] }[];
     errors: { error: string; fixture: boolean }[];
@@ -173,6 +173,8 @@ describe('the port suite in test mode', { timeout: 14_000 }, () => {
       ['as expected', '200 refund succeeded'],
       ['as expected', '200 refund succeeded'],
       ['as expected', '200 list'],
+      ['as expected', '200 list'],
+      ['as expected', '200 list'],
     ]);
     // one that goes another way fails the run, also when every case of the suite passes
     const standIn = stripeStandIn();
@@ -192,6 +194,49 @@ describe('the port suite in test mode', { timeout: 14_000 }, () => {
       'failed: PROVIDER_REJECTED, expected PROVIDER_OUTCOME_UNKNOWN',
     ]);
     expect(other.code).toBe(1);
+  });
+
+  test('beyond the suite: a payout that is paid before it can be cancelled is told, and fails no run', async () => {
+    const { record } = await run(stripeStandIn({ paysAtOnce: true }), ['--only=listPayouts']);
+    expect(record.beyond).toMatchObject([
+      {
+        outcome: 'not reached',
+        reason: expect.stringContaining('paid every test payout') as string,
+      },
+    ]);
+    expect(record.failed).toBe(0);
+  });
+
+  test('beyond the suite: a cancellation refused for another reason fails the run', async () => {
+    const standIn = stripeStandIn();
+    const { record, code } = await run(
+      {
+        ...standIn,
+        fetch: (url, init) =>
+          url.endsWith('/cancel')
+            ? Promise.resolve(
+                Response.json(
+                  { error: { type: 'invalid_request_error', message: 'no' } },
+                  { status: 400 },
+                ),
+              )
+            : standIn.fetch(url, init),
+      },
+      ['--only=listPayouts'],
+    );
+    expect(record.beyond[0]?.outcome).toMatch(/^failed: /);
+    expect([record.failed, code]).toEqual([1, 1]);
+  });
+
+  test('beyond the suite: a case that could not be prepared fails the run, with its reason', async () => {
+    const empty = stripeStandIn({
+      change: (path, body) => (path === '/v1/balance' ? { ...body, available: [] } : body),
+    });
+    const { record, code } = await run(empty, ['--only=refund']);
+    const outcomes = record.beyond.map(({ outcome }) => outcome);
+    expect(outcomes).toContain('failed: the available balance did not grow');
+    expect(outcomes).not.toContain('not reached');
+    expect(code).toBe(1);
   });
 
   test('a payout still on its way is not reached, and a later run may reach it', async () => {

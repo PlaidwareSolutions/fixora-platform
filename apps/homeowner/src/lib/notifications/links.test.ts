@@ -26,6 +26,8 @@ describe('FIX-HO-017 D-5: the record a notice is about', () => {
 
   it('a record type it does not know, or no record, shows no link', () => {
     expect(recordTarget({ type: 'PAYMENT', id: REC })).toEqual({ kind: 'none' });
+    // FIX-CON-013 Part 3: a company's administrator can open this app with the same account
+    expect(recordTarget({ type: 'ORGANIZATION', id: REC })).toEqual({ kind: 'none' });
     expect(recordTarget(null)).toEqual({ kind: 'none' });
   });
 });

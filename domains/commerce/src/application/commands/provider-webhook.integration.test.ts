@@ -43,6 +43,7 @@ import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { answerOnResolvedIntent } from './advance.js';
 import { reconcilePaymentCommand } from './reconcile.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -755,7 +756,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     const compared = (operationId: string) => inTx((tx) => keptCallAnswers(tx, operationId));
     const close = (paymentId: string, itemId: string) =>
       inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: itemId,
@@ -1318,7 +1319,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
 
   const resolve = (actor: string, paymentId: string, itemId: string, expectedVersion = 1) =>
     inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(actor),
         paymentId,
         reconciliationItemId: itemId,

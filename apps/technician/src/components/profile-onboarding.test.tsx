@@ -5,13 +5,21 @@ import { describe, expect, it } from 'vitest';
 
 import { AppContext, type AppServices } from '../lib/app-context';
 import type { TechnicianContext } from '../lib/context';
-import { type Flow, FlowBody, SUBMITTED_TEXT, announcementOf } from './profile-onboarding';
+import {
+  type Flow,
+  FlowBody,
+  SUBMITTED_HEADING,
+  SUBMITTED_TEXT,
+  announcementOf,
+} from './profile-onboarding';
 import { ContextView, refusalNotice } from './technician-context';
 
 const technician = (status: TechnicianResponse['status'], version = 2): TechnicianResponse => ({
   id: 'tech-0001-aaaa',
   contractor_id: 'c1',
   status,
+  created_at: '2026-11-20T00:00:00Z',
+  profile_started_at: '2026-11-22T00:00:00Z',
   status_changed_at: '2026-11-23T00:00:00Z',
   version,
   service_profile_approved: false,
@@ -105,7 +113,10 @@ describe('the start and submit states (FIX-VS-003 section 7.5)', () => {
       sending: false,
     });
     expect(out).toContain(SUBMITTED_TEXT);
-    expect(SUBMITTED_TEXT).toBe('Your profile is submitted. Fixora staff review it.');
+    expect(SUBMITTED_TEXT).toBe(
+      'You have nothing to do right now. Fixora checks it, and this page shows each step.',
+    );
+    expect(out).toContain(SUBMITTED_HEADING);
     expect(out).toContain('data-testid="card">IDENTITY_PENDING');
     expect(out).not.toMatch(/<button|days|hours|approved|within|nothing more/i);
   });
@@ -166,7 +177,7 @@ describe('where the home screen shows it', () => {
       kind: 'profiles',
       profiles: [{ technician: technician('PROFILE_STARTED'), contractorName: 'Acme Heating LLC' }],
     });
-    expect(out).toContain('data-testid="technician-status-code">PROFILE_STARTED');
+    expect(out).toContain('data-status="PROFILE_STARTED"');
     expect(out).toContain('Submit profile for review');
   });
 
@@ -176,7 +187,9 @@ describe('where the home screen shows it', () => {
         kind: 'profiles',
         profiles: [{ technician: technician(status), contractorName: 'Acme Heating LLC' }],
       });
-      expect(out, status).toContain(`data-testid="technician-status-code">${status}`);
+      expect(out, status).toContain(`data-status="${status}"`);
+      expect(out, status).not.toContain(`>${status}<`);
+      expect(out.match(/Acme Heating LLC/g), status).toHaveLength(1);
       expect(out, status).not.toMatch(/<button/);
     }
   });

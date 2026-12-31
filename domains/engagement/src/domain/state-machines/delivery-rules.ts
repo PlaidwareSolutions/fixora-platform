@@ -220,12 +220,21 @@ function assertContactFacts(
 }
 
 /**
+ * FIX-CON-013 Part 3: the one notice that a person's own switch does not stop. It warns every administrator of
+ * a company that somebody asked for the setup that decides where its pay goes, so one administrator cannot miss
+ * it because the choice was never made or was switched off. Taken for test money under the part-owner's standing
+ * instruction; whether any notice is essential is still the owner's to decide (OD-W7-12), before live keys.
+ */
+const SENT_WHATEVER_THE_PREFERENCE = 'PAYEE_SETUP_REQUESTED';
+
+/**
  * Invariant 2 with the requirement's fail-closed rule: no notice is treated as essential while
- * OD-W7-12 and OD-W7-18 are open, so every move into `SENT` needs no suppression of the recipient
- * on the channel, granted consent and an enabled preference. A suppression counts whatever its
+ * OD-W7-12 and OD-W7-18 are open, except the one type named above, so every move into `SENT` needs
+ * no suppression of the recipient on the channel, granted consent and an enabled preference. A suppression counts whatever its
  * `effectiveAt`: no lift exists (OD-ENG-001-03). No external message is sent without a quiet-hours
  * configuration, and none exists (OD-W7-10): an `EMAIL` send is refused; `IN_APP` is not held.
- * There is no input that skips a check.
+ * There is no input that skips a check. The one type named above skips the preference only: a suppression, a
+ * refused consent and a closed or suspended account stop it like any other.
  */
 export function deliveryEligibility(
   notification: Notification,
@@ -255,7 +264,10 @@ export function deliveryEligibility(
   if (consent?.granted !== true) {
     return Object.freeze({ eligible: false, reason: 'CONSENT_NOT_GRANTED' });
   }
-  if (preference?.enabled !== true) {
+  if (
+    preference?.enabled !== true &&
+    notification.notificationType !== SENT_WHATEVER_THE_PREFERENCE
+  ) {
     return Object.freeze({ eligible: false, reason: 'PREFERENCE_NOT_ENABLED' });
   }
   if (notification.channel !== 'IN_APP') {

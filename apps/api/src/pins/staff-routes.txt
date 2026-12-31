@@ -100,6 +100,7 @@ getOverrideHistory
 getPartner
 getPartnerEntitlements
 getPartnerEntitlementsV2
+getPayeeSetup
 getPaymentAsStaff
 getPayoutAsStaff
 getPolicyDecision
@@ -225,6 +226,7 @@ routeHeldCaseToReview
 scheduleCampaign
 searchOperationalEntities
 sendTestDelivery
+settleReconciliationItemOutside
 startCampaignRun
 startClaimRemediation
 startComplaintInvestigation

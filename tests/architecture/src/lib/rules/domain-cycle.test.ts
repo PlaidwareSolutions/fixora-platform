@@ -164,6 +164,11 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       // FIX-ENG-004 D-7: the one person a notice is for, from the record's owner
       'domains/engagement DiagnosticCaseOwner diagnosis-ai',
       'domains/engagement ServiceRequestParties marketplace-fulfillment',
+      // G-ID-009-4 part 2: the notice of a question only for a requester who still has the home; the same
+      // direction as ContactFacts (Customer & Identity declares no port on Engagement)
+      'domains/engagement RequesterHomes customer-identity',
+      // FIX-CON-013 Part 3: who administers a company now; the same direction as ContactFacts
+      'domains/engagement CompanyAdministrators customer-identity',
       'domains/engagement WorkOrderRequest service-execution',
       // FIX-ENG-006 D-10: the verified address at an email hand-off (Customer & Identity's query port)
       'domains/engagement DeliveryAddress customer-identity',

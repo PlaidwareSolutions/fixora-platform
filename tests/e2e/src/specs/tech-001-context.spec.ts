@@ -56,6 +56,8 @@ const technician = (status: string, approved = false) => ({
     id: TECHNICIAN,
     contractor_id: CONTRACTOR,
     status,
+    created_at: '2026-10-28T18:00:00.000Z',
+    profile_started_at: '2026-10-30T18:00:00.000Z',
     status_changed_at: '2026-11-02T00:00:00Z',
     version: 3,
     service_profile_approved: approved,
@@ -84,7 +86,12 @@ test.afterEach(() => {
 
 interface Mocks {
   readonly self: (route: Route) => Promise<void>;
+  readonly credentials?: (route: Route) => Promise<void>;
+  readonly company?: (route: Route) => Promise<void>;
 }
+
+const companyAnswer = (route: Route): Promise<void> =>
+  answer(route, 200, { data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 } });
 
 /** Mocks the three self reads; only GET is answered here, a preflight reaches the real API. */
 async function mockContext(page: Page, mocks: Mocks): Promise<string[]> {
@@ -104,6 +111,7 @@ async function mockContext(page: Page, mocks: Mocks): Promise<string[]> {
   await page.route(
     `${API_ORIGIN}/api/v1/technicians/*/my-credential-status`,
     only(async (route) => {
+      if (mocks.credentials !== undefined) return mocks.credentials(route);
       const body = credentialStatus;
       await checkMockedAnswer(route.request(), 200, body);
       return answer(route, 200, body);
@@ -111,9 +119,7 @@ async function mockContext(page: Page, mocks: Mocks): Promise<string[]> {
   );
   await page.route(
     `${API_ORIGIN}/api/v1/contractors/*`,
-    only((route) =>
-      answer(route, 200, { data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 } }),
-    ),
+    only((route) => (mocks.company ?? companyAnswer)(route)),
   );
   return seen;
 }
@@ -185,11 +191,20 @@ test('AC-1: a signed-in technician sees their company and the status the server 
   await page.goto('/home');
   await expect(page.getByRole('heading', { name: 'Acme Heating LLC', exact: true })).toBeVisible();
   await expect(page.getByTestId('technician-status')).toHaveText('Documents pending');
-  await expect(page.getByTestId('technician-status-code')).toHaveText('DOCUMENTS_PENDING');
+  await expect(page.getByTestId('technician-status')).toHaveAttribute(
+    'data-status',
+    'DOCUMENTS_PENDING',
+  );
   await expect(page.getByTestId('service-profile')).toHaveText('Not approved yet');
   await expect(page.getByTestId('technician-reference')).toHaveText('abcdef12');
-  await expect(page.getByRole('list', { name: 'Onboarding progress' })).toBeVisible();
-  await expect(page.locator('[aria-current="step"]')).toContainText('Documents pending');
+  await expect(page.getByTestId('technician-status-next')).toContainText('Ask your company');
+  // one card for the company, and the server's own word for the status is not shown to the technician
+  await expect(page.locator('main article')).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: /Acme Heating LLC/ })).toHaveCount(1);
+  await expect(page.locator('main article').getByTestId('credential-status')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('DOCUMENTS_PENDING');
+  await expect(page.getByRole('list', { name: 'Your steps with Fixora' })).toBeVisible();
+  await expect(page.locator('[aria-current="step"]')).toHaveText('Documents (now)');
   await checkAccessibility();
   expect(seen).toEqual([
     '/api/v1/me/organization-memberships',
@@ -214,7 +229,7 @@ for (const [status, heading] of [
     await page.goto('/home');
     await expect(page.getByTestId('technician-status')).toHaveText(heading);
     await expect(page.getByTestId('technician-status')).toHaveAttribute('data-tone', 'blocked');
-    await expect(page.getByTestId('technician-status-code')).toHaveText(status);
+    await expect(page.getByTestId('technician-status')).toHaveAttribute('data-status', status);
     await expect(page.getByTestId('technician-status-meaning')).toContainText('Ask your company');
     await checkAccessibility();
   });
@@ -353,15 +368,21 @@ test('profile start: an invited technician starts the profile on the oldest open
   await start.getByRole('button', { name: 'Start your technician profile' }).click();
   const submit = page.getByRole('button', { name: 'Submit profile for review' });
   await expect(submit).toBeVisible();
-  await expect(page.getByTestId('technician-status-code')).toHaveText('PROFILE_STARTED');
+  await expect(page.getByTestId('technician-status')).toHaveAttribute(
+    'data-status',
+    'PROFILE_STARTED',
+  );
   await expect(page.locator('[data-state="profile_started"]')).toBeFocused();
   await checkAccessibility();
   await submit.click();
   await expect(page.getByTestId('profile-submitted')).toHaveText(
-    'Your profile is submitted. Fixora staff review it.',
+    'You have nothing to do right now. Fixora checks it, and this page shows each step.',
   );
   // the existing card of the status the server returned, with its own copy
-  await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+  await expect(page.getByTestId('technician-status')).toHaveAttribute(
+    'data-status',
+    'IDENTITY_PENDING',
+  );
   await expect(page.getByTestId('profile-start')).toHaveCount(0);
   await expect(page.getByTestId('profile-submit')).toHaveCount(0);
   await checkAccessibility();
@@ -488,10 +509,258 @@ test('profile start: a started record on a later visit offers the submit; a late
   let status = 'PROFILE_STARTED';
   await mockContext(page, { self: (route) => answer(route, 200, technician(status)) });
   await page.goto('/home');
-  await expect(page.getByTestId('technician-status-code')).toHaveText('PROFILE_STARTED');
+  await expect(page.getByTestId('technician-status')).toHaveAttribute(
+    'data-status',
+    'PROFILE_STARTED',
+  );
   await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
   status = 'IDENTITY_PENDING';
   await page.reload();
-  await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+  await expect(page.getByTestId('technician-status')).toHaveAttribute(
+    'data-status',
+    'IDENTITY_PENDING',
+  );
   await expect(page.getByRole('button', { name: 'Submit profile for review' })).toHaveCount(0);
 });
+
+/** Another window takes the focus and gives it back: the page itself stays visible all the time. */
+async function comeBack(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
+  });
+}
+
+test('a status that changed on the server shows when the person comes back, without a reload', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let status = 'IDENTITY_PENDING';
+  let up = true;
+  let reads = 0;
+  await mockContext(page, {
+    self: (route) => {
+      reads += 1;
+      return up
+        ? answer(route, 200, technician(status))
+        : answer(route, 503, error('DATABASE_UNAVAILABLE'));
+    },
+  });
+  await page.goto('/home');
+  const shown = page.getByTestId('technician-status');
+  await expect(shown).toHaveText('Identity check pending');
+  await expect(page.getByTestId('credential-status')).toHaveAttribute('data-phase', 'success');
+  const before = reads;
+
+  status = 'ACTIVE';
+  await comeBack(page);
+  await expect(shown).toHaveText('Active');
+  expect(reads).toBe(before + 1); // one read for one return
+
+  // no answer on the way back: the last answer stays and the page says so
+  up = false;
+  await comeBack(page);
+  await expect(page.getByTestId('profile-behind')).toBeVisible();
+  await expect(shown).toHaveText('Active');
+  up = true;
+  await comeBack(page);
+  await expect(page.getByTestId('profile-behind')).toHaveCount(0);
+  await expect(shown).toHaveText('Active');
+});
+
+test('a return after a failed check checks "New work" again, without "Try again"', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let up = true;
+  let hold = Promise.resolve();
+  await mockContext(page, {
+    self: (route) => answer(route, 200, technician('ACTIVE', true)),
+    credentials: async (route) => {
+      const answers = up;
+      await hold;
+      return answers
+        ? answer(route, 200, {
+            data: {
+              ...credentialStatus.data,
+              technician_status: 'ACTIVE',
+              eligibility: {
+                ...credentialStatus.data.eligibility,
+                eligible: true,
+                reason_codes: [],
+              },
+            },
+          })
+        : answer(route, 503, error('DATABASE_UNAVAILABLE'));
+    },
+  });
+  await page.goto('/home');
+  const panel = page.getByTestId('credential-status');
+  const yes = panel.getByText('Yes, Fixora says you can.');
+  await expect(yes).toBeVisible();
+  await expect(panel).toHaveAttribute('aria-busy', 'false');
+
+  // while it is read again the "Yes" is not repeated
+  let release = (): void => undefined;
+  hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  up = false;
+  await comeBack(page);
+  await expect(panel.getByTestId('eligibility-checking')).toContainText('Checking...');
+  await expect(panel).toHaveAttribute('aria-busy', 'true');
+  await expect(yes).toHaveCount(0);
+  release();
+  await expect(panel.getByTestId('credential-status-error')).toBeVisible();
+
+  up = true;
+  await comeBack(page);
+  await expect(yes).toBeVisible();
+  await expect(panel.getByTestId('credential-status-error')).toHaveCount(0);
+  await expect(page.getByTestId('credential-live')).toHaveText(
+    'Fixora says you can take new work.',
+  );
+});
+
+test('the name of the company stays when only its read fails on a return', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let up = true;
+  let status = 'APPROVED';
+  await mockContext(page, {
+    self: (route) => answer(route, 200, technician(status, true)),
+    company: (route) =>
+      up ? companyAnswer(route) : answer(route, 503, error('DATABASE_UNAVAILABLE')),
+  });
+  await page.goto('/home');
+  const name = page.getByRole('heading', { name: 'Acme Heating LLC', exact: true });
+  await expect(name).toBeVisible();
+  up = false;
+  status = 'ACTIVE';
+  await comeBack(page);
+  await expect(page.getByTestId('technician-status')).toHaveText('Active');
+  await expect(name).toBeVisible();
+  await expect(page.getByText('The company name is not available right now.')).toHaveCount(0);
+});
+
+test('news on a return is said, and the focus stays in the card of the company', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  let status = 'PROFILE_STARTED';
+  let version = 3;
+  let credentialsUp = true;
+  await mockContext(page, {
+    self: (route) => answer(route, 200, { data: { ...technician(status).data, version } }),
+    credentials: (route) =>
+      credentialsUp
+        ? answer(route, 200, credentialStatus)
+        : answer(route, 403, error('AUTH_FORBIDDEN')),
+  });
+  await page.goto('/home');
+  const news = page.getByTestId('profile-news');
+  const submit = page.getByRole('button', { name: 'Submit profile for review' });
+  const check = page.getByTestId('credential-refresh');
+  await expect(check).toBeVisible();
+  await expect(news).toHaveText('');
+  // the step to do comes first; the check is the smaller button below it
+  await expect(check).toHaveClass(/secondary/);
+  const top = async (one: typeof submit) => (await one.boundingBox())?.y ?? 0;
+  expect(await top(submit)).toBeLessThan(await top(check));
+
+  // the button with the focus goes away with the new status
+  await submit.focus();
+  status = 'IDENTITY_PENDING';
+  version = 4;
+  await comeBack(page);
+  await expect(news).toContainText(
+    'Acme Heating LLC: your status is now “Identity check pending”.',
+  );
+  await expect(submit).toHaveCount(0);
+  await expect(page.locator('main article')).toBeFocused();
+  await checkAccessibility();
+
+  // and where a check fails, the focus stays in its part of the card
+  await check.focus();
+  credentialsUp = false;
+  await comeBack(page);
+  await expect(page.getByTestId('credential-status-unavailable')).toBeVisible();
+  await expect(page.getByTestId('credential-status')).toBeFocused();
+  await expect(page.getByTestId('credential-live')).toHaveText(
+    'Your credential status is not available here.',
+  );
+});
+
+test('a read from before a step was sent never takes back what the step did', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let hold: (() => void) | undefined;
+  let holding = false;
+  await mockContext(page, {
+    self: async (route) => {
+      if (holding) {
+        holding = false;
+        await new Promise<void>((resolve) => {
+          hold = resolve;
+        });
+      }
+      return answer(route, 200, technician('PROFILE_STARTED'));
+    },
+  });
+  const sent = await mockSteps(page, {
+    submit: (route) => answer(route, 200, technician('IDENTITY_PENDING')),
+  });
+  await page.goto('/home');
+  const submit = page.getByRole('button', { name: 'Submit profile for review' });
+  await expect(submit).toBeVisible();
+  holding = true;
+  await comeBack(page);
+  await expect.poll(() => hold !== undefined).toBe(true);
+  await expect(submit).toBeVisible(); // the page does not go blank while it reads again
+  await submit.click();
+  await expect(page.getByTestId('profile-submitted')).toBeVisible();
+  hold?.();
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId('profile-submitted')).toBeVisible();
+  await expect(submit).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+});
+
+for (const width of [1280, 800]) {
+  test(`the menu, the title and the cards start and end on the same lines at ${String(width)} pixels`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mockContext(page, { self: (route) => answer(route, 200, technician('ACTIVE', true)) });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/home');
+    await expect(page.getByTestId('credential-status')).toHaveAttribute('data-phase', 'success');
+    const edges = await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      const entries = [...document.querySelectorAll('header.shell li > *')].map((e) =>
+        e.getBoundingClientRect(),
+      );
+      return {
+        card: [box('main article')?.left, box('main article')?.right],
+        brand: box('header.shell .brand')?.left,
+        title: box('main h1')?.left,
+        first: Math.min(...entries.map((e) => e.left)),
+        last: Math.max(...entries.map((e) => e.right)),
+      };
+    });
+    const [left = 0, right = 0] = edges.card;
+    expect(edges.brand).toBeCloseTo(left, 0);
+    expect(edges.title).toBeCloseTo(left, 0);
+    expect(edges.first).toBeCloseTo(left, 0);
+    expect(edges.last).toBeLessThanOrEqual(right + 1);
+  });
+}

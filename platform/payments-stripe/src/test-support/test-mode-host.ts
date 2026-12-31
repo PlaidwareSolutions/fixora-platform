@@ -80,6 +80,8 @@ export interface BeyondCase {
   readonly name: string;
   /** The adapter's answer, in the port's words only: a failure code, or the status it answered. */
   readonly expected: string;
+  /** The one other answer that only says Stripe did not let the case come about, and why. */
+  readonly notReached?: { readonly answer: string; readonly reason: string };
   readonly run: () => Promise<string>;
 }
 
@@ -885,6 +887,98 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         return fee.returned.amountMinor > 0n && fee.returned.amountMinor < BigInt(FEE)
           ? 'TAKEN_AS_SENT_SHARE_RETURNED'
           : 'ANOTHER_SHARE_RETURNED';
+      },
+    },
+    {
+      method: 'listPayouts',
+      name: 'a cancelled payout is still in the list, as one that did not pay',
+      expected: 'LISTED_AS_DECLINED',
+      notReached: {
+        answer: 'PAID_BEFORE_IT_COULD_BE_CANCELLED',
+        reason: 'Stripe had paid every test payout before it could be cancelled',
+      },
+      run: async () => {
+        const notBefore = new Date();
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const payout = await payOut(PAID_OUT);
+          try {
+            await stripe.payouts.cancel(payout, {}, on);
+          } catch (refused) {
+            // only when Stripe shows it as paid was it too late: then with another one
+            const { status } = await stripe.payouts.retrieve(payout, {}, on);
+            if (status !== 'paid') throw refused;
+            continue;
+          }
+          let shown = 'NOT_LISTED';
+          const answer = await said(async () => {
+            const read = await over('listPayouts').payouts.listPayouts(
+              { payeeReference: account, notBefore },
+              context,
+            );
+            if (!read.complete) return { status: 'NOT_COMPLETE' };
+            const one = read.payouts.find((each) => each.providerReference === at(payout));
+            if (one !== undefined) shown = `LISTED_AS_${one.status}`;
+            return { status: 'READ' };
+          });
+          return answer === 'READ' ? shown : answer;
+        }
+        return 'PAID_BEFORE_IT_COULD_BE_CANCELLED';
+      },
+    },
+    {
+      method: 'getPaymentStatus',
+      name: 'a hold looked for by the number of its request: gone once it is cancelled and never charged after that, unclear beside a second one',
+      expected: 'STANDS_THEN_GONE_THEN_CHARGE_REFUSED_THEN_PROVIDER_INVALID_RESPONSE',
+      run: async () => {
+        // a customer without other holds, as somebody whose first hold got no answer
+        const owner = (await stripe.customers.create({ metadata: {} }, on)).id;
+        const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: owner }, on);
+        const operationId = randomUUID();
+        const notBefore = new Date();
+        // the second one has a key of its own, as after Stripe forgot the first
+        const make = (key: string) =>
+          portsOver('authorize', wire(options, { kind: 'NONE' }, key)).gateway.authorize(
+            {
+              operationId,
+              customerReference: at(owner),
+              paymentMethodReference: method.id,
+              amount: PORT_SUITE_AMOUNTS.authorize,
+            },
+            context,
+          );
+        const { gateway } = over('getPaymentStatus');
+        const look = async () => {
+          const read = await gateway.getPaymentStatus(
+            {
+              subject: 'AUTHORIZATION',
+              operationId,
+              accountReference: account,
+              customerReference: at(owner),
+              notBefore,
+            },
+            context,
+          );
+          if (read.found) return read.status === 'SUCCEEDED' ? 'STANDS' : read.status;
+          return read.holdGone === undefined ? 'NOT_SAID' : `GONE ${read.holdGone}`;
+        };
+        const first = (await make(`fixora-port-suite.${randomUUID()}`)).providerReference;
+        if (first === null) return 'NOT_MADE';
+        const standing = await look();
+        await stripe.paymentIntents.cancel(first.slice(first.indexOf('/') + 1), {}, on);
+        const gone = await look();
+        // what the rule rests on: a cancelled hold can never be charged any more
+        const charged = await stripe.paymentIntents
+          .capture(first.slice(first.indexOf('/') + 1), {}, on)
+          .then(
+            () => 'CHARGED',
+            (error: unknown) =>
+              isObj(error) && error.code === 'payment_intent_unexpected_state'
+                ? 'CHARGE_REFUSED'
+                : 'UNCLEAR',
+          );
+        await make(`fixora-port-suite.${randomUUID()}`);
+        const beside = await said(async () => ({ status: await look() }));
+        return `${standing}_THEN_${gone === `GONE ${first}` ? 'GONE' : 'NOT_GONE'}_THEN_${charged}_THEN_${beside}`;
       },
     },
   ];

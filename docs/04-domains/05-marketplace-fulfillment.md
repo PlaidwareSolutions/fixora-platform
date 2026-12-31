@@ -657,3 +657,9 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 - **The reads (section 8).** GetServiceRequest gives the requester the open question. GetDispatchRequest gives staff the last question and `homeowner_wish`, what the homeowner said last. A client does not work that out from the tries.
 - **Fail closed (section 17).** Where no placeholder is accepted, as in Production, the question is refused (QUESTION_WORDING_NOT_SET) until the owner approved the words.
 - **Section 10, the person's copy.** It also holds the questions to the person and their answers, never who asked.
+
+# Amendment 2026-12-30: G-ID-009-4, part 2 (the question to the homeowner is announced)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged where this does not say so; no command, state, route, error code, permission or migration is added.**
+
+- **Section 9, Domain Events Produced.** `HOMEOWNER_QUESTION_ASKED` version 1: the request and the instant, never the question or a person. `AskHomeowner` appends it in its own transaction, once for each question. No state moves. A refused or repeated call publishes nothing, and neither does the answer.

@@ -178,7 +178,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (50 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -899,6 +899,23 @@ describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
     },
     {
+      // FIX-COM-005 box 4: the item is unknown here, so no payment and no company can be checked
+      operationId: 'settleReconciliationItemOutside',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/reconciliation-items/${randomUUID()}/settle-outside`,
+      body: () => ({
+        expected_version: 1,
+        action: 'STATE',
+        finding: 'REPORT_WAS_WRONG',
+        reason: 'matrix',
+      }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
+    },
+    {
       // G-COM-002-9: a staff member settles a homeowner's unclear customer record
       operationId: 'recoverCustomerRecord',
       permission: 'payment.reconcile',
@@ -996,6 +1013,21 @@ describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYEE_NOT_FOUND' },
     },
     {
+      // FIX-OPSW-008: how far the setup is; a company the matrix does not have is not found
+      operationId: 'getPayeeSetup',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: () => `/manage/payees/${randomUUID()}/onboarding`,
+      allow: {
+        who: ['staff', 'staffStale', 'staffPayeeMember'],
+        status: 404,
+        code: 'COMMERCE_PAYEE_NOT_FOUND',
+      },
+    },
+    {
       // G-COM-002-11 (a): another setup address for a company that has its account
       operationId: 'renewPayeeOnboardingAddress',
       permission: 'payee.onboard',
@@ -1073,6 +1105,42 @@ describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor ki
       allow: { who: ['payeeAdmin'], status: 200 },
     },
     {
+      // FIX-CON-013: how far the company's own payment setup is
+      operationId: 'getOwnPayeeSetup',
+      permission: 'contractor.payout-report.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'WORK_ORDER',
+      path: () => `/contractors/${company.id}/payment-setup`,
+      // the payee company's administrator only, as its payout report
+      allow: { who: ['payeeAdmin'], status: 200 },
+    },
+    {
+      // FIX-CON-013 Part 2: the company's own administrator, with a recent sign-in; no staff
+      operationId: 'startOwnPayeeSetup',
+      permission: 'payee.onboard-own',
+      staff: false,
+      method: 'POST',
+      recent: true,
+      stage: 'WORK_ORDER',
+      path: () => `/contractors/${company.id}/payment-setup`,
+      body: () => ({}),
+      allow: { who: ['payeeAdmin'], status: 409, code: 'COMMERCE_PAYEE_ALREADY_ONBOARDED' },
+    },
+    {
+      // FIX-CON-013 Part 2: the company's own administrator, with a recent sign-in; no staff
+      operationId: 'renewOwnPayeeSetupAddress',
+      permission: 'payee.onboard-own',
+      staff: false,
+      method: 'POST',
+      recent: true,
+      stage: 'WORK_ORDER',
+      path: () => `/contractors/${company.id}/payment-setup/address`,
+      body: () => ({}),
+      allow: { who: ['payeeAdmin'], status: 409, code: 'COMMERCE_PAYEE_SETUP_FINISHED' },
+    },
+    {
       operationId: 'getPaymentAsStaff',
       permission: 'payment.staff-read',
       staff: true,
@@ -1136,9 +1204,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 45 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 50 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(45);
+    expect(ROWS).toHaveLength(50);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

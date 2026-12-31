@@ -109,7 +109,7 @@ export const COMMERCE_RECONCILIATION_NOT_APPLICABLE = defineError({
   message: 'The provider call is not in a state this reconciliation action applies to.',
   owner: OWNER,
   description:
-    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOTHING_TO_SEND (SEND_AGAIN of a first hold, or of anything but an open request the provider did not take), NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear), INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment), ANSWER_EXPECTED (an older request for a customer record or an account that Fixora holds already may still be answered; close its item later), NOT_RECOVERABLE (an item RecoverCustomerRecord or RecoverPayeeAccount does not settle), PAYOUT_STUCK (an item about the last release of a payout still RELEASE_PENDING, or about a payout request whose outcome is undecided), OTHER_REQUEST_UNDECIDED (a payout found paid while another request of it may have paid too, or a refund that Fixora never asked for while one that it did ask for is undecided), AMOUNT_DIFFERS (an item that shows another captured amount than Fixora recorded, while no payout is set up), NOTHING_TO_CHECK (no such difference is left to check again) CONFIRMATION_WAITING (the last item that tells of a refund the provider shows as paid, until it is confirmed), READ_REPLACED, REPORT_DISAGREES, TOO_EARLY (a request that may still arrive), CHARGE_REPORTED (the hold said to be gone was reported as charged), FEES_DIFFER (a charge that was sent more than once with different platform fees), JOB_UNKNOWN (nobody can tell what became of the job, so not what the charge is for), SECOND_PERSON_NEEDED (a confirmation of what the provider was seen to show) or NOT_UNMATCHED (an item of a payment, or of another kind, closed through its own command).',
+    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOTHING_TO_SEND (SEND_AGAIN of a first hold, or of anything but an open request the provider did not take), NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear), INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment), ANSWER_EXPECTED (an older request for a customer record or an account that Fixora holds already may still be answered; close its item later), NOT_RECOVERABLE (an item RecoverCustomerRecord or RecoverPayeeAccount does not settle), PAYOUT_STUCK (an item about the last release of a payout still RELEASE_PENDING, or about a payout request whose outcome is undecided), PAY_UNDECIDED (an item that says that the pay of a company waits for a rule of the owners, while it still waits), OTHER_REQUEST_UNDECIDED (a payout found paid while another request of it may have paid too, or a refund that Fixora never asked for while one that it did ask for is undecided), RECORDED_REFUND_FAILED (a refund that Fixora never asked for, while the list shows as failed another one that was recorded that way: that record is taken back first), AMOUNT_DIFFERS (an item that shows another captured amount than Fixora recorded, while no payout is set up), NOTHING_TO_CHECK (no such difference is left to check again) CONFIRMATION_WAITING (the last item that tells of a refund the provider shows as paid, until it is confirmed), READ_REPLACED, REPORT_DISAGREES, TOO_EARLY (a request that may still arrive), CHARGE_REPORTED (the hold said to be gone was reported as charged), FEES_DIFFER (a charge that was sent more than once with different platform fees), JOB_UNKNOWN (nobody can tell what became of the job, so not what the charge is for), SECOND_PERSON_NEEDED (a confirmation of what the provider was seen to show, or of how an alert about money ended outside Fixora), OUTSIDE_NEEDS_TWO (an alert that money may be in the wrong place, which one person cannot close), or, from SettleReconciliationItemOutside, ONE_PERSON_CLOSES, ALREADY_STATED, STATEMENT_REPLACED, STATEMENT_VOID, OWN_ACT (whoever confirms asked for that money or recorded what became of it) or NOT_YOUR_STATEMENT, or NOT_UNMATCHED (an item of a payment, or of another kind, closed through its own command).',
 });
 
 /**
@@ -259,7 +259,21 @@ export const COMMERCE_PAYEE_PAYOUTS_NOT_HELD = defineError({
   owner: OWNER,
 });
 
+/**
+ * FIX-CON-013 Part 2: what the company itself is told while a person at Fixora settles something about its account,
+ * or a setting of the account. It names neither.
+ */
+export const COMMERCE_PAYEE_SETUP_BEING_PREPARED = defineError({
+  code: 'COMMERCE_PAYEE_SETUP_BEING_PREPARED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The payment setup of the company is being prepared. There is nothing to do now.',
+  owner: OWNER,
+});
+
 export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
+  COMMERCE_PAYEE_SETUP_BEING_PREPARED,
   COMMERCE_REQUEST_INVALID,
   COMMERCE_IDEMPOTENCY_MISMATCH,
   COMMERCE_PORT_UNAVAILABLE,

@@ -592,6 +592,11 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-kept-hold-charge',
         'commerce-kept-hold-decision',
         'commerce-false-charge-review',
+        // FIX-COM-005 box 4
+        'commerce-item-settlement',
+        'commerce-payout-list-check',
+        'commerce-found-payout',
+        'commerce-request-confirmer',
         // G-COM-005-13: the staff checks of an earlier refund
         'commerce-refund-check',
         // G-COM-002-16: a request that never arrived
@@ -611,6 +616,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-found-refund',
         'commerce-found-refund-record',
         'commerce-found-refund-look',
+        'commerce-found-refund-take-back',
         // G-COM-005-40: money of a refund given back another way, and who confirmed it
         'commerce-refund-outside-record',
         'commerce-refund-outside-decision',

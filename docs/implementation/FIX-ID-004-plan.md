@@ -244,3 +244,9 @@ Independent security/architecture and correctness reviews ran; their findings A 
   3. The smoke check must pass on Development and Staging.
   4. The FIX-HOME-004 D8 count: `SELECT count(*) FROM home.properties` on Development and Staging, expecting 0 as recorded for that requirement.
   5. Old `consent_granted` jobs carrying `marketing_email` will be recorded as `EVENT_CONTRACT_VIOLATION`, and so will any job whose outbox row is gone (refused by the review-B check). The deployment evidence states both.
+
+### 2.7 Addition of 2026-12-30: a system grant respects an earlier decision on the same home (D9)
+
+- **Rule.** `GrantPropertyAccess` by a system actor grants only when no grant of the home to the household is recorded. Otherwise it is `unchanged`: no row, no audit entry, no event. The consumer reports `skipped`. A privileged person can grant at any time, as before.
+- **Lock.** Every grant to a household first takes a transaction-scoped advisory lock on the home and the household, so the rule is judged on committed facts. Grants of other homes do not wait. No migration.
+- **How access is written elsewhere:** The homeowner role is assigned in the transaction that creates the account, and a repeat returns the existing account. A household's owner is added in the transaction that creates the household. Organization memberships and roles are written only at a person's own request, and an invitation works once, under its row lock. A technician's profile is claimed by the person. The erasure consumers only end access. No operation transfers a home.

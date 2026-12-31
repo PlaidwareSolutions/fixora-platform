@@ -814,6 +814,30 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'Which two staff members found at the provider that a reported charge of an ended payment is false, and when: ids and instants only (no row deleted).',
   ),
   commerceRecord(
+    'commerce-item-settlement',
+    'commerce.item_settlements',
+    'CONFIDENTIAL',
+    'How an alert about money ended outside Fixora: what one staff member found, in fixed words, and which second one confirmed it. Ids, codes, a digest and instants only: the reason in staff words is in the audit record (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payout-list-check',
+    'commerce.payout_list_checks',
+    'CONFIDENTIAL',
+    "When the payment provider's list of payouts of a company's account was last read, and whether to its end: ids and an instant only (no row deleted).",
+  ),
+  commerceRecord(
+    'commerce-found-payout',
+    'commerce.found_payouts',
+    'CONFIDENTIAL',
+    "A payout in the payment provider's list that nothing in Fixora names: the provider's own reference, its amount, when it was made, and the item that told staff of it (no row deleted).",
+  ),
+  commerceRecord(
+    'commerce-request-confirmer',
+    'commerce.request_confirmers',
+    'CONFIDENTIAL',
+    'Which staff member confirmed what became of a request for a hold, a charge, a release, a refund or a payout, or sent it once more, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
     'commerce-refund-check',
     'commerce.refund_checks',
     'CONFIDENTIAL',
@@ -890,6 +914,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce.found_refund_looks',
     'CONFIDENTIAL',
     'That a later look at the payment provider did not show such a recorded refund as paid: what it showed, who asked, and when. Ids, a code and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-found-refund-take-back',
+    'commerce.found_refund_take_backs',
+    'CONFIDENTIAL',
+    'That such a recorded refund failed at the payment provider afterwards and its record was taken back: who looked, who had recorded it, who confirmed, and when. Ids, a code and instants only (no row deleted).',
   ),
   commerceRecord(
     'commerce-refund-outside-record',

@@ -223,6 +223,8 @@ const POWER_ACTIONS = [
   // FIX-MGMT-009 Part 2 (as FIX-ECO-002 D-3): a test delivery to a partner is an Ecosystem staff
   // mutation
   'sendTestDelivery',
+  // FIX-COM-005 box 4: as resolveReconciliationItem, for an alert about money that needs two people
+  'settleReconciliationItemOutside',
   'startCampaignRun',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): starting a contractor company's provider
   // onboarding creates its account at the provider, a staff money action as releasePayout
@@ -432,6 +434,10 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   'adjustAuthorizationV2',
   // G-COM-002-1 (plan D-6): the payer's card entry, which serves the authorization
   'preparePaymentEntry',
+  // FIX-CON-013 Part 2 (owner decision 2026-12-24, OD-W6-21 B): not a homeowner's, but the company's own
+  // administrator, who starts its payment setup or gets another address for it
+  'startOwnPayeeSetup',
+  'renewOwnPayeeSetupAddress',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

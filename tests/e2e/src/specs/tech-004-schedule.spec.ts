@@ -67,7 +67,7 @@ const DELIBERATE: readonly string[] = [
 ];
 
 // the zone of the technician's device, which is said where the server states none
-test.use({ timezoneId: 'America/Winnipeg' });
+test.use({ timezoneId: 'America/Indiana/Knox' });
 
 test.afterEach(() => {
   expect(takeContractViolations()).toEqual([]);
@@ -221,6 +221,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
           id: TECHNICIAN,
           contractor_id: CONTRACTOR,
           status: 'ACTIVE',
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: '2026-10-30T18:00:00.000Z',
           status_changed_at: '2026-11-02T00:00:00Z',
           version: 3,
           service_profile_approved: true,
@@ -521,7 +523,9 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await page.goto(`/schedule/${APPT}`);
     await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 8:00 AM MST');
     await page.getByTestId('reschedule').click();
-    await expect(page.getByTestId('reschedule-zone')).toHaveText('Central Time (America/Winnipeg)');
+    await expect(page.getByTestId('reschedule-zone')).toHaveText(
+      'Central Time (America/Indiana/Knox)',
+    );
     await expect(page.getByTestId('reschedule-area')).toHaveCount(0);
     await page.getByLabel('New start').fill('2030-02-01T10:00');
     await page.getByLabel('New end').fill('2030-02-01T12:00');
@@ -529,6 +533,64 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       'At the job, in Mountain Time (America/Denver), this is Fri, Feb 1, 9:00 AM MST to Fri, Feb 1, 11:00 AM MST.',
     );
     await checkAccessibility();
+  });
+
+  test.describe('a device that travels', () => {
+    // the test sets the zone itself, more than once
+    test.use({ timezoneId: undefined });
+    test('the device changes its zone while the new window is typed: the form names the new zone, and no window goes out in a zone it did not name', async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+        reschedule: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
+      });
+      const cdp = await page.context().newCDPSession(page);
+      const travel = (timezoneId: string) =>
+        cdp.send('Emulation.setTimezoneOverride', { timezoneId });
+      const zone = page.getByTestId('reschedule-zone');
+      const moved = page.getByTestId('reschedule-zone-moved');
+      await travel('America/Indiana/Knox');
+      await page.goto(`/schedule/${APPT}`);
+      await page.getByTestId('reschedule').click();
+      await expect(zone).toHaveText('Central Time (America/Indiana/Knox)');
+      await expect(moved).toHaveText('');
+      await page.getByLabel('New start').fill('2030-02-01T10:00');
+      await page.getByLabel('New end').fill('2030-02-01T12:00');
+      // back on the page in another zone: the form says so, and the person stays in their field
+      await travel('America/New_York');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(zone).toHaveText('Eastern Time (America/New_York)');
+      await expect(moved).toContainText('Check them');
+      await expect(page.getByLabel('New end')).toBeFocused();
+      // the person changes a time: the notice was read and goes away
+      await page.getByLabel('New end').fill('2030-02-01T13:00');
+      await expect(moved).toHaveText('');
+      await expect(zone).toHaveText('Eastern Time (America/New_York)');
+      // and where the page did not notice before the send
+      await travel('America/Denver');
+      await page.getByTestId('send-reschedule').click();
+      await expect(page.getByTestId('reschedule-problem')).toContainText('nothing was sent');
+      await expect(zone).toHaveText('Mountain Time (America/Denver)');
+      await expect(page.getByLabel('New start')).toHaveValue('2030-02-01T10:00');
+      expect(posts).toEqual([]);
+      expect(await storedIntents(page)).toBeNull();
+      await checkAccessibility();
+      await page.getByLabel('New end').fill('2030-02-01T12:00');
+      await expect(page.getByTestId('reschedule-problem')).toHaveCount(0);
+      await expect(moved).toHaveText('');
+      // the person has seen the zone: now it is sent, read in that zone
+      await page.getByTestId('send-reschedule').click();
+      await expect.poll(() => posts.length).toBe(1);
+      expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+        starts_at: '2030-02-01T17:00:00.000Z',
+        ends_at: '2030-02-01T19:00:00.000Z',
+      });
+    });
   });
 
   test('a response with no allowance offers no action, whatever the state (reads only)', async ({
@@ -859,6 +921,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
             id: TECHNICIAN,
             contractor_id: CONTRACTOR,
             status: 'ACTIVE',
+            created_at: '2026-10-28T18:00:00.000Z',
+            profile_started_at: '2026-10-30T18:00:00.000Z',
             status_changed_at: '2026-11-02T00:00:00Z',
             version: 5,
             service_profile_approved: true,
@@ -910,7 +974,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
       availabilitySet: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
     });
     await page.goto('/availability');
-    await expect(page.getByTestId('device-zone')).toHaveText('Central Time (America/Winnipeg)');
+    await expect(page.getByTestId('device-zone')).toHaveText('Central Time (America/Indiana/Knox)');
     await expect(page.getByTestId('held-window')).toContainText('Sun, Nov 3, 1:30 AM CST');
     const start1 = page.getByLabel('Window 1 starts');
     await expect(start1).toHaveValue('2030-11-03T01:30');
@@ -959,7 +1023,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
       const cdp = await page.context().newCDPSession(page);
       const travel = (timezoneId: string) =>
         cdp.send('Emulation.setTimezoneOverride', { timezoneId });
-      await travel('America/Winnipeg');
+      await travel('America/Indiana/Knox');
       await page.goto('/availability');
       await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T09:00');
       await page.getByLabel('Window 1 ends').fill('2030-01-05T14:30');
@@ -1030,6 +1094,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
             id: TECHNICIAN,
             contractor_id: CONTRACTOR,
             status: 'ACTIVE',
+            created_at: '2026-10-28T18:00:00.000Z',
+            profile_started_at: '2026-10-30T18:00:00.000Z',
             status_changed_at: '2026-11-02T00:00:00Z',
             version: 5,
             service_profile_approved: true,

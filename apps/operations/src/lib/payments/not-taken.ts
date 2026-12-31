@@ -63,7 +63,7 @@ const PROOF: Readonly<Record<AskedKind, string>> = Object.freeze({
     'no money that went back for this request alone: it has no refund there, a declined one, or one that Fixora already recorded for another refund',
 });
 
-/** A raise whose hold is gone: whether it arrived does not matter any more. */
+/** The hold is gone, that of a raise or the one of the request itself: whether it arrived does not matter any more. */
 const HOLD_GONE = Object.freeze({
   proof:
     'the hold is gone from the card and was never charged, so nothing is held or charged by the request',
@@ -78,7 +78,16 @@ const EVERY_HOLD = Object.freeze({
 });
 
 const RAISED_AT_PROVIDER =
-  ' If the provider already shows the higher hold, the request did arrive: its report settles it. If that does not come, tell the commerce lead.';
+  ' If the provider already shows the higher hold, the request did arrive: a staff member can confirm that on this page.';
+
+/**
+ * A raise that the provider answered with "pending" did arrive (G-COM-002-16): while it is pending, the old amount
+ * on the hold proves nothing, and only a hold that is gone ends it here.
+ */
+const pendingWords = (what: string, asked: string, from: string) => ({
+  ask: `The provider answered the request to ${what} with “pending” and has not finished it. Ask the provider here what the hold shows now. If the hold keeps the higher amount because of this request, a staff member can confirm that. If the hold is gone and was never charged, two staff members can end the request, from ${from} on.`,
+  noProof: `${asked}The provider has not finished the request to ${what}, and the hold does not show that it is over. The old amount on the hold proves nothing while the request is pending. Until it is clear, it stays open, so that nobody pays twice. Ask the provider again later.`,
+});
 
 /** A refund may have arrived and paid nothing: it was declined, or the money is recorded for another refund. */
 const refundWords = (what: string, asked: string, from: string) => ({
@@ -100,7 +109,8 @@ export function notTakenWords(
   const { possible_from: from, read } = notTaken;
   const asked = read === null ? '' : `Asked ${at(read.read_at)}. `;
   const gone = read?.hold_gone === true;
-  const next = gone ? HOLD_GONE.next : NEXT[kind];
+  // a new hold that is gone leaves the payment on the earlier one
+  const next = gone && kind !== 'NewHold' ? HOLD_GONE.next : NEXT[kind];
   const effect = `Confirming ends this request under your name and closes the open items about it. ${next}`;
   const applied = `The request is ended. ${next}`;
   if (notTaken.every_hold) {
@@ -136,18 +146,24 @@ export function notTakenWords(
       applied,
     };
   }
+  // a hold that did arrive and is cancelled keeps nothing on the card either (G-COM-005-46)
+  const orGone =
+    kind === 'AuthorizePayment' || kind === 'NewHold' ? ' or that its hold was cancelled' : '';
   return {
     what,
     title: gone
       ? `Confirm that the hold is gone and nothing was charged: ${what}`
       : `Confirm that the request never reached the provider: ${what}`,
-    ask: `Nobody knows whether the request to ${what} reached the provider. It may still arrive until ${at(from)}. If there is still no answer after that, ask the provider again here. When its records show that the request never arrived, another staff member can confirm that.`,
-    noProof: `${asked}The provider’s records did not prove that the request to ${what} never arrived. Look at the provider, or ask again later.${kind === 'AdjustAuthorization' ? RAISED_AT_PROVIDER : ''} Until it is clear, it stays open, so that nobody pays or is paid twice.`,
+    ask: `Nobody knows whether the request to ${what} reached the provider. It may still arrive until ${at(from)}. If there is still no answer after that, ask the provider again here. When its records show that the request never arrived${orGone}, another staff member can confirm that.`,
+    noProof: `${asked}The provider’s records did not prove that the request to ${what} never arrived${orGone}. Look at the provider, or ask again later.${kind === 'AdjustAuthorization' ? RAISED_AT_PROVIDER : ''} Until it is clear, it stays open, so that nobody pays or is paid twice.`,
     found: gone
       ? `${asked}The provider’s records show that ${HOLD_GONE.proof} to ${what}.`
       : `${asked}The provider’s records show ${PROOF[kind]}, so the request to ${what} never arrived.`,
     effect,
     applied,
     ...(intent.command === 'RefundPayment' ? refundWords(what, asked, at(from)) : {}),
+    ...(kind === 'AdjustAuthorization' && intent.provider_answer.status === 'PENDING'
+      ? pendingWords(what, asked, at(from))
+      : {}),
   };
 }

@@ -149,16 +149,19 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'checkPaymentDisputes',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
+  'settleReconciliationItemOutside',
   'evaluatePayoutEligibility',
   'releasePayout',
   'retryFailedPayout',
   'repeatPayoutRelease',
   'startPayoutAgain',
   'reconcilePayout',
-  // the lost customer record and the lost company account, and a new setup address for a company; the last two
-  // answers carry a one-time address and are never cached or logged
+  'getPayeeSetup',
+  // the lost customer record and the lost company account, the start of a company's setup and a new setup address
+  // for it; the last three answers carry a one-time address and are never cached or logged
   'recoverCustomerRecord',
   'recoverPayeeAccount',
+  'startPayeeOnboarding',
   'renewPayeeOnboardingAddress',
 ] as const satisfies readonly OperationId[]);
 
