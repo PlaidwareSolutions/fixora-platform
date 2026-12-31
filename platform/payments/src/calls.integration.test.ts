@@ -664,14 +664,17 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     // the read was bound to the operation id, since the record holds no reference yet; it carries
     // the record's own claim time (FIX-COM-006 P2-D3, ADR-0021 SC-7) and no scope the caller did
     // not give
-    const before = Date.now();
+    const [claimed] = await adm().rows<{ created_at: Date }>(
+      'SELECT created_at FROM platform.payment_provider_calls WHERE operation_id = $1',
+      [call.input.operationId],
+    );
     const first = fake.sentInputs('getPaymentStatus')[0] as Record<string, unknown>;
     expect(first).toEqual({
       operationId: call.input.operationId,
       subject: 'CAPTURE',
-      notBefore: expect.any(Date) as unknown,
+      notBefore: claimed?.created_at,
     });
-    expect((first.notBefore as Date).getTime()).toBeLessThanOrEqual(before);
+    expect(first.notBefore).toBeInstanceOf(Date);
     // P2-D3: the caller's recorded scope travels with a read by operation id, and only with one
     fake.scripts.getPaymentStatus.script(succeed({ found: false }));
     await resolvePaymentCall(db(), fake.providers, call.input.operationId, CONTEXT, {
