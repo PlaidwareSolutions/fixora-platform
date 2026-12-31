@@ -201,7 +201,9 @@ export async function twoNeededFor(
     meaning === null &&
     request !== undefined &&
     makesHold(request) &&
-    isAnsweredSince(item, request) &&
+    // whatever it was opened for: an item keeps the kind it was opened with
+    request.reconciliationItemId === item.id &&
+    request.resolution === 'APPLIED' &&
     (await isOtherHoldNamed(runtime, tx, payment, request))
   ) {
     return 'HOLD_SAID_OTHERWISE';
