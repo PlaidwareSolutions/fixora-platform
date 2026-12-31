@@ -158,12 +158,14 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 #### 6.1.2 The two later lists
 
-**Box 2 is open.** Its first half holds. Its second half, "only the named fields", does not hold as written: D-6 does not name these two lists. No amount is in them. An owner has to say whether a company may see them.
+**Box 2 is open.** Its first half holds. Its second half, "only the named fields", does not hold as written: D-6 does not name these two lists. No amount is in them. An owner has to say whether a company may see them, and a third item with them.
 
 | List | What it tells | Tests |
 | --- | --- | --- |
 | `unfinished_jobs` | What was decided about the card payment of a job that ended unfinished, and when; never what the homeowner was charged or got back | Commerce `kept-holds` and `ended-charge` integration suites; `components/payouts.test.tsx`; `con-010-payouts-states.spec.ts` |
 | `pay_waiting` | A job whose pay waits for a decision of a person at Fixora; no amount | Commerce `ended-charge` and `closed-charge` integration suites; the same two of the app |
+
+The third item is a field of its own change, which is merged only after that word: `payouts[].with_fixora`, yes or no. It says that Fixora has this payout, so it does not go on by itself; no reason, and no amount beside the payout's own.
 
 ### 6.2 Against the dispute changes of 2026-12-24 (#740, #744)
 
