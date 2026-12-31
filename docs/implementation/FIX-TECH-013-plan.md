@@ -145,7 +145,15 @@ It answers "Not shown: `FAILED` on a created payout" of section 5. The provider 
 
 ### 6.3 Results
 
-The results of the completing run come first, taken on the final commit. Until then this section holds the earlier run only.
+**2026-12-30, on `main` at `5f2158bdd`** (what FIX-COM-005 still changes is run again in the completing pull request):
+
+| Check | Result |
+| --- | --- |
+| Commerce `earnings` and `contractor-payouts`, with the suites of unfinished jobs; Service Execution `completed-work` | 358 of 358; 5 of 5 |
+| `apps/api`: `payout-reads`, `technician-earnings`, `contractor-payouts`, both matrices, `vs-007`; contract | 89 of 89; 10 of 10 |
+| Technician unit tests | 1829 passed, 1 todo |
+| Browser: `tech-013`, `vs-007` | 12 of 12 |
+| Lint, format, types, `workspace:test`, secrets, architecture tests, release gates | clean |
 
 **Earlier, 2026-12-24:**
 
