@@ -186,6 +186,30 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       next_step: 'ADDRESS',
     });
   }
+  // FIX-CON-013 Part 3: one unread notice of the company and one that is not about it
+  if (path === '/notifications/unread-count') return ok({ unread_count: 2 });
+  if (path === '/notifications') {
+    const notice = (n: number, type: string, record: string, body: string) => ({
+      id: `44444444-4444-4444-8444-10000000000${String(n)}`,
+      notification_type: type,
+      message_class: 'TRANSACTIONAL',
+      topic: 'account_notices',
+      related_record: { type: record, id: ORG },
+      subject: 'An update from Fixora',
+      body,
+      created_at: '2026-12-01T12:59:00.000Z',
+      delivered_at: '2026-12-01T13:00:00.000Z',
+      read_at: null,
+      version: 3,
+    });
+    return ok({
+      notifications: [
+        notice(1, 'PAYEE_SETUP_REQUESTED', 'ORGANIZATION', 'Somebody asked about your company.'),
+        notice(2, 'APPOINTMENT_SCHEDULED', 'APPOINTMENT', 'Your visit is booked.'),
+      ],
+      next_after: '44444444-4444-4444-8444-100000000002',
+    });
+  }
   // FIX-CON-010: two payouts, so the table and the export are on screen
   if (path === `/contractors/${ORG}/payouts/v2`) {
     const row = (n: number, status: string) => ({
@@ -461,6 +485,13 @@ const SCREENS: readonly Screen[] = [
     signedIn: true,
     ready: heading('Payouts'),
     marker: { selector: '[data-testid="payout-row"]', min: 2 },
+  },
+  {
+    name: 'notifications',
+    path: '/notifications',
+    signedIn: true,
+    ready: heading('Notifications'),
+    marker: { selector: '[data-testid="notification"]', min: 2 },
   },
 ];
 

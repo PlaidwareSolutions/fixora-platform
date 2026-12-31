@@ -53,6 +53,8 @@ const composedWith = vi.hoisted(
     created: unknown;
     /** The question about waiting companies (G-COM-002-7): fails instead of running. */
     asking: boolean;
+    /** The comparison of payouts (FIX-COM-005 box 4): never ends instead of running. */
+    comparing: boolean;
   } => ({
     commerce: [],
     evaluated: undefined,
@@ -61,6 +63,7 @@ const composedWith = vi.hoisted(
     reported: undefined,
     created: undefined,
     asking: true,
+    comparing: true,
   }),
 );
 vi.mock('@fixora/domain-commerce/application', async (original) => {
@@ -70,7 +73,8 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       const app = real.composeCommerceApplication(deps);
-      const { evaluated, undecided, reconciled, reported, created, asking } = composedWith;
+      const { evaluated, undecided, reconciled, reported, created, asking, comparing } =
+        composedWith;
       const answers = <T>(value: unknown, job: T): T =>
         value === undefined ? job : ((() => Promise.resolve(value)) as T);
       const evaluatePayouts = answers(evaluated, app.jobs.evaluatePayouts);
@@ -90,6 +94,7 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
           ...(asking
             ? {}
             : { readPayeeStatuses: () => Promise.reject(new Error('the read is broken')) }),
+          ...(comparing ? {} : { comparePayouts: () => new Promise<never>(() => undefined) }),
         },
       };
     },
@@ -703,6 +708,26 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       expect(await told()).toEqual([]);
       for (const minutes of [180, 210, 240, 270, 300]) {
         await providerRun(minutes, { fact_failed: 1, fact_handoff_failed: 1 });
+      }
+      expect(await told()).toEqual([[REPORTS, 'open', 5, 'CHECK_STEP_FAILED', []]]);
+    });
+
+    test('FIX-COM-005 box 4: a list of payouts that never ends keeps nobody from being told of the rest', async () => {
+      composedWith.comparing = false;
+      try {
+        for (const minutes of [0, 30, 60, 90, 120]) {
+          void providerRun(minutes, { fact_handoff_failed: 1 });
+          await vi.waitFor(async () => {
+            const [row] = await ta().rows<{ failures: number }>(
+              "SELECT failures FROM commerce.check_failures WHERE check_name = 'PROVIDER_REPORTS'",
+            );
+            expect(Number(row?.failures)).toBe(minutes / 30 + 1);
+          });
+        }
+      } finally {
+        composedWith.comparing = true;
+        composedWith.reported = undefined;
+        composedWith.created = undefined;
       }
       expect(await told()).toEqual([[REPORTS, 'open', 5, 'CHECK_STEP_FAILED', []]]);
     });
