@@ -318,6 +318,24 @@ test('several unmatched reports are folded, and each closes on its own', async (
   noViolations(ps);
 });
 
+test('an open step to close an unmatched report ends when a further report came, and the reason stays', async ({
+  page,
+}) => {
+  const ps = unmatchedStub();
+  await enter(page, ps, '/ops/payments');
+  await giveReason(page, LOOSE);
+  await review(page, LOOSE).click();
+  const statement = page.getByTestId(`${LOOSE}-statement`);
+  await expect(statement).toBeVisible();
+  ps.looseItems = [stubItem(2, { kind: 'UNMATCHED_DISPUTE', version: 5 })];
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(statement).toHaveCount(0);
+  await expect(panel(page, LOOSE).getByLabel('Reason (required)')).toHaveValue(REASON);
+  await expect(review(page, LOOSE)).toBeEnabled();
+  expect(posts(ps)).toEqual([]);
+  noViolations(ps);
+});
+
 test('two tabs: what one closed, the other is refused in words and reads again', async ({
   page,
   context,

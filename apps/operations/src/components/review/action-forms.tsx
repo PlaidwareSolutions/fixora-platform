@@ -67,6 +67,13 @@ function useReviewAction(
   step: ReviewStep = 'decide',
 ) {
   const action = useAction(names);
+  // a step opened on an earlier version of the case ends; the form stays, so the focus and the text do too
+  const { case_version: version } = props.entry;
+  const [openedAt, setOpenedAt] = useState(version);
+  if (openedAt !== version && !action.busy) {
+    setOpenedAt(version);
+    action.setConfirming(false);
+  }
   function run<T>(
     name: string,
     call: () => Promise<ActionResult<T>>,
