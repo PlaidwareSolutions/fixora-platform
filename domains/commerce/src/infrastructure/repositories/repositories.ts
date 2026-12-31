@@ -5,6 +5,7 @@ export { keptHoldRepository } from './kept-hold-repository.js';
 export { operationRepository } from './operation-repository.js';
 export { paymentRepository } from './payment-repository.js';
 export { payeeStatusRepository } from './payee-status-repository.js';
+export { payoutComparisonRepository } from './payout-comparison-repository.js';
 export { payoutOutcomeReviewRepository } from './payout-outcome-repository.js';
 export { payoutRepository } from './payout-repository.js';
 export {

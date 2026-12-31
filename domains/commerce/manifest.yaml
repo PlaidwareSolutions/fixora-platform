@@ -118,6 +118,8 @@ operations:
     - ReleaseEligiblePayouts
     - RetryFailedPayout
     - SubscriptionRenewalProjection
+    # Amendment 2026-12-30 (FIX-COM-005 box 4)
+    - ComparePayouts
 # Section 9
 publishes:
   - PAYMENT_CREATED
