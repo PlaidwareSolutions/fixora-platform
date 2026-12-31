@@ -837,6 +837,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         free: number;
         covers: { readonly of: Booked; readonly amount: number; readonly closing: number | null }[];
       }
+      /** Drawn with a fixed seed. */
       const drawFrom = (seed: number) => {
         let state = seed;
         // mulberry32
@@ -1058,6 +1059,86 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         expect(results.flatMap(({ wrong }) => wrong ?? []).slice(0, 5)).toEqual([]);
         expect(results.filter(({ isWhole }) => !isWhole)).toEqual([]);
       });
+
+      /** What Fixora asked for, in that order. `late`: it was declined, and the provider said then that it was paid. */
+      interface Ask {
+        readonly id: string;
+        readonly amount: number;
+        readonly isPaid: boolean;
+        late?: number;
+      }
+      /** What is owed for each one that is not paid, by the rules in words: RS-14, and the two for "paid after all". */
+      const ledger = (asked: readonly Ask[]): Readonly<Record<string, number>> => {
+        const left = new Map<Ask, number>();
+        for (const [minute, one] of asked.entries()) {
+          // one that the provider paid before this one was asked for has no part in it
+          const earlier = [...left.keys()].filter(({ late = 100 }) => late > minute);
+          let gives = one.amount;
+          let own = one.amount;
+          for (const other of earlier) {
+            const rest = left.get(other) ?? 0;
+            if (one.isPaid || one.late !== undefined) {
+              // paid, or paid after all: it is for the earlier ones, the oldest first
+              const goes = Math.min(rest, gives);
+              left.set(other, rest - goes);
+              gives -= goes;
+            } else if (other.late === undefined) {
+              if (rest > gives) continue;
+              left.set(other, 0);
+              gives -= rest;
+            } else if (other.amount <= gives) {
+              // it stood in for one that was paid after all, so as much less is owed
+              own -= other.amount;
+              gives -= other.amount;
+            }
+          }
+          if (!one.isPaid) left.set(one, own);
+        }
+        return Object.fromEntries(
+          [...left].flatMap(([one, rest]) => (one.late === undefined ? [[one.id, rest]] : [])),
+        );
+      };
+
+      test('some turn out paid after all, none was made by hand: owed as before, at every step', () => {
+        for (let seed = 0; seed < 500; seed += 1) {
+          const draw = drawFrom(seed);
+          const asked: Ask[] = [];
+          for (let minute = 0; minute < 10; minute += 1) {
+            const step = draw(['declined', 'declined', 'paid', 'late']);
+            const one = draw(asked.filter((a) => !a.isPaid && a.late === undefined));
+            // each step has a minute of its own, so one that says nothing new is a payment
+            if (step === 'late' && one !== undefined) one.late = asked.length;
+            const id = `r${String(minute)}`;
+            const isPaid = step !== 'declined';
+            asked.push({ id, amount: draw([10, 20, 30, 40, 50]) ?? 0, isPaid });
+            const refunds = asked.map((a, index) => {
+              const paid = a.isPaid ? index : a.late;
+              return refund(a.id, index, a.amount, paid === undefined ? {} : { paid });
+            });
+            const want = ledger(asked);
+            const open = Object.fromEntries(Object.keys(want).map((key) => [key, 'OWED' as const]));
+            expect({ seed, ...owed(refunds, open) }).toEqual({ seed, ...want });
+          }
+        }
+      });
+    });
+
+    test('two of three turn out paid after all: the third one is still owed whole', () => {
+      const refunds = [
+        refund('a', 1, 5_000, { paid: 8 }),
+        refund('b', 2, 4_000, { paid: 9 }),
+        refund('c', 3, 2_000),
+      ];
+      expect(owed(refunds, { c: 'OWED' })).toEqual({ c: 2_000 });
+    });
+
+    test('paid in its place, asked anew, and then the first one turns out paid after all: nothing is owed', () => {
+      const refunds = [
+        refund('a', 1, 2_000, { paid: 9 }),
+        refund('b', 2, 2_000, { paid: 3 }),
+        refund('c', 4, 2_000),
+      ];
+      expect(owed(refunds, { c: 'OWED' })).toEqual({ c: 0 });
     });
 
     test('sent again and paid: one asked for while a refund made by hand covered it stood beside it', () => {

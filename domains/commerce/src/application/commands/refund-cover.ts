@@ -367,7 +367,12 @@ function allocate(
         // that one was paid after all, so as much less is owed for the one that was to replace it. It replaced it
         // only as a whole, with what is left of it beside the others that it replaced: not what was covered then
         if (isMoved) {
-          const replaced = left.get(earlier) ?? 0n;
+          // `left` knows already what turned out later, so it is not asked here
+          const byHandThen = held.reduce(
+            (all, one) => (one.of === earlier && one.by !== null ? all + one.amount : all),
+            0n,
+          );
+          const replaced = earlier.amount - byHandThen;
           if (later.standing === 'UNPAID' && replaced <= gives) {
             take(later, smaller(replaced, earlier.gives));
             gives -= replaced;

@@ -1686,7 +1686,11 @@ Area: requests for a hold that are still open. **Now:** one hold says nothing ab
 
 ### G-COM-005-49 The order of refund records when the clock is set back (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
 
-Area: what is still owed after refunds that failed, beside refunds made by hand. **Now:** the amount is worked out from the times of the records. After the clock was set back, and in rare mixes of several refunds that fail, the amount shown can be wrong. Test money only; Fixora sends nothing by itself, and staff compare with the provider. **Remedy:** the records of one payment get an order that does not depend on the clock, and the rare mixes are worked out again from it (`docs/implementation/FIX-COM-005-plan.md`, RO-21). Owner: the lead.
+Area: what is still owed after refunds that failed, beside refunds made by hand. **Now:** the amount is worked out from the times of the records. After the clock was set back, and in rare mixes of several refunds that fail, the amount shown can be wrong. Test money only; Fixora sends nothing by itself, and staff compare with the provider. **Remedy:** the records of one payment get an order that does not depend on the clock, and the rare mixes are worked out again from it, among them refunds made by hand together with refunds that turn out paid after all (`docs/implementation/FIX-COM-005-plan.md`, RO-21). Owner: the lead.
+
+### G-COM-005-50 When a closed refund opens again (lead item; raised by the review of #1310, 2026-12-30). **Before live keys.**
+
+Area: the items of refunds that staff closed. **Now:** whether a closed refund opens again does not always follow what staff said about it. Test money only; Fixora sends nothing by itself, and two people settle money that was given back another way. **Remedy:** part of the change for G-COM-005-49. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
