@@ -16,9 +16,14 @@ import {
 import {
   PAYMENT_POLL,
   NEW_HOLD_WORDS,
+  NEXT_COPY,
   RAISE_COPY,
   STATUS_COPY,
   copyKey,
+  isAnswered,
+  isToAuthorize,
+  nextStep,
+  noCardWhy,
   offerOf,
   paymentWordingShown,
   raiseCopyOf,
@@ -324,6 +329,41 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
   });
 });
 
+describe('no card is offered where the server takes none', () => {
+  const waiting = (payment: PaymentView | null): ServicePayment => {
+    const shown = data(payment);
+    if (shown.kind !== 'payment' || shown.scope === null) throw new Error('fixture');
+    return { ...shown, scope: { ...shown.scope, changeWaits: true } };
+  };
+  const unheld = [null, view({ state: 'CREATED' }), view({ state: 'AUTH_FAILED' })];
+
+  it('the work ended while its request still counts as active, or a change waits for the answer', () => {
+    for (const payment of unheld) {
+      const ended = data(payment, true, false);
+      expect([offerOf(ended), noCardWhy(ended)]).toEqual(['none', 'work_ended']);
+      expect(isToAuthorize(ended as Parameters<typeof isToAuthorize>[0])).toBe(false);
+      expect(nextStep(ended)).toBeNull();
+      expect(refreshDelay(ended)).toBeUndefined();
+      const asked = waiting(payment);
+      expect([offerOf(asked), noCardWhy(asked)]).toEqual(['none', 'change_waits']);
+      // the answer can come from another device
+      expect(refreshDelay(asked)).toBe(PAYMENT_POLL.movingMs);
+      expect(noCardWhy(data(payment))).toBeNull();
+    }
+  });
+
+  it('is not said where no card would be offered anyway', () => {
+    for (const payment of [
+      view({ state: 'AUTHORIZED', holds: [18550] }),
+      view({ state: 'CAPTURED', holds: [18550], capture: 18550 }),
+    ]) {
+      expect(noCardWhy(waiting(payment))).toBeNull();
+      expect(noCardWhy(data(payment, true, false))).toBeNull();
+    }
+    expect(noCardWhy(data(null, false, false))).toBeNull();
+  });
+});
+
 describe('FIX-HO-013 D-5: the offer follows the server state only', () => {
   it('start with a priced scope and no payment; authorize on CREATED; retry on AUTH_FAILED; nothing else', () => {
     expect(offerOf(data(null))).toBe('start');
@@ -444,5 +484,79 @@ describe('FIX-HO-013 D-4 (OD-W6-12 placeholder): wording only in test environmen
     expect(paymentWordingShown('development')).toBe(true);
     expect(paymentWordingShown('staging')).toBe(true);
     expect(paymentWordingShown('production')).toBe(false);
+  });
+});
+
+describe('the next step is always said, and only where it is true', () => {
+  type Shown = Extract<ServicePayment, { readonly kind: 'payment' }>;
+  const shown = (o: Parameters<typeof paymentBody>[0], more: Partial<Shown> = {}): Shown => {
+    const made = data(view(o));
+    if (made.kind !== 'payment') throw new Error('fixture');
+    return { ...made, ...more };
+  };
+  const raise = (standing: (typeof HOLD_RAISES)[number]) => ({
+    raise: { standing, paymentId: PAY, version: 2 },
+  });
+  const charged = { state: 'CAPTURED', capture: 100 } as const;
+  const earlier = view({
+    ...charged,
+    difference: { reason: 'OTHER_PAYMENT', authorized: 100, owed: 100 },
+  });
+
+  it('a declined card: another try and the bank; never once the hold of an ended job was freed', () => {
+    expect(nextStep(shown({ state: 'AUTH_FAILED' }))).toBe(NEXT_COPY.retry);
+    expect(nextStep(shown({ state: 'AUTH_FAILED', release: 'RELEASED' }))).toBeNull();
+    expect(STATUS_COPY.AUTH_FAILED.text).not.toMatch(/try again/i);
+  });
+
+  it('a held card: nothing to do, unless a new total or a doubt waits', () => {
+    expect(nextStep(shown({ state: 'AUTHORIZED' }))).toBe(NEXT_COPY.held);
+    for (const standing of HOLD_RAISES) {
+      expect(nextStep(shown({ state: 'AUTHORIZED' }, raise(standing))), standing).toBeNull();
+    }
+    expect(nextStep(shown({ state: 'AUTHORIZED', inDoubt: true }))).toBeNull();
+    expect(nextStep(shown({ state: 'AUTHORIZED', release: 'PENDING' }))).toBeNull();
+    expect(nextStep(shown({ state: 'AUTHORIZED' }, { beside: [earlier] }))).toBeNull();
+  });
+
+  it('a charged card: nothing to do, only for the ordinary charge', () => {
+    expect(nextStep(shown(charged))).toBe(NEXT_COPY.charged);
+    const above = { reason: 'APPROVED_PRICE', authorized: 50, owed: 50 };
+    expect(nextStep(shown({ ...charged, difference: above }))).toBeNull();
+    expect(nextStep(shown({ ...charged, unfinished: { minor: 100 } }))).toBeNull();
+  });
+
+  it('says nothing while an answer is awaited or a person has it', () => {
+    for (const state of ['CREATED', 'AUTHORIZATION_PENDING', 'CAPTURE_PENDING', 'DISPUTED']) {
+      expect(nextStep(shown({ state })), state).toBeNull();
+    }
+    expect(nextStep(data(null))).toBeNull();
+    expect(nextStep({ kind: 'none' })).toBeNull();
+  });
+
+  it('the work is "to authorize" only until its price is held', () => {
+    for (const state of ['CREATED', 'AUTH_FAILED'])
+      expect(isToAuthorize(shown({ state }))).toBe(true);
+    expect(isToAuthorize(shown({ state: 'AUTHORIZED' }, raise('NEEDED')))).toBe(true);
+    // the job ended and its hold was freed: the state reads as before the first card
+    expect(isToAuthorize(shown({ state: 'CREATED', release: 'RELEASED' }))).toBe(false);
+    for (const state of ['AUTHORIZED', 'CAPTURED', 'REFUNDED']) {
+      expect(isToAuthorize(shown({ state })), state).toBe(false);
+    }
+  });
+
+  it('"asked, nothing is confirmed yet" stands until the page shows the answer of that request', () => {
+    const { version } = view({ state: 'AUTHORIZED' });
+    const before = { paymentId: PAY, version: version - 1 };
+    expect(isAnswered(shown({ state: 'AUTHORIZED' }), before)).toBe(true);
+    expect(isAnswered(shown({ state: 'AUTH_FAILED' }), before)).toBe(true);
+    // the read of before the request
+    expect(isAnswered(shown({ state: 'CREATED' }), { paymentId: PAY, version })).toBe(false);
+    // the failed payment that a new one follows
+    expect(isAnswered(shown({ state: 'AUTH_FAILED' }), { ...before, paymentId: WO })).toBe(false);
+    const waiting = { state: 'AUTHORIZATION_PENDING', requests: ['WAITING'] } as const;
+    expect(isAnswered(shown(waiting), before)).toBe(false);
+    expect(isAnswered(shown({ state: 'AUTHORIZED' }, raise('WAITING')), before)).toBe(false);
+    expect(isAnswered(shown({ state: 'AUTHORIZED' }, { moving: true }), before)).toBe(false);
   });
 });

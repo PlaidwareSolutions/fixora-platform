@@ -281,11 +281,21 @@ export type StatusAnswer =
        */
       readonly heldAmount?: Money;
       /**
+       * G-HO-013-H5-2: with `holdStands`, the Fixora request of the last raise that the hold itself names.
+       * Absent when it names none Fixora can read.
+       */
+      readonly raisedBy?: string;
+      /**
        * G-COM-002-16: on a read by operation id, `true` when the provider's own records since the claim were
        * read to their end and none carries that id. A search that may lag behind never says so. It says
        * nothing about a request that is still on its way.
        */
       readonly nothingTaken?: true;
+      /**
+       * G-COM-005-46: on a read of a hold, that very hold when the provider shows it as cancelled and never
+       * charged. It says that nothing is held now, never whether something was held before.
+       */
+      readonly holdGone?: ProviderReference;
     }
   | {
       readonly found: true;
@@ -528,6 +538,11 @@ export interface CreatePayoutInput {
 /** Payout-side port (section 41). */
 export interface MarketplacePayoutProvider {
   readonly provider: string;
+  /**
+   * Whether an account can be made for a company here. `false`: `onboardPayee` and `createOnboardingAddress`
+   * are refused before any send, so nobody is offered to start one.
+   */
+  readonly onboardsPayees: boolean;
   onboardPayee(
     input: OnboardPayeeInput,
     context: ProviderCallContext,

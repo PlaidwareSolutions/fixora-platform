@@ -432,6 +432,10 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   'adjustAuthorizationV2',
   // G-COM-002-1 (plan D-6): the payer's card entry, which serves the authorization
   'preparePaymentEntry',
+  // FIX-CON-013 Part 2 (owner decision 2026-12-24, OD-W6-21 B): not a homeowner's, but the company's own
+  // administrator, who starts its payment setup or gets another address for it
+  'startOwnPayeeSetup',
+  'renewOwnPayeeSetupAddress',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

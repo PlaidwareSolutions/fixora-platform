@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, money } from '@fixora/money';
 import type { Database, Transaction } from '@fixora/platform-database';
-import { rewriteCallAnswer, savesCallAnswer } from '@fixora/platform-payments/testing';
+import {
+  forgetTestReadStart,
+  postdateTestCallReads,
+  rewriteCallAnswer,
+  savesCallAnswer,
+} from '@fixora/platform-payments/testing';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import {
   NOOP_TELEMETRY,
@@ -38,6 +43,7 @@ import {
 } from '../../contracts/application.js';
 import type { PayeeStatusWord } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { customerReferenceIntentRepository } from '../../infrastructure/repositories/customer-reference-repository.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
@@ -426,6 +432,42 @@ export async function seedPayeeReference(
 }
 
 /**
+ * An open item about a customer record on a payment, as an older request for one leaves it (`endSpareAsk`,
+ * `openHeldItem`): the request has ended, and the payer has another record.
+ */
+export async function openCustomerItem(
+  tx: Transaction,
+  payment: { readonly paymentId: string; readonly job: Job },
+  provider: string,
+  kind:
+    | 'CONFIRMATION_REQUIRED'
+    | 'PROVIDER_OUTCOME_UNKNOWN'
+    | 'PROVIDER_CALL_MISMATCH' = 'CONFIRMATION_REQUIRED',
+): Promise<string> {
+  const { payerUserId, payeeOrganizationId } = payment.job;
+  const operationId = randomUUID();
+  const at = new Date('2026-11-27T09:00:00.000Z');
+  await customerReferenceIntentRepository.recordIntent(tx, {
+    operationId,
+    payerUserId,
+    provider,
+    payeeOrganizationId,
+    payeeProviderReferenceId: await seedPayeeReference(tx, payment.job, provider, null),
+    paymentId: payment.paymentId,
+    askedAt: at,
+  });
+  await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', at);
+  const item = await reconciliationRepository.createReconciliationItem(tx, {
+    kind,
+    paymentId: payment.paymentId,
+    difference: usd(0n),
+    detectedAt: at,
+  });
+  await reconciliationRepository.recordItemOperation(tx, item.id, operationId);
+  return item.id;
+}
+
+/**
  * Leaves every capture without a payout to a person for good (an item that shows a difference is not
  * read again, G-COM-005-9 rule E), so a run of the payout job sees only the test's own captures.
  */
@@ -740,12 +782,69 @@ export async function seenUnpaid(tx: Transaction, paymentId: string): Promise<vo
   );
   await tx.query(
     `INSERT INTO commerce.refund_checks
-       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)
+       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at,
+        started_no)
      SELECT gen_random_uuid(), i.payment_id, i.operation_id, $2, true, 'AS_RECORDED',
-            clock_timestamp() + interval '5 milliseconds'
+            clock_timestamp() + interval '5 milliseconds', nextval('platform.event_order_seq')
        FROM commerce.provider_call_intents i JOIN commerce.refunds r ON r.id = i.refund_id
       WHERE i.payment_id = $1 AND r.status <> 'COMPLETED'`,
     [paymentId, CHECKER],
   );
 }
 const CHECKER = randomUUID();
+
+/**
+ * The state after the database's clock was set back (G-COM-005-39): everything kept about the payment so far has
+ * a database time an hour ahead of now. Only the calls and their answers keep theirs, because time windows are measured on
+ * them.
+ */
+export async function clockWasAhead(tx: Transaction, paymentId: string): Promise<void> {
+  // many of these rows can never be changed; only a test puts their triggers aside
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const { rows } = await tx.query<{ readonly name: string; readonly times: string[] }>(
+    `SELECT t.table_name AS name, array_agg(t.column_name::text) AS times
+       FROM information_schema.columns t
+       JOIN information_schema.columns p USING (table_schema, table_name)
+      WHERE t.table_schema = 'commerce'
+        AND t.column_name IN ('created_at', 'updated_at', 'started_at', 'read_at', 'closed_at')
+        AND p.column_name = 'payment_id' GROUP BY t.table_name`,
+  );
+  const ahead = (times: readonly string[]) =>
+    times.map((time) => `${time} = ${time} + interval '1 hour'`).join(', ');
+  for (const { name, times } of rows) {
+    await tx.query(`UPDATE commerce.${name} SET ${ahead(times)} WHERE payment_id = $1`, [
+      paymentId,
+    ]);
+  }
+  const asked = await tx.query<{ readonly operation_id: string }>(
+    'SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1',
+    [paymentId],
+  );
+  await postdateTestCallReads(
+    tx,
+    asked.rows.map((row) => row.operation_id),
+  );
+  await tx.query('SET LOCAL session_replication_role = DEFAULT');
+}
+
+/**
+ * Takes the number of its start from the newest check of this payment in each table (G-COM-005-39): so the version
+ * before the counter keeps one during a deploy. `operationId`: the newest read of that call instead.
+ */
+export async function keptByOldVersion(
+  tx: Transaction,
+  of: { readonly paymentId: string } | { readonly operationId: string },
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  if ('operationId' in of) await forgetTestReadStart(tx, of.operationId);
+  else {
+    for (const table of ['refund_checks', 'not_taken_reads', 'dispute_checks']) {
+      await tx.query(
+        `UPDATE commerce.${table} SET started_no = NULL WHERE kept_no =
+           (SELECT max(kept_no) FROM commerce.${table} WHERE payment_id = $1)`,
+        [of.paymentId],
+      );
+    }
+  }
+  await tx.query('SET LOCAL session_replication_role = DEFAULT');
+}

@@ -12,6 +12,9 @@ import {
   toWire,
 } from '@fixora/money';
 
+/** For a component that hands an amount on; what is done with one stays in this module. */
+export type { Money };
+
 /**
  * The payment screens' money (FIX-OPSW-008 D-7; ADR-0018 M-14, M-16, M-17). The only module of this
  * app that reads a money wire object, reads a typed amount or formats one: always through
@@ -60,6 +63,14 @@ export function isSameAmount(a: unknown, b: unknown): boolean {
   const one = readAmount(a);
   const other = readAmount(b);
   return one !== undefined && one.currency === other?.currency && equals(one, other);
+}
+
+/** True for two readable amounts of the same currency of which the first is lower. */
+export function isLessThan(a: unknown, b: unknown): boolean {
+  const one = readAmount(a);
+  const other = readAmount(b);
+  if (one === undefined || one.currency !== other?.currency) return false;
+  return compare(one, other) < 0;
 }
 
 /**

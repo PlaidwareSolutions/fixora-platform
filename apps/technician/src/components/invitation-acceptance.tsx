@@ -203,9 +203,9 @@ function Body({
         <section className="state" data-state="invitation_no_link" aria-labelledby="inv-h">
           <h2 id="inv-h">Open your invitation link</h2>
           <p>
-            This page works from the link your company emailed you. Open that link again from your
-            email. Reloading this page, or signing out here, clears your invitation from the page on
-            purpose, so the link has to be opened again.
+            This page works from the link your company sent you. Open that link again from the
+            message it came in. Reloading this page, or signing out here, clears your invitation
+            from the page on purpose, so the link has to be opened again.
           </p>
         </section>
       );
@@ -214,8 +214,8 @@ function Body({
         <section className="state" data-state="invitation_malformed" aria-labelledby="inv-h">
           <h2 id="inv-h">That link looks incomplete</h2>
           <p>
-            The link may have been cut short when it was copied. Open it again from your email, or
-            ask your company to send a new invitation.
+            The link may have been cut short when it was copied. Ask your company to send the whole
+            link again, or a new one.
           </p>
         </section>
       );
@@ -224,9 +224,9 @@ function Body({
         <section className="state" data-state="invitation_sign_in" aria-labelledby="inv-h">
           <h2 id="inv-h">Sign in to accept</h2>
           <p>
-            Sign in with the email address your company invited. Stay on this page: your invitation
-            is kept here while you sign in, and you will be asked to confirm joining. If you leave
-            or reload this page, open the link from your email again.
+            Sign in with your own email address. Stay on this page: your invitation is kept here
+            while you sign in, and you will be asked to confirm joining. If you leave or reload this
+            page, go back to your company’s message and open the link again.
           </p>
           <p>
             We email you a one-time code to sign in. If you do not have a Fixora account yet,
@@ -256,8 +256,8 @@ function Body({
                 first if you do not have one yet. Your company controls your onboarding from there.
               </p>
               <p>
-                Not you? Sign out first. Signing out discards this invitation link, so you would
-                open it again from your email.
+                Not you? Sign out first. Signing out discards this invitation link, so you would go
+                back to your company’s message and open the link again.
               </p>
             </>
           )}
@@ -266,8 +266,8 @@ function Body({
             <section className="state" data-state="key_reused" role="alert">
               <h3>Something went wrong</h3>
               <p>
-                This invitation is already being processed. If it does not complete, open the link
-                from your email again.
+                This invitation is already being processed. If it does not complete, go back to your
+                company’s message and open the link again.
               </p>
             </section>
           ) : expired ? null : (

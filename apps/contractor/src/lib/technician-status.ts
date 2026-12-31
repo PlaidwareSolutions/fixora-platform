@@ -33,10 +33,9 @@ export const TECHNICIAN_STATUS_LABEL: Readonly<Record<TechnicianStatus, string>>
 
 /** What a status means for the company and who acts next; the technician app's words, about "they". */
 export const TECHNICIAN_STATUS_NOTE: Readonly<Record<TechnicianStatus, string>> = Object.freeze({
-  INVITED:
-    'They have not started their profile yet. They do this in the Fixora technician app, once technicians can sign in.',
+  INVITED: 'They have not started their profile yet. They do this in the Fixora technician app.',
   PROFILE_STARTED:
-    'Their profile is started and not yet complete. They finish it in the Fixora technician app, once technicians can sign in.',
+    'Their profile is started and not yet complete. They finish it in the Fixora technician app.',
   IDENTITY_PENDING: 'Fixora has not confirmed their identity yet. Fixora does this step.',
   DOCUMENTS_PENDING:
     'Documents are still needed before Fixora can review the profile. You can add their credentials below.',
@@ -46,10 +45,12 @@ export const TECHNICIAN_STATUS_NOTE: Readonly<Record<TechnicianStatus, string>> 
   REVIEW: 'Fixora is reviewing the profile. Nothing is needed from you unless Fixora contacts you.',
   APPROVED: 'The profile is approved. It is not active until Fixora activates it.',
   ACTIVE: 'The profile is active.',
-  REJECTED: 'The profile was not approved. Ask Fixora support what happens next.',
+  REJECTED:
+    'The profile was not approved, and this technician cannot start again at your company yet. Ask Fixora support what happens next.',
   SUSPENDED:
     'The profile is suspended and this technician cannot take jobs. Ask Fixora support why.',
-  INACTIVE: 'The profile is not active. Ask Fixora support if you did not expect this.',
+  INACTIVE:
+    'The profile is not active, and whoever had it cannot start again at your company yet. Ask Fixora support what happens next.',
 });
 
 /**

@@ -98,6 +98,11 @@ import { isAppError } from '@fixora/platform-errors';
 import { CONSUMER_MARKER_WINDOW, consumeOnce } from '@fixora/platform-idempotency';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
+import {
+  TEST_SIGNATURE_HEADER,
+  createTestWebhookVerifier,
+  signTestWebhook,
+} from '@fixora/platform-webhooks/testing';
 
 import {
   createDiagnosisBookingReader,
@@ -125,6 +130,8 @@ import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import {
+  COMMERCE_DECIDED_VALUE_POLICIES,
+  COMMERCE_POLICY_DEFINITIONS,
   composeCommerceApplication,
   createApprovedScopeAdapter,
   createCommercePolicyAdapter,
@@ -185,7 +192,7 @@ import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 import { assertLocalTestRun } from './e2e-guard.js';
 import { createE2ePartner } from './e2e-partner.js';
-import { E2E_ENTRY_CLIENT_KEY, createE2ePayments } from './e2e-payments.js';
+import { E2E_ENTRY_CLIENT_KEY, E2E_REPORT_SECRET, createE2ePayments } from './e2e-payments.js';
 import { SAMPLE_MINIMUM_PRICE, SAMPLE_MINIMUM_PRICE_REASON } from './minimum-price.js';
 
 const IDENTITY = Object.freeze({
@@ -614,6 +621,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // homeowner's notice) and the Operations case intake (a final failure opens a case), switched the
   // same way through `POST /engagement/consumers` (off by default: no earlier spec gets a notice)
   let engagementConsumers: typeof consumers = [];
+  // FIX-VS-007 Part 2a: Commerce's consumers of `fixora-worker` (a completed job reaches Commerce),
+  // switched through `POST /commerce/consumers` (off by default: no earlier spec's job reaches it)
+  let commerceConsumers: typeof consumers = [];
   // FIX-VS-008 Part 2a: the Home Intelligence learning consumers of `fixora-worker` (the service
   // history and the technician-confirmed facts), switched through `POST /home/consumers` (off by
   // default: no earlier spec's completed job reaches the home's history)
@@ -631,6 +641,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           ...fulfillmentConsumers,
           ...serviceConsumers,
           ...engagementConsumers,
+          ...commerceConsumers,
           ...partner.consumers(),
         ]) {
           if (consumer.eventType !== event.event_type) continue;
@@ -704,6 +715,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     ...FULFILLMENT_POLICY_DEFINITIONS,
     ...SUPPLY_POLICY_DEFINITIONS,
     ...SERVICE_POLICY_DEFINITIONS,
+    // FIX-VS-007 Part 2a: and Commerce's, as the bootstrap's; no version is active until a spec asks
+    ...COMMERCE_POLICY_DEFINITIONS,
   ]);
   const trustRisk = composeTrustRisk({
     database,
@@ -730,6 +743,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     decidedValuesPolicies: [
       ...FULFILLMENT_DECIDED_VALUE_POLICIES,
       ...SERVICE_DECIDED_VALUE_POLICIES,
+      // FIX-VS-007 Part 2a: and the fee rate of the version a charge took, as the bootstrap
+      ...COMMERCE_DECIDED_VALUE_POLICIES,
     ],
   });
   // No version of an onboarding step policy is active here, so the REAL step gate answers "undetermined"
@@ -914,6 +929,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   let blocksFixture: { readonly id: string; readonly version: number } | undefined;
   /** FIX-TECH-012: the FIXTURE completion evidence version a spec activated, retired by the spec. */
   let completionFixture: { readonly id: string; readonly version: number } | undefined;
+  /** FIX-VS-007 Part 2a: the FIXTURE versions of Commerce's three rules, retired by the spec. */
+  let commerceFixtures: readonly { readonly id: string; readonly version: number }[] = [];
   // G-SVC-006-1 (OD-W6-05): the test server starts with a sample minimum, so the browser tests
   // meet the rule; its recorded reason says it is a placeholder
   await activateVersion(
@@ -1032,6 +1049,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       diagnosticCaseOwner: async (id: string) => (await caseOwners.caseOwner(id)) ?? null,
       serviceRequestRequester: async (id: string) =>
         (await decisionFulfillmentLookups.requestFacts(id))?.requesterUserId ?? null,
+      // keep in step with createNoticeRecipients (apps/worker/src/engagement-composition.ts)
+      homeownerQuestionAnswerer: async (id: string) => {
+        const question = await decisionFulfillmentLookups.homeownerQuestion(id);
+        if (question === undefined) return null;
+        if (question.waitsFor === null) return { userId: null };
+        const { requesterUserId, propertyId } = question.waitsFor;
+        const { propertyIds } = await identityFacade.getPropertyAccess(requesterUserId);
+        return { userId: propertyIds.includes(propertyId) ? requesterUserId : null };
+      },
+      companyAdministrators: (id: string) => identityFacade.listOrganizationAdministrators(id),
       workOrderServiceRequest: async (id: string) =>
         (await decisionServiceLookups.workOrderFacts(id))?.serviceRequestId ?? null,
     }),
@@ -1052,6 +1079,40 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   } as const;
   const operationsIntake = createOperationsCaseIntake({ outbox, logger });
   const payments = createE2ePayments();
+  const commerceApplication = composeCommerceApplication({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    approvedScope: createApprovedScopeAdapter(
+      createServiceExecutionFacade({ database: decisionDatabase }),
+    ),
+    parties: createPaymentPartiesAdapter({
+      requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
+      assignmentContext: (id) => decisionFulfillmentLookups.assignmentContext(id),
+      supply: fulfillmentSupply,
+    }),
+    memberships: createOrganizationMembershipAdapter(identityFacade),
+    policy: createCommercePolicyAdapter(trustRiskFacade),
+    riskHolds: createPayoutRiskAdapter(
+      createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+    ),
+    workOrderClaims: createWorkOrderClaimsAdapter(
+      createOpenClaimStateReader({ database: decisionDatabase, logger }),
+    ),
+    providers: payments.providers,
+    entryClientKey: E2E_ENTRY_CLIENT_KEY,
+    payeeCompanies: createPayeeCompanyAdapter(fulfillmentSupply),
+    technicianWork: createTechnicianWorkAdapter({
+      supply: fulfillmentSupply,
+      completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
+    }),
+    // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
+    workRecords: createWorkRecordsAdapter({
+      jobRecords: createServiceExecutionJobRecords({ database: decisionDatabase }),
+      arrivedVisits: (id) => decisionFulfillmentLookups.arrivedVisitsOfAssignment(id),
+    }),
+  });
   const server = createApiServer({
     router: createRouter(
       apiRoutes(
@@ -1129,44 +1190,20 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           // FIX-TECH-013: the Commerce routes as the bootstrap composes them: Commerce itself on the
           // request pool, its ports on the decision pool. FIX-HO-013 H-3: the payment provider is the
           // scripted fake (`e2e-payments.ts`), which answers only what a spec set beforehand. No
-          // Commerce policy version is declared here, so a charge, a refund and a payout release
-          // still fail closed exactly as in the bootstrap
+          // Commerce policy version is active until a spec asks (FIX-VS-007 Part 2a), so a charge, a
+          // refund and a payout release fail closed exactly as in the bootstrap
           commerce: {
-            application: composeCommerceApplication({
-              database,
-              logger,
-              telemetry: NOOP_TELEMETRY,
-              outbox,
-              approvedScope: createApprovedScopeAdapter(
-                createServiceExecutionFacade({ database: decisionDatabase }),
-              ),
-              parties: createPaymentPartiesAdapter({
-                requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
-                assignmentContext: (id) => decisionFulfillmentLookups.assignmentContext(id),
-                supply: fulfillmentSupply,
-              }),
-              memberships: createOrganizationMembershipAdapter(identityFacade),
-              policy: createCommercePolicyAdapter(trustRiskFacade),
-              riskHolds: createPayoutRiskAdapter(
-                createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
-              ),
-              workOrderClaims: createWorkOrderClaimsAdapter(
-                createOpenClaimStateReader({ database: decisionDatabase, logger }),
-              ),
-              providers: payments.providers,
-              entryClientKey: E2E_ENTRY_CLIENT_KEY,
-              payeeCompanies: createPayeeCompanyAdapter(fulfillmentSupply),
-              technicianWork: createTechnicianWorkAdapter({
-                supply: fulfillmentSupply,
-                completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
-              }),
-              // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
-              workRecords: createWorkRecordsAdapter({
-                jobRecords: createServiceExecutionJobRecords({ database: decisionDatabase }),
-                arrivedVisits: (id) => decisionFulfillmentLookups.arrivedVisitsOfAssignment(id),
-              }),
-            }),
+            application: commerceApplication,
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+          },
+          // FIX-VS-007 Part 2a: the provider's reports on the real webhook route, as the bootstrap
+          // composes it, with the test verifier in place of the provider's signature
+          payments: {
+            provider: payments.providers.provider,
+            verifier: createTestWebhookVerifier({ secret: E2E_REPORT_SECRET }),
+            database,
+            recorder: commerceApplication.providerWebhooks.recorder,
+            payeeChanged: commerceApplication.payeeStatus.askAfterReport,
           },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
           contractorJobReport: {
@@ -1931,6 +1968,87 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             raises: payments.raisesAsked(),
             new_holds: payments.newHoldsAsked(),
           });
+          return;
+        }
+        // FIX-VS-007 Part 2a: FIXTURE versions of the fee, the refund and the payout release rule, through
+        // Trust & Risk's own commands by two people. Test values, none proposed for real use
+        if (request.method === 'POST' && url.pathname === '/commerce/policies') {
+          if (commerceFixtures.length === 0)
+            commerceFixtures = [
+              await activateVersion('commerce.platform-fee', { feeRateBps: 1_000 }),
+              await activateVersion('commerce.refund', { staffRefundsAllowed: true }),
+              await activateVersion('commerce.payout-release', {
+                requireCustomerSignoff: false,
+                reviewPeriodSeconds: 0,
+              }),
+            ];
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/commerce/policies/retire') {
+          for (const active of commerceFixtures)
+            await inContext(() =>
+              database.transaction((tx) =>
+                risk.retirePolicyVersion(tx, {
+                  versionId: active.id,
+                  expectedVersion: active.version,
+                  reason: 'E2E fixture policy',
+                  actor: policyApprover,
+                }),
+              ),
+            );
+          commerceFixtures = [];
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/commerce/consumers') {
+          const body = (await readJson(request)) as { on?: unknown };
+          if (typeof body.on !== 'boolean') {
+            send(response, 400, {});
+            return;
+          }
+          commerceConsumers = body.on ? [...commerceApplication.consumers] : [];
+          send(response, 204, {});
+          return;
+        }
+        // FIX-VS-007 Part 2a: one run of the worker's payout jobs, for the schedule nobody waits for here
+        if (request.method === 'POST' && url.pathname === '/commerce/jobs/run') {
+          const { job } = (await readJson(request)) as { job?: unknown };
+          if (job !== 'create-payouts' && job !== 'evaluate-payouts') {
+            send(response, 400, {});
+            return;
+          }
+          const { jobs } = commerceApplication;
+          const outcomes = await inContext(async (): Promise<object> => {
+            if (job === 'create-payouts') return (await jobs.createCapturePayouts()).outcomes;
+            return (await jobs.evaluatePayouts()).outcomes;
+          });
+          send(response, 200, { outcomes });
+          return;
+        }
+        // FIX-VS-007 Part 2a: the provider reports a payout, signed, on the API's own webhook route
+        if (request.method === 'POST' && url.pathname === '/payments/report') {
+          const report = payments.payoutReport(await readJson(request));
+          if (report === undefined) {
+            send(response, 400, {});
+            return;
+          }
+          const answered = await fetch(
+            `http://127.0.0.1:${String(port('E2E_API_PORT', 4310))}/webhooks/payments/${payments.providers.provider}`,
+            {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                [TEST_SIGNATURE_HEADER]: signTestWebhook(E2E_REPORT_SECRET, report),
+              },
+              body: report,
+            },
+          );
+          send(response, answered.status, {});
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/payments/sent') {
+          send(response, 200, payments.sent());
           return;
         }
         // FIX-VS-008 Part 2a: the worker's Home learning consumers on or off (off by default), with

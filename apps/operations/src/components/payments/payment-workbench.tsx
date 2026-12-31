@@ -19,6 +19,7 @@ import {
   PAYOUT_STATE,
   disputeText,
   itemText,
+  pendingInWords,
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
@@ -42,7 +43,12 @@ import {
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
 import { newHoldItem } from '../../lib/payments/new-hold';
-import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
+import {
+  isBeyondReading,
+  isNumberUsed,
+  readOffer,
+  replacedReleaseOffers,
+} from '../../lib/payments/read-offer';
 import {
   feeAtProviderInWords,
   isRefundJudged,
@@ -248,6 +254,12 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
               {isNumberUsed(payment, intent)
                 ? 'It was never sent: its number had already carried another request.'
                 : requestInWords(intent.resolution, intent.provider_answer)}
+              {pendingInWords(intent, when) === undefined ? null : (
+                <span data-testid={`pending-${intent.operation_id}`}>
+                  {' '}
+                  {pendingInWords(intent, when)}
+                </span>
+              )}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -329,6 +341,7 @@ export function PaymentBody({
   const moneyAction = held !== undefined ? 'refund' : moneyOffer(payment);
   // a charge that may have been made after all, or a hold of another amount than asked
   const toRead = readOffer(payment);
+  const toFree = replacedReleaseOffers(payment);
   // a read that shows the charge as made, or its hold as gone, is confirmed first: no card is charged beside it
   const notMade = toRead?.confirm === undefined ? chargeNotMade(payment) : undefined;
   const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
@@ -369,11 +382,13 @@ export function PaymentBody({
       offer.list,
       offer.confirm !== undefined,
       offer.failed !== undefined,
+      offer.notPaid !== undefined,
     ]),
   );
   const reads =
     refundReads +
     found.length +
+    toFree.length +
     failedFound.length +
     count([toRead?.check === true, toRead?.confirm !== undefined, listApart !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
@@ -457,6 +472,16 @@ export function PaymentBody({
             offer={toRead}
           />
         ) : null}
+        {holds('ask')
+          ? toFree.map((offer) => (
+              <ReadActions
+                key={`freed:${offer.request.operation_id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                offer={offer}
+              />
+            ))
+          : null}
         {holds('ask')
           ? failedFound.map((failed) => (
               <TakeBackFoundRefundForm

@@ -85,8 +85,8 @@ const appointment = (state = 'RESCHEDULED') => ({
 const WINDOW = { starts_at: '2030-01-06T15:00:00.000Z', ends_at: '2030-01-06T17:00:00.000Z' };
 
 describe('the input checks are structural only', () => {
-  it('builds the window from typed UTC minutes and refuses what is not a real, ordered pair', () => {
-    expect(proposeWindow('2030-01-06T15:00', '2030-01-06T17:00')).toEqual({
+  it('builds the window from typed minutes of this device and refuses what is not a real, ordered pair', () => {
+    expect(proposeWindow('2030-01-06T09:00', '2030-01-06T11:00')).toEqual({
       ok: true,
       payload: WINDOW,
     });
@@ -99,6 +99,15 @@ describe('the input checks are structural only', () => {
     expect(proposeWindow('2030-01-06T15:00', '2030-01-06T15:00')).toEqual({
       ok: false,
       problem: 'order',
+    });
+    // the hour the clocks jump over is no time, and of one that comes twice the first is meant
+    expect(proposeWindow('2030-03-10T02:30', '2030-03-10T04:00')).toEqual({
+      ok: false,
+      problem: 'start',
+    });
+    expect(proposeWindow('2030-11-03T01:30', '2030-11-03T03:30')).toEqual({
+      ok: true,
+      payload: { starts_at: '2030-11-03T06:30:00.000Z', ends_at: '2030-11-03T09:30:00.000Z' },
     });
   });
   it('holds no lead time, length or overlap rule: a one-minute window in the past passes the client', () => {

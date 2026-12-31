@@ -1078,6 +1078,27 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
               closed_at: '2026-12-28T12:00:00.000Z',
             }),
           };
+        case NOTICE_CONSUMERS.HOMEOWNER_QUESTION_ASKED:
+          owners.set(record, user);
+          return {
+            users: [user],
+            event: envelope(T.HOMEOWNER_QUESTION_ASKED, {
+              service_request_id: record,
+              asked_at: '2026-12-30T12:00:00.000Z',
+            }),
+          };
+        case NOTICE_CONSUMERS.PAYEE_SETUP_REQUESTED: {
+          // two administrators: a redelivery writes a second notice for neither
+          const second = newId();
+          world().administrators.set(record, [user, second]);
+          return {
+            users: [user, second],
+            event: envelope(T.PAYEE_SETUP_REQUESTED, {
+              payee_organization_id: record,
+              requested_at: '2026-12-30T12:00:00.000Z',
+            }),
+          };
+        }
         case NOTICE_CONSUMERS.PRIVACY_EXPORT_READY:
           return {
             users: [user],
@@ -1225,13 +1246,13 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
       ...Object.values(ERASURE_CONSUMERS),
     ];
 
-    test('the battery covers every consumer the worker composes (16), and nothing else', () => {
+    test('the battery covers every consumer the worker composes (18), and nothing else', () => {
       expect([...CONSUMERS].sort()).toEqual(
         all()
           .map((c) => c.name)
           .sort(),
       );
-      expect(CONSUMERS).toHaveLength(16);
+      expect(CONSUMERS).toHaveLength(18);
     });
 
     test.each(CONSUMERS)(

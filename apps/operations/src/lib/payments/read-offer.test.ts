@@ -8,6 +8,7 @@ import {
   isEarlierHold,
   readInWords,
   readOffer,
+  replacedReleaseOffers,
   reportedInWords,
 } from './read-offer';
 
@@ -181,6 +182,145 @@ describe('a hold of another amount than asked (G-COM-005-15)', () => {
     for (const state of ['AUTHORIZED', 'AUTH_FAILED'] as const) {
       expect(offered({ ...data, state })).toBe('nothing');
     }
+  });
+});
+
+describe('a higher hold that was answered with "pending", or whose answer was lost (G-COM-002-16)', () => {
+  const raise = (...intents: Partial<PaymentIntent>[]): StaffPaymentResponse =>
+    payment({
+      state: 'AUTHORIZED',
+      intents: intents.map((i) => intent({ command: 'AdjustAuthorization', ...i })),
+    });
+
+  it.each([
+    ['not read', 'PENDING', null, 'nothing'],
+    ['nothing shown', 'PENDING', 'NOTHING', 'nothing'],
+    ['shown as raised', 'PENDING', 'SUCCEEDED', 'raise confirm'],
+    ['its answer lost, shown as raised', 'UNKNOWN', 'SUCCEEDED', 'raise confirm'],
+    // the recorded answer goes the ordinary way
+    ['answered', 'CONFIRMED', 'SUCCEEDED', 'nothing'],
+    ['being asked now', 'IN_PROGRESS', 'SUCCEEDED', 'nothing'],
+  ] as const)('%s', (_name, status, found, expected) => {
+    const data = raise({
+      provider_answer: answer(status),
+      provider_read: found === null ? null : read(found),
+    });
+    expect(offered(data)).toBe(expected);
+  });
+
+  it('settled already: nothing is confirmed twice', () => {
+    const done = { provider_answer: answer('PENDING'), provider_read: read('SUCCEEDED') };
+    expect(offered(raise({ ...done, ...closed, resolution: 'APPLIED' }))).toBe('nothing');
+    expect(offered(raise({ ...done, ...closed }))).toBe('nothing');
+  });
+});
+
+describe('a hold, a charge or a release that was answered with "pending" (G-COM-005-44)', () => {
+  type Shown = NonNullable<ProviderRead['hold_shown']>;
+  const seen = (found: ProviderRead['found'], shown?: Shown): Partial<PaymentIntent> => ({
+    provider_answer: answer('PENDING'),
+    provider_read: { ...read(found), ...(shown === undefined ? {} : { hold_shown: shown }) },
+  });
+  const newHold = (over: Partial<PaymentIntent>): StaffPaymentResponse =>
+    payment({
+      state: 'AUTHORIZED',
+      intents: [intent({ command: 'AdjustAuthorization', replaces_hold: true, ...over })],
+    });
+  const HOLDS = [
+    ['a first hold', hold, { command: 'AuthorizePayment' }],
+    ['a new hold', newHold, { command: 'AdjustAuthorization', replaces_hold: true }],
+  ] as const;
+
+  it.each(
+    HOLDS.flatMap(([name, make, of]) =>
+      (
+        [
+          ['made', seen('NOTHING', 'MADE'), 'hold confirm', 'on the card, with exactly'],
+          ['cancelled', seen('DECLINED', 'CANCELED'), 'hold confirm', 'as cancelled'],
+          ['never completed', seen('DECLINED', 'UNFINISHED'), 'hold confirm', 'never completed'],
+          ['nothing clear', seen('NOTHING'), 'nothing', 'Ask again later'],
+          [
+            'not asked',
+            { provider_answer: answer('PENDING'), provider_read: null },
+            'nothing',
+            undefined,
+          ],
+        ] as const
+      ).map(
+        ([what, over, expected, words]) =>
+          [name, what, make, { ...of, ...over }, expected, words] as const,
+      ),
+    ),
+  )('%s, %s', (_name, _what, make, over, expected, words) => {
+    expect(offered(make(over))).toBe(expected);
+    const said = readInWords(intent(over));
+    if (words === undefined) expect(said).toBeUndefined();
+    else expect(said).toContain(words);
+    // settled: nothing is confirmed twice
+    expect(offered(make({ ...over, ...closed, resolution: 'APPLIED' }))).toBe('nothing');
+  });
+
+  it('that a hold was made settles only the request of a hold', () => {
+    expect(offered(charge(seen('NOTHING', 'MADE')))).toBe('nothing');
+  });
+
+  it('a charge: made or its hold gone is confirmed, and the question is the ordinary one', () => {
+    expect(offered(charge(seen('SUCCEEDED')))).toBe('charge confirm');
+    expect(offered(charge(seen('DECLINED')))).toBe('charge confirm');
+    expect(offered(charge(seen('NOTHING')))).toBe('nothing');
+  });
+
+  const release = (over: Partial<PaymentIntent>) => {
+    const { operation_id, amount, asked_at, reconciliation_item_id, provider_answer } =
+      intent(over);
+    return {
+      operation_id,
+      amount,
+      asked_at,
+      resolution: over.resolution ?? null,
+      resolved_at: null,
+      reconciliation_item_id,
+      provider_read: over.provider_read ?? null,
+      provider_answer,
+    };
+  };
+
+  it('a release: gone is confirmed, and one that was charged goes to two people', () => {
+    const freeing = (over: Partial<PaymentIntent>, reported: object = {}) =>
+      payment({
+        state: 'AUTHORIZED',
+        intents: [],
+        hold_release: 'PENDING',
+        hold_release_request: release(over),
+        ...reported,
+      });
+    expect(offered(freeing(seen('DECLINED')))).toBe('release confirm');
+    expect(offered(freeing(seen('NOTHING')))).toBe('nothing');
+    expect(
+      offered(
+        freeing(seen('SUCCEEDED'), {
+          reported_charge: {
+            operation_id: OPERATION_ID,
+            shown: 'CHARGED',
+            read_by_user_id: PERSON_ID,
+            charged_amount: usd(30_000),
+          },
+        }),
+      ),
+    ).toBe('reported confirm');
+  });
+
+  it('the release of an earlier hold is settled beside whatever the payment offers', () => {
+    const freeing = (over: Partial<PaymentIntent>) =>
+      payment({ state: 'CAPTURED', replaced_hold_releases: [{ ...release(over), freed: false }] });
+    expect(replacedReleaseOffers(freeing(seen('DECLINED')))).toMatchObject([
+      { subject: 'release', check: false, request: { command: 'ReleaseReplacedHold' } },
+    ]);
+    expect(replacedReleaseOffers(freeing(seen('NOTHING')))).toEqual([]);
+    expect(replacedReleaseOffers(freeing(seen('SUCCEEDED')))).toEqual([]);
+    expect(replacedReleaseOffers(freeing({ ...seen('DECLINED'), resolution: 'APPLIED' }))).toEqual(
+      [],
+    );
   });
 });
 
@@ -425,4 +565,14 @@ describe('a hold about which the provider’s words do not fit together (G-COM-0
   ])('%s', (_case, kind, expected) => {
     expect(offered(withItem(kind))).toBe(expected);
   });
+
+  it.each(['PROVIDER_ANSWER_CONFLICT', 'PROVIDER_CALL_MISMATCH'])(
+    'an item about the customer record (%s) says nothing about the hold',
+    (kind) => {
+      const about = 'CUSTOMER_RECORD' as const;
+      expect(offered({ ...hold(asked), reconciliation_items: [item({ kind, about })] })).toBe(
+        'nothing',
+      );
+    },
+  );
 });

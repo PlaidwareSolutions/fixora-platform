@@ -267,10 +267,15 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
 
   test('the item is announced, and the staff list names its company', async () => {
     const one = await held();
-    expect(world.recorded).toEqual([
-      expect.objectContaining({
-        facts: [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: one.itemId }],
-      }),
+    expect(world.recorded.map(({ facts }) => facts)).toEqual([
+      // FIX-CON-013 Part 3: the request itself, before the provider was asked
+      [
+        expect.objectContaining({
+          kind: 'PAYEE_SETUP_REQUESTED',
+          payeeOrganizationId: one.company,
+        }),
+      ],
+      [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: one.itemId }],
     ]);
     const { items: shown } = await app.queries.listReconciliationItems('OPEN');
     expect(shown.find((item) => item.id === one.itemId)).toMatchObject({
@@ -308,6 +313,61 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     ]);
     expect(JSON.stringify(audit)).toContain('the company called');
     expect(JSON.stringify([audit, looked])).not.toContain('acct_');
+  });
+
+  describe('the company has its account by now, and this older request is still open', () => {
+    const own = () => `acct_own_${randomUUID()}`;
+    const recordHeld = async (itemId: string) =>
+      (await app.queries.listReconciliationItems('OPEN')).items.find((item) => item.id === itemId)
+        ?.record_held;
+
+    test('closing its item ends it at once, without another start of the setup', async () => {
+      const one = await held();
+      expect(await recordHeld(one.itemId)).toBe(false);
+      // no account yet: closing would leave the company held with nothing showing it
+      expect((await appRejection(close(one.itemId, 1))).details).toEqual({ reason: 'INTENT_OPEN' });
+      const first = own();
+      await storeWithoutCall(one.company, first);
+      expect(await recordHeld(one.itemId)).toBe(true);
+      await close(one.itemId, 1);
+      expect((await asks(one.company)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+      expect(await items(one.company)).toEqual([
+        expect.objectContaining({ id: one.itemId, status: 'RESOLVED', resolved_by_user_id: STAFF }),
+      ]);
+      expect(await stored(one.company)).toEqual([first]);
+      expect(await audited(one.company)).toContain('payee.onboarding.close');
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('not while its answer may still come', async () => {
+      const one = await held();
+      const first = own();
+      let meanwhile: unknown;
+      duringCall = async () => {
+        await storeWithoutCall(one.company, first);
+        meanwhile = (await appRejection(close(one.itemId, 1))).details;
+      };
+      fake.scripts.onboardPayee.script(account(one.reference));
+      await one.recover('REPEAT');
+      expect(meanwhile).toEqual({ reason: 'ANSWER_EXPECTED' });
+      expect(await stored(one.company)).toEqual([first]);
+      // once it came, a person can close all there is
+      for (const item of await items(one.company)) {
+        if (item.status === 'OPEN') await close(item.id, item.version);
+      }
+      expect((await asks(one.company)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+    });
+
+    test('two people close it at once: one does, and it ends once', async () => {
+      const one = await held();
+      await storeWithoutCall(one.company, own());
+      const both = await Promise.allSettled([
+        close(one.itemId, 1),
+        close(one.itemId, 1, randomUUID()),
+      ]);
+      expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect((await asks(one.company)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+    });
   });
 
   test('ask again: the identical request goes out under the same id; its address is answered once and kept nowhere', async () => {
@@ -373,6 +433,11 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     });
     expect(await isKept(one.company, looks)).toBe(false);
     expect(await isKept(one.company, confirms)).toBe(true);
+    // FIX-CON-013 Part 3: the start and the confirmation are announced to the company, a look is not
+    const announced = world.recorded.flatMap(({ actor, facts }) =>
+      facts.some((fact) => fact.kind === 'PAYEE_SETUP_REQUESTED') ? [actor.id] : [],
+    );
+    expect(announced).toEqual([expect.any(String), confirms]);
     const two = await held();
     fake.scripts.onboardPayee.script(account(two.reference));
     await two.recover('REPEAT', { actor: person(asksAgain) });

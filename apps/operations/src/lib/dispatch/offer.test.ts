@@ -85,6 +85,7 @@ describe('the dispatch offers follow Fulfillment’s sources (D-4)', () => {
           ? 'assign'
           : undefined,
         fromStates('takeOverAssignment').includes(state) ? 'take_over' : undefined,
+        state === 'MANUAL_DISPATCH' ? 'ask_customer' : undefined,
         state === 'MANUAL_DISPATCH' ? 'record_contact' : undefined,
         fromStates('closeRequestBeforeWork').includes(state) ? 'close_asked' : undefined,
       ].filter((action): action is DispatchAction => action !== undefined);

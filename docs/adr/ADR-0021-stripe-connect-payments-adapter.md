@@ -188,7 +188,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 | --- | --- | --- |
 | A card declined on `authorize` or `adjustAuthorization` (`card_error`, HTTP 402) | Answer `DECLINED` (not a failure) | The provider answered: no hold |
 | A card refused on `capture` (`card_error`, HTTP 402) whose error names the PaymentIntent being captured (row added 2026-12-24, see the note below) | Answer `DECLINED` (not a failure) | The provider answered: this capture took no money. It does not say that the hold still stands |
-| `requires_action` on `authorize` (the bank wants the homeowner) | Answer `DECLINED`, with the reason kept for a person | The homeowner is not present when Fixora authorizes. The payment entry (SC-3) runs the bank's check with the homeowner first, so this is rare. The Part 2 plan confirms it with FIX-HO-013 |
+| `requires_action` on `authorize` (the bank wants the homeowner) | Answer `DECLINED`, with the reason kept for a person | The homeowner is not present when Fixora authorizes. The payment entry (SC-3) runs the bank's check with the homeowner first, so this is rare. The Part 2 plan confirms it with FIX-HO-013. Added 2026-12-30 (G-COM-005-44): for the same reason a hold that Stripe shows in this status, or as waiting for a card or a confirmation, was not made and cannot be finished later: the adapter never hands out its client secret |
 | `429` rate limited | `PROVIDER_UNAVAILABLE` | Stripe did not process it |
 | The connection failed before the request was written (DNS, connection refused) | `PROVIDER_UNAVAILABLE` | Provably not sent (PC-3's strict reading) |
 | `400` or `404` invalid request, `401` authentication, `403` permission | `PROVIDER_REJECTED` | Stripe refused the request and did not act |

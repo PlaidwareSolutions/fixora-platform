@@ -127,6 +127,8 @@ export type StatusAnswer =
       readonly raise: RaiseView | null;
       /** Earlier payments of the same work that had ended and were found charged, oldest first. */
       readonly chargedBeside: readonly string[];
+      /** The job ended: its hold is being freed or was freed. */
+      readonly ended?: true;
     }
   | { readonly kind: 'unreadable' };
 
@@ -149,6 +151,8 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
   const beside = own(raw, 'charged_beside') ?? [];
   if (!Array.isArray(beside) || !(beside as unknown[]).every(isId)) return { kind: 'unreadable' };
   const chargedBeside = Object.freeze([...(beside as string[])]);
+  // the job ended and its hold is being freed or was freed: no card is taken for it any more
+  const ended = (own(payment, 'hold_release') ?? null) === null ? {} : { ended: true as const };
   // absent: an API older than this page, which only raises a hold
   const rawNew = own(payment, 'hold_replacement') ?? null;
   if (rawNew === null) {
@@ -159,6 +163,7 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
       version,
       raise: raise === null ? null : Object.freeze({ standing: raise, paymentId: id, version }),
       chargedBeside,
+      ...ended,
     });
   }
   if (!isRecord(rawNew)) return { kind: 'unreadable' };
@@ -182,6 +187,7 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
     version,
     raise: Object.freeze({ standing, paymentId: id, version, newHold }),
     chargedBeside,
+    ...ended,
   });
 }
 
@@ -398,6 +404,8 @@ export interface AuthorizedScopeView {
   readonly id: string;
   readonly text: string;
   readonly price: PriceView | null;
+  /** A change waits for the homeowner's answer: until then the server takes no card for this work. */
+  readonly changeWaits?: true;
 }
 
 export type ScopeAnswer =
@@ -424,5 +432,10 @@ export function parseAuthorizedScope(raw: unknown, workOrderId: string): ScopeAn
     if (read === undefined) return { kind: 'unreadable' };
     price = read;
   }
-  return { kind: 'scope', view: Object.freeze({ id, text, price }) };
+  const waits = own(raw, 'pending_change');
+  const changeWaits = waits !== null && waits !== undefined;
+  return {
+    kind: 'scope',
+    view: Object.freeze({ id, text, price, ...(changeWaits ? { changeWaits } : {}) }),
+  };
 }

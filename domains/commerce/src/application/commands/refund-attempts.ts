@@ -11,8 +11,10 @@ import {
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
 import { precondition } from '../../domain/state-machines/common.js';
+import { listMoneyItems } from './customer-items.js';
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
+import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
 import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import {
   dealtWithRefusedDispute,
@@ -23,6 +25,7 @@ import {
 import { paidOnceMore } from './refund-failed.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
+import { isUndecidedPayItem } from './undecided-pay-item.js';
 
 /**
  * What Fixora knows about a refund the provider declined (FIX-COM-005, a declined refund may be sent
@@ -100,7 +103,7 @@ export async function readRefundStanding(
     }
     if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) paidReported = true;
   }
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+  const items = await listMoneyItems(runtime, tx, paymentId);
   return Object.freeze({
     declineProven,
     paidReported,
@@ -108,6 +111,10 @@ export async function readRefundStanding(
       (i) =>
         i.status === 'OPEN' &&
         i.kind !== 'PROVIDER_DECLINED' &&
+        // that the company's pay waits for a rule says nothing about this refund
+        !isUndecidedPayItem(i) &&
+        // G-COM-002-27: it says nothing about this refund, and giving the money back is what ends it
+        i.kind !== CHARGED_JOB_ITEM &&
         !(i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id)),
     ),
     conflictClosedByActor:
@@ -136,16 +143,16 @@ export async function refundsNotCounted(
 }> {
   const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const afterPaid = amountsStillOwed({ refunds, notPaid }, { paidOnly: true });
+  const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
+  const afterPaid = amountsStillOwed(now, { paidOnly: true });
   const givenBack = new Set<string>();
   for (const refund of refunds) {
     const left = afterPaid.get(refund.id);
     if (tookNothing.has(refund.id) || left === undefined) continue;
     const isCovered =
       !equals(left, refund.amount) &&
-      isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking });
-    if (!isCovered && notPaid.get(refund.id) !== 'CLOSED') continue;
+      isRefundCovered(refund, now, asking === undefined ? {} : { asking });
+    if (!isCovered && now.notPaid.get(refund.id) !== 'CLOSED') continue;
     const standing = await readRefundStanding(runtime, tx, {
       paymentId,
       refunds,
@@ -291,30 +298,32 @@ export async function isDisputeOnlyReported(
 /**
  * The claim's check of every refund, under the payment's lock (G-COM-002-26): the payment is not
  * disputed, and no dispute of it was reported. A report about a recorded charge locks the payment
- * before it is recorded: it is seen here or comes after the claim. `false` means that nothing may be
- * sent. The one refund of a disputed payment is that of a recorded charge whose disputes have ended (`returnedOf`).
+ * before it is recorded: it is seen here or comes after the claim. The answer says why nothing may be
+ * sent, or is `undefined`. The one refund of a disputed payment is that of a recorded charge whose disputes have ended (`returnedOf`).
  *
  * Whoever asked for the refund may since have closed an item about the dispute, or asked the provider for the
  * check. One person would then decide everything, so nothing is sent, unless another person sent it again:
  * `sentAgainBy`, whom `ReconcilePayment` let send it.
  */
-export async function noDisputeOfRefund(
+export async function disputeStopsRefund(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
   sentAgainBy?: string,
-): Promise<boolean> {
+): Promise<'DISPUTE' | 'SAME_PERSON' | undefined> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
-  if (typeof intent?.refundId !== 'string') return true;
+  if (typeof intent?.refundId !== 'string') return undefined;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
-  if (payment === undefined) throw new Error('noDisputeOfRefund: the intent names no payment');
+  if (payment === undefined) throw new Error('disputeStopsRefund: the intent names no payment');
   const isClear =
     payment.state === 'DISPUTED'
       ? (await returnedOf(runtime, tx, payment)).returned !== undefined
       : !(await isDisputeOnlyReported(runtime, tx, payment));
-  if (!isClear) return false;
+  if (!isClear) return 'DISPUTE';
   const sender = sentAgainBy ?? intent.askedByUserId;
-  return sender === null || !(await dealtWithRefusedDispute(runtime, tx, payment, sender));
+  return sender !== null && (await dealtWithRefusedDispute(runtime, tx, payment, sender))
+    ? 'SAME_PERSON'
+    : undefined;
 }
 
 /**

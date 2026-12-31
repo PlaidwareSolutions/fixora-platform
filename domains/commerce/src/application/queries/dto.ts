@@ -1,6 +1,7 @@
 import {
   type Money,
   type MoneyWire,
+  add,
   compare,
   equals,
   isZero,
@@ -9,7 +10,7 @@ import {
   toWire,
   zero,
 } from '@fixora/money';
-import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
+import type { ClosedCallFinding, ClosedCallRead, HoldShown } from '@fixora/platform-payments';
 
 import type {
   ChargedFor,
@@ -40,6 +41,7 @@ import {
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import { isReplacedHoldRelease } from '../commands/capture-attempts.js';
 import type { HoldRaise, HoldReplacement } from '../commands/hold-raise.js';
+import type { OutsideRoom } from '../commands/refund-cover.js';
 import { type KeptHoldDecisionDto, toKeptHoldDecisionDto } from './kept-hold-dto.js';
 import type { ProviderAnswerDto } from './provider-answer.js';
 
@@ -110,6 +112,13 @@ export interface RefundDto {
   readonly given_back_outside?: readonly GivenBackOutsideDto[];
   /** Staff only: every such record, oldest first, also the one that waits for a second person. */
   readonly outside_records?: readonly OutsideRecordDto[];
+  /**
+   * Staff only: how much can still be written down as given back another way, when a refund made by hand covers
+   * something of this one (G-COM-005-47).
+   */
+  readonly outside_limit_amount?: MoneyWire;
+  /** Staff only, beside `outside_limit_amount`: how much of it refunds made by hand cover. */
+  readonly covered_by_hand_amount?: MoneyWire;
 }
 
 export interface GivenBackOutsideDto {
@@ -263,6 +272,11 @@ export interface IntentDto {
     readonly id: string;
     readonly found: ClosedCallFinding;
     readonly read_at: string;
+    /**
+     * G-COM-005-44: only of a hold that was answered with "pending", and only when the read says what became of it:
+     * made as asked, cancelled, or never completed. `found` is `NOTHING` for a hold that was made.
+     */
+    readonly hold_shown?: HoldShown;
   } | null;
   /**
    * G-COM-002-16: a request whose outcome nobody knows; `null` for every other one. From `possible_from` it
@@ -276,7 +290,10 @@ export interface IntentDto {
     readonly read: {
       readonly id: string;
       readonly nothing_taken: boolean;
-      /** The hold of a raise, or every hold of `every_hold`, is gone and was never charged, so confirming it also ends a payment that still stood. */
+      /**
+       * The hold of a raise, the one that a request for a hold made itself, or every hold of `every_hold`, is gone
+       * and was never charged. Confirming it also ends the payment, but not for a new hold: the earlier one stays.
+       */
       readonly hold_gone: boolean;
       readonly read_at: string;
       readonly read_by_user_id: string;
@@ -306,6 +323,8 @@ export interface ReconciliationItemDto {
   readonly refund_id: string | null;
   /** Whether it tells of a dispute that the provider reported, also when the rules refused that report. */
   readonly about_dispute: boolean;
+  /** About a request for a customer record, and the payer has one already: nothing waits for the request. */
+  readonly record_held: boolean;
   readonly id: string;
   readonly kind: string;
   readonly status: string;
@@ -351,8 +370,8 @@ export interface PaymentPayoutDto {
  * FIX-COM-005 box 4: the payment ended without a charge, or its hold was kept because the job ended, and
  * something said that this hold was charged. No card can be entered for the job, or nothing decided about it.
  * The same for a payment that waits, once a read showed something that needs a second person.
- * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because there is not
- * exactly one hold or its answer is still expected.
+ * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because no single hold can
+ * be named or its answer is still expected.
  */
 export interface ReportedChargeDto {
   readonly operation_id: string | null;
@@ -362,6 +381,11 @@ export interface ReportedChargeDto {
   readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
   /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
   readonly charged_amount: MoneyWire | null;
+  /**
+   * How many of the holds that one request made are not settled yet: each is asked about by itself (ADR-0023 RH-16).
+   * Left out when the request made one hold.
+   */
+  readonly holds_to_settle?: number;
 }
 
 export interface StaffPaymentDto extends PaymentDto {
@@ -471,8 +495,9 @@ export interface PaymentFacts {
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
   /**
-   * The decision whose charge two people recorded exactly as staff decided it, only its fee is not known
-   * (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was written.
+   * The decision whose charge was made: with its fee, or recorded by two people exactly as staff decided it, only
+   * its fee is not known (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was
+   * written.
    */
   readonly decisionCarriedOut: string | null;
   readonly chargeInDoubt: boolean;
@@ -490,6 +515,11 @@ export interface PaymentFacts {
   readonly refundsInQuestion: ReadonlySet<string>;
   /** What is still owed for each of them, once others gave back a part (`amountsStillOwed`). */
   readonly refundsStillOwed: ReadonlyMap<string, Money>;
+  /**
+   * What two people can still write down as given back another way (`outsideRoom`), only for those of them of which a
+   * refund made by hand covers something (G-COM-005-47).
+   */
+  readonly refundsRoomByHand: ReadonlyMap<string, OutsideRoom>;
   /** Those of them that refunds gave back that were paid, so that nothing can change it any more by itself. */
   readonly refundsGivenBack: ReadonlySet<string>;
 }
@@ -662,9 +692,19 @@ export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
 export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
   const { refundsNotPaid, refundsCovered, refundsStillOwed, refundsGivenBack } = facts;
   const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
+  const room = facts.refundsRoomByHand.get(refund.id);
+  const records = {
+    ...outsideRecords(refund),
+    ...(room === undefined || refund.status !== 'REQUESTED'
+      ? {}
+      : {
+          outside_limit_amount: toWire(add(room.owed, room.byHand)),
+          covered_by_hand_amount: toWire(room.byHand),
+        }),
+  };
   const givenBack = {
     ...(refundsGivenBack.has(refund.id) ? { given_back: true as const } : {}),
-    ...outsideRecords(refund),
+    ...records,
   };
   if (refund.status === 'FAILED')
     return Object.freeze({
@@ -684,7 +724,7 @@ export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
           stillOwed: refundsStillOwed.get(refund.id),
           inQuestion: facts.refundsInQuestion.has(refund.id),
         }),
-        ...outsideRecords(refund),
+        ...records,
       });
 }
 
@@ -757,7 +797,7 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   const capture = facts.captures[0];
   // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
   if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
-  // the charge that staff decided was made as decided, and only its fee is not known (G-COM-005-21)
+  // the charge that staff decided was made as decided, also when it was first said to have taken nothing
   const asDecided =
     standingRelease(facts) !== undefined
       ? undefined
@@ -882,7 +922,12 @@ function subjectOf(facts: StaffPaymentFacts, itemId: string): ReconciliationItem
 const toProviderRead = (read: ClosedCallRead | undefined): IntentDto['provider_read'] =>
   read === undefined
     ? null
-    : Object.freeze({ id: read.id, found: read.finding, read_at: iso(read.readAt) });
+    : Object.freeze({
+        id: read.id,
+        found: read.finding,
+        read_at: iso(read.readAt),
+        ...(read.holdShown === null ? {} : { hold_shown: read.holdShown }),
+      });
 
 const toReleaseRequest = (
   facts: StaffPaymentFacts,
@@ -1017,6 +1062,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         Object.freeze({
           about: subjectOf(facts, item.id).about,
           refund_id: subjectOf(facts, item.id).refundId,
+          record_held: subjectOf(facts, item.id).recordHeld,
           about_dispute:
             item.providerEventId !== null && facts.disputeEvents.has(item.providerEventId),
           id: item.id,

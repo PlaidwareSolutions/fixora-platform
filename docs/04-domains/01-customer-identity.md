@@ -550,3 +550,15 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 - **Section 8, Query Contract.** `MayUseVoiceInput` (Query, facade only) answers whether a person's speech may be sent now, from current data and never cached: only for an active account whose latest record is a grant of the current wording. A failed read is an error, which the caller treats as no.
 - **Section 9 (two existing events, one more value).** `CONSENT_GRANTED` and `CONSENT_WITHDRAWN` stay at version 1 and accept the value `voice_input`. No new event and no version 2.
 - **Requirements.** FIX-ID-010 implements it. FIX-PLAT-012 asks `MayUseVoiceInput` before every send; FIX-TECH-024 and FIX-HO-024 bring the settings entry of their app.
+
+# Amendment 2026-12-30: A system grant respects an earlier decision on the same home (FIX-ID-004, D9)
+
+**Recorded with the FIX-ID-004 plan (`docs/implementation/FIX-ID-004-plan.md`, section 2.7) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
+
+- **Section 7, `GrantPropertyAccess`.** Called by a registered system actor, it grants access to a household only when no decision about that home and household is recorded. Otherwise it changes nothing and reports no change. Grants of one home to one household are judged one after the other. A privileged person can still grant access at any time.
+
+# Amendment 2026-12-30: who administers a company now (FIX-CON-013 Part 3)
+
+**Recorded with the FIX-CON-013 plan (`docs/implementation/FIX-CON-013-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
+
+- **Section 8, Query Contract.** `ListOrganizationAdministrators` (Query, facade only) answers the accounts that administer one company now, from current data: the administrator role in that company and an active account. User ids only, never a role, a name or a way of contact. Engagement asks it when it writes a notice about the company, and keeps no copy. An unknown company has none.

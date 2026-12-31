@@ -49,6 +49,91 @@
       }
     },
     "/api/v1/manage/payees/{organizationId}/onboarding": {
+      "get": {
+        "operationId": "getPayeeSetup",
+        "summary": "Read how far a contractor company's payment setup is (staff)",
+        "description": "GetPayeeSetup (FIX-OPSW-008): whether staff can start the setup of a contractor company at the payment provider, read from Fixora's own records. It asks no provider, changes nothing and never names the company's account. Refused 403 for a member of that company and 404 for a company that is not a contractor company, as the start is. The start checks everything again. Permission payment.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "description": "The contractor company (organization) id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PayeeSetupResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYEE_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      },
       "post": {
         "operationId": "startPayeeOnboarding",
         "summary": "Start a contractor company's provider onboarding (staff)",
@@ -1783,7 +1868,7 @@
       "post": {
         "operationId": "resolveReconciliationItem",
         "summary": "Resolve a reconciliation item (staff)",
-        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). When the customer has a record already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK), and an item that says that the pay of the company waits for a rule of the owners, while it still waits (PAY_UNDECIDED). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). So is an item that says that the card was charged and the job ended before its work was completed, or that its completion never arrived, until the homeowner has the whole charge back or the completion is on record (REQUEST_STUCK, G-COM-002-27). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -2150,7 +2235,7 @@
       "post": {
         "operationId": "resolveUnmatchedReconciliationItem",
         "summary": "Resolve the reconciliation item of an unmatched provider report (staff)",
-        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). The item of a payout report (UNMATCHED_PAYOUT) is never closed by a member of the company whose account sent it (COMMERCE_ACTOR_NOT_PERMITTED). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
+        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). When the company has its account already, closing the item of an older request ends that request, but is refused while an answer to it may still arrive (ANSWER_EXPECTED). The item of a payout report (UNMATCHED_PAYOUT) is never closed by a member of the company whose account sent it (COMMERCE_ACTOR_NOT_PERMITTED). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -23201,6 +23286,312 @@
         ]
       }
     },
+    "/api/v1/contractors/{contractorId}/payment-setup": {
+      "get": {
+        "operationId": "getOwnPayeeSetup",
+        "summary": "Read how far my company's payment setup is",
+        "description": "GetOwnPayeeSetup (FIX-CON-013; owner decision 2026-12-24, OD-W6-21 option B): how far the setup of the company the path names is at the payment provider, read from Fixora's own records. It asks no provider, changes nothing and decides no hold and no payout. Never the account, a setup address, a staff member, an open item or a reason. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Permission contractor.payout-report.read, the organization taken from the path.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contractorId",
+            "in": "path",
+            "required": true,
+            "description": "The company whose payment setup is read (the organization the route is authorised in).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OwnPayeeSetupResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      },
+      "post": {
+        "operationId": "startOwnPayeeSetup",
+        "summary": "Start my company's payment setup",
+        "description": "StartOwnPayeeSetup (FIX-CON-013; owner decision 2026-12-24, OD-W6-21 option B; test money only): the company's administrator starts the setup at the payment provider. The company has one account whoever asks first: the request, its lock and the account are those of StartPayeeOnboarding, and an open request is repeated. 409 COMMERCE_PAYEE_ALREADY_ONBOARDED when the account exists: ask for an address. The address is answered once, to this administrator only, and never stored, so there is no Idempotency-Key. Refused before anything is written where setup is withheld (503 COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED, not retryable). 409 COMMERCE_PAYEE_SETUP_BEING_PREPARED while there is nothing the company can do. The company's administrator only, with a sign-in within 15 minutes; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Whoever asks cannot release a payout of that company from then on. Permission payee.onboard-own, the organization taken from the path.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contractorId",
+            "in": "path",
+            "required": true,
+            "description": "The company whose payment setup it is (the organization the route is authorised in).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnPayeeSetupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: the company has its account at the provider; the address of the setup when this request received one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OwnPayeeSetupStartedResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYEE_ALREADY_ONBOARDED",
+          "COMMERCE_PAYEE_NOT_FOUND",
+          "COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE",
+          "COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED",
+          "COMMERCE_PAYEE_SETUP_BEING_PREPARED",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/contractors/{contractorId}/payment-setup/address": {
+      "post": {
+        "operationId": "renewOwnPayeeSetupAddress",
+        "summary": "Get a new address for my company's payment setup",
+        "description": "RenewOwnPayeeSetupAddress (FIX-CON-013; test money only): another address where the company goes on with its setup, because the earlier one was lost or ran out. Every request asks the provider for a new one, and an earlier address may still work. 409 COMMERCE_PAYEE_NOT_ONBOARDED while there is no account, 409 COMMERCE_PAYEE_SETUP_FINISHED once the provider needs nothing more. The address is answered once, to this administrator only, and never stored, so there is no Idempotency-Key. Refused before anything is written where setup is withheld (503 COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED, not retryable). 409 COMMERCE_PAYEE_SETUP_BEING_PREPARED while there is nothing the company can do. The company's administrator only, with a sign-in within 15 minutes; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. Whoever asks cannot release a payout of that company from then on. Permission payee.onboard-own, the organization taken from the path.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contractorId",
+            "in": "path",
+            "required": true,
+            "description": "The company whose payment setup it is (the organization the route is authorised in).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnPayeeSetupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new setup address and how long it works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OwnPayeeSetupAddressResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYEE_NOT_FOUND",
+          "COMMERCE_PAYEE_NOT_ONBOARDED",
+          "COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED",
+          "COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE",
+          "COMMERCE_PAYEE_SETUP_BEING_PREPARED",
+          "COMMERCE_PAYEE_SETUP_FINISHED",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/contractors/{contractorId}/payouts/v2": {
       "get": {
         "operationId": "listContractorPayoutsV2",
@@ -29389,6 +29780,129 @@
         ]
       }
     },
+    "/api/v1/service-requests/{requestId}/homeowner-question/answer": {
+      "post": {
+        "operationId": "answerHomeownerQuestion",
+        "summary": "Answer that Fixora should go on looking",
+        "description": "AnswerHomeownerQuestion (G-ID-009-4), by the person who made the request: yes, keep looking. A no is cancelServiceRequest. The answer counts as a talk with the homeowner: an earlier wish to close is taken back and the tries count anew. The checks, in this order: another person is FULFILLMENT_ACTOR_NOT_PERMITTED; then FULFILLMENT_PRECONDITION_NOT_MET with QUESTION_NOT_FOUND for an id that is no question of this request; a question that has this answer already is accepted and nothing is written, whatever the state of the request is now; REQUEST_NOT_MANUAL_DISPATCH; QUESTION_OVER. Read the state in the answer before telling anybody that the request stays open. Permission service-request.cancel.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The service request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerHomeownerQuestionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ServiceRequestCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/appointments/{appointmentId}": {
       "get": {
         "operationId": "getAppointment",
@@ -32178,11 +32692,135 @@
         ]
       }
     },
+    "/api/v1/manage/service-requests/{requestId}/homeowner-question": {
+      "post": {
+        "operationId": "askHomeowner",
+        "summary": "Ask the homeowner in the app",
+        "description": "AskHomeowner (G-ID-009-4): staff put one fixed question on the homeowner's own page of a request in MANUAL_DISPATCH: if Fixora should go on looking. No text is sent, and no contact detail is shown or stored. One question at a time: while one is open the answer is FULFILLMENT_PRECONDITION_NOT_MET (QUESTION_OPEN). A question ends when it is answered, when staff record a talk with the homeowner, or when the request leaves MANUAL_DISPATCH. Silence closes nothing and is no try to reach the homeowner. Any other state is REQUEST_NOT_MANUAL_DISPATCH. Refused in Production with QUESTION_WORDING_NOT_SET until the words are approved. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; when that cannot be checked, 503. The version of the request moves, and the question is audited. Permission dispatch.assign.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request as it now is, and the question.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AskHomeownerResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/manage/service-requests/{requestId}/close-before-work": {
       "post": {
         "operationId": "closeServiceRequestBeforeWork",
         "summary": "Close a job before its work starts",
-        "description": "CloseServiceRequestBeforeWork (G-FUL-002-1, Q7a): staff close a request in MANUAL_DISPATCH under the version they read; it becomes CANCELLED. HOMEOWNER_NOT_REACHED needs as many tries without an answer, as many minutes apart for each to count, and as many hours after the first of them, as the active version of fulfillment.unreached-homeowner asks for; HOMEOWNER_ASKED needs a recorded try with the outcome ASKED_TO_CLOSE and nothing later against it. Refused with FULFILLMENT_PRECONDITION_NOT_MET and nothing written: CONTACT_ATTEMPTS_TOO_FEW, CONTACT_ATTEMPTS_TOO_RECENT, CONTACT_RULE_NOT_SET (no version in force, or a placeholder in Production), HOMEOWNER_DID_NOT_ASK, WORK_STARTED, WORK_COMPLETED. A request with a technician is taken over, or its visit ended, first. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; a check that cannot be made answers 503. No fee, payment or hold is touched; the homeowner is told in the app. Audited. Permission dispatch.assign and a recent sign-in.",
+        "description": "CloseServiceRequestBeforeWork (G-FUL-002-1, Q7a): staff close a request in MANUAL_DISPATCH under the version they read; it becomes CANCELLED. HOMEOWNER_NOT_REACHED needs as many tries without an answer, as many minutes apart for each to count, and as many hours after the first of them, as the active version of fulfillment.unreached-homeowner asks for; HOMEOWNER_ASKED needs a recorded try with the outcome ASKED_TO_CLOSE and nothing later against it, and no question waiting for the homeowner's answer. Refused with FULFILLMENT_PRECONDITION_NOT_MET and nothing written: CONTACT_ATTEMPTS_TOO_FEW, CONTACT_ATTEMPTS_TOO_RECENT, CONTACT_RULE_NOT_SET (no version in force, or a placeholder in Production), HOMEOWNER_DID_NOT_ASK, QUESTION_OPEN (for HOMEOWNER_ASKED; a talk recorded since ends the question), WORK_STARTED, WORK_COMPLETED. A request with a technician is taken over, or its visit ended, first. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; a check that cannot be made answers 503. No fee, payment or hold is touched; the homeowner is told in the app. Audited. Permission dispatch.assign and a recent sign-in.",
         "security": [
           {
             "bearerAuth": []
@@ -58549,6 +59187,8 @@
           "contractor_id",
           "status",
           "status_changed_at",
+          "created_at",
+          "profile_started_at",
           "version",
           "service_profile_approved"
         ],
@@ -58582,6 +59222,19 @@
           },
           "status_changed_at": {
             "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "description": "When the company made this place by inviting. The person who starts first takes the oldest open place, so it is not the day a certain person was invited.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "profile_started_at": {
+            "description": "When the person started the profile; null while nobody has.",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "version": {
@@ -58820,6 +59473,8 @@
                 "contractor_id",
                 "status",
                 "status_changed_at",
+                "created_at",
+                "profile_started_at",
                 "version",
                 "service_profile_approved",
                 "background_check_recorded",
@@ -58849,6 +59504,19 @@
                 },
                 "status_changed_at": {
                   "type": "string",
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "description": "When the company made this place by inviting. The person who starts first takes the oldest open place, so it is not the day a certain person was invited.",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "profile_started_at": {
+                  "description": "When the person started the profile; null while nobody has.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "format": "date-time"
                 },
                 "version": {
@@ -59776,6 +60444,25 @@
                 ]
               }
             }
+          },
+          "question": {
+            "description": "Sent only to the person who made the request and may cancel it, and only while it is open: staff ask if Fixora should go on looking (G-ID-009-4). Answer it with answerHomeownerQuestion, or cancel the request. Nobody has to answer.",
+            "type": "object",
+            "required": [
+              "question_id",
+              "asked_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "question_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "asked_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
         }
       },
@@ -60051,6 +60738,82 @@
             "items": {
               "$ref": "#/components/schemas/HomeownerContact"
             }
+          },
+          "homeowner_wish": {
+            "description": "Only in the answer of getDispatchRequest: what the homeowner said last since the request last came to a person, in a recorded talk or themselves in the app. closeServiceRequestBeforeWork with HOMEOWNER_ASKED needs ASKED_TO_CLOSE. A client treats a value it does not know as a missing one, and offers no close.",
+            "type": "string",
+            "enum": [
+              "NOT_SAID",
+              "ASKED_TO_CLOSE",
+              "WANTS_TO_GO_ON"
+            ]
+          },
+          "homeowner_question": {
+            "$ref": "#/components/schemas/HomeownerQuestion"
+          }
+        }
+      },
+      "HomeownerQuestion": {
+        "description": "One question to the homeowner in the app (G-ID-009-4), in the answer of askHomeowner and of getDispatchRequest, there the last one since the request last came to a person and absent when there is none: asked when, answered when, and whether it can still be answered. An answer is always \"keep looking\". Who asked is not told.",
+        "type": "object",
+        "required": [
+          "asked_at",
+          "answered_at",
+          "open"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "asked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "open": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AskHomeownerResponse": {
+        "description": "The request and the question it now waits on.",
+        "type": "object",
+        "required": [
+          "request",
+          "homeowner_question"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/ServiceRequestResponse"
+          },
+          "homeowner_question": {
+            "$ref": "#/components/schemas/HomeownerQuestion"
+          }
+        }
+      },
+      "AnswerHomeownerQuestionRequest": {
+        "description": "The question the person read, and the one answer there is.",
+        "type": "object",
+        "required": [
+          "question_id",
+          "answer"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "KEEP_LOOKING"
+            ]
           }
         }
       },
@@ -61753,6 +62516,35 @@
           }
         }
       },
+      "PayeeSetupResponse": {
+        "description": "How far a contractor company's payment setup is (FIX-OPSW-008). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. STARTED: a request without its final answer; the same start again repeats it and makes no second account. NEEDS_PERSON: an open item about the account comes first. HAS_ACCOUNT: the account is recorded; the company may still have to finish its details. addresses_available: whether a setup address can be made in this environment at all.",
+        "type": "object",
+        "required": [
+          "payee_organization_id",
+          "state",
+          "addresses_available"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "payee_organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_AVAILABLE",
+              "NOT_STARTED",
+              "STARTED",
+              "NEEDS_PERSON",
+              "HAS_ACCOUNT"
+            ]
+          },
+          "addresses_available": {
+            "type": "boolean"
+          }
+        }
+      },
       "RenewPayeeOnboardingAddressRequest": {
         "description": "RenewPayeeOnboardingAddress (G-COM-002-11 a): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client.",
         "type": "object",
@@ -63220,6 +64012,14 @@
               }
             }
           },
+          "outside_limit_amount": {
+            "description": "G-COM-005-47. Staff only, and present only when a refund that Fixora never asked for covers something of this one: how much can still be written down as given back another way, what is still owed included. The customer may have got both. Absent otherwise: then still_owed_amount, or amount, is the limit while not_paid is OWED. An older server leaves it out.",
+            "$ref": "#/components/schemas/PositiveMoney"
+          },
+          "covered_by_hand_amount": {
+            "description": "G-COM-005-47. Staff only, always beside outside_limit_amount: how much of this refund only refunds that Fixora never asked for cover. The rest of outside_limit_amount is still owed.",
+            "$ref": "#/components/schemas/PositiveMoney"
+          },
           "outside_records": {
             "description": "Staff only: every record of money of this refund given back another way, oldest first. WAITING until another staff member confirms it, and while it waits no refund of the payment is asked for or sent (OUTSIDE_RECORD_WAITING); WITHDRAWN when somebody took it back; REPLACED when a newer one was written before anybody decided it.",
             "type": "array",
@@ -63683,7 +64483,7 @@
         }
       },
       "PayoutReleaseRequestStatus": {
-        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. provider_read.unnamed_payouts is present only when the company's whole payout list was read and shows payouts that name no request and did not fail, and says how many: somebody may have made them by hand, so a person looks at them before confirming (G-COM-005-19). outcome_step says that the reports about this request contradict each other, or that a payout may exist that nobody named for it, and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain.",
+        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. provider_read.unnamed_payouts is present only when the company's whole payout list was read and shows payouts that name no request and did not fail, and says how many: somebody may have made them by hand, so a person looks at them before confirming (G-COM-005-19). provider_read.too_early_until is present only when that list was asked for too soon after the last attempt of the request, so it settled nothing: from that moment on the provider can be asked again. outcome_step says that the reports about this request contradict each other, or that a payout may exist that nobody named for it, and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain.",
         "type": "object",
         "required": [
           "operation_id",
@@ -63775,6 +64575,10 @@
               "unnamed_payouts": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "too_early_until": {
+                "type": "string",
+                "format": "date-time"
               }
             }
           },
@@ -64246,6 +65050,126 @@
           }
         }
       },
+      "OwnPayeeSetupResponse": {
+        "description": "How far the payment setup of the caller's own company is (FIX-CON-013). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. BEING_PREPARED: Fixora or the provider finishes something first, and the company can do nothing, except send an open request again (next_step is then START). DETAILS_NEEDED: the account exists, and the provider's newest answer is not that it is active, or there is no answer yet. READY: the provider's newest answer is that the account is active. provider_answered_at: when the provider was asked for the answer the state repeats, which may be long ago; null when the state repeats none. next_step: what the administrator can do now: START the setup or go on with an open request, get another ADDRESS for the account, or null. It is an offer only: the command checks everything again.",
+        "type": "object",
+        "required": [
+          "contractor_id",
+          "state",
+          "provider_answered_at",
+          "next_step"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contractor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_AVAILABLE",
+              "NOT_STARTED",
+              "BEING_PREPARED",
+              "DETAILS_NEEDED",
+              "READY"
+            ]
+          },
+          "provider_answered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "next_step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "START",
+              "ADDRESS",
+              null
+            ]
+          }
+        }
+      },
+      "OwnPayeeSetupRequest": {
+        "description": "Nothing is taken from the client: the company is the path's (FIX-CON-013). Send an empty object.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "OwnPayeeSetupStartedResponse": {
+        "description": "The company's own payment setup was started (FIX-CON-013): the company, and the provider's hosted address with its validity, or null when no address came. Answered once and never stored. Never the account or any key.",
+        "type": "object",
+        "required": [
+          "contractor_id",
+          "onboarding"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contractor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "onboarding": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "url",
+              "valid_until"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "valid_until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "OwnPayeeSetupAddressResponse": {
+        "description": "A new setup address of the caller's own company (FIX-CON-013): the company, and the provider's hosted address with its validity. Answered once and never stored. Never the account or any key.",
+        "type": "object",
+        "required": [
+          "contractor_id",
+          "onboarding"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contractor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "onboarding": {
+            "type": "object",
+            "required": [
+              "url",
+              "valid_until"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "valid_until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
       "ContractorPayoutsV2Response": {
         "description": "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference.",
         "type": "object",
@@ -64692,6 +65616,12 @@
                     "pattern": "^[A-Z]{3}$"
                   }
                 }
+              },
+              "holds_to_settle": {
+                "description": "ADR-0023 RH-16: one request made more than one hold, and this many of them are not settled yet. reconcilePayment asks about one of them at a time, the one that something says was charged first, and two people confirm each. shown is what the latest read showed of the one it was about. Left out when the request made one hold.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
               }
             }
           },
@@ -65030,7 +65960,7 @@
                   "format": "uuid"
                 },
                 "provider_read": {
-                  "description": "What the latest staff-asked read found about a refund whose request was closed, or about the hold of a charge that reads declined or unknown, or about a hold of another amount than asked, where DECLINED says that it is gone (G-COM-005-13, G-COM-005-12, G-COM-005-15); null when none was made. It is not a result until a person confirms it by its id.",
+                  "description": "What the latest staff-asked read found about a refund whose request was closed, or about the hold of a charge that reads declined or unknown, or about a hold of another amount than asked, where DECLINED says that it is gone (G-COM-005-13, G-COM-005-12, G-COM-005-15), or about a refund or a raise that the provider answered with pending, or a raise whose answer was lost (G-COM-002-16; SUCCEEDED for a raise: the hold names it and keeps the asked amount), or about a hold or a charge that it answered with pending (G-COM-005-44); null when none was made. It is not a result until a person confirms it by its id.",
                   "type": [
                     "object",
                     "null"
@@ -65057,11 +65987,20 @@
                     "read_at": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "hold_shown": {
+                      "description": "G-COM-005-44: only of a hold that the provider answered with pending, and only when the read says what became of it. MADE: it stands with exactly the asked amount (found is then NOTHING, because SUCCEEDED of a hold would say that it was charged). CANCELED, and UNFINISHED (never completed at the provider): there is no hold (found is DECLINED). An older server leaves it out.",
+                      "type": "string",
+                      "enum": [
+                        "MADE",
+                        "CANCELED",
+                        "UNFINISHED"
+                      ]
                     }
                   }
                 },
                 "not_taken": {
-                  "description": "G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged. With every_hold (G-COM-005-15) the provider told of a hold and no single one can be asked about: the read shows whether every hold of the payer since the request is gone and was never charged.",
+                  "description": "G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged. With every_hold (G-COM-005-15) the provider told of a hold and no single one can be asked about: the read shows whether every hold of the payer since the request is gone and was never charged. Also a raise that the provider answered with pending: only a hold that is gone and was never charged proves something then.",
                   "type": [
                     "object",
                     "null"
@@ -65102,7 +66041,7 @@
                           "type": "boolean"
                         },
                         "hold_gone": {
-                          "description": "A raise, or every_hold: the hold itself, or every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.",
+                          "description": "The hold of a raise, the one that a request for a hold made itself (G-COM-005-46), or with every_hold every one of them, is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again. Not for a new hold in place of an earlier one: the earlier one stays.",
                           "type": "boolean"
                         },
                         "read_at": {
@@ -65218,6 +66157,10 @@
                 },
                 "about_dispute": {
                   "description": "True when the item tells of a dispute that the provider reported on this payment, also when the rules refused that report.",
+                  "type": "boolean"
+                },
+                "record_held": {
+                  "description": "True when the item is about a request for the homeowner's customer record and Fixora holds one already: nothing waits for that request, and it is not sent again. An older server leaves it out.",
                   "type": "boolean"
                 },
                 "id": {
@@ -65639,6 +66582,10 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "record_held": {
+                  "description": "True when the item is about a request for a company's account and Fixora holds one already: nothing waits for that request, and it is not sent again. An older server leaves it out.",
+                  "type": "boolean"
                 },
                 "unreadable_events": {
                   "description": "Only for kind UNREADABLE_PROVIDER_EVENT, else empty (G-COM-006-3): events of the payment provider that Fixora could not read, by their id, type and account there, oldest first, never their content. At most 10 of one type and 50 in all are shown here; listUnreadableProviderEvents has every one.",

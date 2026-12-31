@@ -76,6 +76,32 @@ describe('a refund that is recorded as paid', () => {
   });
 });
 
+describe('a refund that the provider answered with "pending" (G-COM-002-16)', () => {
+  const open = (found: Found) =>
+    offerOf(refund({}), {
+      resolution: null,
+      provider_answer: answer('PENDING'),
+      provider_read: read(found),
+      refund_shown:
+        found === 'SUCCEEDED'
+          ? { amount: usd(5000), needs_second_person: false, read_by_user_id: null }
+          : null,
+    });
+
+  it('is confirmed as paid or as failed once a read shows that, and only waits before', () => {
+    expect(open(null)).toEqual({ request: undefined });
+    expect(open('NOTHING')).toEqual({ request: undefined });
+    const none = { again: false, withdraw: false, check: false, list: false };
+    expect(open('SUCCEEDED')).toMatchObject({ ...none, confirm: { read: { id: READ_ID } } });
+    expect(open('SUCCEEDED')).not.toHaveProperty('notPaid');
+    expect(open('DECLINED')).toMatchObject({
+      ...none,
+      confirm: undefined,
+      notPaid: { id: READ_ID },
+    });
+  });
+});
+
 describe('a refund whose request was closed with a person', () => {
   // the provider's answer, the latest read, what a waiting refund offers, what a given-up one offers
   it.each<[Status, Found, string[], string[]]>([
@@ -289,6 +315,38 @@ describe('money given back another way (G-COM-005-40)', () => {
         dispute_return: { undecided: true, amount: usd(0) },
       }),
     ).toBeUndefined();
+  });
+
+  it('G-COM-005-47: one made by hand covers it: offered up to what the server says, and not while the bank decides', () => {
+    const covered = refund({
+      not_paid: 'CLOSED',
+      covered: true,
+      outside_limit_amount: usd(4000),
+      covered_by_hand_amount: usd(4000),
+    });
+    expect(offerFor(covered)).toEqual({
+      owed: usd(4000),
+      waiting: undefined,
+      madeByHand: { covered: usd(4000), stillOwed: undefined },
+    });
+    const partly = refund({
+      ...owed,
+      still_owed_amount: usd(1000),
+      outside_limit_amount: usd(5000),
+      covered_by_hand_amount: usd(4000),
+    });
+    expect(offerFor(partly)).toEqual({
+      owed: usd(5000),
+      waiting: undefined,
+      madeByHand: { covered: usd(4000), stillOwed: usd(1000) },
+    });
+    expect(offerFor(covered, 'NOT_ASKED')).toBeUndefined();
+    expect(
+      offerFor(covered, 'UNKNOWN', { dispute_return: { undecided: true, amount: usd(0) } }),
+    ).toBeUndefined();
+    // a record that waits can still be confirmed, so it is not called uncounted
+    const waits = refund({ ...covered, outside_records: [record('WAITING')] });
+    expect(refundInWords(waits, () => 'then')).not.toContain('never confirmed');
   });
 
   it('beside an amount left aside for a dispute it leaves nothing for a second time', () => {

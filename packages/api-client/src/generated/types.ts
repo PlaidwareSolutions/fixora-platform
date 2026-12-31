@@ -2392,6 +2392,8 @@ export type TechnicianResponse = {
   readonly contractor_id: string;
   readonly status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";
   readonly status_changed_at: string;
+  readonly created_at: string;
+  readonly profile_started_at: string | null;
   readonly version: number;
   readonly service_profile_approved: boolean;
 };
@@ -2449,6 +2451,8 @@ export type TechnicianActivationReviewResponse = {
     readonly contractor_id: string;
     readonly status: "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED";
     readonly status_changed_at: string;
+    readonly created_at: string;
+    readonly profile_started_at: string | null;
     readonly version: number;
     readonly service_profile_approved: boolean;
     readonly background_check_recorded: boolean;
@@ -2661,6 +2665,10 @@ export type HomeownerServiceRequestResponse = {
   readonly closed_by_staff?: {
     readonly reason_code: string | null;
   };
+  readonly question?: {
+    readonly question_id: string;
+    readonly asked_at: string;
+  };
 };
 
 /** The request a command returned. */
@@ -2727,6 +2735,27 @@ export type DispatchRequestResponse = {
   readonly reason: string | null;
   readonly version: number;
   readonly homeowner_contacts?: readonly HomeownerContact[];
+  readonly homeowner_wish?: "NOT_SAID" | "ASKED_TO_CLOSE" | "WANTS_TO_GO_ON";
+  readonly homeowner_question?: HomeownerQuestion;
+};
+
+/** One question to the homeowner in the app (G-ID-009-4), in the answer of askHomeowner and of getDispatchRequest, there the last one since the request last came to a person and absent when there is none: asked when, answered when, and whether it can still be answered. An answer is always "keep looking". Who asked is not told. */
+export type HomeownerQuestion = {
+  readonly asked_at: string;
+  readonly answered_at: string | null;
+  readonly open: boolean;
+};
+
+/** The request and the question it now waits on. */
+export type AskHomeownerResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly homeowner_question: HomeownerQuestion;
+};
+
+/** The question the person read, and the one answer there is. */
+export type AnswerHomeownerQuestionRequest = {
+  readonly question_id: string;
+  readonly answer: "KEEP_LOOKING";
 };
 
 /** One recorded try to reach the homeowner (G-FUL-002-1, Q7a): the way, what came of it and when. */
@@ -3135,6 +3164,13 @@ export type PayeeOnboardingResponse = {
   } | null;
 };
 
+/** How far a contractor company's payment setup is (FIX-OPSW-008). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. STARTED: a request without its final answer; the same start again repeats it and makes no second account. NEEDS_PERSON: an open item about the account comes first. HAS_ACCOUNT: the account is recorded; the company may still have to finish its details. addresses_available: whether a setup address can be made in this environment at all. */
+export type PayeeSetupResponse = {
+  readonly payee_organization_id: string;
+  readonly state: "NOT_AVAILABLE" | "NOT_STARTED" | "STARTED" | "NEEDS_PERSON" | "HAS_ACCOUNT";
+  readonly addresses_available: boolean;
+};
+
 /** RenewPayeeOnboardingAddress (G-COM-002-11 a): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client. */
 export type RenewPayeeOnboardingAddressRequest = {
   readonly reason: string;
@@ -3484,6 +3520,8 @@ export type RefundResponse = {
     readonly amount: PositiveMoney;
     readonly given_back_on: string;
   }>;
+  readonly outside_limit_amount?: PositiveMoney;
+  readonly covered_by_hand_amount?: PositiveMoney;
   readonly outside_records?: ReadonlyArray<{
     readonly id: string;
     readonly standing: "WAITING" | "CONFIRMED" | "WITHDRAWN" | "REPLACED";
@@ -3577,7 +3615,7 @@ export type PayoutCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
-/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. provider_read.unnamed_payouts is present only when the company's whole payout list was read and shows payouts that name no request and did not fail, and says how many: somebody may have made them by hand, so a person looks at them before confirming (G-COM-005-19). outcome_step says that the reports about this request contradict each other, or that a payout may exist that nobody named for it, and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain. */
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. provider_read.unnamed_payouts is present only when the company's whole payout list was read and shows payouts that name no request and did not fail, and says how many: somebody may have made them by hand, so a person looks at them before confirming (G-COM-005-19). provider_read.too_early_until is present only when that list was asked for too soon after the last attempt of the request, so it settled nothing: from that moment on the provider can be asked again. outcome_step says that the reports about this request contradict each other, or that a payout may exist that nobody named for it, and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain. */
 export type PayoutReleaseRequestStatus = {
   readonly operation_id: string;
   readonly asked_by_user_id: string;
@@ -3591,6 +3629,7 @@ export type PayoutReleaseRequestStatus = {
     readonly read_at: string;
     readonly read_by_user_id: string | null;
     readonly unnamed_payouts?: number;
+    readonly too_early_until?: string;
   } | null;
   readonly outcome_step: "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly outcome: "PAID" | "NOT_PAID" | null;
@@ -3670,6 +3709,35 @@ export type ContractorPayoutsResponse = {
   }>;
 };
 
+/** How far the payment setup of the caller's own company is (FIX-CON-013). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. BEING_PREPARED: Fixora or the provider finishes something first, and the company can do nothing, except send an open request again (next_step is then START). DETAILS_NEEDED: the account exists, and the provider's newest answer is not that it is active, or there is no answer yet. READY: the provider's newest answer is that the account is active. provider_answered_at: when the provider was asked for the answer the state repeats, which may be long ago; null when the state repeats none. next_step: what the administrator can do now: START the setup or go on with an open request, get another ADDRESS for the account, or null. It is an offer only: the command checks everything again. */
+export type OwnPayeeSetupResponse = {
+  readonly contractor_id: string;
+  readonly state: "NOT_AVAILABLE" | "NOT_STARTED" | "BEING_PREPARED" | "DETAILS_NEEDED" | "READY";
+  readonly provider_answered_at: string | null;
+  readonly next_step: "START" | "ADDRESS" | null;
+};
+
+/** Nothing is taken from the client: the company is the path's (FIX-CON-013). Send an empty object. */
+export type OwnPayeeSetupRequest = Readonly<Record<string, never>>;
+
+/** The company's own payment setup was started (FIX-CON-013): the company, and the provider's hosted address with its validity, or null when no address came. Answered once and never stored. Never the account or any key. */
+export type OwnPayeeSetupStartedResponse = {
+  readonly contractor_id: string;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  } | null;
+};
+
+/** A new setup address of the caller's own company (FIX-CON-013): the company, and the provider's hosted address with its validity. Answered once and never stored. Never the account or any key. */
+export type OwnPayeeSetupAddressResponse = {
+  readonly contractor_id: string;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  };
+};
+
 /** The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference. */
 export type ContractorPayoutsV2Response = {
   readonly contractor_id: string;
@@ -3744,6 +3812,7 @@ export type StaffPaymentResponse = {
       readonly amount_minor: number;
       readonly currency: string;
     } | null;
+    readonly holds_to_settle?: number;
   } | null;
   readonly kept_hold_decisions: readonly KeptHoldDecision[];
   readonly hold_release_request: {
@@ -3802,6 +3871,7 @@ export type StaffPaymentResponse = {
       readonly id: string;
       readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
       readonly read_at: string;
+      readonly hold_shown?: "MADE" | "CANCELED" | "UNFINISHED";
     } | null;
     readonly not_taken: {
       readonly possible_from: string;
@@ -3830,6 +3900,7 @@ export type StaffPaymentResponse = {
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
     readonly refund_id?: string | null;
     readonly about_dispute: boolean;
+    readonly record_held?: boolean;
     readonly id: string;
     readonly kind: string;
     readonly status: "OPEN" | "RESOLVED";
@@ -3906,6 +3977,7 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly record_held?: boolean;
     readonly unreadable_events: readonly UnreadableProviderEvent[];
     readonly unreadable_events_total: number;
     readonly provider_record: {
@@ -5505,6 +5577,24 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: ContractorJobReportResponse;
   };
+  readonly getOwnPayeeSetup: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OwnPayeeSetupResponse;
+  };
+  readonly startOwnPayeeSetup: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: OwnPayeeSetupRequest;
+    readonly data: OwnPayeeSetupStartedResponse;
+  };
+  readonly renewOwnPayeeSetupAddress: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: OwnPayeeSetupRequest;
+    readonly data: OwnPayeeSetupAddressResponse;
+  };
   readonly listContractorPayouts: {
     readonly params: { readonly contractorId: string; };
     readonly query: undefined;
@@ -6579,6 +6669,12 @@ export interface OperationTypes {
     readonly body: MapExternalIdentifierRequest;
     readonly data: ExternalIdentifierResponse;
   };
+  readonly getPayeeSetup: {
+    readonly params: { readonly organizationId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PayeeSetupResponse;
+  };
   readonly startPayeeOnboarding: {
     readonly params: { readonly organizationId: string; };
     readonly query: undefined;
@@ -6992,6 +7088,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RecordHomeownerContactRequest;
     readonly data: HomeownerContactsResponse;
+  };
+  readonly askHomeowner: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: AskHomeownerResponse;
   };
   readonly offerJob: {
     readonly params: { readonly requestId: string; };
@@ -7646,6 +7748,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianEtaResponse;
+  };
+  readonly answerHomeownerQuestion: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: AnswerHomeownerQuestionRequest;
+    readonly data: ServiceRequestCommandResponse;
   };
   readonly listWorkOrdersForServiceRequest: {
     readonly params: { readonly requestId: string; };

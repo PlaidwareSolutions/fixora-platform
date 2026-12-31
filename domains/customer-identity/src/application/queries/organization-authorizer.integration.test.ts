@@ -22,6 +22,7 @@ import { NOOP_TELEMETRY } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createIdentityAuthorizer } from './authorizer.js';
+import { listOrganizationAdministrators } from './organization.js';
 import {
   type Harness,
   createHarness,
@@ -410,5 +411,79 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
     expect(
       await decide(user.identity, 'organization-member.list', { organizationId: a.organizationId }),
     ).toBe('deny');
+  });
+
+  test('FIX-CON-013 Part 3: who administers a company now: its own active administrators; never a technician, a former or suspended one, or another company', async () => {
+    const [a, b] = [await company(), await company()];
+    const list = () => listOrganizationAdministrators(db(), a.organizationId);
+    expect(await list()).toEqual([a.administrator.userId]);
+    expect(await listOrganizationAdministrators(db(), b.organizationId)).toEqual([
+      b.administrator.userId,
+    ]);
+    expect(await listOrganizationAdministrators(db(), randomUUID())).toEqual([]);
+    await expect(listOrganizationAdministrators(db(), 'nope')).rejects.toThrow(TypeError);
+    const as = (userId: string) => ({ type: 'user' as const, userId });
+    const another = async () => {
+      const user = await userAt(h(), 'ACTIVE');
+      const invitation = valueOf(
+        await h().run((tx) =>
+          h().app.commands.inviteToOrganization(tx, {
+            actor: as(a.administrator.userId),
+            organizationId: a.organizationId,
+            body: { role_keys: ['contractor_admin'] },
+          }),
+        ),
+      ).data;
+      valueOf(
+        await h().run((tx) =>
+          h().app.commands.acceptOrganizationInvitation(tx, {
+            actor: as(user.userId),
+            body: { token: invitation.acceptance_secret },
+          }),
+        ),
+      );
+      return user.userId;
+    };
+    const [second, roleTaken, left, suspended] = [
+      await another(),
+      await another(),
+      await another(),
+      await another(),
+    ];
+    expect(await list()).toEqual(
+      [a.administrator.userId, second, roleTaken, left, suspended].sort(),
+    );
+    await sql(
+      "UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND scope_type = 'organization'",
+      [roleTaken],
+    );
+    const [membership] = await sql<{ id: string }>(
+      'SELECT id FROM identity.organization_memberships WHERE user_id = $1',
+      [left],
+    );
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.removeOrganizationMember(tx, {
+          actor: as(a.administrator.userId),
+          organizationId: a.organizationId,
+          membershipId: membership?.id ?? '',
+          body: {},
+        }),
+      ),
+    );
+    const [{ version } = { version: 0 }] = await sql<{ version: number }>(
+      'SELECT version FROM identity.users WHERE id = $1',
+      [suspended],
+    );
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.suspendUser(tx, {
+          actor: as(a.administrator.userId),
+          userId: suspended,
+          body: { expected_version: version, reason: 'Fixture suspension' },
+        }),
+      ),
+    );
+    expect(await list()).toEqual([a.administrator.userId, second].sort());
   });
 });

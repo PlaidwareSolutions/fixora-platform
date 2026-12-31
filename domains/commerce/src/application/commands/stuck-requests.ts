@@ -7,6 +7,7 @@ import type {
   ProviderCallIntent,
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
+import { listMoneyItems } from './customer-items.js';
 import {
   isCaptureAttempt,
   isChargeReported,
@@ -18,6 +19,7 @@ import { isEverSaidCharged } from './ended-payments.js';
 import { holdsOf, releaseSaidCharged, reportsCountFrom } from './holds.js';
 import { isHoldReportedCharged, wrongHoldReference } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * FIX-COM-005 box 4 (recommended option taken under the part-owner's standing instruction of
@@ -127,6 +129,8 @@ export async function isLastSignOfStuckRequest(
   }
   const about = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
   const last = !about.some((other) => other.status === 'OPEN' && other.id !== item.id);
+  // one of several holds of this request is not settled yet (RH-16)
+  if (last && (await unsettledHoldsOf(runtime, tx, payment, intent)).length > 0) return true;
   // also after the payment ended: no new card is held while the charge stands (G-COM-005-15)
   if (await isHoldReportedCharged(runtime, tx, intent)) return last;
   // the hold that a new one took the place of was charged: the new one is never charged then (ADR-0023 RH-14)
@@ -184,7 +188,10 @@ export async function isUndecidedHold(
 /**
  * G-COM-005-24: a payment that ended without a charge, and something said since that its hold was charged
  * after all. No other card of the job is held or charged then, no command moves this payment, and the money
- * may be gone, so its last open item stays, whatever it is about. Read under the payment's lock.
+ * may be gone, so its last open item stays, whatever it is about. An item about the customer record does not
+ * tell of that money, so it never lets the last one that does be closed; and where only it is left (closed by an
+ * older version of the server), it stays too, until a read at the provider opens an item of its own. Read under
+ * the payment's lock.
  */
 export async function isLastSignOfEndedCharge(
   runtime: Records,
@@ -197,6 +204,6 @@ export async function isLastSignOfEndedCharge(
   const locked = await runtime.payments.lockPayment(tx, payment.id);
   if (locked?.state !== 'AUTH_FAILED' || !(await isEverSaidCharged(runtime, tx, locked)))
     return false;
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const items = await listMoneyItems(runtime, tx, payment.id);
   return !items.some((other) => other.status === 'OPEN' && other.id !== item.id);
 }

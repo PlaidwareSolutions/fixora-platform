@@ -3,6 +3,8 @@ import type {
   ReconciliationItemListResponse,
   RecoverCustomerRecordResponse,
   PayeeOnboardingAddressResponse,
+  PayeeOnboardingResponse,
+  PayeeSetupResponse,
   RecoverPayeeAccountResponse,
   StaffPaymentResponse,
   StaffPayoutResponse,
@@ -259,6 +261,7 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
     /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconciliation-items\/([0-9a-f-]{36})\/customer-record$/,
   ],
   ['payee-account', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/payee-account$/],
+  ['company-setup', /^\/api\/v1\/manage\/payees\/([0-9a-f-]{36})\/onboarding$/],
   ['setup-address', /^\/api\/v1\/manage\/payees\/([0-9a-f-]{36})\/onboarding-address$/],
   ['resolve-loose', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/resolve$/],
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
@@ -377,6 +380,8 @@ export class PaymentStub {
   readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
   /** How many payouts that name no request the same list shows (G-COM-005-19). */
   unnamedPayouts = 0;
+  /** Until when that list settles nothing, because the last attempt is too recent. */
+  tooEarlyUntil: string | undefined;
   /** A report arrives before the finding is confirmed. */
   reportSinceRead = false;
   /** Another request of the payout may have paid too. */
@@ -397,6 +402,11 @@ export class PaymentStub {
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
   /** The answers to "Make a new setup address", in turn: an address, or the code of a refusal. */
   setupAddresses: string[] = [];
+  /** How far the setup of the company is, and the answers to its start, in turn, as above. */
+  companySetup: PayeeSetupResponse['state'] = 'HAS_ACCOUNT';
+  setupStarts: string[] = [];
+  /** Whether this environment makes setup addresses at all. */
+  addressesAvailable = true;
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
   loseAnswers = 0;
   readonly requests: Recorded[] = [];
@@ -513,6 +523,14 @@ export class PaymentStub {
       });
     }
     if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
+    const setup = /^\/api\/v1\/manage\/payees\/([^/]+)\/onboarding$/.exec(path);
+    if (setup !== null) {
+      return ok({
+        payee_organization_id: setup[1] ?? '',
+        state: this.companySetup,
+        addresses_available: this.addressesAvailable,
+      } satisfies PayeeSetupResponse);
+    }
     const kept = /^\/api\/v1\/manage\/payments\/([^/]+)\/kept-hold$/.exec(path);
     if (kept !== null) {
       const found = this.payments.find((p) => p.id === kept[1]);
@@ -542,6 +560,10 @@ export class PaymentStub {
         // neither route reads an Idempotency-Key: the contract declares none
         if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
         return this.recover(name, match[1] ?? '', match[2], body as Record<string, unknown>);
+      }
+      if (name === 'company-setup') {
+        if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
+        return this.startSetup(match[1] ?? '', body as Record<string, unknown>);
       }
       if (name === 'setup-address') {
         if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
@@ -592,6 +614,38 @@ export class PaymentStub {
       return answer;
     }
     return undefined;
+  }
+
+  /**
+   * `StartPayeeOnboarding`: `NO_ADDRESS` makes the account without one. A refusal leaves the state the server
+   * would leave.
+   */
+  private startSetup(companyId: string, fields: Record<string, unknown>): ApiAnswer {
+    const { reason } = fields;
+    if (Object.keys(fields).join() !== 'reason' || typeof reason !== 'string' || !reason.trim()) {
+      this.violations.push(`company-setup: body ${JSON.stringify(fields)}`);
+    }
+    if (this.companySetup === 'NOT_AVAILABLE' || this.companySetup === 'NEEDS_PERSON') {
+      this.violations.push(`company-setup: a start while ${this.companySetup}`);
+    }
+    if (this.companySetup === 'HAS_ACCOUNT') return err(409, 'COMMERCE_PAYEE_ALREADY_ONBOARDED');
+    const next = this.setupStarts.shift() ?? 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE';
+    if (next === 'AUTH_FORBIDDEN') return err(403, next);
+    if (next === 'COMMERCE_PRECONDITION_NOT_MET')
+      return err(409, next, { precondition: 'PAYOUT_SENT_BY_YOU' });
+    if (next === 'COMMERCE_PAYEE_ONBOARDING_HELD') this.companySetup = 'NEEDS_PERSON';
+    if (next === 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE') this.companySetup = 'STARTED';
+    if (next.startsWith('COMMERCE_')) return err(next.endsWith('_UNAVAILABLE') ? 503 : 409, next);
+    this.companySetup = 'HAS_ACCOUNT';
+    return ok(
+      {
+        payee_organization_id: companyId,
+        provider: 'stripe',
+        onboarding:
+          next === 'NO_ADDRESS' ? null : { url: next, valid_until: '2026-12-25T11:00:00.000Z' },
+      } satisfies PayeeOnboardingResponse,
+      201,
+    );
   }
 
   /** `RenewPayeeOnboardingAddress`: each request is answered anew, and nothing is kept of it. */
@@ -1729,6 +1783,7 @@ export class PaymentStub {
           read_at: AT,
           read_by_user_id: ME_ID,
           ...(this.unnamedPayouts > 0 && { unnamed_payouts: this.unnamedPayouts }),
+          ...(this.tooEarlyUntil !== undefined && { too_early_until: this.tooEarlyUntil }),
         },
         outcome_step: found === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
       });

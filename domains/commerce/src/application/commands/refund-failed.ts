@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
+import {
+  type ClosedCallRead,
+  type EventOrder,
+  latestClosedCallRead,
+} from '@fixora/platform-payments';
 
 import type {
   RecordedFoundRefund,
@@ -49,13 +53,13 @@ export async function isRecordedRefundSaidFailed(
   if (refund.status !== 'COMPLETED' || refund.providerReference === null) return false;
   const read = await latestClosedCallRead(tx, operationId);
   if (showsRecordedFailed(read, refund)) return true;
-  const reported = await runtime.providerEvents.latestRefundDeclineAt(tx, {
+  const reported = await runtime.providerEvents.latestRefundDecline(tx, {
     provider: payment.provider,
     providerReference: refund.providerReference,
   });
   if (reported === null) return false;
   const shownPaid = paidRefundOf(read)?.providerReference === refund.providerReference;
-  return !(shownPaid && read !== undefined && read.readAt > reported);
+  return !(shownPaid && read !== undefined && read.readOrder > reported);
 }
 
 /**
@@ -63,8 +67,8 @@ export async function isRecordedRefundSaidFailed(
  * a report of the provider that it failed, or a look at the whole list that does not show it as paid.
  */
 export interface FailedFoundRefund extends RecordedFoundRefund {
-  /** The newest of these. */
-  readonly failedAt: Date;
+  /** The order of the newest of these (G-COM-005-39). */
+  readonly failedOrder: EventOrder;
 }
 
 /** Every one of the payment, also when the list showed it as paid again since. */
@@ -75,16 +79,14 @@ export async function foundRefundsEverFailed(
 ): Promise<readonly FailedFoundRefund[]> {
   const failed: FailedFoundRefund[] = [];
   for (const one of await runtime.providerEvents.listFoundRefundRecords(tx, payment.id)) {
-    const reportedAt = await runtime.providerEvents.latestRefundDeclineAt(tx, {
+    const reported = await runtime.providerEvents.latestRefundDecline(tx, {
       provider: payment.provider,
       providerReference: one.providerReference,
     });
     // a report before the look that found it says nothing: that look showed it as paid
-    const reported = reportedAt !== null && reportedAt >= one.startedAt ? reportedAt : null;
-    const [failedAt] = [reported, one.notShownPaidAt]
-      .filter((at) => at !== null)
-      .sort((a, b) => b.getTime() - a.getTime());
-    if (failedAt !== undefined) failed.push({ ...one, failedAt });
+    const since = reported !== null && reported >= one.startedOrder ? [reported] : [];
+    if (one.notShownPaidOrder !== null) since.push(one.notShownPaidOrder);
+    if (since.length > 0) failed.push({ ...one, failedOrder: Math.max(...since) });
   }
   return failed;
 }
@@ -102,9 +104,34 @@ export async function foundRefundsSaidFailed(
   if (failed.length === 0) return failed;
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   return failed.filter(
-    ({ failedAt }) =>
-      !checks.some((c) => c.refundsShown === 'AS_RECORDED' && c.startedAt > failedAt),
+    ({ failedOrder }) =>
+      !checks.some(
+        (c) =>
+          c.refundsShown === 'AS_RECORDED' &&
+          c.startedOrder !== null &&
+          c.startedOrder > failedOrder,
+      ),
   );
+}
+
+/**
+ * The alerts that are, each, the only open one about a refund that is said to have failed (`foundRefundsSaidFailed`):
+ * an alert about such a refund is under the request that was asked about when it was found.
+ */
+export async function lastAlertsOfFoundRefunds(
+  runtime: Records & Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<ReadonlySet<string>> {
+  const last = new Set<string>();
+  for (const { operationId } of await foundRefundsSaidFailed(runtime, tx, payment)) {
+    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+    const [alert, ...others] = items.filter(
+      (i) => i.status === 'OPEN' && i.kind === 'PROVIDER_ANSWER_CONFLICT',
+    );
+    if (alert !== undefined && others.length === 0) last.add(alert.id);
+  }
+  return last;
 }
 
 /**
@@ -122,7 +149,7 @@ export async function paidOnceMore(
   return new Set(paid.map((one) => one.refundId));
 }
 
-/** The same, or a person has not yet closed the alert that told of it. */
+/** Those that are said to have failed, or a person has not yet closed the alert that told of it. */
 export async function foundRefundsInQuestion(
   runtime: Records & Pick<CommerceRuntime, 'reconciliation'>,
   tx: Transaction,
@@ -172,7 +199,7 @@ export async function isRefundInQuestion(
 ): Promise<boolean> {
   if (await isRecordedRefundSaidFailed(runtime, tx, payment, refund, request)) return true;
   if (refund.status !== 'COMPLETED' || refund.providerReference === null) return false;
-  const reported = await runtime.providerEvents.latestRefundDeclineAt(tx, {
+  const reported = await runtime.providerEvents.latestRefundDecline(tx, {
     provider: payment.provider,
     providerReference: refund.providerReference,
   });

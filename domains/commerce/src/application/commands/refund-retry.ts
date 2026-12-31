@@ -107,7 +107,7 @@ export async function retryDeclinedRefundCommand(
       userId: actor.userId,
     });
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-    const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+    const now = { refunds, ...(await refundsNotPaidOf(runtime, tx, intents)) };
     const asked = retryDeclinedRefund(payment, {
       actor: personOf(actor),
       captures: await runtime.payments.listCaptures(tx, paymentId),
@@ -121,7 +121,7 @@ export async function retryDeclinedRefundCommand(
         refundId,
         userId: actor.userId,
       }),
-      stillOwed: amountsStillOwed({ refunds, notPaid }).get(refundId) ?? null,
+      stillOwed: amountsStillOwed(now).get(refundId) ?? null,
       requestedAt: runtime.clock(),
       ...(await returnedOf(runtime, tx, payment)),
       outside: outsideTotal(payment.currency, refunds),

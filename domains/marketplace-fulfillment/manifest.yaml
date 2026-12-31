@@ -49,6 +49,9 @@ operations:
     # Amendment 2026-12-28 (G-FUL-002-1, Q7a)
     - RecordHomeownerContact
     - CloseServiceRequestBeforeWork
+    # Amendment 2026-12-29 (G-ID-009-4, step 1)
+    - AskHomeowner
+    - AnswerHomeownerQuestion
   # Section 8
   queries:
     - GetServiceRequest
@@ -97,6 +100,8 @@ publishes:
   - MANUAL_DISPATCH_REQUIRED
   # Amendment 2026-12-28 (G-FUL-002-1, Q7a)
   - REQUEST_CLOSED_BEFORE_WORK
+  # Amendment 2026-12-30 (G-ID-009-4, part 2)
+  - HOMEOWNER_QUESTION_ASKED
 # Section 10
 consumes:
   - DIAGNOSTIC_RESULT_READY

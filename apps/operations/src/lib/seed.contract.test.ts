@@ -292,6 +292,7 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
       ['escalateManualDispatch', 'post', `${base}/service-requests/{requestId}/escalate:`],
       ['assignTechnician', 'post', `${base}/service-requests/{requestId}/assign:`],
       ['takeOverServiceRequest', 'post', `${base}/service-requests/{requestId}/take-over:`],
+      ['askHomeowner', 'post', `${base}/service-requests/{requestId}/homeowner-question:`],
       [
         'recordHomeownerContact',
         'post',
@@ -326,6 +327,7 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     expect(permissionOf('assignTechnician')).toBe('dispatch.assign');
     expect(permissionOf('listTechniciansForRequest')).toBe('dispatch.assign');
     expect(permissionOf('takeOverServiceRequest')).toBe('dispatch.assign');
+    expect(permissionOf('askHomeowner')).toBe('dispatch.assign');
     expect(permissionOf('recordHomeownerContact')).toBe('dispatch.assign');
     expect(permissionOf('closeServiceRequestBeforeWork')).toBe('dispatch.assign');
     expect(permissionOf('listWorkOrdersForServiceRequestAsStaff')).toBe('work-order.staff-read');
@@ -731,6 +733,8 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
     ['recoverCustomerRecord', 'post', PAYMENT_ACTION_KEY.ask],
     ['recoverPayeeAccount', 'post', PAYMENT_ACTION_KEY.onboard],
+    ['getPayeeSetup', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['startPayeeOnboarding', 'post', PAYMENT_ACTION_KEY.onboard],
     ['renewPayeeOnboardingAddress', 'post', PAYMENT_ACTION_KEY.onboard],
   ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');

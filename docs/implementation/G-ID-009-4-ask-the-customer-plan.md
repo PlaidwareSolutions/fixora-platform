@@ -21,7 +21,7 @@ Source: gap G-ID-009-4 (`docs/execution/wave-8/founder-decisions-needed.md`). Re
 | A-2 | The answers | One stored answer, `KEEP_LOOKING`. "No" is the existing cancellation | An answer "close it" that staff act on: a second cancel, and slower for the customer |
 | A-3 | Who may ask | As for recording a try: `dispatch.assign`, a staff session with two factors, no tie to the job (the same check as today's, `requireIndependent`), only in `MANUAL_DISPATCH` | A permission of its own. It would guard less than the key does already (that key records tries and closes) and needs a migration. Confirmed in review |
 | A-4 | Who may answer | Only the person who made the request, checked by the command itself before anything else, **and** with the permission `service-request.cancel` on that home: who may end the request may also keep it. The read uses the same two conditions (`mayCancel` is already in it): whoever could not answer does not get the question, a second owner of the home included | Everybody in the household |
-| A-5 | One at a time | Asking while a question is open is refused (`QUESTION_OPEN`), under the version of the request, so two staff members at once make one question. After an answer staff may ask again later | Several questions; a limit nobody decided |
+| A-5 | One at a time | Asking while a question is open is refused (`QUESTION_OPEN`), under the version of the request, so two staff members at once make one question. After an answer staff may ask again later. While one is open, staff cannot close because the homeowner asked (`QUESTION_OPEN`): the homeowner reads that the request stays open. Their wish recorded again ends the question, and then the close works | Several questions; a limit nobody decided |
 | A-6 | When a question is over | It is answered; staff record a talk (`ASKED_TO_CLOSE` or `WANTS_TO_GO_ON`); or the request leaves `MANUAL_DISPATCH`. A question of an earlier round never comes back | A time limit: no number is decided |
 | A-7 | What "keep looking" does | The same as `WANTS_TO_GO_ON`: it takes back an earlier wish to close, and tries without an answer count from here again. `contactStanding` reads both, in the order of the attempts, and `getDispatchRequest` sends its result as `homeowner_wish`. Today's staff page works the wish out from the tries alone and would miss the answer, so it reads that field instead, and closing stays off when it is missing. The answer moves the version of the request, so a staff close that did not see it is refused (`VERSION_CONFLICT`) | A note staff may overlook; the rule a second time on the page |
 | A-8 | A technician was found meanwhile | The question is gone from the read. A late answer writes nothing (`REQUEST_NOT_MANUAL_DISPATCH`); the page reads again and says "You do not need to answer any more", above what the request shows now | Keeping the answer for a job that has a technician |
@@ -107,3 +107,25 @@ Showing a contact detail (step 2 of the gap, registered only), calls or text mes
 | --- | --- |
 | Owner | The wording. The placeholder text is used on test data until then |
 | Counsel | The notice of part 2, with the messaging annex |
+
+## Part 2, as built (2026-12-30)
+
+It follows "Telling the customer that there is a question" above. No migration, permission key, route, channel or number is added.
+
+| # | Topic | Taken |
+| --- | --- | --- |
+| P-1 | The event | `HOMEOWNER_QUESTION_ASKED` version 1 holds the request and the instant. The question, the staff member's name and the customer are not in it. As every event it names the acting account by id |
+| P-2 | When | In the transaction of `AskHomeowner`, once for each question. A refused or repeated press publishes nothing. In Production nothing can be asked, so nothing is announced |
+| P-3 | Who is told | The person who made the request, and nobody else of the home: only that person can answer |
+| P-4 | The words | A template that staff write, key `HOMEOWNER_QUESTION_ASKED`, in-app. No text is in the code. It keeps the neutral text of OD-W7-13 until the founder decides G-HO-NOTICE-1, so the notice does not repeat the question |
+| P-5 | "Open" | Leads to the page of the request, where the question stands |
+| P-6 | Nobody can answer any more when the worker handles the event | No notice is made. The worker asks Fulfillment if the question is still open, and Customer & Identity if the person who made the request still has the home. A "no" is a quiet skip: no notice, and no work for a person. A read that fails is tried again. When access to the home is given back later, the question shows on the page again if it is still open, but the notice is not made afterwards. Between making the notice and sending it (up to about a minute) nothing is asked again: the neutral text stays true, and the page then shows no question |
+| P-7 | Asked again after an answer | A new question gives a new notice |
+| P-8 | Switched off | "Service updates" is off until the person switches it on. The question stands on the page either way |
+| P-9 | Staff timeline | Shows that the question was asked, as it shows every event of a request. It opens no case. The answer stays on the page of the request |
+
+**Release order: the worker before the API.** An older worker does not know the event. If the API goes first, the question still stands on the page and can be answered, but no notice and no timeline entry are made, and normally nothing repairs that by itself. How to see and repair it: `docs/runbooks/staff-script.md`, under "Closing a job before its work starts".
+
+**Gap G-ID-009-4-P2-1, staff are not told when nobody can answer (open, engineering).** When the person who made the request no longer has the home, nobody can answer the question: another owner of the home may not (A-4). Staff read "No answer yet" and are not told why. The staff read of the request does not know who still has the home, so it needs a new read, and a decision on what staff may see about a customer's homes. Until then the sentence on the staff form stays the only hint ("If they no longer manage this home, they do not see it"), and silence still closes nothing (A-11).
+
+Still open: counsel's list (M-1 of the messaging annex) gains this notice before real customers get it.

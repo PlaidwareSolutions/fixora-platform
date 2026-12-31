@@ -1,11 +1,12 @@
 import type {
   PayeeOnboardingAddressResponse,
+  PayeeOnboardingResponse,
   RecoverPayeeAccountResponse,
 } from '@fixora/api-client';
 
 /**
  * The provider's hosted setup address of a contractor company (FIX-OPSW-008 L-6; ADR-0019 PC-8). The
- * server answers it once, with a stored repeat or when staff ask for a new one (G-COM-002-11 a), and
+ * server answers it once, with the start of the setup, with a stored repeat or when staff ask for a new one (G-COM-002-11 a), and
  * keeps it nowhere. This is the only module that takes
  * it out of an answer, and `components/payments/setup-address.tsx` the only one that shows it.
  */
@@ -15,8 +16,9 @@ export interface SetupAddress {
   readonly validUntil: string;
 }
 
-/** The two answers that may carry a setup address. */
-export type SetupAnswer = RecoverPayeeAccountResponse | PayeeOnboardingAddressResponse;
+/** The answers that may carry a setup address. */
+export type SetupAnswer =
+  RecoverPayeeAccountResponse | PayeeOnboardingResponse | PayeeOnboardingAddressResponse;
 
 /** Only a plain https address is shown: staff hand it over as it is. */
 function isHttps(text: string): boolean {

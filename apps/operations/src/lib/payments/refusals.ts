@@ -177,6 +177,16 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
     'This company has no account at the provider',
     `A setup address belongs to an account, and none is stored for this company. If an open item on the payments page is about it, settle that first. Otherwise tell the commerce lead. ${NOTHING}`,
   ),
+  COMMERCE_PAYEE_ALREADY_ONBOARDED: entry(
+    'refetch',
+    'This company has its account already',
+    `No second account is made. ${READ_AGAIN} If the company still needs its setup address, make a new one here. ${NOTHING}`,
+  ),
+  COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE: entry(
+    'refetch',
+    'The payment setup did not start this time',
+    `The payment provider did not take the request, or an earlier one is still being answered. ${READ_AGAIN} You can try once more: no second account is made. If it is refused again, tell the commerce lead with the reference below.`,
+  ),
   COMMERCE_PAYEE_SETUP_FINISHED: entry(
     'keep',
     'This company has finished its setup',
@@ -555,6 +565,12 @@ const BY_DETAIL: Readonly<
         'The request behind this item is still open',
         `Settle it first. If the item is about a lost customer record or a company’s account, look for that record: the buttons are beside the item. If the provider did not take the request, send it again first: the item can be closed only when it is too late for that, or when the provider refused the request. If it is about a hold, a charge, a refund or a payout, ask the provider about it on the page of the payment or of the payout. If neither is offered, tell the commerce lead. ${NOTHING}`,
       ),
+      // this wording waits for approval
+      ANSWER_EXPECTED: entry(
+        'refetch',
+        'An answer to this older request may still arrive',
+        `Fixora holds the record or account already, and does not send this request again. Wait a few minutes, then try to close the item again. If it is refused for longer than an hour, tell the commerce lead. ${NOTHING}`,
+      ),
       NOT_RECOVERABLE: entry(
         'refetch',
         'This item cannot be settled by looking for a record',
@@ -565,10 +581,16 @@ const BY_DETAIL: Readonly<
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If a check of the disputes holds it, check them again on the payment’s page. If nothing helps, tell the commerce lead. ${NOTHING}`,
       ),
+      // this wording waits for approval
+      PAY_UNDECIDED: entry(
+        'refetch',
+        'The company’s pay is still not decided',
+        `This item stays while its reason holds: it is what shows that the pay for this job waits. The item says what that reason is. If it is about a dispute, check the disputes at the provider again on this page. If it says that a refund is not certain, check that refund with the provider on this page. If it is about a charge that two people recorded for a job that ended, it can be closed once the customer has all of the money back. No button here can pay the company. Tell the commerce lead. ${NOTHING}`,
+      ),
       REQUEST_STUCK: entry(
         'refetch',
         'The payment behind this item is stuck',
-        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. If the item says that the card hold is not freed, it stays until the work was charged or the hold was freed. An item can also stay because the provider reported a charge that Fixora did not ask for, or the customer’s bank disputes one, although the payment has ended without it. In every other case tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. If the item says that the card was charged and no completed work is on record, it stays until the customer has the whole charge back or the completion of the work is on record. None of this closes an item about a customer record: look at that record first, and close the item yourself once the payment has moved. If the item says that the card hold is not freed, it stays until the work was charged or the hold was freed. An item can also stay because the provider reported a charge that Fixora did not ask for, or the customer’s bank disputes one, although the payment has ended without it. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       AMOUNT_DIFFERS: entry(
         'refetch',
@@ -686,6 +708,16 @@ const RECOVERY: Readonly<Record<string, Entry>> = Object.freeze({
     'You may not do this for this company',
     'The server did not allow this. The reason may be that you belong to this company: its members cannot ask for its setup address, because whoever has it can enter the company’s bank details. It may also be that your account no longer has this access. Ask a staff member who does not belong to the company. Nothing was changed.',
   ),
+  company_setup_not_yours: entry(
+    'keep',
+    'You may not do this for this company',
+    'The server did not allow this. The reason may be that you belong to this company: its members cannot see or start its payment setup here, because whoever has its setup address can enter the company’s bank details. It may also be that your account no longer has this access. Ask a staff member who does not belong to the company. Nothing was changed.',
+  ),
+  company_setup_lost: entry(
+    'refetch',
+    'It is not known yet whether the payment setup started',
+    `The company’s account may have been made at the provider, but its setup address cannot be shown. ${READ_AGAIN} Go on with what this page offers: starting again repeats the same request and makes no second account, and a company that has its account can get a new address.`,
+  ),
   setup_address_lost: entry(
     'retry',
     'No setup address arrived',
@@ -794,6 +826,29 @@ export function setupAddressRefusalOf(failure: ApiFailure): PaymentRefusal {
   const commerce = failure.kind === 'api' && failure.code.startsWith('COMMERCE_');
   if (!unsaved && (commerce || !mayHaveActed(failure))) return refusal;
   return { ...refusal, id: 'setup_address_lost', effect: 'retry' };
+}
+
+/**
+ * A refusal of the start of a company's setup (G-COM-002-7). The server repeats an open request under its
+ * own number, so after an answer that never came the page is read again and shows how to go on.
+ */
+export function companySetupRefusalOf(failure: ApiFailure): PaymentRefusal {
+  const refusal = setupAddressRefusalOf(failure);
+  if (refusal.id === 'setup_address_not_yours')
+    return { ...refusal, id: 'company_setup_not_yours' };
+  if (refusal.id === 'setup_address_lost')
+    return { ...refusal, id: 'company_setup_lost', effect: 'refetch' };
+  // the item was opened by this very request, or since the page was read
+  if (refusal.id === 'payee_onboarding_held') return { ...refusal, effect: 'refetch' };
+  return refusal;
+}
+
+/** A refusal of the read of how far a company's setup is. */
+export function companySetupReadRefusalOf(failure: ApiFailure): PaymentRefusal {
+  const refusal = paymentRefusalOf(failure);
+  return failure.kind === 'api' && failure.code === 'AUTH_FORBIDDEN'
+    ? { ...refusal, id: 'company_setup_not_yours' }
+    : refusal;
 }
 
 /** A confirmation without a time is taken only while the request has its answer (section 4c, L-9). */

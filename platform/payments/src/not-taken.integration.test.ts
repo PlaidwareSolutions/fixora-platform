@@ -263,6 +263,52 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
     },
   );
 
+  test.each(['authorize', 'replaceAuthorization'] as const)(
+    '%s: the one hold of the request, cancelled and never charged, keeps nothing (G-COM-005-46)',
+    async (operation) => {
+      const fake = createScriptedPaymentProvider();
+      const id = randomUUID();
+      const found = KINDS.find((kind) => kind.call('').operation === operation);
+      if (found === undefined) throw new Error(`no ${operation}`);
+      await lost(fake, found.call(id));
+      fake.scripts.getPaymentStatus.script(nothing({ holdGone: 'pi_gone' }));
+      expect(await readNothingTaken(db(), fake.providers, id, CONTEXT, found.scope)).toMatchObject({
+        nothingTaken: true,
+        holdGone: true,
+        goneHold: 'pi_gone',
+        showsRequest: false,
+      });
+    },
+  );
+
+  test('of a charge or a refund it says nothing (G-COM-005-46)', async () => {
+    const fake = createScriptedPaymentProvider();
+    for (const operation of ['capture', 'refund']) {
+      const id = randomUUID();
+      const found = KINDS.find((kind) => kind.call('').operation === operation);
+      if (found === undefined) throw new Error(`no ${operation}`);
+      await lost(fake, found.call(id));
+      fake.scripts.getPaymentStatus.script(nothing({ holdGone: 'pi_gone' }));
+      expect(await readNothingTaken(db(), fake.providers, id, CONTEXT, found.scope)).toMatchObject({
+        nothingTaken: false,
+        holdGone: false,
+        goneHold: null,
+      });
+    }
+  });
+
+  test('a hold that names this very raise is no proof, whatever it keeps; one that names another raise is (G-HO-013-H5-2)', async () => {
+    const fake = createScriptedPaymentProvider();
+    const id = randomUUID();
+    const raise = kindAt(3);
+    await lost(fake, raise.call(id));
+    const names = (raisedBy: string) => nothing({ holdStands: true, heldAmount: HELD, raisedBy });
+    fake.scripts.getPaymentStatus.script(names(id), names(randomUUID()));
+    const read = () => readNothingTaken(db(), fake.providers, id, CONTEXT, raise.scope);
+    expect(await read()).toMatchObject({ nothingTaken: false, showsRequest: true });
+    expect(await read()).toMatchObject({ nothingTaken: true, showsRequest: false });
+  });
+
   test('a raise whose hold is gone and was never charged holds nothing; another hold says nothing', async () => {
     const fake = createScriptedPaymentProvider();
     const id = randomUUID();

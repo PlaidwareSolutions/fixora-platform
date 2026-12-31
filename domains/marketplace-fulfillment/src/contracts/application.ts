@@ -71,6 +71,13 @@ import {
   recordHomeownerContact,
 } from '../application/commands/close-before-work-commands.js';
 import {
+  type AnswerHomeownerQuestionInput,
+  type AskHomeownerInput,
+  answerHomeownerQuestion,
+  askHomeowner,
+  openQuestion,
+} from '../application/commands/homeowner-question-commands.js';
+import {
   type EndVisitUnderWayInput,
   endVisitUnderWay,
 } from '../application/commands/end-visit-commands.js';
@@ -336,6 +343,10 @@ export {
  * What a route needs about a request BEFORE its transaction opens (ADR-0011 S5: the resource a
  * permission is checked against, and the geography scope S4 passes in). Never returned to a client.
  */
+export interface HomeownerQuestionFacts {
+  readonly waitsFor: { readonly requesterUserId: string; readonly propertyId: string } | null;
+}
+
 export interface RequestFacts {
   readonly id: string;
   readonly propertyId: string;
@@ -482,6 +493,15 @@ export interface FulfillmentApplication {
       tx: Transaction,
       input: CloseBeforeWorkInput,
     ) => ReturnType<typeof closeServiceRequestBeforeWork>;
+    /** G-ID-009-4: staff ask in the app if Fixora should go on looking; the requester says yes. */
+    readonly askHomeowner: (
+      tx: Transaction,
+      input: AskHomeownerInput,
+    ) => ReturnType<typeof askHomeowner>;
+    readonly answerHomeownerQuestion: (
+      tx: Transaction,
+      input: AnswerHomeownerQuestionInput,
+    ) => ReturnType<typeof answerHomeownerQuestion>;
     // Part B
     readonly acceptJobOffer: (
       tx: Transaction,
@@ -618,6 +638,13 @@ export interface FulfillmentApplication {
   readonly lookups: {
     /** `undefined` for an unknown id, a malformed id, or a composition with no database. */
     readonly requestFacts: (id: string) => Promise<RequestFacts | undefined>;
+    /**
+     * G-ID-009-4: whose answer the question of a request waits for, by the rule of the homeowner's own
+     * page; `waitsFor` is `null` when no question is open. `undefined` for an unknown request. Whether
+     * the person still has the home is Customer & Identity's fact: the caller asks there. A malformed id
+     * and a composition with no database reject.
+     */
+    readonly homeownerQuestion: (id: string) => Promise<HomeownerQuestionFacts | undefined>;
     /** The request and property an appointment belongs to, for the homeowner routes' resource check. */
     readonly appointmentFacts: (id: string) => Promise<AppointmentFacts | undefined>;
     /**
@@ -734,6 +761,7 @@ export function composeFulfillmentApplication(
             offers: jobOfferRepository,
             assignments: assignmentRepository,
             appointments: appointmentRepository,
+            attempts: dispatchAttemptRepository,
             decisions: fulfillmentDecisionRepository,
             reschedules: appointmentRescheduleRepository,
           },
@@ -750,6 +778,8 @@ export function composeFulfillmentApplication(
     endVisitUnderWay: (tx, input) => endVisitUnderWay(runtime, tx, input),
     recordHomeownerContact: (tx, input) => recordHomeownerContact(runtime, tx, input),
     closeServiceRequestBeforeWork: (tx, input) => closeServiceRequestBeforeWork(runtime, tx, input),
+    askHomeowner: (tx, input) => askHomeowner(runtime, tx, input),
+    answerHomeownerQuestion: (tx, input) => answerHomeownerQuestion(runtime, tx, input),
     acceptJobOffer: (tx, input) => acceptJobOffer(runtime, tx, input),
     declineJobOffer: (tx, input) => declineJobOffer(runtime, tx, input),
     expireJobOffer: (tx, input) => expireJobOffer(runtime, tx, input),
@@ -932,6 +962,20 @@ export function composeFulfillmentApplication(
             });
       });
     },
+    homeownerQuestion: async (id: string) => {
+      if (deps.database === undefined) throw new TypeError('homeownerQuestion: no database');
+      if (!isUuid(id)) throw new TypeError('homeownerQuestion: id must be a uuid');
+      return deps.database.transaction(async (tx) => {
+        const found = await runtime.requests.loadServiceRequest(tx, id);
+        if (found === undefined) return undefined;
+        const waits = (await openQuestion(runtime, tx, found)) !== undefined;
+        return Object.freeze({
+          waitsFor: waits
+            ? { requesterUserId: found.requesterUserId, propertyId: found.propertyId }
+            : null,
+        });
+      });
+    },
     appointmentFacts: async (id: string) => {
       if (deps.database === undefined || !isUuid(id)) return undefined;
       return deps.database.transaction(async (tx) => {
@@ -1005,6 +1049,7 @@ export function createFulfillmentWorker(options: FulfillmentWorkerOptions): Fulf
       offers: jobOfferRepository,
       assignments: assignmentRepository,
       appointments: appointmentRepository,
+      attempts: dispatchAttemptRepository,
       decisions: fulfillmentDecisionRepository,
       reschedules: appointmentRescheduleRepository,
     },
