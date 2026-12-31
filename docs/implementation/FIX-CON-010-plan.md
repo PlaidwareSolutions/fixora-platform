@@ -174,7 +174,15 @@ The decision names a third item, `payouts[].with_fixora`: Fixora has this payout
 
 ### 6.3 Results
 
-The results of the completing run come first, taken on the final commit. Until then this section holds the earlier run only.
+**2026-12-30, on `main` at `5f2158bdd`** (what FIX-COM-005 still changes is run again in the completing pull request):
+
+| Check | Result |
+| --- | --- |
+| Commerce: `contractor-payouts`, `earnings`, `kept-holds`, `ended-charge`, `closed-charge`; Service Execution `completed-work` | 358 of 358; 5 of 5 |
+| `apps/api`: `payout-reads`, `contractor-payouts`, `technician-earnings`, both matrices, `vs-007`; contract; `routes/commerce.test.ts` | 89 of 89; 10 of 10; 140 of 140 |
+| Contractor unit tests | 381 of 381 |
+| Browser: `con-010`, `con-001`, `con-012`; `vs-007` | 68 of 68; 2 of 2 |
+| Lint, format, types, `workspace:test`, secrets, architecture tests, release gates | clean |
 
 **Earlier, 2026-12-24:**
 
@@ -197,6 +205,7 @@ The results of the completing run come first, taken on the final commit. Until t
 | The code not shown beside the unknown words | `components/payouts.test.tsx` |
 | The CSV guard emptied | `lib/payouts.test.ts` |
 | A "Request payout" button | `source-scan.test.ts` |
+| One more field in the published answer (2026-12-30) | `routes/commerce.test.ts` "exactly the named fields, at every level" |
 | The export note always shown, or never (again 2026-12-30, with the new words) | `components/payouts.test.tsx`, each time |
 
 ### 6.5 Not proved, or for someone else
