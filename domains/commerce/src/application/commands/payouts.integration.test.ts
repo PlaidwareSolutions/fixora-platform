@@ -7929,6 +7929,27 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           for (const { s } of [one, two]) expect(await conflicts(s)).toHaveLength(1);
         });
 
+        test('a report that joins the call of the older request holds nothing while it waits for that one', async () => {
+          const older = await inFlight();
+          const younger = await onceFailed(older.s.payeeOrganizationId);
+          await failedReport({ operationId: younger.operationId, reference: younger.unknown });
+          const lock = (tx: Transaction, operationId: string) =>
+            tx.query(
+              'SELECT 1 FROM commerce.payout_release_intents WHERE operation_id = $1 FOR UPDATE NOWAIT',
+              [operationId],
+            );
+          let reporting: Promise<unknown> | undefined;
+          await inTx(async (tx) => {
+            await lock(tx, older.operationId);
+            reporting = say('made', younger.unknown, { key: older.operationId });
+            await vi.waitFor(async () => {
+              expect((await waitingForRequest()).length).toBeGreaterThan(0);
+            }, WAITS);
+            await lock(tx, younger.operationId);
+          });
+          expect(await reporting).toMatchObject({ disposition: 'APPLIED' });
+        });
+
         test('the answer of the second request names it: the first one is told by the next check', async () => {
           const { one, two, unknown } = await oneKnownOneWaiting();
           await two.answer(finalAnswer('PENDING', unknown));
@@ -7937,6 +7958,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await sweepReleases();
           await sweepReleases();
           expect(await openOf(one.s)).toEqual([CONFLICT]);
+          // the one whose own call made it is asked about first
+          expect((await shownOf(one))?.outcome_step ?? null).toBeNull();
+          expect(await reasonFor(ask(one, 'READ', PEOPLE[0]))).toBe('RESOLVED');
         });
 
         test('two requests of one payout share one alert, and a check does not bring it back once two people closed it', async () => {
