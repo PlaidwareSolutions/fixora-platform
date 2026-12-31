@@ -1551,6 +1551,8 @@ describe.each([
       'status_changed_at',
       'work_order_id',
     ]);
+    const amount = resolve(row('payouts')).properties as Record<string, Schema>;
+    expect(fieldsOf(amount.amount)).toEqual(['amount_minor', 'currency']);
     expect(fieldsOf(row('pay_waiting'))).toEqual(['since', 'work_order_id']);
     expect(fieldsOf(row('unfinished_jobs'))).toEqual(['decided_at', 'outcome', 'work_order_id']);
   });

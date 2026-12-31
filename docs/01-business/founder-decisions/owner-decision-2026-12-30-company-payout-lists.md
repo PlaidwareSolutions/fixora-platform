@@ -32,9 +32,10 @@ Exactly these fields, in the answer of `listContractorPayoutsV2`, for the compan
 | | `since` | Since when its pay waits for a person at Fixora |
 | `unfinished_jobs` | `work_order_id` | The company's own job |
 | | `outcome` | `NOTHING_CHARGED`, `BEING_CHARGED`, `BEING_CHECKED` or `CHARGED` |
-| | `decided_at` | When that was decided |
-| `payouts` | `with_fixora` | Yes or no: Fixora has this payout, so it does not go on by itself. **Not built on the day of this decision**; it comes in a change of its own |
+| | `decided_at` | When staff decided it; for a charge that the provider reported by itself, the time of the charge |
+| `payouts` | `with_fixora` | Yes or no: Fixora has this payout, so it does not go on by itself. **Not built on the day of this decision**; it stays open as G-CON-010-3 |
 
+- **What is built is narrower than the words of question 2.** The question names "which jobs were stopped, how and when". The list tells which jobs ended unfinished, **what happened to the card payment** and when. It does not tell how or why the job itself was stopped, or when that was.
 - Never an amount of the customer: not what was authorized, charged or given back.
 - Never the reason, who decided it, or anything about the customer.
 - The retired first version of the answer (`listContractorPayouts`) keeps `pay_waiting` with the same two fields. Its `unfinished_jobs` stays always empty, and it does not get `with_fixora`.
@@ -47,6 +48,7 @@ Exactly these fields, in the answer of `listContractorPayoutsV2`, for the compan
 
 ## Not decided
 
+- How and when the job itself was stopped, as a plain word: allowed by the answer above, not built, and not claimed by FIX-CON-010.
 - The wording of the sentences on the page, drafts with OD-W6-12.
 - Whether another role in the company may read the report (G-CON-010-1).
 - Any of this for real money.

@@ -14,7 +14,7 @@
 
 ## Business Objective
 
-As the catalog title. **Cannot be finished in Wave 3.** Commerce remains financial truth.
+As the catalog title. Moved from Wave 3 to Wave 6 (W3-C3), after Commerce. Commerce remains financial truth.
 
 ## User / Actor
 
@@ -22,7 +22,7 @@ Contractor administrators.
 
 ## Primary Flow
 
-1. Proposed: move to Wave 6 (W3-C3), or keep an empty-state screen (OD-W3-12).
+1. An administrator of the company opens `/payouts`, reads the company's payouts and the jobs whose pay is not an ordinary payout, and can save the list as a CSV file (`docs/implementation/FIX-CON-010-plan.md`).
 
 ## Business Rules / Invariants
 
@@ -83,9 +83,9 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W3-05, OD-W3-12
+None that a criterion waits for. OD-W3-12 ended with the move to Wave 6, and OD-W6-20 took the place of OD-W3-05 here.
 
-Register: `docs/execution/wave-3/founder-decisions-needed.md`, and `docs/execution/wave-2/founder-decisions-needed.md` section 4. No value here is invented.
+Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is invented.
 
 ## Definition of Done
 

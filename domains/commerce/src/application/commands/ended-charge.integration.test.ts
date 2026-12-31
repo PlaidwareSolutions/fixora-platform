@@ -1054,6 +1054,74 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       expect(report_.unfinished_jobs).toHaveLength(1);
     });
 
+    test('FIX-CON-010: a freed hold, a reported charge and a waiting pay are read by their own company only', async () => {
+      const stopped = (job: Job) => {
+        const view = world.scopes.get(job.workOrderId);
+        if (view === undefined) throw new Error('no scope');
+        world.scopes.set(job.workOrderId, {
+          ...view,
+          workOrderState: 'CANCELLED',
+          workStart: 'STARTED',
+        });
+      };
+      const jobOf = async (company: string) => {
+        const job: Job = { ...seedJob(world), payeeOrganizationId: company };
+        const parties = world.parties.get(job.serviceRequestId);
+        if (parties === undefined) throw new Error('no parties');
+        world.parties.set(job.serviceRequestId, { ...parties, payeeOrganizationId: company });
+        await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+        return job;
+      };
+      /** One row for each of the three queries behind the two lists. */
+      const seeded = async () => {
+        const company = randomUUID();
+        const freed = await jobOf(company);
+        const id = await newPayment(freed);
+        await holdCard(freed, id);
+        stopped(freed);
+        await app.jobs.releaseHolds({ now: world.now });
+        const { version } = await paymentOf(id);
+        await inTx((tx) =>
+          app.commands.freeKeptHold(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            expectedVersion: version,
+            reason: 'nothing is owed',
+          }),
+        );
+        const reported = await ended('DECLINED', await jobOf(company));
+        await chargeReported(reported);
+        stopped(reported.job);
+        await recordCharge(reported, usd(700n));
+        const waits = await ended('DECLINED', await jobOf(company));
+        await holdCard(waits.job, await newPayment(waits.job));
+        await chargeReported(waits);
+        await recordCharge(waits, waits.job.price);
+        return {
+          company,
+          reads: {
+            unfinished: [
+              `${freed.workOrderId} NOTHING_CHARGED`,
+              `${reported.job.workOrderId} CHARGED`,
+            ].sort(),
+            waiting: [waits.job.workOrderId],
+          },
+        };
+      };
+      const read = async (company: string) => {
+        const { unfinished_jobs, pay_waiting } = await app.queries.getContractorPayouts(company);
+        return {
+          unfinished: unfinished_jobs.map((row) => `${row.work_order_id} ${row.outcome}`).sort(),
+          waiting: pay_waiting.map((row) => row.work_order_id),
+        };
+      };
+      const one = await seeded();
+      const other = await seeded();
+      expect(await read(one.company)).toEqual(one.reads);
+      expect(await read(other.company)).toEqual(other.reads);
+      expect(await read(randomUUID())).toEqual({ unfinished: [], waiting: [] });
+    });
+
     /** An ended payment whose charge is recorded beside a newer one, which holds the card. */
     async function besideAnother(job?: Job) {
       const of = await ended('DECLINED', job);
