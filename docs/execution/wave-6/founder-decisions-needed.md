@@ -1708,7 +1708,11 @@ Area: ending an alert about money by two people. **Now:** who confirmed a reques
 
 ### G-COM-005-54 A payout that did not pay was never seen in the provider's list (lead item; raised by the test-mode run for row 17, 2026-12-30). **Before live keys.**
 
-Area: the daily comparison of payouts with the provider's list. **Now:** that a cancelled or failed payout is in the list as one that did not pay is held by prepared answers only. In test mode no payout could be cancelled: one was seen paid before, five cancellations were refused. **Remedy:** see it once at the provider, with the check beyond the port suite (`--only=listPayouts`) or by hand, and compare it with what the adapter reads. Owner: the lead.
+Area: the daily comparison of payouts with the provider's list. **Now:** that a cancelled or failed payout is in the list as one that did not pay is held by prepared answers only. In test mode the provider had paid every test payout before it could be cancelled (2026-12-30). **Remedy:** see it once at the provider, with the check beyond the port suite (`--only=listPayouts`) or by hand, and compare it with what the adapter reads. Owner: the lead.
+
+### G-COM-005-55 One record stands for all companies whose payouts are not compared (lead item; raised by the review of #1338, 2026-12-30). **Before live keys.**
+
+Area: the daily comparison of payouts with the provider's list. **Now:** staff see one record for all companies, and it names none, which is right for privacy. A company that can never be read keeps it open, and a second one that starts to fail does not show. Until then the engineering lead looks with the query in `docs/runbooks/payment-provider-outage.md`. **Remedy:** a second company that fails is told of, still without a name on that page. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
