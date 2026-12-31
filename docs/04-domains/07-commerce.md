@@ -1297,6 +1297,23 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Section 7: `AdjustAuthorization`.** A raise that the provider refused outright counts like a declined one: the next request is a new hold in place of the old one, not the same raise again. A raise that never arrived is still raised again.
 - **Section 8: `GetPaymentStatus`.** `hold_replacement.method_not_accepted` says which card was declined for the new total: `EARLIER_CARD`, `ENTERED_CARD` or `BOTH_CARDS`. The homeowner's page then offers another card or support, and the earlier card only when that one was not declined. A request that the provider refused for another reason says nothing about the card. No text of the provider is shown.
 
+# Amendment 2026-12-30: staff are told of pay that waits for an owner's rule (FIX-COM-005 box 4; sections 7, 9 and 14)
+
+**Status: in force for test money only.** Recommended option taken under the part-owner's standing instruction. It decides no rule: it invents no share, pays nothing and gives nothing back.
+
+- **When.** A company's pay waits, nothing failed, and only a rule that no owner has made could move it. One open item for each payment says which:
+  - `PAY_WAITS_CHARGE_DIFFERS` (G-COM-005-16): two people recorded the charge, so it has no fee and no payout. The condition is that of the company's own list `pay_waiting`. Besides, a charge recorded for a job that ended, until the homeowner has all of it back: no list says that this pay waits.
+  - `PAY_WAITS_UNFINISHED_JOB` (G-COM-004-1): two people charged the work of a job that ended before it was completed, and no completion is on record. How a company is paid for unfinished work is not decided, so the payout stays refused (`WORK_COMPLETION_UNKNOWN`).
+  - `PAY_WAITS_DISPUTE_LOST` (G-COM-005-6): a payout waits, and the bank decided for the homeowner.
+  - `PAY_WAITS_DISPUTE_UNSETTLED` (G-COM-005-6): a payout is refused for a dispute that was neither won nor lost for certain, and its items are closed: an inquiry that ended without a decision, reports that do not agree, or a dispute that is still open. Only a win lets the payout go, as before.
+  - `PAY_WAITS_REFUND_PAID` (OD-W6-06): a payout waits, and a refund was paid, a part or the whole charge, or two people recorded that the customer got its money another way (G-COM-005-40).
+  - `PAY_WAITS_REFUND_UNCLEAR`: no rule is missing here, but no alert was left. A payout is refused because of a refund that may have been paid (`REFUND_RECORDED`): its outcome is unclear, or it was tried more than once, and no open item tells of that refund. Not beside `PAY_WAITS_REFUND_PAID`.
+- **Only for work that is owed.** The last four need the completion of the work on record, or a charge for the work of an unfinished job that two people decided. Without either the open question is whether the company gets anything at all for that job (G-COM-002-27), and these items say nothing. That question is asked only for a charge that nobody decided, and `PAY_WAITS_UNFINISHED_JOB` only for one that two people decided, so one payment never has both. A decided charge that was first said to have taken nothing stays their decision. When the completion comes late, an open `CHARGED_JOB_ENDED` counts as told; once a person closed it, one of these items follows if its cause holds.
+- **One item.** When several causes hold, the unfinished job is told first, then a dispute, then a refund. The other one follows once the first item is closed. A payout that a dispute check holds back keeps the item it has (`SWEEP_ADVANCE_FAILED`, G-COM-005-34). When the check comes after an item of these kinds, it opens its own item all the same.
+- **Section 7: `ResolveReconciliationItem`** refuses such an item (`PAY_UNDECIDED`) while its cause holds. Fixora never closes it. Once the cause is gone, a person closes it like any other. It stops no refund and no second try of one.
+- **Section 14.** `ReconcilePayments` looks for such pay after the payouts were evaluated. It asks no provider. A payment that nobody could be told of makes the run `partial` and counts as a failure of the check.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the six kinds, with the payment's id.
+
 # Amendment 2026-12-29: a refund that Fixora never asked for (FIX-COM-005 box 4; sections 5, 7, 8, 15 and 16)
 
 **Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event type or permission is new.
