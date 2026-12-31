@@ -67,6 +67,11 @@ export const SELECT_USER_ORGANIZATION_ROLES_SQL =
 export const SELECT_ACTIVE_ADMINS_SQL =
   "SELECT a.user_id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE r.key = 'contractor_admin' AND a.scope_type = 'organization' AND a.scope_id = $1 AND a.revoked_at IS NULL ORDER BY a.assigned_at, a.id";
 
+// FIX-CON-013 Part 3: who administers the company now. A suspended, closed or erased account does not count; that a
+// membership ends only after its roles is the table's own rule (organization_memberships_end_guard).
+export const SELECT_CURRENT_ADMINISTRATORS_SQL =
+  "SELECT a.user_id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id JOIN identity.users u ON u.id = a.user_id AND u.status = 'ACTIVE' AND u.erased_at IS NULL WHERE r.key = 'contractor_admin' AND a.scope_type = 'organization' AND a.scope_id = $1 AND a.revoked_at IS NULL ORDER BY a.user_id";
+
 export const INSERT_INVITATION_SQL = `INSERT INTO identity.organization_invitations (organization_id, role_keys, invited_by_user_id, secret_hash, status, expires_at) VALUES ($1, $2, $3, $4, 'CREATED', $5) RETURNING ${INVITATION_COLUMNS}`;
 export const SELECT_INVITATION_FOR_UPDATE_SQL = `SELECT ${INVITATION_COLUMNS} FROM identity.organization_invitations WHERE id = $1 FOR UPDATE`;
 export const SELECT_INVITATION_BY_HASH_FOR_UPDATE_SQL = `SELECT ${INVITATION_COLUMNS} FROM identity.organization_invitations WHERE secret_hash = $1 FOR UPDATE`;
@@ -272,6 +277,19 @@ export const organizationRepository = Object.freeze({
     assertUuid(organizationId, 'listActiveAdmins', 'organizationId');
     const rows = (await tx.query<{ user_id: string }>(SELECT_ACTIVE_ADMINS_SQL, [organizationId]))
       .rows;
+    return Object.freeze(rows.map((row) => row.user_id));
+  },
+
+  /** The accounts that administer the company now (FIX-CON-013 Part 3), in a fixed order. */
+  async listCurrentAdministrators(
+    tx: Transaction,
+    organizationId: string,
+  ): Promise<readonly string[]> {
+    assertTransaction(tx, 'listCurrentAdministrators');
+    assertUuid(organizationId, 'listCurrentAdministrators', 'organizationId');
+    const { rows } = await tx.query<{ user_id: string }>(SELECT_CURRENT_ADMINISTRATORS_SQL, [
+      organizationId,
+    ]);
     return Object.freeze(rows.map((row) => row.user_id));
   },
 

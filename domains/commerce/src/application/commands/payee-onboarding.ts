@@ -33,9 +33,11 @@ import { reasonText } from './reason-text.js';
 import {
   type CommerceRuntime,
   type UserActor,
+  handOver,
   notParticipant,
   observed,
   organizationsOf,
+  personActor,
   portUnavailable,
   readId,
   requireDatabase,
@@ -187,6 +189,9 @@ export async function requireNoPayoutSentBy(
 /**
  * OD-COM-002-06: written before the provider is asked, because this person may read the setup address from the
  * answer. They never release a payout of this company from then on, and one who did already is refused.
+ *
+ * FIX-CON-013 Part 3: every such request is announced here, in the same transaction, whoever asks, so that the
+ * company's administrators hear of it. It is announced also when the provider then answers with no address.
  */
 export async function recordSetupPerson(
   runtime: PayeeOnboardingRuntime,
@@ -198,12 +203,16 @@ export async function recordSetupPerson(
   }: Pick<PayeeOnboardingIntent, 'payeeOrganizationId' | 'provider'>,
 ): Promise<void> {
   await requireNoPayoutSentBy(runtime, tx, actor, { payeeOrganizationId, provider });
+  const at = runtime.clock();
   await runtime.payeeReferences.recordPayeeSetupPerson(tx, {
     payeeOrganizationId,
     provider,
     userId: actor.userId,
-    at: runtime.clock(),
+    at,
   });
+  await handOver(runtime, tx, 'RecordPayeeSetupPerson', [], personActor(actor), [
+    { kind: 'PAYEE_SETUP_REQUESTED', payeeOrganizationId, requestedAt: at },
+  ]);
 }
 
 const alreadyOnboarded = (): AppError => new AppError(COMMERCE_PAYEE_ALREADY_ONBOARDED);
