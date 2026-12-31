@@ -1382,6 +1382,16 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Rows from before the counter** are older than every numbered one. A check that the version before it keeps while a new one is being deployed proves nothing and has to be made again, but it can end or contradict an earlier one.
 - **What does not change.** The time windows, every state, command, event and permission, and who may do what. Where a payout is sent again (G-COM-005-23), "after" still means the database's clock.
 
+# Amendment 2026-12-30: two people end an alert about money (FIX-COM-005 box 4; sections 7, 8 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record, with one table of every kind of item: `docs/implementation/FIX-COM-005-alerts-plan.md`. No state, arrow, event or permission is new.
+
+- **The rule.** An item that says that money may be in the wrong place is no longer closed by one person: `ResolveReconciliationItem` and `ResolveUnmatchedReconciliationItem` answer `OUTSIDE_NEEDS_TWO`. It ends by the command that settles it, or by the command below. Ordinary items stay one person's.
+- **Section 7, Command contract.** `SettleReconciliationItemOutside` (Mutation; `payment.reconcile`, staff, two factors within 15 minutes, the item's version). `STATE`: one person says what was found and done at the provider, in one of six fixed findings, with a reason. `CONFIRM`: another person, who neither asked for that money nor recorded what became of it, confirms, and the item is `RESOLVED` by that person. `WITHDRAW`: whoever stated it takes it back. News in between, and the loss of the staff role, void a statement. It changes no payment and no payout, and lifts no refusal.
+- **Who judged.** Both people count as having closed the item, wherever this document asks for another person than that one.
+- **Section 8.** Staff see `outside` on an open item that two people end, with the statement that waits and whether it still stands, and `waits_for_second_person` in the list.
+- **Section 16.** New: `commerce.item_settlements`, what was stated, by whom, and who confirmed it; and `commerce.request_confirmers`, who confirmed by `ReconcilePayment` or `ReconcilePayout` what became of a request, or sent it once more. Both CONFIDENTIAL, never deleted, kept like the item. The words of the reason are in the audit record only.
+
 # Amendment 2026-12-30: the company starts its own payment setup (FIX-CON-013 Part 2; sections 7, 8 and 16)
 
 **Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction, for the owner decision of 2026-12-24 (statement 1, OD-W6-21 option B).** No state, arrow, event or table is new. One permission is new: `payee.onboard-own`, held by `contractor_admin` only.

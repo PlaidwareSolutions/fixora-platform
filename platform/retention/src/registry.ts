@@ -814,6 +814,18 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'Which two staff members found at the provider that a reported charge of an ended payment is false, and when: ids and instants only (no row deleted).',
   ),
   commerceRecord(
+    'commerce-item-settlement',
+    'commerce.item_settlements',
+    'CONFIDENTIAL',
+    'How an alert about money ended outside Fixora: what one staff member found, in fixed words, and which second one confirmed it. Ids, codes, a digest and instants only: the reason in staff words is in the audit record (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-request-confirmer',
+    'commerce.request_confirmers',
+    'CONFIDENTIAL',
+    'Which staff member confirmed what became of a request for a hold, a charge, a release, a refund or a payout, or sent it once more, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
     'commerce-refund-check',
     'commerce.refund_checks',
     'CONFIDENTIAL',

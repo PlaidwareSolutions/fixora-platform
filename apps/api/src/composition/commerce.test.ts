@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import {
   createApprovedScopeAdapter,
   createPaymentPartiesAdapter,
+  createStaffStandingAdapter,
   createWorkOrderClaimsAdapter,
   createWorkRecordsAdapter,
 } from './commerce.js';
@@ -207,5 +208,21 @@ describe('createWorkRecordsAdapter', () => {
 describe('Commerce knows every work-order state Service Execution exports', () => {
   test('the two lists are equal', () => {
     expect([...WORK_ORDER_STATES_KNOWN].sort()).toEqual([...WORK_ORDER_STATES].sort());
+  });
+});
+
+/** FIX-COM-005 box 4: who stated how an alert ended must still be allowed to when another person confirms it. */
+describe('createStaffStandingAdapter', () => {
+  test('asks for the permission to settle, in the transaction of the command', async () => {
+    const asked: unknown[] = [];
+    const adapter = createStaffStandingAdapter({
+      lockActiveStaffGrant: (tx, userId, permission) => {
+        asked.push([tx, userId, permission]);
+        return Promise.resolve(false);
+      },
+    });
+    const tx = {} as Parameters<typeof adapter.maySettleAlerts>[0];
+    expect(await adapter.maySettleAlerts(tx, 'somebody')).toBe(false);
+    expect(asked).toMatchObject([[tx, 'somebody', { key: 'payment.reconcile' }]]);
   });
 });

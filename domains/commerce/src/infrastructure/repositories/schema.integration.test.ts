@@ -140,6 +140,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'kept_hold_charges',
         'kept_hold_decisions',
         'false_charge_reviews',
+        // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people
+        'item_settlements',
+        'request_confirmers',
         // FIX-COM-005 box 2 (migration 0172)
         'refund_checks',
         // G-COM-002-16 (migration 0173)
@@ -455,7 +458,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-42: who took such a record back (0193), CONFIDENTIAL
     // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
     // G-COM-005-41: the fee as the provider showed it beside a check (0192), CONFIDENTIAL
-    expect(comments).toHaveLength(52);
+    // FIX-COM-005 box 4: what two people settled about an alert outside Fixora, and who confirmed a request (0198), CONFIDENTIAL
+    expect(comments).toHaveLength(54);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -521,6 +525,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'kept_hold_decisions.decided_by_user_id',
         'false_charge_reviews.read_by_user_id',
         'false_charge_reviews.confirmed_by_user_id',
+        'item_settlements.stated_by_user_id',
+        'item_settlements.confirmed_by_user_id',
+        'request_confirmers.confirmed_by_user_id',
         'refund_checks.read_by_user_id',
         'not_taken_reads.read_by_user_id',
         'not_taken_read_holds.provider_reference',
@@ -951,6 +958,25 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'evidence_id',
         'charged_for',
         'proposed_audit_id',
+        'created_at',
+      ],
+      request_confirmers: [
+        'id',
+        'operation_id',
+        'confirmed_by_user_id',
+        'confirmed_at',
+        'created_at',
+      ],
+      item_settlements: [
+        'id',
+        'reconciliation_item_id',
+        'finding',
+        'evidence',
+        'status',
+        'stated_by_user_id',
+        'stated_at',
+        'confirmed_by_user_id',
+        'ended_at',
         'created_at',
       ],
       kept_hold_decisions: [

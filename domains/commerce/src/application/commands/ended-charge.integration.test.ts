@@ -30,6 +30,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -241,7 +242,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
     const open = (await paymentOf(of.id)).reconciliation_items.filter((i) => i.status === 'OPEN');
     expect(open).toHaveLength(1);
     return inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(actor),
         paymentId: of.id,
         reconciliationItemId: open[0]?.id,
@@ -514,7 +515,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
         'PROVIDER_ANSWER_CONFLICT',
       ]);
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: of.id,
           reconciliationItemId: open[0]?.id,
@@ -1237,7 +1238,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       for (const item of (await paymentOf(of.id)).reconciliation_items) {
         if (item.status !== 'OPEN' || !item.kind.startsWith(kind)) continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: of.id,
             reconciliationItemId: item.id,

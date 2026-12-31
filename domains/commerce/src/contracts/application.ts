@@ -196,6 +196,11 @@ import {
   resolveReconciliationItemCommand,
 } from '../application/commands/reconcile.js';
 import {
+  type SettleItemOutsideData,
+  type SettleItemOutsideInput,
+  settleItemOutsideCommand,
+} from '../application/commands/settle-item.js';
+import {
   type ResolveUnmatchedItemData,
   type ResolveUnmatchedItemInput,
   resolveUnmatchedItemCommand,
@@ -266,6 +271,7 @@ import {
   type CommerceOutbox,
   type CommercePolicyPort,
   type OrganizationMembershipPort,
+  type StaffStandingPort,
   PENDING_TRANSITION_SINK,
   type PayeeCompanyPort,
   type PaymentPartiesPort,
@@ -330,6 +336,7 @@ import {
 import { checkFailureRepository } from '../infrastructure/repositories/check-failure-repository.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
+import { itemSettlementRepository } from '../infrastructure/repositories/item-settlement-repository.js';
 import { keptHoldRepository } from '../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
@@ -474,6 +481,7 @@ export type {
   CommercePolicyRequest,
   CommercePolicyValues,
   OrganizationMembershipPort,
+  StaffStandingPort,
   PaymentParties,
   PaymentPartiesPort,
   PayeeBlockState,
@@ -531,6 +539,8 @@ export type {
   ResolveReconciliationItemInput,
   ResolveUnmatchedItemData,
   ResolveUnmatchedItemInput,
+  SettleItemOutsideData,
+  SettleItemOutsideInput,
   RefundPaymentInput,
   KeptHoldDecisionDto,
   KeptHoldOptionsDto,
@@ -559,6 +569,8 @@ export interface CommerceApplicationDeps {
   readonly parties?: PaymentPartiesPort;
   /** Customer & Identity's memberships, on the decision pool. Absent: confirmation fails closed. */
   readonly memberships?: OrganizationMembershipPort;
+  /** FIX-COM-005 box 4: whether a colleague may still settle alerts. Absent: nobody confirms a statement. */
+  readonly staffStanding?: StaffStandingPort;
   /** Trust & Risk's policy evaluation. Absent: capture and refund are not configured. */
   readonly policy?: CommercePolicyPort;
   /**
@@ -666,6 +678,11 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ResolveUnmatchedItemInput,
     ) => Promise<CommandResult<ResolveUnmatchedItemData>>;
+    /** FIX-COM-005 box 4: two people end an alert about money that nothing in Fixora settles. */
+    readonly settleReconciliationItemOutside: (
+      tx: Transaction,
+      input: SettleItemOutsideInput,
+    ) => Promise<CommandResult<SettleItemOutsideData>>;
     /** FIX-COM-002 Part 3 (P3-D5): a staff member evaluates one payout (OD-W6-07 A). */
     readonly evaluatePayoutEligibility: (
       tx: Transaction,
@@ -925,11 +942,13 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     payeeStatuses: payeeStatusRepository,
     unreadableEvents: unreadableEventRepository,
     keptHolds: keptHoldRepository,
+    settlements: itemSettlementRepository,
     database: deps.database,
     providers: deps.providers,
     approvedScope: deps.approvedScope,
     parties: deps.parties,
     memberships: deps.memberships,
+    staffStanding: deps.staffStanding,
     policy: deps.policy,
     workOrderClaims: deps.workOrderClaims,
     workRecords: deps.workRecords,
@@ -1047,6 +1066,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       checkPaymentDisputes: (tx, input) => checkPaymentDisputesCommand(runtime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
         resolveUnmatchedItemCommand(onboardingRuntime, tx, input),
+      settleReconciliationItemOutside: (tx, input) =>
+        settleItemOutsideCommand(savedAnswersRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),

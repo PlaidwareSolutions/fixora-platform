@@ -51,6 +51,7 @@ import {
 } from './payment-forms';
 import { useAnswers } from './payment-frame';
 import { PaymentNotice } from './payment-notice';
+import { SettleOutside } from './settle-outside';
 import { useSetupAddresses } from './setup-address';
 import { Cell, Empty, Loading, Records, RowHead } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
@@ -97,6 +98,12 @@ function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean):
     : `${tied} Your account can see it, but not close it.`;
 }
 
+const LATER_SAYS = {
+  CONFIRMED: 'says that it went through',
+  DECLINED: 'says that it did not go through',
+  UNKNOWN: 'does not say how it ended',
+} as const;
+
 /**
  * Which record at the provider an item's report is about, and the reported amount, so staff can find it
  * there (G-COM-004-9). A reference may name the company's account at the provider before the record.
@@ -105,7 +112,7 @@ export function ProviderRecord({ item }: { readonly item: OpenItem }) {
   // an API of the version before this one does not send the field
   const record = item.provider_record as OpenItem['provider_record'] | undefined;
   if (record === null || record === undefined) return null;
-  const { reference, amount, occurred_at: at } = record;
+  const { reference, amount, occurred_at: at, later } = record;
   const cut = reference?.indexOf('/') ?? -1;
   return (
     <span className="hint" data-provider-record={item.id}>
@@ -126,6 +133,15 @@ export function ProviderRecord({ item }: { readonly item: OpenItem }) {
       {reference === null
         ? ` Search at the provider by ${amount === null ? 'the time' : 'the amount and the time'}.`
         : ''}
+      {later === undefined ? null : (
+        <strong data-later-reports={later.count}>
+          {' '}
+          {later.count === 1 ? 'Another report' : `${String(later.count)} more reports`} about it
+          came since. {later.count === 1 ? 'It' : 'The newest one'} {LATER_SAYS[later.outcome]}
+          {later.amount === null ? ', and names no amount' : `: ${amountText(later.amount)}`}.
+          Reported for {when(later.occurred_at)}.
+        </strong>
+      )}
     </span>
   );
 }
@@ -174,6 +190,12 @@ export function ItemTable({
                 ? withoutPayment(item, mayClose, mayOnboard)
                 : null}{' '}
               <ProviderRecord item={item} />
+              {item.waits_for_second_person === true ? (
+                <span className="hint" data-testid="waits-for-second-person">
+                  {' '}
+                  A staff member stated how it ended. Another one must confirm it.
+                </span>
+              ) : null}
             </Cell>
           </tr>
         ))}
@@ -285,6 +307,31 @@ export function CloseUnmatchedForm({
   const company = isAboutCompany(item);
   const text = company ? companyItem(item) : itemKind(item.kind);
   const before = company ? text.before : beforeClosing(item);
+  const what = (
+    <>
+      <p>
+        {before} Write in the reason what you looked at and what you found.
+        {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
+      </p>
+      {/* a report that came since is another version of the item: what was read is then dropped */}
+      <UnreadableReports key={item.version} context={context} item={item} />
+      <p>
+        <ProviderRecord item={item} />
+      </p>
+    </>
+  );
+  if (item.outside !== undefined) {
+    return (
+      <SettleOutside
+        context={context}
+        item={{ ...item, outside: item.outside }}
+        scope={unmatchedScope(item.id)}
+        label={`${text.label}, opened ${when(item.detected_at)}`}
+      >
+        {what}
+      </SettleOutside>
+    );
+  }
   return (
     <PaymentCommand
       context={context}
@@ -300,15 +347,7 @@ export function CloseUnmatchedForm({
         return 'The item is closed.';
       }}
     >
-      <p>
-        {before} Write in the reason what you looked at and what you found.
-        {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
-      </p>
-      {/* a report that came since is another version of the item: what was read is then dropped */}
-      <UnreadableReports key={item.version} context={context} item={item} />
-      <p>
-        <ProviderRecord item={item} />
-      </p>
+      {what}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
