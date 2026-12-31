@@ -42,7 +42,7 @@ export const SILENT_PAYOUT_SETTINGS = Object.freeze({
  * (ADR-0019 PC-5, amendment 2026-12-24).
  *
  * G-COM-005-9: a payout stuck in `RELEASE_PENDING` that no open item shows gets one again. G-COM-005-19:
- * so does a request that was sent again and whose outcome is undecided. G-COM-005-55: and so does any request
+ * so does a request that was sent again and whose outcome is undecided. G-COM-005-56: and so does any request
  * that a report was not applied to, when its outcome is undecided or its payout contested.
  *
  * The outcome keys carry the prefix `payout_`; the summary holds counts only.
@@ -150,7 +150,7 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
     (tx) => runtime.releaseIntents.listUnshownRepeats(tx, { limit }),
     showUndecidedRequest,
   );
-  // G-COM-005-55: page by page, because most of what is listed was settled long ago
+  // G-COM-005-56: page by page, because most of what is listed was settled long ago
   const unapplied = {
     reportedBefore: new Date(now.getTime() - margin),
     limit,

@@ -7474,7 +7474,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         }
       });
 
-      describe('G-COM-005-55: whose a payout is', () => {
+      describe('G-COM-005-56: whose a payout is', () => {
         const PEOPLE = [randomUUID(), randomUUID()] as const;
         type What = 'made' | 'paid' | 'failed';
         interface Party {
@@ -7988,8 +7988,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             await sweepReports();
             await sweepReleases();
           }
-          const open = await openOf(one.s);
-          expect(open).toEqual([CONFLICT]);
+          expect(await openOf(one.s)).toEqual([CONFLICT]);
+          // closed by one person, as was possible before: both requests wait, and one alert comes back
+          await closeAll(one.s);
+          await sweepReleases();
+          await sweepReleases();
+          expect(await openOf(one.s)).toEqual([CONFLICT]);
           const second: Party = { s: one.s, operationId: next.operationId, reference };
           await lookAndConfirm(second, [
             { reference: one.reference, status: 'DECLINED', names: one.operationId },
@@ -8250,6 +8254,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             await sweepReleases();
             const back = await only(s);
             expect(back.id).not.toBe(alert.id);
+            // and nobody is told an outcome that is not clear
+            expect((await shownOf(call))?.outcome).toBeNull();
             await together(s, back);
             await sweepReleases();
             await sweepReleases();

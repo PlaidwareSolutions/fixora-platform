@@ -306,7 +306,7 @@ async function confirmRead(
   const result = applied === undefined ? ('ALREADY_APPLIED' as const) : ('APPLIED' as const);
   let after = payout;
   if (applied !== undefined) {
-    // G-COM-005-55: a provider payout is recorded for one payout of Fixora only
+    // G-COM-005-56: a provider payout is recorded for one payout of Fixora only
     if (await isRecordedElsewhere(runtime, tx, payout, provider, fact.providerReference)) {
       throw notApplicable('REPORT_DISAGREES');
     }

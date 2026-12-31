@@ -2515,7 +2515,7 @@ export async function closeItemOfPayment(
     const about = { payment: locked, request, release, payout };
     const meaning =
       (await twoNeededFor(runtime, tx, item, about)) ??
-      // G-COM-005-55: whatever the alert says, more payouts or more requests are named than fit together
+      // G-COM-005-56: whatever the alert says, more payouts or more requests are named than fit together
       (release !== undefined &&
       payout !== undefined &&
       (await isPayoutContested(runtime, tx, payout, release))

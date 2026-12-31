@@ -114,7 +114,7 @@ export async function isOutcomeUndecided(
 }
 
 /**
- * G-COM-005-55: what was said about whose payout is whose does not agree. A payout known for this request is
+ * G-COM-005-56: what was said about whose payout is whose does not agree. A payout known for this request is
  * known for another one too; or the payout was released or paid and more than one is named for it. It stands
  * until two people have settled it after the last thing that was said: at the provider, or outside Fixora on
  * an alert about this request (`alert-settlement.ts`). A new report or answer opens it again.
@@ -150,7 +150,7 @@ async function isSettledSince(
   runtime: PayoutRuntime,
   tx: Transaction,
   request: PayoutReleaseIntent,
-  namedLast: number | null = null,
+  namedLast: number | null,
 ): Promise<boolean> {
   const settled = await runtime.settlements.lastSettledOf(tx, request.operationId);
   if (settled === null) return false;
@@ -348,8 +348,7 @@ export async function requestOutcome(
 
 /**
  * The sweep: an undecided request, or one whose payout is contested, that no open item shows gets one. Not while
- * an answer may still come: that answer can settle it. Nor when two people settled an alert about it after
- * everything that was said. `undefined`: nothing to show.
+ * an answer may still come: that answer can settle it. `undefined`: nothing to show.
  */
 export async function showUndecidedRequest(
   runtime: PayoutRuntime,
@@ -377,12 +376,12 @@ export async function showUndecidedRequest(
       if (shared !== undefined) return undefined;
     }
     if ((await readPaymentCallStanding(tx, operationId))?.answerExpected === true) return undefined;
-    // a contest looks at everything that names its payouts, also what is said of another request
-    const waits =
-      (await isPayoutContested(runtime, tx, payout, intent)) ||
-      ((await isOutcomeUndecided(runtime, tx, payout, intent)) &&
-        !(await isSettledSince(runtime, tx, intent)));
-    if (!waits) return undefined;
+    if (
+      !(await isPayoutContested(runtime, tx, payout, intent)) &&
+      !(await isOutcomeUndecided(runtime, tx, payout, intent))
+    ) {
+      return undefined;
+    }
     await openItemForRelease(runtime, tx, { intent, payout }, 'PROVIDER_ANSWER_CONFLICT', {
       actor: RECONCILE_PAYMENTS_ACTOR,
     });

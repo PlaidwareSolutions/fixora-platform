@@ -1131,8 +1131,8 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       expect(await toldOfPay(of)).toEqual(['PAY_WAITS_CHARGE_DIFFERS:RESOLVED']);
     });
 
-    test.each(['NOT_CHARGED', 'WITHDRAWN', 'none'] as const)(
-      'G-COM-005-56: the item stays while the pay waits, also after a refund (%s)',
+    test.each(['NOT_CHARGED', 'WITHDRAWN', 'OVERTAKEN', 'none'] as const)(
+      'G-COM-005-57: the item stays while the pay waits, also after a refund (%s)',
       async (decision) => {
         const of = await ended();
         await chargeReported(of);
@@ -1160,7 +1160,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
               proposedAt: AT,
               decided: false,
             });
-            if (decision === 'NOT_CHARGED') {
+            if (decision === 'NOT_CHARGED' || decision === 'OVERTAKEN') {
               const by = { userId: randomUUID(), at: AT, onePersonAllowed: false };
               expect(await keptHoldRepository.confirmDecision(tx, id, by)).toBe(true);
             }

@@ -1715,7 +1715,7 @@ export interface ProviderEventRepository {
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<string | undefined>;
   /**
-   * G-COM-005-55: every payout request that a report names for this provider payout, by its call, its key or
+   * G-COM-005-56: every payout request that a report names for this provider payout, by its call, its key or
    * the payout's own data, and the order of the last report that names one.
    */
   payoutClaims(
@@ -2849,7 +2849,7 @@ export interface PayoutReleaseIntentRepository {
     input: { readonly limit: number },
   ): Promise<readonly PayoutReleaseIntent[]>;
   /**
-   * G-COM-005-55: the closed requests of failed, released and paid payouts that no open item shows and that a
+   * G-COM-005-56: the closed requests of failed, released and paid payouts that no open item shows and that a
    * report not applied, received before `reportedBefore`, may be about: it names the request or one of its
    * payouts, or an alert about the request was closed by one person. By operation id, after `after`.
    */

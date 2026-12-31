@@ -93,7 +93,7 @@ export async function lockPayoutRelease(
  * G-COM-002-20 (ADR-0021 SC-5, amendment 2026-12-25): the request a report's own data names, kept
  * only when it is a payout request to the company whose provider account sent the report. Anything
  * else is `UNCLEAR`: the data can be edited at the provider. `key` is the request that the report's own key
- * names: one that names another payout request is kept beside it, and then both are doubted (G-COM-005-55);
+ * names: one that names another payout request is kept beside it, and then both are doubted (G-COM-005-56);
  * beside a key that Fixora does not know, the data is not believed.
  */
 export async function namedRequestToKeep(
@@ -164,7 +164,7 @@ async function lockRequestsOfPayout(
 
 /**
  * G-COM-002-20: a payout report speaks about the request whose call it joins, the one whose id it carries, the
- * one its payout's own data names, and every other one that its payout is known for (G-COM-005-55). All of them
+ * one its payout's own data names, and every other one that its payout is known for (G-COM-005-56). All of them
  * are locked until the report is saved, so a send that is being claimed waits and then sees it.
  */
 export async function lockRequestsOfReport(
@@ -184,7 +184,7 @@ export async function lockRequestsOfReport(
 /**
  * One provider payout, named for requests of two payouts of Fixora (G-COM-002-20): neither is sent again, so each of
  * them gets an alert that says so. Answers the alert of each payout, first the one that was asked first. Not for
- * `applied`: the payout whose call the report joins is told of by `applyPayoutFact` (G-COM-005-55).
+ * `applied`: the payout whose call the report joins is told of by `applyPayoutFact` (G-COM-005-56).
  */
 export async function tellOfEveryPayout(
   runtime: PayoutRuntime,

@@ -5,7 +5,7 @@ import type { PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import type { PayoutRuntime } from './payout-commands.js';
 
 /**
- * Whose a provider payout is when what names it does not agree (G-COM-005-55). A name is taken from a
+ * Whose a provider payout is when what names it does not agree (G-COM-005-56). A name is taken from a
  * report's call, its key, or the payout's own data, and from a call's own answer. No rule picks one of two
  * names: such a report proves nothing about any of the requests, and each of them waits for the provider's
  * own record (`payout-outcome.ts`). Two people who confirmed there which request the payout belongs to

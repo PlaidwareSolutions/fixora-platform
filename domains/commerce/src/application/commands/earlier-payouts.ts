@@ -95,7 +95,7 @@ async function attemptUnexplained(
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
  *   two payouts; the failure of one says nothing about the other.
  *
- * A doubted report (G-COM-005-55) speaks against it in every case: it does not say whose payout it is about.
+ * A doubted report (G-COM-005-56) speaks against it in every case: it does not say whose payout it is about.
  */
 async function statementsAllow(
   tx: Transaction,

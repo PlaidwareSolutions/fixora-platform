@@ -692,7 +692,7 @@ Not a founder decision. Example: staff send Ali $400. Stripe's report says that 
   - **Still open:** a sandbox run must show that Stripe's "paid" and "failed" events carry the number.
 - **A report that is still being saved while a retry goes out, closed 2026-12-25 (P21-D5), except one case.** The retry now waits until the report is saved, and then stops. One that Stripe delivers after the retry was sent cannot stop it.
   - **The case left open, closed 2026-12-29 with part 3:** two reports about a payout Fixora does not know were being saved at the same moment, the second without our number. The retry now also waits for every such report of the company.
-- **Whose a payout is, when that is not clear (corrected 2026-12-30).** An earlier text here said that this case was only a missing alert. That was too little. It is G-COM-005-55 now, built for test money, in force once its pull request is merged.
+- **Whose a payout is, when that is not clear (corrected 2026-12-30).** An earlier text here said that this case was only a missing alert. That was too little. It is G-COM-005-56 now, built for test money, in force once its pull request is merged.
 - **One report, two payouts of the same company (registered 2026-12-25; built 2026-12-30 on its branch, `FIX-COM-005-alerts-plan.md` section 9: each of the two payouts gets its own alert).** As registered: One report links a payout at Stripe to the request of payout A, and the payout's own data names the request of payout B. Both retries are refused, but the item is opened on one of them only, so nobody is told why the other is refused. A second item needs a second lock and two items for one report in the background job, so it is a change of its own.
 - **Part 3, built 2026-12-29 (on its branch; FIX-COM-002 plan, Part 22; ADR-0021 and Commerce amendments of that day).** A "made" or "paid" report of the company that names neither a request nor a known payout now holds back a second payout to it (`PAYOUT_REPORT_UNMATCHED`). **Waits for approval:** the staff texts. Its item (`UNMATCHED_PAYOUT`) names no payout.
   - **The same when the number was edited at Stripe.** A payout Fixora does not know, whose number was replaced by garbage or by one that is not ours, is held back in the same way.
@@ -1712,11 +1712,11 @@ Area: ending an alert about money by two people. **Now:** who confirmed a reques
 ### G-COM-005-54 A payout that did not pay was never seen in the provider's list (lead item; raised by the test-mode run for row 17, 2026-12-30). **Before live keys.**
 
 Area: the daily comparison of payouts with the provider's list. **Now:** that a cancelled or failed payout is in the list as one that did not pay is held by prepared answers only. In test mode no payout could be cancelled: one was seen paid before, five cancellations were refused. **Remedy:** see it once at the provider, with the check beyond the port suite (`--only=listPayouts`) or by hand, and compare it with what the adapter reads. Owner: the lead.
-### G-COM-005-55 Whose a payout is, when that is not clear (lead item; found while the closing of FIX-COM-005 was prepared, 2026-12-30). **Before live keys.**
+### G-COM-005-56 Whose a payout is, when that is not clear (lead item; found while the closing of FIX-COM-005 was prepared, 2026-12-30). **Before live keys.**
 
 Area: payouts, the retry of a payout, and the alerts about both. **Built 2026-12-30 for test money, in force once its pull request is merged** (PN-1 to PN-8 of `docs/implementation/FIX-COM-005-plan.md`): nothing goes out while it is not clear, each payout has one alert, and two people settle it. Owner: the lead.
 
-### G-COM-005-56 The alert that a company's pay waits, for a job that ended (lead item; found while the closing of FIX-COM-005 was prepared, 2026-12-30). **Before live keys.**
+### G-COM-005-57 The alert that a company's pay waits, for a job that ended (lead item; found while the closing of FIX-COM-005 was prepared, 2026-12-30). **Before live keys.**
 
 Area: pay that waits for an owner's rule (`PAY_WAITS_CHARGE_DIFFERS`). **Built 2026-12-30 for test money, in force once its pull request is merged** (PN-9 of the same plan). Owner: the lead.
 

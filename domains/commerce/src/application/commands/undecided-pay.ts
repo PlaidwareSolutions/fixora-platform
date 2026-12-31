@@ -48,7 +48,7 @@ async function isRecordedPayWaiting(
     if (others.some((o) => !o.besideLive && PAYMENT_STATES_CHARGED.includes(o.state))) return false;
   }
   // the work of a job that ended was charged by a decision of two people before: that pay still waits, as it does
-  // for a charge that Fixora made itself (G-COM-005-56)
+  // for a charge that Fixora made itself (G-COM-005-57)
   if (job === 'ENDED' && (await wasUnfinishedWorkDecided(runtime, tx, payment))) return true;
   // for a job that ended nobody decided what the company gets, and no other item or list says that it waits
   return !(await isGivenBack(runtime, tx, payment));

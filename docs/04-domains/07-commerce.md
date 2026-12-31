@@ -1423,7 +1423,7 @@ A report can link a payout at the provider to one payout of Fixora while that pa
 - **Section 8: `GetOwnPayeeSetup`** also answers `next_step`: `START` (no request yet, or one that can be repeated), `ADDRESS` (the account exists and is not finished) or `null`. It is `null` wherever setup is withheld. An offer only: each command checks everything again.
 - **Section 16.** `commerce.payee_setup_people` also records the company's administrator who asked. Where its comments and those of `payee_onboarding_intents` say "staff member", read "the person who asked". Whoever set a company up never releases its payouts, in either order.
 
-# Amendment 2026-12-30: whose a payout is, when that is not clear (FIX-COM-005 box 4; G-COM-005-55; sections 7 and 15)
+# Amendment 2026-12-30: whose a payout is, when that is not clear (FIX-COM-005 box 4; G-COM-005-56; sections 7 and 15)
 
 **Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event, permission or table is new.
 

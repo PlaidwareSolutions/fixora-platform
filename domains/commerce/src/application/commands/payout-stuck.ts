@@ -89,7 +89,7 @@ export async function reportsOf(
  * - a report speaks of a payout and names none;
  * - a report that did not fail names the request only in the payout's own data (G-COM-002-20). Such a
  *   report never moves a payout, and a read that left it out could confirm a failure around it;
- * - a report names two requests, or its payout is named for another request too (G-COM-005-55), whatever it
+ * - a report names two requests, or its payout is named for another request too (G-COM-005-56), whatever it
  *   says: the account's whole list says whose the payout is;
  * - the call's own answer is not in its record: it was lost, or it contradicted a settled record and is
  *   kept beside it (G-COM-002-13). It may name a payout that this read would not ask about;

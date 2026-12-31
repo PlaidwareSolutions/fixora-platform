@@ -1224,7 +1224,7 @@ Those that order two things are left for the lead to judge before live keys.
 
 RC = `refund-checks`, RF = `refund-failed`, RD = `refund-duplicates`, NT = `not-taken`, EH = `every-hold`, WH = `wrong-hold`, RH = `replacement-hold`, DF = `dispute-facts`, PO = `payouts`, PE = `pending-hold`, PC = `calls` in `platform/payments`, each `.integration.test.ts`.
 
-# Box 4: whose a payout is, when that is not clear (G-COM-005-55, G-COM-005-56; 2026-12-30, its own pull request)
+# Box 4: whose a payout is, when that is not clear (G-COM-005-56, G-COM-005-57; 2026-12-30, its own pull request)
 
 Tier HIGH (money). Test money only. No migration, no new permission, no new published field. **Recommended option taken under the part-owner's standing instruction.**
 
@@ -1238,7 +1238,7 @@ Tier HIGH (money). Test money only. No migration, no new permission, no new publ
 | PN-6 | **For a payout that is `RELEASED` or `PAID`** and more than one payout is known for its request: the alert cannot be closed by one person. It ends by PN-5, or by two people outside Fixora (`docs/implementation/FIX-COM-005-alerts-plan.md`). A new report or answer after that opens it again |
 | PN-7 | What counts is when the alert was closed, not when it was opened: a statement of the two falls with anything that is reported in between, so both knew all of it |
 | PN-8 | **Cases from before.** The regular check looks through the requests that a report was not applied to, page by page, and opens an alert for one that still waits and has none. Not for one that agrees, nor for one that two people have settled. Reports stored as `UNCLEAR` beside a key keep their request held; staff see the alert, ask the provider, and two people settle it |
-| PN-9 | G-COM-005-56: the alert that a company's pay waits stays while that pay waits |
+| PN-9 | G-COM-005-57: the alert that a company's pay waits stays while that pay waits |
 
 **Order of the locks.** The requests, the oldest first; then the company (`lockPayoutReports`); then the provider's object, the payment and the item. The steps of two people take the request, the payment and the item, in that order. No provider is called while a lock is held.
 
