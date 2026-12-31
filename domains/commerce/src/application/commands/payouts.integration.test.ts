@@ -7171,9 +7171,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
       type FailedOnce = Awaited<ReturnType<typeof onceFailed>>;
       const later = new Date(EVENT_TIME.getTime() + 60_000);
+      // a second send waits one step earlier: sends queue behind each other before they lock their requests (G-COM-005-7)
       const waitingForRequest = () =>
         rows(
-          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
+          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND (query LIKE '%payout_release_intents%' OR query LIKE '%commerce.dispute-reports%')",
         );
       test.each([
         [
