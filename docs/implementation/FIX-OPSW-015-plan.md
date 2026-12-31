@@ -43,13 +43,13 @@ The preconditions are not all met: FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 ar
 
 ## 3. Section 22 and the primary flow: evidence
 
-All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "Part 2" means open.
+All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3), except the journeys of section 12, which use the real API. "Part 2" means open.
 
 | Item | Evidence in the repository | Part 2 |
 | --- | --- | --- |
 | 1. Authentication and authorization proven | `shell.spec.ts`, `second-factor.spec.ts` (AC-05, AC-08, AC-09, D16), `session-transport.spec.ts` (AC-11, AC-12, D-8), `entry-rule.spec.ts`, the refused state of every page with a key of its own (`baseline.spec.ts`), `access.test.ts`; on the server `staff-routes.test.ts`, `authorization-matrix.integration.test.ts`, `ops-review-chain.integration.test.ts` | The FIX-SEC-005 live proof |
 | 2. Core navigation stable | `shell.spec.ts` (`/` reaches the gate, a reload restores the session), `access.test.ts` (navigation by permission), every page opened by its own address and an unknown address (`baseline.spec.ts`) | |
-| 3. Critical journeys end to end against Staging | The journeys on stubs: every screen spec | All of it: run against Staging |
+| 3. Critical journeys end to end against Staging | The journeys on stubs: every screen spec. Since 2026-12-31 also on the built app with the real E2E API and PostgreSQL (section 12) | All of it: run against Staging |
 | 4. Loading, error and empty states | `baseline.spec.ts`: each page loading, with each read it makes on opening refused on its own (the technician page makes seven further reads: it asks for the blocks and for the override history twice, for the technician and for the company), empty and offline, where it has the state; a page that cannot be drawn. The home's AI review count refused: `review-count.spec.ts` (section 9). The live streams and the reads made on request (search, audit trail, evidence) are in their own specs | |
 | 5. Audit-relevant actions reach backend audit | The server's tests of the audit rows: `audit-inventory.test.ts` and `case-commands.integration.test.ts` (operations), `reviewer-result.integration.test.ts` and `safety-close.integration.test.ts` (diagnosis); `audit-history.spec.ts` shows the trail | Seen in the Staging audit history |
 | 6. Correlation ids in client and server telemetry | `baseline.spec.ts`: each refused read of item 4 shows as its support reference the correlation id of its one report (D-6); `api-client.integration.test.ts` AC-02 (the server keeps the id the client sends) | Seen in Staging logs |
@@ -195,7 +195,7 @@ Second review of #775 (2026-12-24) corrected two points:
 | Left | Needs Staging |
 | --- | --- |
 | Item 1: the FIX-SEC-005 live proof | yes |
-| Item 3: the critical journeys end to end | yes |
+| Item 3: the critical journeys end to end (run on the real API in the repository, section 12) | yes |
 | Item 5: actions seen in the audit history | yes |
 | Item 6: correlation ids seen in the logs | yes |
 | The content security policy seen through the edge | yes |
@@ -262,3 +262,21 @@ Not changed: the payment pages write dates as "2026-12-21 10:00 UTC", the others
 ## Dated note (2026-12-30): one way to write a time
 
 Owner's standing instruction of 2026-12-30 for the staff screens: every staff screen shows the time of the person's own computer, with the short name of its zone ("Dec 21, 2026, 4:00 AM CST"); the UTC time is the title of the element. One helper of the staff shell writes it for both apps (`packages/staff-shell/src/when.tsx`). What is sent to the server and what is stored stay UTC. The two forms named at the end of section 11 are gone, on the payment pages too. There a time inside a sentence has no title with the UTC time yet.
+
+## 12. The primary journeys on the real API (2026-12-31)
+
+The five primary journeys of the Operations specification (section 7) now each run in a browser on the built app, the real E2E API and PostgreSQL. No request is intercepted and no answer is stubbed; only the identity provider's backend is a stand-in, as in every spec of `tests/e2e`.
+
+| Journey | Test |
+| --- | --- |
+| 1. Review of an AI result | `mgmt-015-staff-journeys.spec.ts` (was there) |
+| 2. A dispatch exception | `opsw-015-staff-journeys.spec.ts`: a request is moved to a person, found in the list and assigned; the household and the technician read it |
+| 3. A credential | the same file: one with its document is verified, one without is refused; the company reads both answers |
+| 4. A payment exception | `vs-007-payment-payout.spec.ts` (was there) |
+| 5. A complaint and a claim | the same file as 2: a complaint is worked from open to closed; a claim on the same job gets its evidence, an outcome that is not on the list is refused, and a second person decides and closes it |
+
+Journeys 2, 3 and 5 end with their entries in the audit history: each step, in order, with who did it (item 5).
+
+- **The lists are test data.** The complaint categories and the claim outcomes are undecided (OD-W6-15, OD-W6-16). The test puts a list of its own in use through the real two-person routes and retires it at the end. It proposes nothing.
+- **Not shown here:** that the person who opened a claim may not decide it. That is a rule of Production only (founder round 25), and this stack is not Production. `claim-commands.test.ts`, `claim-commands.integration.test.ts` and `risk-claim-routes.integration.test.ts` hold it.
+- **What it does not settle.** It is not the run against Staging, so item 3 stays open and no box is ticked. One browser only (G-MGMT-001-3); the second follows in a change of its own.
