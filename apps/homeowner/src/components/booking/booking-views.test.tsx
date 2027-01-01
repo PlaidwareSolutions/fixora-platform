@@ -266,7 +266,17 @@ describe('outcomes and refusals', () => {
     // a visit that began or is over, or a request that is something else, keeps its words
     for (const stage of ['begun', 'done'] as const)
       expect(text('scheduled', mine, stage)).toBe(text('scheduled', undefined, stage));
-    for (const o of outcomes.filter((x) => x !== 'assigned' && x !== 'scheduled'))
+    // waiting for a person: the same way on, without the sentence that speaks of a technician
+    const waits = text('manual', mine);
+    expect(waits).toContain('A person is looking at your request');
+    expect(waits).toContain('cancel this request and send a new one');
+    expect(waits).toContain('href="/diagnose/result?case=c-1"');
+    expect(waits).not.toMatch(/technician|charged|yet/i);
+    expect(text('manual', { mayCancel: false, caseId: 'c-1' })).toContain(
+      'The person who made the request can cancel it',
+    );
+    expect(text('manual', undefined)).toContain('No technician is booked yet');
+    for (const o of outcomes.filter((x) => !['assigned', 'scheduled', 'manual'].includes(x)))
       expect(text(o, mine)).toBe(text(o, undefined));
   });
   it('a visit begun, cancelled or done is no longer called scheduled; no other state changes its words', () => {

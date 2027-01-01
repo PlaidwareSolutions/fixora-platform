@@ -475,7 +475,14 @@ export interface TimesPassed {
   readonly caseId: string | undefined;
 }
 
-function TimesPassedNote({ mayCancel, caseId }: TimesPassed) {
+function TimesPassedNote({
+  mayCancel,
+  caseId,
+  technician,
+}: TimesPassed & {
+  /** A technician has the job: the sentence about cancelling speaks of them. */
+  readonly technician: boolean;
+}) {
   return (
     <div data-testid="request-times-passed">
       {mayCancel ? (
@@ -484,7 +491,7 @@ function TimesPassedNote({ mayCancel, caseId }: TimesPassed) {
             The times you gave us have passed, and no visit is booked. To give new times, cancel
             this request and send a new one.
           </p>
-          <p>{CANCEL_FREE}</p>
+          {technician ? <p>{CANCEL_FREE}</p> : null}
           {caseId === undefined ? null : (
             <p>
               After you cancel, start the new request from your result.{' '}
@@ -551,6 +558,7 @@ export function RequestOutcomeView({
   // the server says it only while no visit stands; words about a visit that began or is over stay
   const passed =
     outcome === 'assigned' ||
+    outcome === 'manual' ||
     (outcome === 'scheduled' && (visitStage === 'planned' || visitStage === 'cancelled'))
       ? timesPassed
       : undefined;
@@ -560,15 +568,18 @@ export function RequestOutcomeView({
           title: CLOSED_BY_FIXORA.title,
           text: `${closedByFixora === null ? CLOSED_BY_FIXORA.other : CLOSED_BY_FIXORA.reasons[closedByFixora]} ${CLOSED_BY_FIXORA.after}`,
         }
-      : outcome === 'scheduled' && passed !== undefined
-        ? {
-            title: STAGES.cancelled.title,
-            // said only once the visit itself was read
-            text: visitStage === 'cancelled' ? 'Your appointment was cancelled.' : undefined,
-          }
-        : outcome === 'scheduled' && visitStage !== 'planned'
-          ? STAGES[visitStage]
-          : TITLES[outcome];
+      : outcome === 'manual' && passed !== undefined
+        ? // no word of a technician who is not booked "yet": none can be any more
+          { title: TITLES.manual.title, text: 'It is waiting for a person at Fixora.' }
+        : outcome === 'scheduled' && passed !== undefined
+          ? {
+              title: STAGES.cancelled.title,
+              // said only once the visit itself was read
+              text: visitStage === 'cancelled' ? 'Your appointment was cancelled.' : undefined,
+            }
+          : outcome === 'scheduled' && visitStage !== 'planned'
+            ? STAGES[visitStage]
+            : TITLES[outcome];
   const heading = useStepFocus(focusStep);
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">
@@ -584,7 +595,9 @@ export function RequestOutcomeView({
         )}
         <h2 data-testid="request-title">{copy.title}</h2>
         {copy.text === undefined ? null : <p data-testid="request-text">{copy.text}</p>}
-        {passed === undefined ? null : <TimesPassedNote {...passed} />}
+        {passed === undefined ? null : (
+          <TimesPassedNote {...passed} technician={outcome !== 'manual'} />
+        )}
         {outcome === 'assigned' && noVisit && passed === undefined ? (
           <div data-testid="request-no-visit">
             <p>No visit time is set for this request yet. Once it is, you will see it here.</p>

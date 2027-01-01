@@ -470,6 +470,37 @@ for (const visit of ['none', 'cancelled'] as const) {
   });
 }
 
+test('the times of a request that waits for a person are over: the page says so, and the person can cancel and start again', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'MANUAL_DISPATCH',
+    current: null,
+    requestCancel: ['OTHER'],
+    timesPassed: true,
+  });
+  await open(page);
+  const passed = page.getByTestId('request-times-passed');
+  await expect(page.getByTestId('request-title')).toHaveText('A person is looking at your request');
+  await expect(page.getByTestId('request-text')).toHaveText(
+    'It is waiting for a person at Fixora.',
+  );
+  await expect(passed).toContainText('cancel this request and send a new one');
+  await expect(passed).not.toContainText(/technician|charged/);
+  await checkAccessibility();
+  await page.reload();
+  await expect(passed.getByRole('link', { name: 'Open your result' })).toBeVisible();
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  await expect(passed).toHaveCount(0);
+  expect(stub.posted.map(({ path }) => path)).toEqual(['cancel-request']);
+});
+
 test('times that are over, for a member who cannot cancel: who can is named, and no charge is spoken of', async ({
   page,
   signInAs,
