@@ -11,7 +11,7 @@ import { fulfillmentDecisionRepository } from '../../infrastructure/repositories
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import { at } from './application.test-support.js';
-import { createWorld } from './part-b.test-support.js';
+import { type WorldOptions, createWorld } from './part-b.test-support.js';
 
 /**
  * A technician has the job, no visit is booked and the homeowner's times are over: no visit can be set
@@ -240,6 +240,33 @@ describe('a job or a waiting request whose times have passed', () => {
       setNow(now);
       expect(await says(requestId), now.toISOString()).toEqual({ ...WAITS, homeowner });
     }
+  });
+
+  test('the list asks only for jobs by their times: a request that waits for a person is no part of that read', async () => {
+    const waits = [await waiting([FIRST_DAY]), await waiting([FIRST_DAY])];
+    const job = await assigned();
+    setNow(DAYS_LATER);
+    // the rows of the one statement of the list that goes by the times
+    const byTimes: unknown[] = [];
+    const database: NonNullable<WorldOptions['database']> = {
+      transaction: (work) =>
+        db().transaction((tx) =>
+          work({
+            ...tx,
+            query: async (sql: string, values?: readonly unknown[]) => {
+              const result = await tx.query(sql, values as never);
+              if (/request_availability_windows[^]*LIMIT/.test(sql))
+                byTimes.push(...result.rows.map((row) => row.id));
+              return result;
+            },
+          } as typeof tx),
+        ),
+    };
+    const list = await world.build({ database }).app.queries.listOpenDispatchExceptions();
+    expect(new Set(list.map((one) => one.service_request_id))).toEqual(
+      new Set([...waits, job.requestId]),
+    );
+    expect(byTimes).toEqual([job.requestId]);
   });
 
   test('a request that waits for a person: one of several times still ahead is enough to say nothing', async () => {

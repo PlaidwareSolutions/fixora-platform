@@ -99,32 +99,28 @@ export const LIST_LIMIT = 50;
 /** Where a request waits for a person: nobody has it and no visit is on it. */
 const WAITING_STATES: readonly ServiceRequestState[] = ['MANUAL_DISPATCH'];
 
-/**
- * The requests with no open visit and no homeowner time left, by the server's clock: the scheduling
- * command refuses every window for them. Without a `requestId` only the jobs with a technician, which are
- * listed for that alone. Read when asked, so nothing is stored or cleared.
- */
-const timesPassed = (
-  runtime: FulfillmentRuntime,
-  tx: Transaction,
-  requestId?: string,
-): Promise<readonly { readonly id: string }[]> =>
-  runtime.jobs.listWithTimesPassed(tx, {
-    assignedStates: ASSIGNED_STATES,
-    waitingStates: requestId === undefined ? [] : WAITING_STATES,
-    closedVisitStates: APPOINTMENT_MACHINE.terminal,
-    now: runtime.clock(),
-    limit: LIST_LIMIT,
-    ...(requestId === undefined ? {} : { requestId }),
-  });
+/** What both reads below ask with: the server's clock, and the same states. */
+const jobsWithoutVisit = (runtime: FulfillmentRuntime) => ({
+  assignedStates: ASSIGNED_STATES,
+  closedVisitStates: APPOINTMENT_MACHINE.terminal,
+  now: runtime.clock(),
+});
 
+/**
+ * Whether no open visit and no homeowner time is left: the scheduling command then refuses every window.
+ * Read when asked, so nothing is stored or cleared.
+ */
 const hasTimesPassed = async (
   runtime: FulfillmentRuntime,
   tx: Transaction,
   request: ServiceRequest,
 ): Promise<boolean> =>
   [...ASSIGNED_STATES, ...WAITING_STATES].includes(request.state) &&
-  (await timesPassed(runtime, tx, request.id)).length > 0;
+  (await runtime.jobs.hasTimesPassed(tx, {
+    ...jobsWithoutVisit(runtime),
+    waitingStates: WAITING_STATES,
+    requestId: request.id,
+  }));
 
 /**
  * `GetServiceRequest` for the household (the route checked the property grant): the request and its
@@ -379,8 +375,12 @@ export async function listOpenDispatchExceptions(
     );
   }
   // a fourth source: a job whose technician can set no visit any more, because the homeowner's times are
-  // over. No job looks at an assigned request and no event says that time went by
-  const over = await timesPassed(runtime, tx);
+  // over. No job looks at an assigned request and no event says that time went by. A request that waits
+  // for a person is not asked for here: the first source lists it already
+  const over = await runtime.jobs.listWithTimesPassed(tx, {
+    ...jobsWithoutVisit(runtime),
+    limit: LIST_LIMIT,
+  });
   const onlyOver = new Set<string>();
   for (const [stubs, byTimes] of [
     [[...assigned, ...marked], false],
