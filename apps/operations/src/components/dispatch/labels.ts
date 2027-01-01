@@ -24,6 +24,7 @@ const REASON: Readonly<Record<string, string>> = Object.freeze({
   NO_ELIGIBLE_CANDIDATE: 'No eligible technician was found',
   STAFF_TAKEOVER: 'Staff took the request over from its technician',
   NO_WINDOWS: 'The booked times are over or missing',
+  ASSIGNED_TIMES_PASSED: 'The customer’s times have passed and no visit is booked',
   TECHNICIAN_OWN_HOUSEHOLD: 'The assigned technician is the customer or in their household',
 });
 
