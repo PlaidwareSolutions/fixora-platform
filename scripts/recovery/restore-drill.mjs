@@ -53,6 +53,7 @@ import { parseArgs } from 'node:util';
 
 import {
   PRODUCTION,
+  checkProductionConnections,
   checkProductionRequest,
   checkProductionTarget,
   restoreVerdict,
@@ -206,6 +207,7 @@ export function createRailwayTransport({
   ];
   return {
     name: 'railway',
+    service: DATABASE_SERVICE,
     toolingRule: 'exact',
     database: (script) => ssh(DATABASE_SERVICE, script),
     migratePlan: (scratch) => ssh(API_SERVICE, railwayMigrateScript(scratch, apiWorkdir)),
@@ -346,7 +348,8 @@ export function dockerAvailable({ spawn = spawnSync } = {}) {
 }
 
 /**
- * The local transport (D5): the same scripts run by this machine's `sh` against the server and
+ * The local transport (D5; `service` is the service this connection stands for, which a Production
+ * drill checks): the same scripts run by this machine's `sh` against the server and
  * database `databaseUrl` names (the source); step 5 runs the database package's CLI with the four
  * runtime keys and the scratch database's URL in the child's environment, never on a command line.
  * Step 1 reports the client and server majors; `useClientTools` (called by `runDrill` with
@@ -359,6 +362,7 @@ export function dockerAvailable({ spawn = spawnSync } = {}) {
  */
 export function createLocalTransport({
   databaseUrl,
+  service,
   root = REPO_ROOT,
   timeoutMs = STEP_TIMEOUT_MS,
   containerAvailable = () => dockerAvailable(),
@@ -396,6 +400,7 @@ export function createLocalTransport({
     );
   return {
     name: 'local',
+    service,
     toolingRule: 'local',
     containerAvailable,
     useClientTools(tools) {
@@ -438,16 +443,22 @@ function readIdentity(ask) {
 
 /**
  * Production only (FIX-PROD-001): proves that `transport` reaches a restored copy and not the live
- * database. `production.live` and `production.application` send one script to the live service and
- * over the application's own connection. Returns the copy's identity, which every later script that
- * writes checks again.
+ * database. `production.live` and `production.application` are transports too: the live service and the
+ * application's own connection, asked for nothing else. Returns the copy's identity, which every later
+ * session that writes checks again; given a `proven` one, the copy must still be that server.
  */
-function proveCopy(transport, production) {
-  const live = readIdentity(production.live);
-  const application = readIdentity(production.application);
+function proveCopy(transport, production, proven) {
+  const live = readIdentity(production.live.database);
+  const application = readIdentity(production.application.database);
   const copy = readIdentity(transport.database);
-  const liveAfter = readIdentity(production.live);
+  const liveAfter = readIdentity(production.live.database);
   checkProductionTarget({ live, application, copy, liveAfter });
+  if (proven !== undefined && copy.started !== proven.started) {
+    throw new DrillError(
+      'RESTORE_DRILL_LIVE',
+      'the restored copy restarted or moved during the drill; nothing was restored',
+    );
+  }
   return { system: copy.system, started: copy.started };
 }
 
@@ -475,13 +486,14 @@ function checkEnvironmentOf({ environment, transport, production, cleanupOf }) {
     confirm: production?.confirm,
     ...(cleanupOf === undefined ? {} : { cleanupOf }),
   });
+  checkProductionConnections({ ...production, target: transport });
 }
 
 /**
  * One drill (D3): preflight, create and mark, dump and restore with the source counted before and
  * after, compare, `migrate --plan`, drop (always, once step 2 created the database), evidence.
  * Returns the exit code. `transport` is `createRailwayTransport` or `createLocalTransport` (or a
- * test fake); `production` (FIX-PROD-001) is `{ service, confirm, live, application }` and required for,
+ * test fake); `production` (FIX-PROD-001) is `{ service, confirm, live, application }`, the last two transports, and required for,
  * and only for, `production`; `scratch` overrides the name built from `now` (tests only); `hooks.afterRestore`
  * (between steps 3 and 4) and `hooks.afterCompare` (between steps 4 and 5) are test hooks, given
  * `{ scratch }`, which the command line never passes.
@@ -619,13 +631,16 @@ export function runDrill({
     });
 
     const sourceRead = timed(3, () => {
+      // a cutover or a new follower since step 1 is refused before the long write
+      if (production !== undefined) proveCopy(transport, production, bound.server);
       const { records, rc } = stepOutput(3, transport.database(restoreScript(scratch, bound)));
       if (rc !== 0) {
         const dump = valueOf(records, 'dump_rc') ?? 'none';
+        const script = valueOf(records, 'script_rc') ?? 'none';
         const restore = valueOf(records, 'restore_rc') ?? 'none';
         throw new DrillError(
           'RESTORE_DRILL_INCONCLUSIVE',
-          `the dump and restore did not complete (rc ${String(rc)}; pg_dump ${dump}, pg_restore ${restore})`,
+          `the dump and restore did not complete (rc ${String(rc)}; pg_dump ${dump}, pg_restore ${script}, psql ${restore})`,
         );
       }
       const before = { counts: countsOf(records, 'before'), ledger: ledgerOf(records, 'before') };

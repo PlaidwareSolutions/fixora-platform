@@ -257,25 +257,43 @@ function ledgerSql(side) {
 
 /**
  * Production only (FIX-PROD-001): stops the session unless it is on the server the preflight proved
- * to be the restored copy. First in every script that writes, in the same session as the write, so
- * a name that starts to lead to another server in between changes nothing there.
+ * to be the restored copy, and still nothing follows that server. First in every session that writes,
+ * so a name that starts to lead to another server in between changes nothing there. A Production
+ * marker without a server is refused: no script of a Production run is ever built without this.
  */
-function sameServerSql(server) {
-  if (server === undefined) return [];
+function sameServerSql({ marker, server }) {
+  if (server === undefined) {
+    if (marker === DRILL_MARKER) return [];
+    throw new DrillError(
+      'RESTORE_DRILL_TARGET',
+      'a script of a Production run needs the server that was proven to be the restored copy',
+    );
+  }
   if (!/^\d{1,20}$/.test(server.system) || !/^\d{1,20}$/.test(server.started)) {
     throw new DrillError('RESTORE_DRILL_TARGET', 'the server identity is not two plain numbers');
   }
   return [
-    `DO $guard$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_control_system() WHERE system_identifier = ${server.system} AND ${STARTED} = ${server.started}) THEN RAISE EXCEPTION 'another server'; END IF; END $guard$;`,
+    `DO $guard$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_control_system() WHERE system_identifier = ${server.system} AND ${STARTED} = ${server.started}) THEN RAISE EXCEPTION 'another server'; END IF; IF EXISTS (SELECT 1 FROM pg_stat_replication) OR EXISTS (${PHYSICAL_SLOTS}) THEN RAISE EXCEPTION 'followed'; END IF; END $guard$;`,
   ];
 }
+
+/** What a follower that reads the server's log reserves there; it stays while the follower is away. */
+const PHYSICAL_SLOTS = "SELECT 1 FROM pg_replication_slots WHERE slot_type = 'physical'";
+
+/**
+ * Stops the session unless it is connected to the scratch database of this run: the name and the
+ * marker together. First in the session that restores into it, in every environment.
+ */
+const scratchOnlySql = (name, marker) =>
+  `DO $guard$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = current_database() AND datname = '${name}' AND shobj_description(oid, 'pg_database') = '${marker}') THEN RAISE EXCEPTION 'not the scratch database'; END IF; END $guard$;`;
 
 /** The start of the server process in microseconds: two servers never share it, one always has it. */
 const STARTED = '(extract(epoch from pg_postmaster_start_time()) * 1000000)::bigint';
 
 /**
  * Production only: who a server is, and whether anything else uses it or copies what is written to it.
- * Reads, and nothing else. Every login may count the rows of `pg_stat_replication`.
+ * Reads, and nothing else. Every login may count the rows of `pg_stat_replication`
+ * and `pg_replication_slots`.
  */
 export function identityScript() {
   const body = [
@@ -288,6 +306,7 @@ export function identityScript() {
         "SELECT 'DRILL recovery=' || CASE WHEN pg_is_in_recovery() THEN 'yes' ELSE 'no' END;",
         "SELECT 'DRILL sessions=' || count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname IS NOT NULL AND coalesce(backend_type, 'client backend') = 'client backend';",
         "SELECT 'DRILL followers=' || count(*) FROM pg_stat_replication;",
+        `SELECT 'DRILL slots=' || count(*) FROM (${PHYSICAL_SLOTS}) AS slot;`,
       ].join('\n'),
       { onError: 10 },
     ),
@@ -302,7 +321,7 @@ export function identityOf(records) {
     return values.length === 1 ? values[0][key] : undefined;
   };
   return Object.fromEntries(
-    ['system', 'started', 'database', 'recovery', 'sessions', 'followers'].map((key) => [
+    ['system', 'started', 'database', 'recovery', 'sessions', 'followers', 'slots'].map((key) => [
       key,
       one(key),
     ]),
@@ -376,7 +395,7 @@ export function createScript(name, { marker = DRILL_MARKER, server } = {}) {
   assertMarker(marker);
   const body = psql(
     [
-      ...sameServerSql(server),
+      ...sameServerSql({ marker, server }),
       `CREATE DATABASE "${name}" TEMPLATE template0;`,
       `COMMENT ON DATABASE "${name}" IS '${marker}';`,
     ].join('\n'),
@@ -386,31 +405,43 @@ export function createScript(name, { marker = DRILL_MARKER, server } = {}) {
 }
 
 /**
- * Step 3: the source's counts and ledger, then `pg_dump --format=custom --no-owner` of the source
- * piped to `pg_restore --no-owner --exit-on-error` into the scratch database, timed on the server's
- * clock, then the source's counts and ledger again (D3 step 3). Step 4 compares the scratch database
+ * Step 3: the source's counts and ledger, then `pg_dump --format=custom --no-owner` of the source,
+ * turned into SQL by `pg_restore --no-owner --file=-` and run by one `psql` session on the scratch
+ * database, timed on the server's clock, then the source's counts and ledger again (D3 step 3). That
+ * session checks the server and the marker before it reads the first line of the dump, keeps its
+ * connection to the end (a `psql` that reads a script never connects again by itself) and stops at the
+ * first error, so nothing of the dump is written anywhere else. Step 4 compares the scratch database
  * against what is read here, never against the live source, so a change to the source after the dump
- * is never a mismatch. `pg_dump`'s own status is kept through a file, since POSIX `sh` has no
- * `pipefail`.
+ * is never a mismatch. The statuses of the first two programs are kept in files, since POSIX `sh` has
+ * no `pipefail`.
  */
-export function restoreScript(name, { server } = {}) {
+export function restoreScript(name, { marker = DRILL_MARKER, server } = {}) {
   assertScratchName(name);
+  assertMarker(marker);
   const body = [
     psql(
       [
-        ...sameServerSql(server),
+        ...sameServerSql({ marker, server }),
         countSql('before'),
         ledgerSql('before'),
         "SELECT 'DRILL restore_start_ms=' || (extract(epoch from clock_timestamp()) * 1000)::bigint;",
       ].join('\n'),
       { onError: 30 },
     ),
-    '  status_file=$(mktemp) || return 31',
-    `  { pg_dump --format=custom --no-owner; echo "$?" > "$status_file"; } | pg_restore --no-owner --exit-on-error --dbname='${name}'`,
+    '  status=$(mktemp -d) || return 31',
+    '  {',
+    "    cat <<'SQL'",
+    ...sameServerSql({ marker, server }),
+    scratchOnlySql(name, marker),
+    'SQL',
+    '    { pg_dump --format=custom --no-owner; echo "$?" > "$status/dump"; } | pg_restore --no-owner --exit-on-error --file=-',
+    '    echo "$?" > "$status/script"',
+    `  } | psql -X -q -A -t -v ON_ERROR_STOP=1 --dbname='${name}' >/dev/null`,
     '  restore_rc=$?',
-    '  dump_rc=$(cat "$status_file")',
-    '  rm -f "$status_file"',
-    '  echo "DRILL dump_rc=${dump_rc:-none} restore_rc=$restore_rc"',
+    '  dump_rc=$(cat "$status/dump")',
+    '  script_rc=$(cat "$status/script")',
+    '  rm -rf "$status"',
+    '  echo "DRILL dump_rc=${dump_rc:-none} script_rc=${script_rc:-none} restore_rc=$restore_rc"',
     psql(
       [
         "SELECT 'DRILL restore_end_ms=' || (extract(epoch from clock_timestamp()) * 1000)::bigint;",
@@ -419,7 +450,7 @@ export function restoreScript(name, { server } = {}) {
       ].join('\n'),
       { onError: 32 },
     ),
-    '  [ "$dump_rc" = 0 ] && [ "$restore_rc" = 0 ] || return 33',
+    '  [ "$dump_rc" = 0 ] && [ "$script_rc" = 0 ] && [ "$restore_rc" = 0 ] || return 33',
   ].join('\n');
   return wrap(3, body);
 }
@@ -487,7 +518,7 @@ export function dropScript(name, { marker = DRILL_MARKER, server } = {}) {
   assertMarker(marker);
   const body = psql(
     [
-      ...sameServerSql(server),
+      ...sameServerSql({ marker, server }),
       `SELECT 'DRILL target=' || CASE WHEN shobj_description(oid, 'pg_database') = '${marker}' THEN 'marked' ELSE 'unmarked' END FROM pg_database WHERE datname = '${name}';`,
       `SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname = '${name}' AND datname ~ '^restore_drill_[0-9]{12}$' AND shobj_description(oid, 'pg_database') = '${marker}' AND datname <> current_database() \\gexec`,
       `SELECT 'DRILL remaining=' || count(*) FROM pg_database WHERE datname = '${name}';`,
@@ -660,11 +691,12 @@ export const CONTAINER_PG_VARIABLES = Object.freeze([
 ]);
 
 /**
- * The local transport's container path: shell functions named `pg_dump` and `pg_restore`, put
+ * The local transport's container path: shell functions named `pg_dump`, `pg_restore` and `psql`, put
  * before a step's script, so the script's own calls run the tools of `postgres:<server>` through
  * `docker run --rm --network host` instead of the runner's. The connection reaches the container
  * as variable names only (`-e PGHOST`, never `-e PGHOST=value`), so no value is on a command line;
- * `pg_restore` reads the dump on stdin (`-i`). The image name is the only interpolated text.
+ * `pg_restore` and `psql` read stdin (`-i`). `psql` is one of them because it runs the SQL that
+ * `pg_restore` writes, which only a `psql` of the same release is sure to understand. The image name is the only interpolated text.
  */
 export function containerToolsPrelude(server) {
   const image = clientImageOf(server);
@@ -672,6 +704,7 @@ export function containerToolsPrelude(server) {
   return [
     `pg_dump() { docker run --rm --network host ${variables} '${image}' pg_dump "$@"; }`,
     `pg_restore() { docker run --rm -i --network host ${variables} '${image}' pg_restore "$@"; }`,
+    `psql() { docker run --rm -i --network host ${variables} '${image}' psql "$@"; }`,
     '',
   ].join('\n');
 }

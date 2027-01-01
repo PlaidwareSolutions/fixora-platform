@@ -10,11 +10,12 @@
  * A physical copy carries the system identifier of the server it was taken from, so that number
  * alone cannot tell the two apart; the start of the server process can. The application is asked as
  * well, because what it is connected to is the live database, whatever a service is called (after a
- * cutover the copy is the live one). Neither may follow the other: what is created on a server is
- * created on every server that follows it. Whatever cannot be read, or is not clearly another server, is
+ * cutover the copy is the live one). Each connection also carries the name of the service it reaches,
+ * so connections that were swapped are refused. Neither server may follow the other: what is created on
+ * a server is created on every server that follows it. Whatever cannot be read, or is not clearly another server, is
  * refused: `RESTORE_DRILL_LIVE`.
  */
-import { DrillError, assertRunId } from './restore-drill-rules.mjs';
+import { API_SERVICE, DATABASE_SERVICE, DrillError, assertRunId } from './restore-drill-rules.mjs';
 
 export const PRODUCTION = 'production';
 
@@ -55,6 +56,26 @@ export function checkProductionRequest({ service, confirm, cleanupOf } = {}) {
   }
 }
 
+/**
+ * Throws `RESTORE_DRILL_LIVE` unless each connection is there and carries the name of the service it is
+ * used for: the target the confirmed restored copy, `live` the live service, `application` the running
+ * application. A transport takes that name from what it connects to, never from the caller's role for it.
+ */
+export function checkProductionConnections({ service, target, live, application }) {
+  const reaches = (connection, name) =>
+    connection?.service === name && typeof connection.database === 'function';
+  if (
+    !reaches(target, service) ||
+    !reaches(live, DATABASE_SERVICE) ||
+    !reaches(application, API_SERVICE)
+  ) {
+    throw new DrillError(
+      'RESTORE_DRILL_LIVE',
+      'the connections are not those of the restored copy, the live database and the application, each by its own service; nothing was run',
+    );
+  }
+}
+
 const readable = (identity) =>
   /^\d{1,20}$/.test(identity?.system ?? '') &&
   /^\d{1,20}$/.test(identity?.started ?? '') &&
@@ -64,13 +85,13 @@ const readable = (identity) =>
 const sameServer = (one, other) => one.system === other.system && one.started === other.started;
 
 /**
- * Throws `RESTORE_DRILL_LIVE` unless the copy is certainly not the live database: `live` is the live
+ * Throws `RESTORE_DRILL_LIVE` unless every answer says that the copy is not the live database: `live` is the live
  * service before and `liveAfter` after the copy was read, `application` what the application is
  * connected to, `copy` the restored service. No message carries a value that was read.
  */
 export function checkProductionTarget({ live, application, copy, liveAfter }) {
   const refuse = (reason) => {
-    throw new DrillError('RESTORE_DRILL_LIVE', `${reason}; nothing was created`);
+    throw new DrillError('RESTORE_DRILL_LIVE', `${reason}; the drill stopped there`);
   };
   if (![live, application, copy, liveAfter].every(readable)) {
     refuse(
@@ -97,6 +118,11 @@ export function checkProductionTarget({ live, application, copy, liveAfter }) {
     refuse('the restored copy is still recovering or follows another server');
   }
   if (copy.followers !== '0') refuse('another server follows the restored copy');
+  if (copy.slots !== '0') {
+    refuse(
+      'the restored copy keeps a place for a server that follows it, even if that one is away',
+    );
+  }
   if (copy.sessions !== '0') refuse('something else is connected to the restored copy');
 }
 
