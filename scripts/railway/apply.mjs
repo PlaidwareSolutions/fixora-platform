@@ -81,7 +81,9 @@ import { parseArgs } from 'node:util';
 
 import {
   LIMIT_SETTINGS,
+  PRODUCTION,
   RAILWAY_ENVIRONMENTS,
+  automaticDeploySettings,
   productionUnset,
   SEALED_SELECTORS,
   STORAGE_SEALED_NAMES,
@@ -720,7 +722,9 @@ function drift(live, desired) {
   }
   if (desired.template !== undefined) return findings;
   for (const path of ['source.repo', 'source.branch', 'deploy.restartPolicyMaxRetries']) {
-    if (getPath(live, path) !== getPath(desired, path)) fail(`${path} differs from the manifest`);
+    // Production's file names no branch, and Railway may answer `null` or leave it out (G-DEP-008-3)
+    if ((getPath(live, path) ?? null) !== (getPath(desired, path) ?? null))
+      fail(`${path} differs from the manifest`);
   }
   for (const [key, value] of Object.entries(desired.variables)) {
     if (!Object.hasOwn(live.variables, key)) fail(`variable ${key} is missing`);
@@ -962,7 +966,44 @@ function settingActions(live, ids, manifest) {
     );
 }
 
+/**
+ * The code services of Production that Railway would deploy by itself (G-DEP-008-3), as live. Empty
+ * for any other environment, whose services follow `main` by design (FIX-DEP-007 D1).
+ */
+function selfDeploying(live, manifest) {
+  if (manifest.environment.name !== PRODUCTION) return [];
+  return manifest.services
+    .filter((service) => service.template === undefined)
+    .filter(
+      ({ name }) => automaticDeploySettings(live.services.get(name)?.settings?.source).length > 0,
+    )
+    .map(({ name }) => name);
+}
+
+/**
+ * The code services of Production whose repository is not connected. `apply` never connects one:
+ * `railway service source connect` also creates a deployment trigger (its own help says so), and a
+ * trigger would release without the owner's approval (G-DEP-008-3). A person does it with
+ * FIX-DEP-003 Part 2, on the real project.
+ */
+function sourcesByHand(live, manifest) {
+  if (manifest.environment.name !== PRODUCTION) return [];
+  return manifest.services
+    .filter((service) => service.template === undefined)
+    .filter(
+      (service) =>
+        getPath(live.services.get(service.name)?.settings, 'source.repo') !== service.source.repo,
+    )
+    .map(({ name }) => name);
+}
+
+const BY_HAND =
+  'source is not connected: in Production apply connects none, because connecting lets Railway deploy by itself; a person connects it without a branch trigger, the workers after fixora-api (FIX-DEP-003 Part 2, G-DEP-008-3)';
+const SELF_DEPLOYING =
+  'would deploy by itself in Production: it follows a branch or waits for its checks. A person disconnects its source (railway service source disconnect --service <name>), then runs apply again (G-DEP-008-3)';
+
 function sourceActions(live, ids, manifest) {
+  if (manifest.environment.name === PRODUCTION) return [];
   const actions = [];
   for (const service of manifest.services.filter((entry) => entry.template === undefined)) {
     const settings = live.services.get(service.name)?.settings;
@@ -1088,7 +1129,8 @@ function domainActions(runner, ids, manifest, context, live) {
     .filter((args) => args !== undefined);
 }
 
-function planMode(runner, live, ids, manifest, context, out) {
+/** Exported for the tests: `main` refuses Production before it gets here (FIX-DEP-003 H-4). */
+export function planMode(runner, live, ids, manifest, context, out) {
   const lines = [
     ...createActions(live, manifest).map((args) => displayArgs(args).join(' ')),
     ...settingActions(live, ids, manifest).map(displayEdit),
@@ -1103,6 +1145,10 @@ function planMode(runner, live, ids, manifest, context, out) {
     for (const step of action.steps) lines.push(`${displayStep(step)}${note}`);
   }
   for (const line of lines) out(`${TAG} PLAN ${line}`);
+  const following = selfDeploying(live, manifest);
+  if (following.length > 0) out(`${TAG} NOTE ${following.join(', ')}: ${SELF_DEPLOYING}`);
+  const byHand = sourcesByHand(live, manifest);
+  if (byHand.length > 0) out(`${TAG} NOTE ${byHand.join(', ')}: ${BY_HAND}`);
   out(`${TAG} plan: ${String(lines.length)} call(s)`);
   return 0;
 }
@@ -1176,10 +1222,17 @@ function apiHealthy(runner, ids) {
   return list.some((deployment) => deployment?.status === 'SUCCESS');
 }
 
-function applyMode(runner, ids, manifest, context, out) {
+/** Exported for the tests, as `planMode`. */
+export function applyMode(runner, ids, manifest, context, out) {
   // Domains and TCP proxies are read once, before the sources: no other step depends on them.
   const reread = () => readLive(runner, ids, { ingress: false });
   let live = reread();
+
+  // G-DEP-008-3: nothing is written to Production while a commit could reach it by itself
+  const following = selfDeploying(live, manifest);
+  if (following.length > 0) {
+    throw new Refusal(`${following.join(', ')}: ${SELF_DEPLOYING}; nothing was changed`, 1);
+  }
 
   // FIX-DIAG-009 D-15 (review M5): the switch is written `on` only once the owner's sealed R2
   // credentials are live; every other change applies as usual
@@ -1291,7 +1344,8 @@ function applyMode(runner, ids, manifest, context, out) {
   const connects = sources.some((action) =>
     action.steps.some((step) => step.args[0] === 'service' && step.args[2] === 'connect'),
   );
-  if (connects) {
+  const byHand = sourcesByHand(live, manifest);
+  if (connects || byHand.length > 0) {
     // D3: no source is connected (no migration runs, no worker starts) while anything undeclared is
     // public. The one read of every service's domains and TCP proxies in apply; a bound custom
     // domain (FIX-DEP-004 D8) is declared.
@@ -1312,6 +1366,10 @@ function applyMode(runner, ids, manifest, context, out) {
         1,
       );
     }
+  }
+  if (byHand.length > 0) {
+    out(`${TAG} INCOMPLETE ${byHand.join(', ')}: ${BY_HAND}`);
+    return 1;
   }
   let healthy;
   const pending = [];

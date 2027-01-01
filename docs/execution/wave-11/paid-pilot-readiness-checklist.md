@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 237 of 272 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 338 lines below, **27 are met, 295 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 338 lines below, **28 are met, 294 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -268,7 +268,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 
 `founder-decisions-needed.md`. "Met" here means the owner's decision is recorded, not that its work is finished.
 
-6 met, 19 blocking, 0 not checked, 8 adopted by the lead.
+7 met, 18 blocking, 0 not checked, 8 adopted by the lead.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -298,7 +298,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-DEP-003-1 | Edge protection rules for Production | Owner; engineering | blocking | RG-05 |
 | G-DEP-008-1 | Where the database-change login is kept | Engineering | blocking | Open; engineering suggests keeping it on the API service for the pilot |
 | G-DEP-008-2 | An approval cannot prove a person approved it | Owner | blocking | Open; a second account for engineering sessions is suggested before the first release |
-| G-DEP-008-3 | The Production file would deploy every commit by itself, without an approval | Engineering | blocking | Open; changed with FIX-DEP-003 Part 2, before the first apply. Nothing applies the file today |
+| G-DEP-008-3 | The Production file would deploy every commit by itself, without an approval | Engineering | met | The file names no branch and the rules refuse one (`docs/implementation/G-DEP-008-3-plan.md`). Connecting the source without a trigger and releasing by name are tried with FIX-DEP-003 Part 2 (its H-8), which H-1 and RG-01 keep blocking |
 | G-PROD-004-1 | Privacy export holding a database connection while the file store works | Engineering | met | Files are read and written with no transaction open (`docs/implementation/G-PROD-004-1-plan.md`). Two partner calls of the same register entry must change before a real partner is connected; none is today |
 | G-PROD-006-1 | Staff script for Production | Engineering | blocking | RG-07 |
 | G-PROD-006-2 | A way to restart a stopped background job | Engineering | met | An event one consumer failed: `requestEventRedelivery`. An event that never reached the queue: `restartParkedEvent`, for the same administrators (owner decision of 2026-12-25). Both in `docs/runbooks/event-redelivery.md` |

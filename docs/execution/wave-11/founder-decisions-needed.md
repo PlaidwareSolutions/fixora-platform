@@ -317,6 +317,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) In Production no service follows a branch; a release deploys the approved commit by name, and the rule asks for that. (B) Keep it and rely on people.
 - **Engineering recommendation.** A, with FIX-DEP-003 Part 2, where it can be tried on the real project.
 - **Placeholder (fails closed).** Production does not exist, and `apply` refuses its file while the owner's values are open.
+- **Built: A** (lead item, the recommendation taken; 2027-01-01, `docs/implementation/G-DEP-008-3-plan.md`). The file names no branch, the rule refuses one in Production, and `apply` connects no source there. Nothing was done on Railway: connecting a repository without a trigger and releasing a commit by name are tried with FIX-DEP-003 Part 2, before the first release.
 
 ### G-PROD-006-1 to 4 Gaps the incident runbooks name (lead items; raised by the FIX-PROD-006 plan, section 3)
 

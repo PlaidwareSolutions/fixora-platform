@@ -23,7 +23,7 @@ and, per code service, every setting `scripts/railway/apply.mjs` writes:
 | `region`                                                     | `us-east4-eqdc4a` (US East) on all ten, set before the databases hold data.                                                                                                                                                                                                                                                                                                       |
 | `customDomains`                                              | FIX-DEP-004 (D8): `{ hostname, targetPort }` entries on a public service only, the hostname exactly the one `deploy/cloudflare/development.json` binds to its role: `nawazcoded.me` on `homeowner-web`, `fixora-technician.`, `fixora-contractor.` and `fixora-api.nawazcoded.me`; `targetPort` `8080`, equal to the service's literal `PORT` (`RAILWAY_PORT`). Absent elsewhere. |
 | `limits`                                                     | Per-replica ceilings on all ten, written to `deploy.limitOverride.containers.cpu` (vCPU) and `.memoryBytes` (whole bytes): 1 vCPU and 1 GiB, or 0.5 vCPU and 512 MiB on `fixora-ai-worker` and `redis`. They bound a runaway; usage below them is billed the same (D15).                                                                                                          |
-| `source`                                                     | The GitHub repository, the branch Railway deploys and `checkSuites: true` (wait for CI). The branch is the FIX-DEP-001 pull request's until merge, then `main` (D12).                                                                                                                                                                                                             |
+| `source`                                                     | The GitHub repository, the branch Railway deploys and `checkSuites: true` (wait for CI); in Production the repository only (G-DEP-008-3). The branch is the FIX-DEP-001 pull request's until merge, then `main` (D12).                                                                                                                                                            |
 | `build.buildCommand`, `build.watchPatterns`                  | `pnpm turbo run build --filter=<package>...` from the repository root; a rebuild only when the app, a shared tree or a root build file (`.npmrc` included) changes (D6).                                                                                                                                                                                                          |
 | `deploy.startCommand`                                        | `SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=production pnpm --filter <package> start` (D7).                                                                                                                                                                                                                                                                                 |
 | `deploy.preDeployCommand`                                    | `fixora-api` only: the migration plan, then the migrations (D8). `null` elsewhere.                                                                                                                                                                                                                                                                                                |
@@ -436,7 +436,7 @@ an inherited one. "Read-only" for `plan` and `verify` means read-only on Railway
    afterwards (`deploy/cloudflare/README.md`);
 
 5. the sources (`railway service source connect --repo --branch`, then `source.checkSuites` in a
-   patch as above): the web
+   patch as above; never in Production, see "Production promotion and rollback"): the web
    clients and `fixora-api` first. The two workers are connected only once `fixora-api`'s latest
    deployment has succeeded, so the migrations have run (D8). Until then apply ends with
    `INCOMPLETE` (exit 1); run it again after the API is healthy.
@@ -796,9 +796,14 @@ Written before Production exists (FIX-DEP-008 Part 1, plan `docs/implementation/
 the Staging rehearsal of the rollback and the first promotion are Part 2. Nothing here creates
 Production, a login or a key: those are the owner's (OD-W11-03, OD-W11-06, OD-W11-15).
 
-**Production must never deploy on its own.** That is the rule; `production.json` does not follow it yet
-(G-DEP-008-3 in `docs/execution/wave-11/founder-decisions-needed.md`: it would deploy every green
-commit), so it is changed before the first `apply` of Production. Development and Staging release every green `main` commit
+**Production must never deploy on its own.** So no Production service follows a branch (G-DEP-008-3,
+plan `docs/implementation/G-DEP-008-3-plan.md`): `production.json` names the repository only, and
+`RAILWAY_SOURCE` refuses a branch or `checkSuites` there, in the file and on the live project. `apply`
+writes nothing to Production while a live service does either, and it never connects a source there,
+because `railway service source connect` also creates a deployment trigger; it ends `INCOMPLETE` and
+names the services. **Not proven yet, for FIX-DEP-003 Part 2 on the real project:** how a repository is
+connected without a trigger, and that `railway deployment redeploy --commit <sha>` then releases the
+approved commit, the first one included. Development and Staging release every green `main` commit
 (FIX-DEP-007 D1); Production releases one commit at a time with the owner's recorded approval
 (Deployment Manifest section 15).
 
