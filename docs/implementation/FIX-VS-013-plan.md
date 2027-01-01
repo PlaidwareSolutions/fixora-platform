@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-12/FIX-VS-013.md` (Wave 12, sequence 09 of 09, P1; owner diagnosis-ai/platform). **Review tier of this part: STANDARD**: tests only. The requirement as a whole was proposed HIGH; the plan of its later parts decides that again.
 **Branch:** `req/FIX-VS-013-label-half`, from `main` at `06491c17a`.
-**Scope:** the label half of Part 1. "The label half may be proven and switched on before the voice half exists; the record says which half each run proves." **This run proves the label half, in CI, and nothing of the voice half.** No acceptance box is ticked and the status does not change.
+**Scope:** the label half of Part 1. "The label half may be proven and switched on before the voice half exists; the record says which half each run proves." **This run proves the label half, in CI, and nothing of the voice half.** No acceptance box is ticked. The status becomes `IN PROGRESS`, which the repository's check asks for once a part is committed.
 
 ## 1. Facts read on `main`
 
