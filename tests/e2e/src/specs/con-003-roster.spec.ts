@@ -286,3 +286,21 @@ test('AC: a failed roster read offers a retry that works', async ({ page }) => {
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('technician-status')).toHaveText('Invited');
 });
+
+test('a broken technician link says the technician was not found and leads back to the list', async ({
+  page,
+  checkAccessibility,
+}) => {
+  await mockContext(page, 'contractor_admin');
+  await mockRoster(page, [{ technicians: [technician(T1, 'ACTIVE')], next_after: null }]);
+  await page.route(`${API_ORIGIN}/api/v1/technicians/not-an-id**`, (route) =>
+    answer(route, 400, refusal('VALIDATION_FAILED')),
+  );
+  await signIn(page);
+  await page.goto('/technicians/not-an-id');
+  await expect(page.getByRole('heading', { level: 1, name: 'Technician not found' })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Check what you entered');
+  await checkAccessibility();
+  await page.getByRole('link', { name: 'Back to technicians' }).click();
+  await expect(page.getByTestId('roster-row')).toHaveCount(1);
+});

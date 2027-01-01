@@ -30,7 +30,7 @@ import { codeWords } from '../lib/words';
 import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
 import { BackLink, Empty, PageHead, RefusedPage } from './page';
-import { StateView } from './state-view';
+import { StateView, type ViewState } from './state-view';
 import { TechnicianCodeNote, TechnicianName } from './technician-name';
 
 /**
@@ -247,6 +247,39 @@ const skillsLine = (count: number): string =>
     ? 'No skills on their profile yet.'
     : `${String(count)} skill${count === 1 ? '' : 's'} on their profile.`;
 
+const NO_TECHNICIAN = {
+  title: 'Technician not found',
+  body: 'This link does not lead to a technician. Go back to the list and open the technician from there.',
+};
+
+/**
+ * Why a technician's page did not open. Nothing is entered on it, so a request the server calls
+ * invalid is a broken link: no technician has that address.
+ */
+export function TechnicianProblem({
+  state,
+  reference,
+  onRetry,
+}: {
+  readonly state: ViewState;
+  readonly reference: string;
+  readonly onRetry: () => void;
+}) {
+  const missing = state === 'validation' || state === 'not_found';
+  return (
+    <>
+      <BackLink href={ROUTES.technicians} label="Back to technicians" />
+      <StateView
+        state={missing ? 'not_found' : state}
+        words={missing ? NO_TECHNICIAN : undefined}
+        reference={reference}
+        onRetry={onRetry}
+        headingLevel={1}
+      />
+    </>
+  );
+}
+
 function Detail({ technicianId }: { readonly technicianId: string }) {
   const { api, reporter } = useServices();
   const params = { technicianId };
@@ -275,15 +308,11 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
-      <>
-        <BackLink href={ROUTES.technicians} label="Back to technicians" />
-        <StateView
-          state={result.state}
-          reference={result.failure.correlationId}
-          onRetry={retry}
-          headingLevel={1}
-        />
-      </>
+      <TechnicianProblem
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+      />
     );
   }
   const technician = result.data;
