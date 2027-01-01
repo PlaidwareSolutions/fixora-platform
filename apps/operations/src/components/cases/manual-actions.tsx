@@ -24,6 +24,7 @@ import {
   proposableKinds,
   recordedInputOf,
   recordedInputText,
+  typedFieldOk,
 } from '../../lib/cases/manual-actions';
 import type { CaseRead } from '../../lib/cases/use-case-data';
 import { caseCopy } from '../../lib/cases/refusals';
@@ -34,6 +35,7 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
 import { SupportReference } from './case-notice';
 import { shortRef } from '../review/labels';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { ReasonSelect } from '../reason-select';
 import { type CaseContext, applied } from './case-forms';
 import { Coded, Loading, When } from '../blocks';
@@ -250,45 +252,35 @@ function ProposeKind({
       done={() => `"${entry.label}" is proposed. It waits to be authorized.`}
     >
       {children}
-      {named ? (
-        <>
-          <div className="field">
-            <label htmlFor="propose-target">{entry.targetLabel}</label>
-            <input
-              id="propose-target"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={typed.target ?? ''}
-              aria-describedby="propose-target-hint"
-              onChange={(event) => {
-                setField('target', event.target.value);
-              }}
-            />
-          </div>
-          <p className="hint" id="propose-target-hint">
-            Both are on the page of {caseSubject} under Credential review: open “Reference and
-            version” at the credential. Fixora decides whether it may be changed.
-          </p>
-        </>
+      {entry.targetLabel !== undefined ? (
+        <CheckedField
+          id="propose-target"
+          label={entry.targetLabel}
+          value={typed.target ?? ''}
+          invalid={targetId !== '' && !targetValid}
+          error={NOT_AN_IDENTIFIER}
+          hint={`The reference and the version are on the page of ${caseSubject} under Credential review: open “Reference and version” at the credential. Fixora decides whether it may be changed.`}
+          onChange={(next) => {
+            setField('target', next);
+          }}
+        />
       ) : (
         <p className="hint wide">On {subject}.</p>
       )}
       {entry.input.map((field) => (
-        <div key={field.name} className="field">
-          <label htmlFor={`propose-input-${field.name}`}>{field.label}</label>
-          <input
-            id={`propose-input-${field.name}`}
-            type="text"
-            inputMode={field.type === 'version' ? 'numeric' : 'text'}
-            autoComplete="off"
-            spellCheck={false}
-            value={typed[field.name] ?? ''}
-            onChange={(event) => {
-              setField(field.name, event.target.value);
-            }}
-          />
-        </div>
+        <CheckedField
+          key={field.name}
+          id={`propose-input-${field.name}`}
+          label={field.label}
+          value={typed[field.name] ?? ''}
+          invalid={!typedFieldOk(field, typed[field.name] ?? '')}
+          error={field.type === 'version' ? 'A whole number, 1 or more.' : NOT_AN_IDENTIFIER}
+          numeric={field.type === 'version'}
+          {...(field.hint === undefined ? {} : { hint: field.hint })}
+          onChange={(next) => {
+            setField(field.name, next);
+          }}
+        />
       ))}
       <ReasonSelect id="propose-reason" value={reason} options={reasons} onChange={setReason} />
     </Step>

@@ -316,6 +316,37 @@ describe('assign (D-9)', () => {
     expect(markup).toContain('id="assign-technician-id"');
     expect(markup).toContain('data-testid="candidates-none"');
     expect(enabledConfirms(panelOf(markup, 'assign'))).toBe(0);
+    expect(markup).not.toContain('id="assign-technician-id-error"');
+  });
+
+  it('a reference that is not whole is said to be so beside the field, not only refused', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    services.drafts.set('dispatch-test:assign-typed', 'f9f472a2');
+    const markup = render(
+      services,
+      <ShellContext.Provider value={{ userId: ME }}>
+        <DispatchWorkbenchBody
+          data={dispatchWorkbench({
+            request: exception({ state: 'MANUAL_DISPATCH' }),
+            candidates: [],
+          })}
+          context={{
+            deps: { drafts: services.drafts } as unknown as DispatchDeps,
+            scope: 'dispatch-test',
+            requestId: REQUEST_ID,
+            onDone: noop,
+            onRefetch: noop,
+            onBlock: noop,
+            onNotice: noop,
+          }}
+          notice={undefined}
+        />
+      </ShellContext.Provider>,
+    );
+    expect(markup).toMatch(/id="assign-technician-id-error"[^>]*>This is not a full reference/);
+    expect(markup).toContain(
+      'aria-describedby="assign-technician-id-hint assign-technician-id-error"',
+    );
   });
 });
 

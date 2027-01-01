@@ -37,6 +37,8 @@ export interface InputFieldEntry {
   readonly name: string;
   readonly type: 'uuid' | 'version';
   readonly label: string;
+  /** Where the person finds what to type. */
+  readonly hint?: string;
 }
 
 export interface KindEntry {
@@ -60,8 +62,12 @@ export interface KindEntry {
   readonly reasons: readonly ReasonOption[] | undefined;
 }
 
-const field = (name: string, type: InputFieldEntry['type'], label: string): InputFieldEntry =>
-  Object.freeze({ name, type, label });
+const field = (
+  name: string,
+  type: InputFieldEntry['type'],
+  label: string,
+  hint?: string,
+): InputFieldEntry => Object.freeze({ name, type, label, ...(hint === undefined ? {} : { hint }) });
 
 export const MANUAL_ACTION_KINDS: readonly KindEntry[] = Object.freeze([
   Object.freeze({
@@ -102,7 +108,14 @@ export const MANUAL_ACTION_KINDS: readonly KindEntry[] = Object.freeze([
     label: 'Assign a technician',
     targetType: 'SERVICE_REQUEST',
     subjectTypes: ['SERVICE_REQUEST'],
-    input: [field('assignee_technician_id', 'uuid', 'Technician reference')],
+    input: [
+      field(
+        'assignee_technician_id',
+        'uuid',
+        'Technician reference',
+        'The full reference: the last part of the address of the technician’s page, which the page of their company links to.',
+      ),
+    ],
     owningPermission: 'dispatch.assign',
     changes:
       'Marketplace Fulfillment assigns the service request in manual dispatch to the recorded technician, if the technician is still eligible.',
@@ -166,6 +179,10 @@ const VERSION = /^[1-9][0-9]{0,14}$/;
 
 /** A typed identifier the server would accept: a lower-case uuid. */
 export const isRecordId = (text: string): boolean => UUID.test(text);
+
+/** Nothing typed yet, or what the field takes: anything else is said to be wrong beside the field. */
+export const typedFieldOk = (entry: InputFieldEntry, text: string): boolean =>
+  text === '' || (entry.type === 'uuid' ? UUID : VERSION).test(text);
 
 /**
  * The typed fields as the proposal's `input` (FIX-OPS-006 D-2): exactly the kind's fields, each of

@@ -20,6 +20,7 @@ import {
   proposableKinds,
   recordedInputOf,
   recordedInputText,
+  typedFieldOk,
 } from './manual-actions';
 import {
   CREDENTIAL_REJECTION_REASONS,
@@ -288,6 +289,8 @@ describe('the recorded input (FIX-OPS-006 D-2, D-8)', () => {
     for (const bad of ['', 'not-an-id', ID.toUpperCase(), ` ${ID}`, `${ID}0`]) {
       expect(recordedInputOf(assign, { assignee_technician_id: bad }), bad).toBeUndefined();
       expect(isRecordId(bad), bad).toBe(false);
+      // said beside the field, but not before anything is typed
+      for (const f of assign.input) expect(typedFieldOk(f, bad), bad).toBe(bad === '');
     }
     expect(isRecordId(ID)).toBe(true);
   });
