@@ -311,13 +311,19 @@ test.describe('the schedule on a device that travels', () => {
         return answer(route, 200, { data: { appointments: [read('SCHEDULED')] } });
       },
     });
+    // the job list waits too: nothing but the zone has changed when the page is drawn again
+    await page.route('**/api/v1/technician/assignments*', async (route) => {
+      await held;
+      return route.fallback();
+    });
     const cdp = await page.context().newCDPSession(page);
     const travel = (timezoneId: string) =>
       cdp.send('Emulation.setTimezoneOverride', { timezoneId });
-    await travel('America/Chicago');
+    await travel('America/Indiana/Knox');
     await page.goto('/schedule');
     const shown = page.getByTestId('appointment-window');
     await expect(shown).toContainText('9:00 AM to 11:00 AM CST');
+    await expect(page.getByTestId('pull-note')).toContainText('could not be read');
     held = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -1463,7 +1469,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
       const cdp = await page.context().newCDPSession(page);
       const travel = (timezoneId: string) =>
         cdp.send('Emulation.setTimezoneOverride', { timezoneId });
-      await travel('America/Chicago');
+      await travel('America/Indiana/Knox');
       await page.goto('/availability');
       await page.getByTestId('add-window').click();
       await page.getByLabel('Window 1 starts').fill('2030-01-06T09:00');
