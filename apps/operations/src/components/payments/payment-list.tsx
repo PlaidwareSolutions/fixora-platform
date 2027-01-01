@@ -5,13 +5,18 @@ import type {
   RecoverPayeeAccountResponse,
   UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
-import { takeFocus } from '@fixora/staff-shell';
+import { MoreButton, takeFocus } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { OPS_QUEUE_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
-import { UNMATCHED_DISPUTE_CLOSE_EFFECT, beforeClosing, itemKind } from '../../lib/payments/labels';
+import {
+  SHOW_MORE,
+  UNMATCHED_DISPUTE_CLOSE_EFFECT,
+  beforeClosing,
+  itemKind,
+} from '../../lib/payments/labels';
 import {
   companyItem,
   companyOf,
@@ -73,6 +78,11 @@ const companyHref = (id: string): string => `/ops/credentials/companies/${encode
 
 const labelOf = (item: OpenItem): string =>
   (isAboutCompany(item) ? companyItem(item) : itemKind(item.kind, item.payout_id !== null)).label;
+
+/** The short reference of an item, as its form and the page of a payment write it too. */
+function ItemRef({ item }: { readonly item: OpenItem }) {
+  return <span className="hint">(item {shortRef(item.id)})</span>;
+}
 
 const NO_PAYMENT = 'Tied to no payment.';
 
@@ -170,7 +180,9 @@ export function ItemTable({
       >
         {data.items.map((item: OpenItem) => (
           <tr role="row" key={item.id} data-item={item.id}>
-            <RowHead>{labelOf(item)}</RowHead>
+            <RowHead>
+              {labelOf(item)} <ItemRef item={item} />
+            </RowHead>
             <Cell label="Opened">{when(item.detected_at)}</Cell>
             <Cell label="Difference">
               {isNoAmount(item.difference) ? 'None' : amountText(item.difference)}
@@ -202,7 +214,9 @@ export function ItemTable({
       </Records>
       {data.truncated ? (
         <p data-testid="open-items-truncated">
-          More items are open than are shown; the oldest are listed first.
+          {typeof data.next_after === 'string'
+            ? `The oldest ${String(data.items.length)} are shown, and more are open. Press “${SHOW_MORE}” to see them.`
+            : 'More items are open than are shown; the oldest are listed first.'}
         </p>
       ) : null}
     </>
@@ -370,7 +384,7 @@ function UnmatchedItem({
   return (
     <details className="fold" open={open} data-unmatched={item.id}>
       <summary>
-        {itemKind(item.kind).label}, opened {when(item.detected_at)}
+        {itemKind(item.kind).label} (item {shortRef(item.id)}), opened {when(item.detected_at)}
       </summary>
       {companyId === undefined ? null : (
         <p>
@@ -409,7 +423,8 @@ export function CompanyItem({
   return (
     <details className="fold" open={open} data-company-item={item.id}>
       <summary>
-        {companyItem(item).label}: company {shortRef(companyId)}, opened {when(item.detected_at)}
+        {companyItem(item).label}: company {shortRef(companyId)} (item {shortRef(item.id)}), opened{' '}
+        {when(item.detected_at)}
       </summary>
       <p>
         Company <code>{companyId}</code>.{' '}
@@ -593,6 +608,15 @@ export function PaymentList() {
               <PaymentNotice refusal={state.stale} reads="unsaid" />
             )}
             <ItemTable data={state.data} mayClose={mayClose} mayOnboard={mayOnboard} />
+            <MoreButton
+              more={typeof state.data.next_after === 'string'}
+              reading={items.busy}
+              failed={state.stale !== undefined}
+              off={items.offline}
+              onMore={items.more}
+            >
+              {SHOW_MORE}
+            </MoreButton>
           </>
         ) : null}
       </section>

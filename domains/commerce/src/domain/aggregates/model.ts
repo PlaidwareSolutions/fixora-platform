@@ -1002,13 +1002,15 @@ export interface ReconciliationRepository {
     paymentId: string,
   ): Promise<ReadonlyMap<string, ReconciliationItemAbout>>;
   /**
-   * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). The item of a
+   * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51), from the one that follows
+   * the item `after`, open or closed; an `after` that names no item answers nothing. The item of a
    * company's onboarding request also names that company (G-COM-002-11 (b)). An item the provider's own
    * report opened also names the provider's record and the reported amount, for staff (G-COM-004-9).
    */
   listOpenReconciliationItems(
     tx: Transaction,
     limit: number,
+    after?: string | null,
   ): Promise<
     readonly {
       readonly item: ReconciliationItem;
@@ -1026,13 +1028,13 @@ export interface ReconciliationRepository {
    */
   hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
   /**
-   * Whether an open item that names no payment tells of a report about one of these holds: by the reference of the
-   * hold, or a dispute of its charge. For the staff page only; no command goes by it.
+   * The open items that name no payment and tell of a report about one of these holds: by the reference of the
+   * hold, or a dispute of its charge. Oldest first, at most 50. For the staff page only; no command goes by it.
    */
-  hasOpenItemAboutHolds(
+  listOpenItemsAboutHolds(
     tx: Transaction,
     input: { readonly provider: string; readonly holdReferences: readonly string[] },
-  ): Promise<boolean>;
+  ): Promise<readonly string[]>;
   /**
    * G-COM-005-7: a dispute that no payment has leaves nothing to lock, so its report (`REPORT`) and the claim of
    * a payout (`SEND`) queue here until they commit: the claim sees the report, or was made before it. Reports do

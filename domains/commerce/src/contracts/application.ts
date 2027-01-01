@@ -822,7 +822,10 @@ export interface CommerceApplication {
       input: Parameters<typeof getKeptHoldOptions>[1],
     ) => Promise<KeptHoldOptionsDto>;
     /** FIX-OPSW-008 (`GetReconciliationStatus`): the open reconciliation items (staff). */
-    readonly listReconciliationItems: (status: unknown) => Promise<ReconciliationItemsDto>;
+    readonly listReconciliationItems: (
+      status: unknown,
+      after?: unknown,
+    ) => Promise<ReconciliationItemsDto>;
     /** G-COM-006-3 (`ListUnreadableProviderEvents`): every event of an item about unreadable events (staff). */
     readonly listUnreadableProviderEvents: (input: {
       readonly reconciliationItemId: unknown;
@@ -1147,7 +1150,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       getPaymentAsStaff: (id: string) => getPaymentAsStaff(payoutRuntime, id),
       getKeptHoldOptions: (input: Parameters<typeof getKeptHoldOptions>[1]) =>
         getKeptHoldOptions(runtime, input),
-      listReconciliationItems: (status: unknown) => listReconciliationItems(runtime, status),
+      listReconciliationItems: (status: unknown, after?: unknown) =>
+        listReconciliationItems(runtime, status, after),
       listUnreadableProviderEvents: (input: Parameters<typeof listUnreadableProviderEvents>[1]) =>
         listUnreadableProviderEvents(runtime, input),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),

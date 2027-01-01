@@ -19,6 +19,7 @@ import {
   HOLD_ENDED_NEXT,
   PAYMENT_STATE,
   PAYOUT_STATE,
+  SHOW_MORE,
   disputeText,
   itemText,
   pendingInWords,
@@ -95,6 +96,12 @@ const person = (id: string, userId: string | undefined): string =>
   id === userId ? 'you' : `staff member ${shortRef(id)}`;
 
 /** The items of a payment and who closed each: shown, and no rule is worked out from it (D-9). */
+/** The same short references as on the list; an older server does not say which items they are. */
+const waitsAs = (ids: readonly string[] | undefined): string =>
+  ids === undefined || ids.length === 0
+    ? ''
+    : `, as ${ids.length === 1 ? 'item' : 'items'} ${ids.map(shortRef).join(', ')}`;
+
 export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }) {
   const { userId } = useShell();
   if (payment.reconciliation_items.length === 0) return <p data-testid="items-none">None.</p>;
@@ -425,7 +432,8 @@ export function PaymentBody({
           <p data-testid="unmatched-report">
             The provider sent a report about this payment’s card hold or its charge, and Fixora
             could not match it by itself. It waits on the Payments page, under “Open items”, marked
-            “Tied to no payment”.{' '}
+            “Tied to no payment”{waitsAs(payment.unmatched_report_item_ids)}. The oldest items come
+            first: if it is not among them, press “{SHOW_MORE}” there.{' '}
             <Link className="in-text" href="/ops/payments">
               Open the Payments page
             </Link>

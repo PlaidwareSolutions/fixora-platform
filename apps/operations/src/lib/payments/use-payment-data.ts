@@ -7,7 +7,7 @@ import type {
   StaffPaymentResponse,
   StaffPayoutResponse,
 } from '@fixora/api-client';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { readQueueCases, readQueues } from '../queues/queues-api';
 import type { QueueRefusal } from '../queues/refusals';
@@ -34,8 +34,27 @@ const COMPANY_REPORT = Object.freeze({ ...REPORT, route: '/ops/credentials' });
 export type PaymentRead<T> = ReadState<T, PaymentRefusal>;
 export const usePaymentDeps = (): PaymentDeps | undefined => useReviewDeps();
 
-export function useOpenItems(): PaymentRead<ReconciliationItemListResponse> {
-  return useRead(usePaymentDeps(), readOpenItems, REPORT);
+/**
+ * The open items, as many pages as were asked for with `more`. Every later read takes the same pages again:
+ * the page reads again after each command and whenever the browser tab is looked at again, and a person who
+ * went to look something up at the provider must find the item, and what they typed about it, still there.
+ */
+export function useOpenItems(): PaymentRead<ReconciliationItemListResponse> & {
+  readonly more: () => void;
+} {
+  const [pages, setPages] = useState(1);
+  const read = useCallback((d: PaymentDeps) => readOpenItems(d, pages), [pages]);
+  // the pages that the newest good answer was asked for; `pages` is ahead of it after a failed read
+  const [shown, setShown] = useState(1);
+  const base = useRead(usePaymentDeps(), read, REPORT, () => {
+    setShown(pages);
+  });
+  const { refresh } = base;
+  const more = useCallback(() => {
+    if (pages > shown) refresh();
+    else setPages(shown + 1);
+  }, [pages, shown, refresh]);
+  return { ...base, more };
 }
 
 /** `undefined` reads nothing (an identifier that is not one, or not known yet). */

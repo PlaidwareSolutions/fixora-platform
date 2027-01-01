@@ -431,7 +431,7 @@ export async function readStaffPaymentFacts(
     platformFeeReading:
       (await runtime.providerEvents.latestPlatformFee(tx, facts.payment.id)) ?? null,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
-    unmatchedReportOpen: await runtime.reconciliation.hasOpenItemAboutHolds(tx, {
+    unmatchedReportItems: await runtime.reconciliation.listOpenItemsAboutHolds(tx, {
       provider: facts.payment.provider,
       // recorded holds only: what an answer or a report names for a request may be the hold of another payment
       holdReferences: facts.authorizations.flatMap(({ providerReference }) =>

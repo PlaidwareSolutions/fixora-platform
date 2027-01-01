@@ -402,6 +402,8 @@ export interface StaffPaymentDto extends PaymentDto {
    * report names a recorded hold of this payment, or disputes its charge. Present only then. It says where to look, and no command goes by it.
    */
   readonly unmatched_report_open?: true;
+  /** Those items, oldest first, at most 50: `GetReconciliationStatus` lists them under the same ids. Present with the field above. */
+  readonly unmatched_report_item_ids?: readonly string[];
   readonly reported_charge: ReportedChargeDto | null;
   /** Whether two staff members took the charge into the record from the provider's: no payout follows from it. */
   readonly recorded_charge: boolean;
@@ -541,7 +543,7 @@ export interface PaymentFacts {
 
 export interface StaffPaymentFacts extends PaymentFacts {
   readonly reportedCharge: ReportedChargeDto | null;
-  readonly unmatchedReportOpen: boolean;
+  readonly unmatchedReportItems: readonly string[];
   /** The requests to free a replaced hold (ADR-0023 RH-12) whose hold is confirmed gone. */
   readonly freedReplacedHolds: ReadonlySet<string>;
   readonly splits: readonly FeeSplitRecord[];
@@ -992,7 +994,12 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     ),
     refunds: Object.freeze(facts.refunds.map((r) => toStaffRefundDto(r, facts))),
     reported_charge: facts.reportedCharge,
-    ...(facts.unmatchedReportOpen ? { unmatched_report_open: true as const } : {}),
+    ...(facts.unmatchedReportItems.length === 0
+      ? {}
+      : {
+          unmatched_report_open: true as const,
+          unmatched_report_item_ids: facts.unmatchedReportItems,
+        }),
     recorded_charge: facts.recordedChargeJob !== null,
     dispute_return: facts.disputesCounted ? disputeReturn(facts) : null,
     kept_hold_decisions: Object.freeze(

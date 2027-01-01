@@ -351,6 +351,9 @@ export const beforeClosing = (
   return isNoAmount(item.difference) ? (text.beforeAtZero ?? text.before) : text.before;
 };
 
+/** The button under the open items; other pages name it. */
+export const SHOW_MORE = 'Show more items';
+
 /** The same for a dispute that matches no payment: there is no payment here to look at (G-COM-004-9). */
 export const UNMATCHED_DISPUTE_CLOSE_EFFECT =
   'Once no such item is open, payouts can be sent again. If the dispute turns out to belong to a payment, closing this item can let that payout be sent. The server then does not let you send it yourself: another staff member must.';

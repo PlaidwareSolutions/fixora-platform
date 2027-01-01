@@ -3904,7 +3904,12 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(item).toBeDefined();
         expect([await outside(of), await allowed(of)]).toEqual([before[0], before[1]]);
         // the field is all that the item adds to the page of this payment, and another payment has none
-        expect(await view(of.paymentId)).toEqual({ ...before[2], unmatched_report_open: true });
+        expect(await view(of.paymentId)).toEqual({
+          ...before[2],
+          unmatched_report_open: true,
+          // the id under which the list shows it, so that staff can tell which one is meant
+          unmatched_report_item_ids: [item?.id],
+        });
         expect(await listed(other)).toBe(false);
         expect(JSON.stringify(await outside(of))).not.toContain('unmatched_report');
         await inTx((tx) =>
@@ -3989,11 +3994,13 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       await handOver();
       const about = (provider: string, holdReferences: readonly string[]) =>
         inTx((tx) =>
-          reconciliationRepository.hasOpenItemAboutHolds(tx, { provider, holdReferences }),
+          reconciliationRepository.listOpenItemsAboutHolds(tx, { provider, holdReferences }),
         );
-      expect(await about(fake.providers.provider, [of.hold])).toBe(true);
-      expect(await about('another', [of.hold])).toBe(false);
-      expect(await about(fake.providers.provider, [])).toBe(false);
+      expect(await about(fake.providers.provider, [of.hold])).toEqual([
+        (await openItem(of.hold))?.id,
+      ]);
+      expect(await about('another', [of.hold])).toEqual([]);
+      expect(await about(fake.providers.provider, [])).toEqual([]);
     });
   });
 

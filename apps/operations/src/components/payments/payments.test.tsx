@@ -146,6 +146,19 @@ describe('what a payment’s page offers (D-4)', () => {
       // all of the page but that text is the same, actions included
       expect(told.replace(/<p data-testid="unmatched-report">.*?<\/p>/s, '')).toBe(plain);
     }
+    // with the short reference that the list shows, or without one from an older server
+    const ids = (unmatched_report_item_ids?: string[]) =>
+      paymentPage(
+        payment({
+          unmatched_report_open: true,
+          ...(unmatched_report_item_ids === undefined ? {} : { unmatched_report_item_ids }),
+        }),
+      ).replace(/<!-- -->/g, '');
+    expect(ids()).toContain('“Tied to no payment”. The oldest');
+    expect(ids([READ_ID])).toContain(`, as item ${READ_ID.slice(0, 8)}. The oldest`);
+    expect(ids([READ_ID, PAYOUT_ID])).toContain(
+      `, as items ${READ_ID.slice(0, 8)}, ${PAYOUT_ID.slice(0, 8)}. The oldest`,
+    );
     // without an item of its own it does not say “None.” beside the report
     const bare = paymentPage(payment({ unmatched_report_open: true }));
     expect(bare).toContain('data-testid="unmatched-report"');
@@ -835,6 +848,20 @@ describe('the lists and the notice', () => {
     expect(markup.match(/Tied to no payment/g)).toHaveLength(1);
     expect(markup).toContain('Another kind of item (NEW)');
     expect(markup).toContain('data-testid="open-items-truncated"');
+  });
+
+  it('each item has its short reference, and the page says how many are shown while more are open', () => {
+    const shown = (rest: { truncated: boolean; next_after?: string | null }) =>
+      show(() => <ItemTable data={{ items: [{ ...row, id: READ_ID }], ...rest }} />).replace(
+        /<!-- -->/g,
+        '',
+      );
+    const more = shown({ truncated: true, next_after: READ_ID });
+    expect(more).toContain(`(item ${READ_ID.slice(0, 8)})`);
+    expect(more).toContain('The oldest 1 are shown, and more are open. Press “Show more items”');
+    // an older server has no next page to ask for
+    expect(shown({ truncated: true })).toContain('the oldest are listed first');
+    expect(shown({ truncated: false, next_after: null })).not.toContain('open-items-truncated');
   });
 
   const unmatched = { ...row, kind: 'UNMATCHED_REFUND', payment_id: null, payout_id: null };
