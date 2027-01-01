@@ -9,6 +9,7 @@ import { ROUTES } from '../../lib/routes';
 import { isActive, loadServiceWork } from '../../lib/service-work/load';
 import { STARTED_MEMORY, refreshesWork, startedFor } from '../../lib/service-work/work-memory';
 import { signoffWordingShown } from '../../lib/service-work/completion-actions';
+import { noWorkStarted } from '../../lib/service-work/read';
 import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
@@ -343,14 +344,41 @@ function ServiceWork({
  * FIX-COM-005 box 4: nobody is on the request now, but its work may have ended after it was started, and
  * then the payment page says what was charged. The way there is shown where a work order existed, and not to a
  * reader the server refuses there.
+ *
+ * The same read tells the page whether it is known now that no work was started (`onNotStarted`). That is
+ * false while it loads and after a read that failed or was refused.
  */
-function EndedWorkPayment({ requestId }: { readonly requestId: string }) {
+function EndedWorkPayment({
+  requestId,
+  tick,
+  onNotStarted,
+}: {
+  readonly requestId: string;
+  /** Moves when the work is to be read again; 0: not by itself. */
+  readonly tick: number;
+  readonly onNotStarted: (known: boolean) => void;
+}) {
   const { api } = useServices();
-  const { state } = useRevalidatingLoad(
+  const { state, retry } = useRevalidatingLoad(
     (correlationId, signal) => loadServiceWork(api, requestId, correlationId, signal),
     `service-work:${requestId}`,
   );
   const work = state.phase === 'success' && state.data.kind === 'work' ? state.data : undefined;
+  // mounting reads by itself
+  const readAt = useRef(tick);
+  useEffect(() => {
+    if (tick > 0 && tick !== readAt.current) retry();
+    readAt.current = tick;
+    // a poll tick only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
+  const known = state.phase === 'success' && !state.stale && noWorkStarted(state.data);
+  useEffect(() => {
+    onNotStarted(known);
+    return () => {
+      onNotStarted(false);
+    };
+  }, [known, onNotStarted]);
   // nobody is on the request, so the payment page takes no card, whatever the work order still says
   const ask = usePaymentAsk(work && { id: work.id, outcome: 'cancelled' });
   return work === undefined ? null : <PaymentWay requestId={requestId} ask={ask} />;
@@ -413,6 +441,8 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const [visitCancel, setVisitCancel] = useState<VisitCancel | undefined>(undefined);
   const [cancelAsked, setCancelAsked] = useState(0);
   const [work, setWork] = useState<WorkRead>({ stage: 'none', outcome: undefined });
+  /** Known now, from the read of the work, for a request nobody is on. */
+  const [notStarted, setNotStarted] = useState(false);
   const reported = useRef<string | undefined>(undefined);
   const { propertyId, caseId } =
     state.phase === 'success' ? state.data : { propertyId: undefined, caseId: undefined };
@@ -480,6 +510,10 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     work: work.stage,
   });
   const { cancelReasons } = state.data;
+  const waits = state.data.outcome === 'manual';
+  // A request can come back to a person after its work began, or was even done: "cancel it and send a new
+  // one" would be wrong then, so while it waits this is said only when it is known that no work was started.
+  const timesPassed = state.data.timesPassed && (!waits || notStarted);
   /** The visit's own card is on the page: work has not started. */
   const hasCard =
     isActive(state.data.outcome) && appointmentId !== undefined && work.stage === 'none';
@@ -512,7 +546,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           visit: visitCurrent ? visit : undefined,
           work: work.outcome,
           stage: work.stage,
-          timesPassed: state.data.timesPassed,
+          timesPassed,
         },
         signoffWordingShown(settings.appEnv),
       )}
@@ -526,9 +560,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         tradeCode={state.data.tradeCode}
         home={home.state.phase === 'success' ? home.state.data : undefined}
         noVisit={state.data.noAppointment}
-        timesPassed={
-          state.data.timesPassed ? { mayCancel: cancelReasons.length > 0, caseId } : undefined
-        }
+        timesPassed={timesPassed ? { mayCancel: cancelReasons.length > 0, caseId } : undefined}
         visitStage={visitStage}
         stale={state.stale}
         onRetry={retry}
@@ -542,8 +574,10 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
       <KeepLooking
         requestId={requestId}
         questionId={state.data.questionId}
-        waits={state.data.outcome === 'manual'}
-        mayCancel={state.data.cancelReasons.length > 0}
+        waits={waits}
+        // the note says that no visit can be set: looking further cannot help, and it names the way on
+        silent={waits && timesPassed}
+        mayCancel={cancelReasons.length > 0}
         reads={{ failed: state.stale, running: reading }}
         onNo={() => {
           setRequestCancelAsked((n) => n + 1);
@@ -578,7 +612,11 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
       ) : (
         <>
           {steps}
-          <EndedWorkPayment requestId={requestId} />
+          <EndedWorkPayment
+            requestId={requestId}
+            tick={waits && state.data.timesPassed ? tick : 0}
+            onNotStarted={setNotStarted}
+          />
         </>
       )}
       <ReportedProblem home={home} words={words} />

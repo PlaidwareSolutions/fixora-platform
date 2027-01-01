@@ -192,6 +192,7 @@ export function KeepLooking({
   requestId,
   questionId,
   waits,
+  silent,
   mayCancel,
   reads,
   onNo,
@@ -201,6 +202,8 @@ export function KeepLooking({
   readonly requestId: string;
   readonly questionId: string | undefined;
   readonly waits: boolean;
+  /** The page says that no visit can be set any more: nothing is asked here and nobody is thanked. */
+  readonly silent: boolean;
   readonly mayCancel: boolean;
   readonly reads: { readonly failed: boolean; readonly running: boolean };
   /** Opens the one form that cancels the request. */
@@ -230,7 +233,7 @@ export function KeepLooking({
   };
   return (
     <KeepLookingView
-      step={step}
+      step={silent ? undefined : step}
       moves={moves}
       sending={sending}
       mayCancel={mayCancel}

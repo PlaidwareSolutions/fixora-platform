@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { doc, schema, validate } from '../property-dashboard/contract-schema.test-support';
+import { WORK_OUTCOMES } from './work-status';
 import {
   MAX_WORK_DESCRIPTION,
   MAX_WORK_ORDERS,
   parseApprovalStatus,
   parseServiceScope,
+  noWorkStarted,
   readCurrentWorkOrder,
   versionLabel,
 } from './read';
@@ -34,6 +36,7 @@ describe('FIX-HO-011 D-1: the current work order', () => {
       id: WO,
       outcome: 'reviewing',
       earlierIds: [OLD_WO],
+      neverStarted: false,
     });
   });
 
@@ -59,7 +62,31 @@ describe('FIX-HO-011 D-1: the current work order', () => {
       id: WO,
       outcome: 'neutral',
       earlierIds: [],
+      neverStarted: false,
     });
+  });
+
+  it('no work was ever started: only when every work order listed is in a state before the start, or none is listed', () => {
+    const says = (...states: string[]) =>
+      noWorkStarted(
+        readCurrentWorkOrder(
+          { work_orders: states.map((s, i) => workOrder(i === 0 ? WO : OLD_WO, s)) },
+          REQUEST,
+        ),
+      );
+    const before = ['CREATED', 'ACCEPTED', 'TECH_REVIEW', 'SCOPE_CONFIRMED', 'SCHEDULED'];
+    before.push('EN_ROUTE', 'ARRIVED');
+    for (const state of Object.keys(WORK_OUTCOMES))
+      expect(says(state), state).toBe(before.includes(state));
+    expect(says()).toBe(true);
+    expect(says('CREATED', 'CREATED')).toBe(true);
+    // an earlier one that was started, a cancelled one (it may have been), a word not known
+    for (const other of ['IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'PAUSED']) {
+      expect(says(other, 'CREATED'), other).toBe(false);
+      expect(says('CREATED', other), other).toBe(false);
+    }
+    expect(noWorkStarted(undefined)).toBe(false);
+    expect(noWorkStarted({ kind: 'unreadable' })).toBe(false);
   });
 
   it('holds the page bound to the server and the words bound to the published contract', () => {

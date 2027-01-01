@@ -78,6 +78,12 @@ interface Stub {
   current: string | null;
   /** The request's work order, by its state; without one the server lists none. */
   workState?: string;
+  /** Set: reading the work orders fails with this status while it stays so. */
+  workDown?: 403 | 503;
+  /** While set, the read of the work orders waits for it. */
+  workHold?: Promise<void>;
+  /** How often the work orders were read. */
+  workReads?: number;
   /** Set: reading this appointment fails while it stays so. */
   unreadable?: string;
   /** How it fails; 503 when not set. */
@@ -263,23 +269,34 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     });
   });
   // FIX-HO-011: the request's work orders (none: the request screen stays the Wave 4 view)
-  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`, (route) =>
-    answer(route, 200, {
-      data: {
-        work_orders:
-          stub.workState === undefined
-            ? []
-            : [
-                {
-                  id: WORK_ORDER,
-                  service_request_id: REQUEST,
-                  state: stub.workState,
-                  state_changed_at: '2030-01-01T00:00:00.000Z',
-                  version: 1,
-                },
-              ],
-      },
-    }),
+  await page.route(
+    `${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`,
+    async (route) => {
+      stub.workReads = (stub.workReads ?? 0) + 1;
+      await stub.workHold;
+      if (stub.workDown !== undefined)
+        return answer(
+          route,
+          stub.workDown,
+          error(stub.workDown === 403 ? 'AUTH_FORBIDDEN' : 'INTERNAL_UNEXPECTED'),
+        );
+      return answer(route, 200, {
+        data: {
+          work_orders:
+            stub.workState === undefined
+              ? []
+              : [
+                  {
+                    id: WORK_ORDER,
+                    service_request_id: REQUEST,
+                    state: stub.workState,
+                    state_changed_at: '2030-01-01T00:00:00.000Z',
+                    version: 1,
+                  },
+                ],
+        },
+      });
+    },
   );
   await page.route(`${API_ORIGIN}/api/v1/appointments/*`, (route) => {
     const id = route.request().url().split('/').pop() ?? '';
@@ -499,6 +516,82 @@ test('the times of a request that waits for a person are over: the page says so,
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
   await expect(passed).toHaveCount(0);
   expect(stub.posted.map(({ path }) => path)).toEqual(['cancel-request']);
+});
+
+const WAITS_OVER = {
+  requestState: 'MANUAL_DISPATCH',
+  current: null,
+  requestCancel: ['OTHER'],
+  timesPassed: true,
+} as const;
+const EARLIER_TEXT =
+  'It is waiting for a person at Fixora. No technician is booked yet and no appointment time is confirmed.';
+
+for (const [name, over] of [
+  ['has started', { workState: 'IN_PROGRESS' }],
+  ['is completed', { workState: 'COMPLETED' }],
+  ['was cancelled, so it may have started', { workState: 'CANCELLED' }],
+  ['cannot be read', { workDown: 503 }],
+  ['may not be read', { workDown: 403 }],
+] as const) {
+  test(`the times of a request that waits for a person are over and its work ${name}: nobody is told to cancel and start again`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, { ...WAITS_OVER, ...over, question: QUESTION });
+    await open(page);
+    // the question stands wherever the note does not
+    await expect(page.getByTestId('keep-looking')).toBeVisible();
+    await expect.poll(() => stub.workReads).toBe(1);
+    // the answer has arrived
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('request-text')).toHaveText(EARLIER_TEXT);
+    await expect(page.getByTestId('request-times-passed')).toHaveCount(0);
+    expect(await text(page)).not.toContain('send a new one');
+  });
+}
+
+test('the times of a request that waits for a person are over: the note waits for the read of the work, and then stands in place of the question and its thank-you', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  let read = (): void => undefined;
+  const workHold = new Promise<void>((resolve) => {
+    read = resolve;
+  });
+  const stub = await install(page, {
+    ...WAITS_OVER,
+    workState: 'ARRIVED',
+    workHold,
+    question: QUESTION,
+  });
+  await open(page);
+  const passed = page.getByTestId('request-times-passed');
+  const question = page.getByTestId('keep-looking');
+  await expect(page.getByTestId('request-text')).toHaveText(EARLIER_TEXT);
+  await expect(question).toBeVisible();
+  await expect(passed).toHaveCount(0);
+  // answered before the page knew: the thank-you would be untrue beside the note
+  await page.getByTestId('keep-looking-yes').click();
+  await expect(question).toHaveAttribute('data-step', 'thanks');
+  read();
+  await expect(passed).toContainText('cancel this request and send a new one');
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('#request-heading')).toBeFocused();
+  expect(await text(page)).not.toContain('go on looking');
+  // one read for the note and for the way to the payment page
+  expect(stub.workReads).toBe(1);
+  // asked again: still no question, and the way on is there
+  stub.question = QUESTION;
+  await page.reload();
+  await expect(passed).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(page.getByTestId('keep-looking-status')).toHaveText('');
+  await expect(page.getByTestId('cancel-request-open')).toBeVisible();
+  await checkAccessibility();
 });
 
 test('times that are over, for a member who cannot cancel: who can is named, and no charge is spoken of', async ({

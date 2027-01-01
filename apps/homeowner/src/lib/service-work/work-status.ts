@@ -47,7 +47,11 @@ export function workOutcomeOf(state: unknown): WorkOutcome {
  * start of work; a neutral (unknown) state keeps the Wave 4 view, fail closed.
  */
 export const workStarted = (outcome: WorkOutcome): boolean =>
-  outcome !== 'reviewing' && outcome !== 'confirmed' && outcome !== 'neutral';
+  !beforeStart(outcome) && outcome !== 'neutral';
+
+/** The server's state is known and comes before the start of the work. */
+export const beforeStart = (outcome: WorkOutcome): boolean =>
+  outcome === 'reviewing' || outcome === 'confirmed';
 
 /** Whether the work order can still move, so a screen keeps asking (the two terminal states do not). */
 export const workChanges = (outcome: WorkOutcome): boolean =>

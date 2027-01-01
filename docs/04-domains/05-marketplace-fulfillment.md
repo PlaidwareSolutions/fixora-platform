@@ -681,3 +681,4 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 - **Section 8, `GetServiceRequest`.** The field times_passed is also sent in MANUAL_DISPATCH.
 - **Section 8, `ListOpenDispatchExceptions` and `GetDispatchRequest`.** Both carry the same field, for every request under the rule, beside the recorded reason, which does not change in MANUAL_DISPATCH. The place of such a request in the list does not change either: it waits for a person.
 - **What does not change.** NO_WINDOWS stays the reason the automation records when it hands a request over. `AssignTechnician` still accepts a request whose times are over.
+- **What the fact does not say.** It speaks of the times alone, also when work on the request was started or completed before it came back to a person. Whoever shows the homeowner a way on from it in MANUAL_DISPATCH first reads from Service Execution that no work was started.

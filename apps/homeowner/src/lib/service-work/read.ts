@@ -1,5 +1,5 @@
 import { serverHeldText } from '../text-bound';
-import { type WorkOutcome, workOutcomeOf } from './work-status';
+import { type WorkOutcome, beforeStart, workOutcomeOf } from './work-status';
 
 /**
  * What the homeowner's service screens read of Service Execution (FIX-HO-011 D-1, D-5, D-6): field
@@ -44,6 +44,8 @@ export type CurrentWorkOrder =
       readonly outcome: WorkOutcome;
       /** The request's work orders before this one, oldest first: each was ended before it was replaced. */
       readonly earlierIds: readonly string[];
+      /** Every work order listed is in a state before the start. A cancelled one may have been started: no. */
+      readonly neverStarted: boolean;
     };
 
 /**
@@ -57,6 +59,7 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
   if (!Array.isArray(list) || list.length >= MAX_WORK_ORDERS) return { kind: 'unreadable' };
   let newest: { id: string; state: string } | undefined;
   const earlierIds: string[] = [];
+  let neverStarted = true;
   for (const item of list as unknown[]) {
     if (!isRecord(item)) return { kind: 'unreadable' };
     const id = own(item, 'id');
@@ -65,6 +68,7 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
     if (!sameId(own(item, 'service_request_id'), requestId)) return { kind: 'unreadable' };
     if (newest !== undefined) earlierIds.push(newest.id);
     newest = { id, state };
+    if (!beforeStart(workOutcomeOf(state))) neverStarted = false;
   }
   if (newest === undefined) return { kind: 'none' };
   return Object.freeze({
@@ -72,8 +76,13 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
     id: newest.id,
     outcome: workOutcomeOf(newest.state),
     earlierIds: Object.freeze(earlierIds),
+    neverStarted,
   });
 }
+
+/** The server positively says that no work on the request was ever started; nothing read is no answer. */
+export const noWorkStarted = (work: CurrentWorkOrder | undefined): boolean =>
+  work?.kind === 'none' || (work?.kind === 'work' && work.neverStarted);
 
 /** One immutable scope version as the screen shows it. Nothing else of the row is copied. */
 export interface ScopeVersionView {
