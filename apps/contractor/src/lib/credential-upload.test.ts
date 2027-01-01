@@ -301,6 +301,9 @@ describe('the command hook binds once per mount (source scan)', () => {
     const source = readFileSync(resolve(__dirname, './use-server.ts'), 'utf8');
     expect(source).toContain('const [owner] = useState(() => session.bind());');
     expect(source).toMatch(/submitCommand\(\{\s*session: owner,/);
-    expect(source).toContain('...repeatOf(last.current, sent)');
+    // what was sent before is the screen's or its own, and both go by `repeatOf` (commands.test.ts)
+    expect(source).toContain('const [own] = useState(lastSent);');
+    expect(source).toContain('...sentBefore.repeat(sent)');
+    expect(source).toContain('sentBefore.ended(sent, result);');
   });
 });

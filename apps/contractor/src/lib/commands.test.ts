@@ -2,7 +2,14 @@ import type { ApiResult, Intent } from '@fixora/api-client';
 import { createSessionController } from '@fixora/auth-client';
 import { describe, expect, it } from 'vitest';
 
-import { type LastSubmission, repeatOf, submitCommand } from './commands';
+import {
+  type LastSubmission,
+  type SentBefore,
+  lastSent,
+  repeatOf,
+  submitCommand,
+  unsettledSent,
+} from './commands';
 import { scriptedProvider } from './test-services';
 
 const C = '22222222-2222-4222-8222-222222222222';
@@ -265,5 +272,65 @@ describe('one key per submission, for every form (`repeatOf`)', () => {
     } as const;
     expect(repeatOf({ sent: 'a', outcome: aborted }, 'a')).toEqual({});
     expect(repeatOf(undefined, 'a')).toEqual({});
+  });
+
+  describe('a submission that adds a record (`unsettledSent`)', () => {
+    async function adding(server: ReturnType<typeof keyed>, before: SentBefore = unsettledSent()) {
+      const session = await signedIn();
+      return async (sent: string) => {
+        const outcome = await submitCommand({
+          session,
+          send: (intent) => server.send(intent, sent),
+          ...before.repeat(sent),
+          sleep: noSleep,
+        });
+        before.ended(sent, outcome);
+        return outcome;
+      };
+    }
+
+    it('one without a clear answer keeps its key after another one was sent', async () => {
+      const server = keyed();
+      const press = await adding(server);
+      server.loseNext();
+      await press('A');
+      server.loseNext();
+      await press('B');
+      expect(await press('C')).toMatchObject({ ok: true, replayed: false });
+      expect(await press('A')).toMatchObject({ ok: true, replayed: true });
+      expect(await press('B')).toMatchObject({ ok: true, replayed: true });
+      expect(new Set(server.keys).size).toBe(3);
+    });
+
+    it('once it was answered, the same thing again is another record', async () => {
+      const server = keyed();
+      const press = await adding(server);
+      server.loseNext();
+      await press('A');
+      await press('A');
+      expect(await press('A')).toMatchObject({ ok: true, replayed: false });
+      expect(new Set(server.keys).size).toBe(2);
+    });
+
+    it('a form that replaces something keeps the last one only', async () => {
+      const server = keyed();
+      const press = await adding(server, lastSent());
+      server.loseNext();
+      await press('A');
+      await press('B');
+      expect(await press('A')).toMatchObject({ ok: true, replayed: false });
+    });
+
+    it('keeps no key of an aborted run', () => {
+      const before = unsettledSent();
+      before.ended('A', {
+        ok: false,
+        state: 'aborted',
+        failure: { kind: 'aborted', correlationId: C },
+        intent: { idempotencyKey: C, correlationId: C },
+        unclear: true,
+      });
+      expect(before.repeat('A')).toEqual({});
+    });
   });
 });

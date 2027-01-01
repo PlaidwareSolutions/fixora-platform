@@ -63,6 +63,44 @@ export function repeatOf(
   return { intent: outcome.intent, earlier: outcome };
 }
 
+/** What a form sends its next submission with, and how the last one ended. */
+export interface SentBefore {
+  readonly repeat: (sent: string) => ReturnType<typeof repeatOf>;
+  readonly ended: (sent: string, outcome: CommandOutcome<unknown>) => void;
+}
+
+/** The last submission only. */
+export function lastSent(): SentBefore {
+  let last: LastSubmission | undefined;
+  return {
+    repeat: (sent) => repeatOf(last, sent),
+    ended: (sent, outcome) => {
+      last = { sent, outcome };
+    },
+  };
+}
+
+/**
+ * For a submission that adds a record: each one that may have been carried out keeps its key, also
+ * after another one was sent, so the very same thing sent again is not recorded a second time. Not for
+ * a submission that replaces something: the answer to its earlier key would say what held then.
+ */
+export function unsettledSent(): SentBefore {
+  const kept = new Map<string, CommandOutcome<unknown>>();
+  const last = lastSent();
+  return {
+    repeat: (sent) => {
+      const outcome = kept.get(sent);
+      return outcome === undefined ? last.repeat(sent) : repeatOf({ sent, outcome }, sent);
+    },
+    ended: (sent, outcome) => {
+      last.ended(sent, outcome);
+      if (mayBeCarriedOut(outcome)) kept.set(sent, outcome);
+      else kept.delete(sent);
+    },
+  };
+}
+
 /** A session already bound by the caller's user action (it has `current`), else the controller. */
 export function boundOf(session: SubmitSession): BoundSession {
   return 'current' in session ? session : session.bind();

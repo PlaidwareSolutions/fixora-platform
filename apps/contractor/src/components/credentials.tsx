@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
+import { type SentBefore, unsettledSent } from '../lib/commands';
 import { type UploadAttempt, uploadEvidence } from '../lib/credential-upload';
 import {
   CODE_HINT,
@@ -299,13 +300,14 @@ export function AddCredentialForm({
   );
 }
 
-/** One renewal: its own command, so a failed one never lends its key to another submission. */
+/** One renewal: its own command, so its failure is shown at this form only. */
 function RenewCredential({
   credential,
   renewal,
   scope,
   route,
   headingLevel,
+  sentBefore,
   onSending,
   onUnclear,
   onRenewed,
@@ -314,6 +316,8 @@ function RenewCredential({
   readonly credential: SupplyCredentialResponse;
   readonly renewal: Renewal;
   readonly scope: CredentialScope;
+  /** What this panel sent before (`unsettledSent`). */
+  readonly sentBefore: SentBefore;
   readonly route: string;
   readonly headingLevel: 2 | 3;
   /** True while the answer is awaited: no other row opens then. */
@@ -324,7 +328,7 @@ function RenewCredential({
   readonly onCancel: () => void;
 }) {
   const { api, reporter } = useServices();
-  const command = useCommand<SupplyCredentialResponse>();
+  const command = useCommand<SupplyCredentialResponse>(undefined, sentBefore);
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   return (
     <>
@@ -588,7 +592,9 @@ export function CredentialsPanel({
           }),
     `credentials-panel:${scope.kind}:${key}`,
   );
-  const command = useCommand<SupplyCredentialResponse>(retry);
+  // kept here, so that a closed renewal is still known when it is opened again
+  const [sentBefore] = useState(unsettledSent);
+  const command = useCommand<SupplyCredentialResponse>(retry, sentBefore);
   const [formKey, setFormKey] = useState(0);
   const [renewing, setRenewing] = useState<SupplyCredentialResponse | undefined>(undefined);
   const [sending, setSending] = useState(false);
@@ -669,6 +675,7 @@ export function CredentialsPanel({
           onCancel={() => {
             setRenewing(undefined);
           }}
+          sentBefore={sentBefore}
           onSending={setSending}
           onUnclear={retry}
           onRenewed={() => {

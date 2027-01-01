@@ -12,7 +12,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './app-context';
-import { type LastSubmission, repeatOf, submitCommand } from './commands';
+import { type SentBefore, lastSent, submitCommand } from './commands';
 
 /**
  * Server reads and submissions of the screens (FIX-CON-001 D-1). Remote data is held only as a
@@ -92,11 +92,14 @@ export function useLoad<T>(
 
 /**
  * A submission (FIX-CON-002; the homeowner app's `useCommand`): one intent per submission, reused on
- * a retry of the same one (`repeatOf`); a version conflict reloads what the screen shows and never overwrites.
+ * a retry of the same one (`repeatOf`); a version conflict reloads what the screen shows and never
+ * overwrites.
  */
 export function useCommand<T>(
   /** Reloads what the screen shows; a version conflict calls it. */
   refetch?: () => void,
+  /** What was sent before: the last one only, unless the screen keeps more (`unsettledSent`). */
+  before?: SentBefore,
 ): {
   readonly pending: boolean;
   readonly outcome: CommandOutcome<T> | undefined;
@@ -107,7 +110,8 @@ export function useCommand<T>(
   ) => Promise<CommandOutcome<T>>;
 } {
   const { session } = useServices();
-  const last = useRef<LastSubmission | undefined>(undefined);
+  const [own] = useState(lastSent);
+  const sentBefore = before ?? own;
   // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
   // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
   // goes out for someone else, and after a sign-out this mount sends nothing more
@@ -125,17 +129,17 @@ export function useCommand<T>(
       const result = await submitCommand({
         session: owner,
         send,
-        ...repeatOf(last.current, sent),
+        ...sentBefore.repeat(sent),
         refetch: () => {
           reload.current?.();
         },
       });
-      last.current = { sent, outcome: result };
+      sentBefore.ended(sent, result);
       setOutcome(result);
       setPending(false);
       return result;
     },
-    [owner],
+    [owner, sentBefore],
   );
   return { pending, outcome, submit };
 }
