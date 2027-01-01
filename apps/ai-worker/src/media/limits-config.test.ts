@@ -33,9 +33,6 @@ describe('the ai-worker media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
       maxAssetsPerCase: 13,
       maxDurationSeconds: 60,
     });
-    expect(
-      mediaLimitsFromConfig(load({ ...DECIDED, DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '15728640' })),
-    ).toMatchObject({ maxSizeBytes: 524288000, maxPhotoSizeBytes: 15728640 });
   });
 
   test('every key is optional, an integer of at least 1, and not secret', () => {
@@ -56,7 +53,6 @@ describe('the ai-worker media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
   });
 
   test.each([
-    ['a photo size alone', { DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '1000' }],
     ['a partial set', { DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '1000' }],
     ['a malformed type', { ...DECIDED, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'Image/JPEG' }],
     ['a repeated type', { ...DECIDED, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'a/b,a/b' }],

@@ -341,7 +341,15 @@ describe('the governed media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
   });
 
   test.each([
-    ['a photo size alone', { DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '1000' }],
+    ['alone', {}, '1000'],
+    ['above the general one', media, '524288001'],
+  ])('a photo size %s refuses to start and names its key', (_name, others, size) => {
+    expect(() => settingsOf({ ...others, DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: size })).toThrow(
+      /DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES/,
+    );
+  });
+
+  test.each([
     ['a partial set', { DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '1000' }],
     [
       'an empty type in the list',

@@ -160,7 +160,10 @@ export interface MediaLimits {
   readonly allowedContentTypes: readonly string[];
   /** The largest single object, and the most that all videos of one case hold together (OD-W2-02 names one value). */
   readonly maxSizeBytes: number;
-  /** The largest photo; absent: a photo has the general limit only. */
+  /**
+   * The largest photo that may be added; absent: a photo has the general limit only. It is asked when the photo is
+   * added, not when it is processed: one that was accepted before is in a case where nobody can replace it.
+   */
   readonly maxPhotoSizeBytes?: number;
   readonly maxAssetsPerCase: number;
   readonly maxDurationSeconds: number | null;

@@ -268,14 +268,18 @@ describe('FIX-DIAG-002: the application layer', () => {
           body: { content_type, size_bytes, purpose: 'diagnostic_original' },
         }),
       );
-    const refusedAs = async (asked: Promise<unknown>) => (await refusal(asked)).code;
-    const LIMIT = 'DIAGNOSIS_MEDIA_LIMIT_EXCEEDED';
+    const refusedAs = async (asked: Promise<unknown>) => {
+      const { code, details } = await refusal(asked);
+      expect(code).toBe('DIAGNOSIS_MEDIA_LIMIT_EXCEEDED');
+      return details?.limit;
+    };
 
-    expect(await refusedAs(ask('image/jpeg', 30_001))).toBe(LIMIT);
+    expect(await refusedAs(ask('image/jpeg', 30_001))).toBe('SIZE');
+    expect(await refusedAs(ask('image/webp', 1))).toBe('TYPE');
     await ask('image/jpeg', 30_000);
     const first = await ask('video/mp4', 600_000);
     // the photo takes nothing of the videos' total, and the last byte fits
-    expect(await refusedAs(ask('video/mp4', 400_001))).toBe(LIMIT);
+    expect(await refusedAs(ask('video/mp4', 400_001))).toBe('VIDEO_TOTAL');
     // the household gives the first one up: its room is free again
     await inTx((tx) =>
       app.commands.abandonMediaUpload(tx, {
@@ -288,8 +292,9 @@ describe('FIX-DIAG-002: the application layer', () => {
     const both = await Promise.allSettled([ask('video/mp4', 600_000), ask('video/mp4', 600_000)]);
     expect(both.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
     await ask('video/mp4', 400_000);
-    expect(await refusedAs(ask('video/mp4', 1))).toBe(LIMIT);
-    await ask('image/jpeg', 30_000);
+    expect(await refusedAs(ask('video/mp4', 1))).toBe('VIDEO_TOTAL');
+    for (let held = 3; held < 10; held += 1) await ask('image/jpeg', 30_000);
+    expect(await refusedAs(ask('image/jpeg', 1))).toBe('COUNT');
   });
 
   test('media: confirm verifies only a matching object (AC-04)', async () => {

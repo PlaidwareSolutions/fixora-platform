@@ -993,7 +993,7 @@ export const MEDIA_LIMIT_KEYS = Object.freeze([
   'DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
   'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
 ]);
-/** The largest photo (OD-W2-02): optional, only beside the four. */
+/** The largest photo that may be added (OD-W2-02): optional, only beside the four, and for `fixora-api` only. */
 export const PHOTO_LIMIT_KEY = 'DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES';
 /** The two credential-document keys of OD-SUP-002-01 (FIX-VS-003), carried by `fixora-api` only. */
 export const EVIDENCE_LIMIT_KEYS = Object.freeze([

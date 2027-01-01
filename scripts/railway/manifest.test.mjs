@@ -571,13 +571,12 @@ describe('deploy/railway/development.json', () => {
     assert.deepEqual(findingsOf(manifest), ['RAILWAY_VARIABLE_INVALID fixora-api']);
   });
 
-  test('the decided OD-W2-02 media limits are identical in every manifest and both services (FIX-VS-002 F-1)', () => {
+  test('the decided OD-W2-02 media limits are identical in every manifest and both services, the one of a photo in the API only (FIX-VS-002 F-1, B-17)', () => {
     // the decided constants the suites use (apps/api composition.integration test, Staging values)
     const decided = {
       DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES:
         'image/jpeg,image/png,image/heic,video/mp4,video/quicktime',
       DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '524288000',
-      DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '15728640',
       DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '13',
       DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: '60',
     };
@@ -588,7 +587,12 @@ describe('deploy/railway/development.json', () => {
         const media = Object.fromEntries(
           Object.entries(variables).filter(([key]) => key.startsWith('DIAGNOSIS_MEDIA_')),
         );
-        assert.deepEqual(media, decided, `${file} ${name}`);
+        const photo = { DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '15728640' };
+        assert.deepEqual(
+          media,
+          name === 'fixora-api' ? { ...decided, ...photo } : decided,
+          `${file} ${name}`,
+        );
       }
     }
   });

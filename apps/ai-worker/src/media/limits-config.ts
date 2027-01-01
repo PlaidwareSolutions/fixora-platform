@@ -29,14 +29,6 @@ export const diagnosisMediaSection = defineSection('diagnosisMedia', {
       owner: OWNER,
     })
     .optional(),
-  DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: field
-    .integer({
-      min: 1,
-      description:
-        'The largest photo, in bytes (OD-W2-02). Optional beside the other DIAGNOSIS_MEDIA_* keys; while unset, a photo has the general limit only',
-      owner: OWNER,
-    })
-    .optional(),
   DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: field
     .integer({
       min: 1,
@@ -63,11 +55,10 @@ export function mediaLimitsFromConfig(config: DiagnosisMediaConfig): MediaLimits
       maxSizeBytes: config.DIAGNOSIS_MEDIA_MAX_SIZE_BYTES,
       maxAssetsPerCase: config.DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE,
       maxDurationSeconds: config.DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS,
-      maxPhotoSizeBytes: config.DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES,
     });
   } catch (error) {
     throw new TypeError(
-      `DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES, DIAGNOSIS_MEDIA_MAX_SIZE_BYTES, DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE, DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS and DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: ${error instanceof Error ? error.message : 'invalid'}`,
+      `DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES, DIAGNOSIS_MEDIA_MAX_SIZE_BYTES, DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE and DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: ${error instanceof Error ? error.message : 'invalid'}`,
       { cause: error },
     );
   }

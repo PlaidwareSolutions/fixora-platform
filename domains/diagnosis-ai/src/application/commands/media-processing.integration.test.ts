@@ -256,10 +256,17 @@ describe('FIX-DIAG-006 media processing commands', () => {
     expect((await rowOf(assetId)).processing_status).toBe('PROCESSING');
   });
 
+  test('B-17: a photo accepted before the limit of a photo is still processed: nobody could replace it', async () => {
+    const c = await openCase();
+    // over the limit of a photo, and within the general one
+    const assetId = await uploadAsset(c, 'image/jpeg', 1_501);
+    expect((await begin(process, c, assetId)).data).toMatchObject({ decision: 'process' });
+  });
+
   test.each([
     ['a type outside the allowed list', 'video/x-fixture', 1000, 'MEDIA_TYPE_NOT_ALLOWED'],
     ['a size over the limit', 'video/mp4', 5000, 'MEDIA_TOO_LARGE'],
-    ['a photo over the limit of a photo', 'image/jpeg', 1501, 'MEDIA_TOO_LARGE'],
+    ['a photo over the general limit', 'image/jpeg', 2001, 'MEDIA_TOO_LARGE'],
   ])(
     'AC-03: %s is REJECTED with a closed code and the event, by the stored row alone',
     async (_n, type, size, code) => {

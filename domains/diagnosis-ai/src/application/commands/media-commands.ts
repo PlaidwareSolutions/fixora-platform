@@ -45,6 +45,10 @@ export const MEDIA_PURPOSES: Readonly<Record<string, MediaObjectClass>> = Object
   diagnostic_audio: 'audio',
 });
 
+/** The refusal of one of the limits, and which one it was, so that the person is told what would help (B-17). */
+const beyond = (limit: 'TYPE' | 'SIZE' | 'COUNT' | 'VIDEO_TOTAL'): AppError =>
+  new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED, { details: { limit } });
+
 export interface RequestMediaUploadInput extends UserCommandBase {
   readonly caseId: string;
   readonly body: unknown;
@@ -83,12 +87,8 @@ export async function requestMediaUpload(
     if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
     const limits = runtime.mediaLimits;
     if (limits === null) throw new AppError(DIAGNOSIS_MEDIA_LIMITS_NOT_SET);
-    if (
-      !limits.allowedContentTypes.includes(body.content_type) ||
-      body.size_bytes > maxSizeOf(limits, body.content_type)
-    ) {
-      throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
-    }
+    if (!limits.allowedContentTypes.includes(body.content_type)) throw beyond('TYPE');
+    if (body.size_bytes > maxSizeOf(limits, body.content_type)) throw beyond('SIZE');
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
     if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
     // A-18: a stop is the server's. The same deterministic check as the submit runs before any link
@@ -103,11 +103,9 @@ export async function requestMediaUpload(
     const held = aggregate.mediaAssets.filter(
       (a) => a.sourceAssetId === null && a.processingStatus !== 'REJECTED',
     );
-    if (
-      held.length >= limits.maxAssetsPerCase ||
-      (body.content_type.startsWith('video/') && !hasRoomForVideo(limits, held, body.size_bytes))
-    ) {
-      throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
+    if (held.length >= limits.maxAssetsPerCase) throw beyond('COUNT');
+    if (body.content_type.startsWith('video/') && !hasRoomForVideo(limits, held, body.size_bytes)) {
+      throw beyond('VIDEO_TOTAL');
     }
     // consent last of the reads, first of the writes: any failure refuses and nothing is written
     if (runtime.consent === undefined) throw new AppError(DIAGNOSIS_CONSENT_UNAVAILABLE);
