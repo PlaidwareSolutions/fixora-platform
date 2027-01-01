@@ -54,6 +54,7 @@ function world(
     return Promise.resolve(answer() as ApiResult<never>);
   });
   const startOver = vi.fn();
+  const onRefused = vi.fn();
   const controller = new AbortController();
   if (options.aborted === true) controller.abort();
   const go = (): Promise<LabelOutcome> =>
@@ -65,8 +66,9 @@ function world(
       photoBase64: 'AAAA',
       signal: controller.signal,
       startOver,
+      onRefused,
     });
-  return { go, sent, startOver, controller };
+  return { go, sent, startOver, onRefused, controller };
 }
 const meaning = (answer: unknown): Promise<LabelOutcome> => world(() => answer).go();
 
@@ -158,6 +160,28 @@ describe('the photo goes out only for the person of the screen', () => {
     expect(await at.go()).toEqual({ kind: 'cancelled' });
     expect(at.sent).toHaveLength(1);
     expect(at.startOver).toHaveBeenCalledOnce();
+  });
+
+  it('tells the screen that the account is refused, heard before the photo goes or from the read itself', async () => {
+    const no = refused('IDENTITY_ACCOUNT_RESTRICTED', 403);
+    const refusal = { state: 'account_restricted', reference: 'c' };
+    const before = world(() => read(), { owners: [no] });
+    await before.go();
+    expect(before.sent).toHaveLength(0);
+    expect(before.onRefused).toHaveBeenCalledExactlyOnceWith(refusal);
+    const after = world(() => no);
+    await after.go();
+    expect(after.onRefused).toHaveBeenCalledExactlyOnceWith(refusal);
+    // a refusal of this read alone, or of one the person has ended, says nothing of the page
+    const other = world(() => refused('AUTH_FORBIDDEN', 403));
+    await other.go();
+    expect(other.onRefused).not.toHaveBeenCalled();
+    const ended = world(() => {
+      ended.controller.abort();
+      return no;
+    });
+    await ended.go();
+    expect(ended.onRefused).not.toHaveBeenCalled();
   });
 
   it('sends nothing once cancelled, and uses nothing of a late answer', async () => {

@@ -1603,6 +1603,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
               setGone(undefined);
               handlers.reload();
             },
+            onRefused: refused,
           });
         }
       : undefined,

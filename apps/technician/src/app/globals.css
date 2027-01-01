@@ -343,18 +343,21 @@ fieldset {
   white-space: nowrap;
 }
 
-/* one column on a wide screen: the menu, the title, the cards and the footer start and end on the same
-   lines. The name and the menu each have their own row, so the menu starts where the cards do. */
-@media (min-width: 48rem) {
+/* one column between a phone and a wide window: the menu, the title, the cards and the footer start and end
+   on the same lines. The name and the menu each have their own row, so the menu starts where the cards do.
+   In a wide window the menu stands beside the page (workspace.css). */
+@media (min-width: 48rem) and (max-width: 63.99rem) {
   .has-dock header.shell,
   .has-dock main,
   .has-dock .shell-footer {
     box-sizing: border-box;
-    max-width: 58rem;
+    max-width: 60rem;
   }
   .has-dock header.shell nav {
     flex-basis: 100%;
   }
+}
+@media (min-width: 48rem) {
   /* before sign-in the pages keep the narrow column, and the name stands over it */
   div:not(.has-dock) > header.shell {
     box-sizing: border-box;
