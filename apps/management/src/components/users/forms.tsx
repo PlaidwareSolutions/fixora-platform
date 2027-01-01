@@ -280,17 +280,17 @@ export function RevokeForm({
         twoPerson ? (
           <>
             <p>
-              This proposes that <strong>{assignment.role_key}</strong>, held for{' '}
-              <strong>{where}</strong>, is taken away, with the reason{' '}
+              This proposes that the role <strong>{plainName(assignment.role_key)}</strong>, held
+              for <strong>{where}</strong>, is taken away, with the reason{' '}
               <Quoted id={id} reason={reason} />.
             </p>
             <p>{TWO_PERSON_TEXT}</p>
           </>
         ) : (
           <p>
-            This takes <strong>{assignment.role_key}</strong>, held for <strong>{where}</strong>,
-            away from the next request on, with the reason <Quoted id={id} reason={reason} />. The
-            assignment is kept as history.
+            This takes the role <strong>{plainName(assignment.role_key)}</strong>, held for{' '}
+            <strong>{where}</strong>, away from the next request on, with the reason{' '}
+            <Quoted id={id} reason={reason} />. The assignment is kept as history.
           </p>
         )
       }
@@ -307,9 +307,12 @@ export function RevokeForm({
         twoPerson
           ? {
               title: 'The change was proposed',
-              detail: `Taking ${assignment.role_key} away waits for another administrator's approval. Nothing has changed yet.`,
+              detail: `Taking the role ${plainName(assignment.role_key)} away waits for another administrator's approval. Nothing has changed yet.`,
             }
-          : { title: 'The role was taken away', detail: `${assignment.role_key} is revoked.` }
+          : {
+              title: 'The role was taken away',
+              detail: `The role ${plainName(assignment.role_key)} is revoked.`,
+            }
       }
     />
   );
@@ -352,9 +355,10 @@ export function AssignForm({
       statement={(reason) => (
         <>
           <p>
-            {twoPerson ? 'This proposes giving' : 'This gives'} <strong>{roleKey}</strong> to this
-            account for <strong>{where}</strong>, with the reason <Quoted id={id} reason={reason} />
-            .{twoPerson ? null : ' It applies from the next request on.'}
+            {twoPerson ? 'This proposes giving' : 'This gives'} the role{' '}
+            <strong>{plainName(roleKey)}</strong> to this account for <strong>{where}</strong>, with
+            the reason <Quoted id={id} reason={reason} />.
+            {twoPerson ? null : ' It applies from the next request on.'}
           </p>
           {twoPerson ? <p>{TWO_PERSON_TEXT}</p> : null}
         </>
@@ -377,9 +381,12 @@ export function AssignForm({
         return twoPerson
           ? {
               title: 'The change was proposed',
-              detail: `Giving ${roleKey} waits for another administrator's approval. Nothing has changed yet.`,
+              detail: `Giving the role ${plainName(roleKey)} waits for another administrator's approval. Nothing has changed yet.`,
             }
-          : { title: 'The role was given', detail: `${roleKey} is assigned for ${where}.` };
+          : {
+              title: 'The role was given',
+              detail: `The role ${plainName(roleKey)} is assigned for ${where}.`,
+            };
       }}
     >
       <label htmlFor={`${id}-role`}>Role (only the roles the server lists)</label>
@@ -485,8 +492,8 @@ export function DecisionForm({
   const id = `${decision}-${request.role_change_request_id}`;
   const change =
     request.kind === 'assign'
-      ? `giving ${request.role_key} to the account ${request.user_id}`
-      : `taking ${request.role_key} away from the account ${request.user_id}`;
+      ? `giving the role ${plainName(request.role_key)} to the account ${request.user_id}`
+      : `taking the role ${plainName(request.role_key)} away from the account ${request.user_id}`;
   return (
     <ReasonCommand
       context={context}
