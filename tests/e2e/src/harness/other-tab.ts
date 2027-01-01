@@ -144,7 +144,15 @@ export const deviceReadable = (page: Page): Promise<void> => deviceAllows(page, 
 /** The page says that the device cannot be read now, so nothing was sent or removed. */
 export async function expectSaidUnchecked(page: Page): Promise<void> {
   const notice = page.getByTestId('send-notice');
-  await expect(notice).toContainText('cannot read what it keeps right now');
+  await expect(notice).toContainText('cannot read what it keeps right now, so nothing was sent');
+  await expect(notice).toBeFocused();
+}
+
+/** A try went out before the device could not be read: the page does not say that nothing was sent. */
+export async function expectSaidUnconfirmed(page: Page): Promise<void> {
+  const notice = page.getByTestId('send-notice');
+  await expect(notice).toContainText('Fixora may or may not have received it');
+  await expect(notice).not.toContainText(/nothing was sent/i);
   await expect(notice).toBeFocused();
 }
 

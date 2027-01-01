@@ -210,7 +210,7 @@ This amends S-4, D-5 of the intent stores and the offline queue of FIX-TECH-016.
 2. A button acts only on the send it shows.
 3. A send without a definite answer is never lost or written over, this person's or another's, and no second key is given while its state is uncertain.
 4. A device that cannot be read is not an empty one. Nothing is removed, written back or called forgotten after a read that failed.
-5. Every send can be cleared in the end, and a technician can go on working on a device that never allows storage. The screen says when something is kept, or cannot be checked now.
+5. Every send can be cleared in the end, and a technician can go on working on a device that never allows storage. The screen says when something is kept, or cannot be checked now. It says "nothing was sent" only when no request of that tap went out.
 
 ### 10.2 The design
 
@@ -243,7 +243,7 @@ This amends S-4, D-5 of the intent stores and the offline queue of FIX-TECH-016.
 
 ### 10.5 The orders of events considered
 
-R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begin with the row number. B: `tech-016-offline-queue-states.spec.ts`, in the browser.
+R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begin with the row number. B: `tech-016-offline-queue-states.spec.ts`, in the browser (row 30: `tech-003-accept-decline.spec.ts`).
 
 | Row | Order of events | What holds | Tests |
 | --- | --- | --- | --- |
@@ -268,11 +268,14 @@ R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begi
 | 15 to 19 | The earlier build's record, a tab of that build, its load, the age of marks | As in 10.4 | K |
 | 20, 21 | A record or an entry that this build cannot read | It alone is removed. The person is told of a record that cannot be read, of an entry that is not readable text, and of an unusable queued finding. An entry of another store that reads well but that its store cannot use, or that is too old, goes without a word | K |
 | 22 | Sign-out | Everything of the store goes | K |
-| 23 | The device becomes unreadable between two tries | No further try; kept | K |
+| 23 | The device becomes unreadable between two tries of a queued finding | No further try; kept, and told as a try without an answer | K |
 | 24 to 26 | A tap on one finding, a tap during the app's round, and the reverse | Each sends what it means, one round at a time | K |
 | 27 | Answered while nothing can be read or written | Not sent again by this page | K |
 | 28 | A finding is saved while nothing can be read | Not taken, the words stay; taken afterwards (one exception in 10.6) | K |
 | 29 | "Forget it" is refused while the device is online | The finding stays, and that tap does not lead to a send | B |
+| 30 | The device cannot be read: before the first try of a tap, or after a try that got no answer | Before: "nothing was sent" just now. After: no further try, and the page says that Fixora may or may not have received it. Kept in both | K, B |
+| 31 | Answered or forgotten in another tab, or another person signed in, before or after a try | No further try. The page says "answered or forgotten in another tab", or is read for the other person; neither says whether it was sent | K |
+| 32 | The app's round or "Send now" stops after a try of a queued finding went out | The Sync Center and the job say "may or may not", never "nothing was sent" | K, `sync-center-rounds.test.ts` |
 
 ### 10.6 Limits
 
@@ -289,4 +292,5 @@ R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begi
 
 - The reported orders of events (`kept-sends-reported.test.ts`, 19 tests) all failed on the code before this change and pass with it.
 - Each rule was broken by hand once and a test failed: 25 breaks in the unit tests (the states, a begin, a removal, the marks, the names, the page's memory, the replay and the Sync Center) and two in the browser (the ids through the update gate, and the read after a stopped tap). The code was restored after each.
+- Rows 30 to 32: the tests failed before this change, and the two places that remember a request that went out (`owner.ts`, `offline-replay.ts`) were each broken by hand once.
 - The browser tests found two things that the unit tests had not: the update gate dropped the ids of a tap, and the read after a stopped tap started a round of its own.

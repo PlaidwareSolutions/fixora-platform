@@ -150,13 +150,14 @@ describe('ownerAllows: a send another tab answered, forgot or replaced', () => {
   };
   /** A send the device keeps until `held.now` is false. */
   const device = () => {
-    const held = { now: true, gone: 0 };
+    const held: { now: boolean; gone: number; tried?: boolean } = { now: true, gone: 0 };
     return {
       held,
       send: {
         still: () => held.now,
-        gone: () => {
+        gone: (tried: boolean) => {
           held.gone += 1;
+          held.tried = tried;
         },
       },
     };
@@ -166,7 +167,21 @@ describe('ownerAllows: a send another tab answered, forgot or replaced', () => {
     const { held, send } = device();
     held.now = false;
     expect(await allowsOf(scripted(named(A)).api, session, A, 'c', refuse, send)).toBe(false);
-    expect(held.gone).toBe(1);
+    expect([held.gone, held.tried]).toEqual([1, false]);
+  });
+
+  it('gone between the person’s read and the first request: no request, and none is claimed', async () => {
+    const { held, send } = device();
+    const gate = await ownerAllows(scripted(named(A)).api, session, A, 'c', refuse, send);
+    if (gate === undefined) throw new Error('refused');
+    held.now = false;
+    let sent = 0;
+    await runBound(gate.session, () => {
+      sent += 1;
+      return Promise.resolve(answered);
+    });
+    expect(gate.stopped()).toBe(true);
+    expect([sent, held.gone, held.tried]).toEqual([0, 1, false]);
   });
 
   it('someone else signed in: their refusal runs, not this one', async () => {

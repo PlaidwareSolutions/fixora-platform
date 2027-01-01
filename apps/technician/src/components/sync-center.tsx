@@ -83,6 +83,7 @@ export type SendState =
   | 'nothing_left'
   | 'not_sent'
   | 'unchecked'
+  | 'unconfirmed'
   | 'removed'
   | 'forgotten'
   /** The device refused the removal: the send is still kept. */
@@ -600,7 +601,8 @@ export function toldText(told: SendState): string {
     told === 'no_answer' ||
     told === 'nothing_left' ||
     told === 'some_done' ||
-    told === 'unchecked'
+    told === 'unchecked' ||
+    told === 'unconfirmed'
   )
     return resultText(told);
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
@@ -621,7 +623,9 @@ export function resultText(told: SendState): string {
   if (told === 'not_sent')
     return 'Nothing was sent. The app could not check with Fixora who is signed in. Use Check again when you are connected.';
   if (told === 'unchecked')
-    return 'This device cannot read what it keeps right now, so nothing was sent or removed. Anything already kept stays kept. Try again in a moment.';
+    return 'This device cannot read what it keeps right now, so nothing was sent or removed just now. Anything already kept stays kept. Try again in a moment.';
+  if (told === 'unconfirmed')
+    return 'We could not confirm this. Fixora may or may not have received it. Anything this device still keeps is shown below. Check it again in a moment.';
   if (told === 'removed') return 'Removed from this list.';
   if (told === 'forgotten')
     return 'Forgotten on this device. If Fixora already took it, it stays done.';
@@ -856,6 +860,7 @@ export function SyncCenterScreen() {
         waitingFor: (ownerId) =>
           offline.queue.list(ownerId).filter((op) => listed.includes(op.operation_id)).length,
         canRead: () => offline.queue.canRead(),
+        wentOut: () => listed.some((id) => offline.replayer.wentOut(id)),
       }).then((outcome) => {
         if (!mounted.current) return;
         setTold(outcome);

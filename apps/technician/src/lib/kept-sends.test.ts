@@ -11,6 +11,7 @@ import {
 import { keptSend, maySend, namesIn } from './kept-sends';
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createReplayer } from './offline-replay';
+import { type OwnerRefusal, ownerAllows, runBound } from './owner';
 import { beginStep, subjectOf } from './profile-onboarding';
 import { createPageSends } from './shown-send';
 import { createReplayGate } from './pwa/replay-gate';
@@ -119,7 +120,7 @@ describe('the four states and what each allows', () => {
     expect(other.standing(A, begin(other).idempotencyKey)).toBe('memory');
   });
 
-  it('what the screen says: gone elsewhere, or not to be checked now', () => {
+  it('what the screen says: gone elsewhere, not to be checked now, or not confirmed once a try went out', () => {
     const said: string[] = [];
     let stands: ReturnType<Store['standing']> = 'stored';
     const kept = keptSend(
@@ -131,11 +132,13 @@ describe('the four states and what each allows', () => {
     expect(kept.still()).toBe(false);
     // the device answers again in between: what was heard at the attempt is what is said
     stands = 'stored';
-    kept.gone();
+    kept.gone(false);
+    kept.gone(true);
     stands = 'gone';
     expect(kept.still()).toBe(false);
-    kept.gone();
-    expect(said).toEqual(['unchecked', 'elsewhere']);
+    kept.gone(false);
+    kept.gone(true);
+    expect(said).toEqual(['unchecked', 'unconfirmed', 'elsewhere', 'elsewhere']);
   });
 });
 
@@ -486,6 +489,7 @@ function app(storage: TestDevice) {
   const sent: string[] = [];
   const at: { ownerRead?: () => void; send?: () => void; wait?: () => void } = {};
   const withRenewal = <T>(run: () => Promise<T>) => run();
+  const session: { status: 'signed_in' | 'session_expired' } = { status: 'signed_in' };
   let saves = false;
   const replayer = createReplayer({
     api: {
@@ -505,7 +509,7 @@ function app(storage: TestDevice) {
     } as never,
     session: {
       withRenewal,
-      getState: () => ({ status: 'signed_in' as const }),
+      getState: () => session,
       bind: () => ({ withRenewal, current: () => true }),
     },
     queue,
@@ -524,6 +528,7 @@ function app(storage: TestDevice) {
   return {
     queue,
     replayer,
+    session,
     sent,
     at,
     keep,
@@ -533,6 +538,111 @@ function app(storage: TestDevice) {
   };
 }
 
+describe('a send stopped by what the device or the server says', () => {
+  /** One tap on a kept send, as the screens make it; what happens at each moment is the test's. */
+  async function tap(
+    happens: {
+      readonly ownerRead?: (storage: TestDevice, key: string) => void;
+      readonly gate?: (storage: TestDevice, key: string) => void;
+      readonly wait?: (storage: TestDevice, key: string) => void;
+    },
+    answer: unknown = { ok: false, failure: { kind: 'network', correlationId: 'n' } },
+    renewedTo?: string,
+  ) {
+    const storage = testDevice();
+    const store = open(storage);
+    const { idempotencyKey: key } = begin(store);
+    const said: string[] = [];
+    let person = A;
+    let sent = 0;
+    const api = {
+      call: () => {
+        happens.ownerRead?.(storage, key);
+        return Promise.resolve({ ok: true, status: 200, data: { user_id: person } });
+      },
+    } as never;
+    const session = {
+      current: () => true,
+      withRenewal: async <T>(call: () => Promise<T>, expired: (answer: T) => boolean) => {
+        const first = await call();
+        if (renewedTo === undefined || !expired(first)) return first;
+        person = renewedTo;
+        return call();
+      },
+    };
+    const refuse: OwnerRefusal = {
+      other: () => said.push('other person'),
+      failed: () => said.push('failed'),
+    };
+    const gate = await ownerAllows(
+      api,
+      session,
+      A,
+      'c',
+      refuse,
+      keptSend(
+        () => store.standing(A, key),
+        (why) => said.push(why),
+      ),
+    );
+    if (gate !== undefined) {
+      happens.gate?.(storage, key);
+      await runBound(
+        gate.session,
+        () => {
+          sent += 1;
+          return Promise.resolve(answer as never);
+        },
+        {
+          sleep: () => {
+            happens.wait?.(storage, key);
+            return Promise.resolve();
+          },
+        },
+      );
+      expect(gate.stopped()).toBe(true);
+    }
+    storage.state.unreadable = false;
+    return { sent, said, kept: keys(open(storage)).includes(key) };
+  }
+  const unreadable = (storage: TestDevice) => {
+    storage.state.unreadable = true;
+  };
+  const forgotten = (storage: TestDevice, key: string) => {
+    open(storage).forget(REQUEST, key, A);
+  };
+
+  it('row 30: the device cannot be read before the first try: nothing was sent, and that is said', async () => {
+    const stopped = { sent: 0, said: ['unchecked'], kept: true };
+    expect(await tap({ ownerRead: unreadable })).toEqual(stopped);
+    // the check of the person let it through, the one right before the request does not
+    expect(await tap({ gate: unreadable })).toEqual(stopped);
+  });
+
+  it('row 30: the device cannot be read after a try without an answer: not confirmed, and still kept', async () => {
+    expect(await tap({ wait: unreadable })).toEqual({
+      sent: 1,
+      said: ['unconfirmed'],
+      kept: true,
+    });
+  });
+
+  it('row 31: gone before or after a try: answered or forgotten elsewhere, with no word about sending', async () => {
+    const gone = { said: ['elsewhere'], kept: false };
+    expect(await tap({ ownerRead: forgotten })).toEqual({ sent: 0, ...gone });
+    expect(await tap({ gate: forgotten })).toEqual({ sent: 0, ...gone });
+    expect(await tap({ wait: forgotten })).toEqual({ sent: 1, ...gone });
+  });
+
+  it('row 31: another person after a try: the page is read for them, and nothing is said of the send', async () => {
+    const expired = {
+      ok: false,
+      failure: { kind: 'api', status: 401, code: 'AUTH_SESSION_EXPIRED', correlationId: 'e' },
+    };
+    expect(await tap({}, expired, B)).toEqual({ sent: 1, said: ['other person'], kept: true });
+  });
+});
+
 describe('the offline replay', () => {
   it('row 23: the device stops being readable between two tries: no further try, and it stays kept', async () => {
     const storage = testDevice();
@@ -541,13 +651,56 @@ describe('the offline replay', () => {
     one.at.wait = () => {
       storage.state.unreadable = true;
     };
-    expect(await one.replayer.replay()).toEqual([]);
+    // the try that went out may have been taken: it is told as one without an answer
+    expect(await one.replayer.replay()).toMatchObject([
+      { operationId: id, replay: 'RETRYABLE_FAILURE', settled: { kind: 'unconfirmed' } },
+    ]);
     expect(one.sent).toEqual(['First']);
+    expect(one.replayer.lastTry(id)).toEqual({ kind: 'unconfirmed' });
     expect(one.queue.standing(A, id)).toBe('unsure');
+    // a round that is stopped before its first try tells nothing new and forgets nothing heard
+    expect(await one.replayer.replay([id])).toEqual([]);
+    expect(one.sent).toEqual(['First']);
+    expect(one.replayer.lastTry(id)).toEqual({ kind: 'unconfirmed' });
     storage.state.unreadable = false;
     delete one.at.wait;
     await one.replayer.replay();
     expect(one.sent.length).toBeGreaterThan(1);
+  });
+
+  it('row 32: a round that ends without an answer says whether a try of a finding went out', async () => {
+    const storage = testDevice();
+    const one = app(storage);
+    const id = one.keep('First');
+    // stopped before the first try: nothing went out
+    one.at.ownerRead = () => {
+      storage.state.unreadable = true;
+    };
+    expect(await one.replayer.replay()).toEqual([]);
+    expect([one.sent, one.replayer.wentOut(id)]).toEqual([[], false]);
+    storage.state.unreadable = false;
+    delete one.at.ownerRead;
+    // forgotten in another tab after the first try
+    one.at.wait = () => {
+      createOfflineQueue(storage, options).forget(id);
+    };
+    expect(await one.replayer.replay()).toEqual([]);
+    expect([one.sent, one.replayer.wentOut(id)]).toEqual([['First'], true]);
+    // the session ends after the first try, and so does everything known of it at a sign-out
+    const next = one.keep('Second');
+    one.at.wait = () => {
+      one.session.status = 'session_expired';
+    };
+    expect(await one.replayer.replay()).toEqual([]);
+    expect([one.sent, one.replayer.wentOut(next)]).toEqual([['First', 'Second'], true]);
+    one.replayer.clear();
+    expect(one.replayer.wentOut(next)).toBe(false);
+    // an answer that is told leaves nothing open
+    one.session.status = 'signed_in';
+    delete one.at.wait;
+    one.saves();
+    expect(await one.replayer.replay()).toMatchObject([{ replay: 'COMMITTED' }]);
+    expect(one.replayer.wentOut(next)).toBe(false);
   });
 
   it('row 24: Send now for one finding leaves the other ones; the app’s own round sends them all', async () => {

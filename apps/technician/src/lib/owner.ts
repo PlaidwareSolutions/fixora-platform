@@ -141,8 +141,11 @@ export interface OwnerGate {
 export interface KeptSend {
   /** Whether the device still keeps this very send (`stillStored`): asked right before every attempt. */
   readonly still: () => boolean;
-  /** It does not: nothing more goes out and nothing of an answer is used; the screen shows what is kept now. */
-  readonly gone: () => void;
+  /**
+   * It does not: nothing more goes out and nothing of an answer is used; the screen shows what is kept
+   * now. `tried`: a request of this send already went out, so Fixora may have it.
+   */
+  readonly gone: (tried: boolean) => void;
 }
 
 /** The answer a dropped retry gives the send helper: not an expiry (so the session is left alone). */
@@ -189,9 +192,10 @@ export async function ownerAllows(
   }
   if (who.kind !== 'same') return undefined;
   if (!kept.still()) {
-    kept.gone();
+    kept.gone(false);
     return undefined;
   }
+  let tried = false;
   let stop: Exclude<OwnerCheck, { kind: 'same' }> | { readonly kind: 'gone' } | undefined;
   const bound: BoundSession = {
     withRenewal: <T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> => {
@@ -213,6 +217,7 @@ export async function ownerAllows(
           stop = { kind: 'gone' };
           return DROPPED as unknown as T;
         }
+        tried = true;
         return call();
       }, isExpired);
     },
@@ -225,7 +230,7 @@ export async function ownerAllows(
       // G-CMD-RETRY-PERSON-1: the person may have changed: nothing of the answer is used
       if (!run.current()) return true;
       if (stop === undefined) return false;
-      if (stop.kind === 'gone') kept.gone();
+      if (stop.kind === 'gone') kept.gone(tried);
       else if (stop.kind === 'other') refuse.other(stop.ownerId);
       else (refuse.failedAfterRenewal ?? refuse.failed)(stop.failure);
       return true;

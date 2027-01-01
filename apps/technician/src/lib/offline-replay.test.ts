@@ -467,6 +467,7 @@ describe('the triggers (D-7)', () => {
       take: () => undefined,
       clear: () => undefined,
       answers: () => [],
+      wentOut: () => false,
       lastTry: () => undefined,
       dismiss: () => undefined,
       restore: () => false,

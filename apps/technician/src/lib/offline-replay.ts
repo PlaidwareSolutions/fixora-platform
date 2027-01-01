@@ -116,6 +116,8 @@ export interface Replayer {
   answers(): readonly LoggedAnswer[];
   /** FIX-TECH-017: the last try of a still-queued operation that got no definite answer, if any. */
   lastTry(operationId: string): FindingSettled | undefined;
+  /** Whether a try of it went out whose outcome no result has told: Fixora may have it. */
+  wentOut(operationId: string): boolean;
   /** FIX-TECH-017: the person removes an answer from the list (its words go with it). */
   dismiss(operationId: string): void;
   /**
@@ -171,6 +173,8 @@ export function createReplayer(options: ReplayerOptions): Replayer {
   /** FIX-TECH-017: the log (definite answers) and the last try of a retryable one, memory only. */
   const log = new Map<string, { readonly entry: LoggedAnswer; readonly result: ReplayResult }>();
   const tries = new Map<string, FindingSettled>();
+  /** The operations a try of which went out and that no result has been given for since. */
+  const untold = new Set<string>();
   let seq = 0;
   let remembered: { readonly id: string; readonly epoch: number } | undefined;
   let running:
@@ -287,8 +291,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const kept: Caller = {
         call: ((name: string, input: { readonly correlationId?: string }) => {
           const stands = queue.standing(ownerId, id);
-          if (maySend(stands))
+          if (maySend(stands)) {
+            if (same()) untold.add(id);
             return (guarded.call as (o: string, i: unknown) => Promise<unknown>)(name, input);
+          }
           sent.stopped = stands;
           return Promise.resolve({
             ok: false,
@@ -299,13 +305,17 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const outcome = await sendFinding(kept, round, findingIntentOf(operation), options.command);
       // the session changed during the send: nothing of the answer is applied or kept
       if (!same()) break;
-      if (sent.stopped !== undefined) {
-        // not this tab's to tell: whoever sent or forgot it was told. One that cannot be asked about
-        // now is still kept, with what was heard of it
+      // not this tab's to tell: whoever sent or forgot it was told. One that cannot be asked about now
+      // is still kept, with what was heard of it
+      const unsureAfterTry = sent.stopped === 'unsure' && untold.has(id);
+      if (sent.stopped !== undefined && !unsureAfterTry) {
         if (sent.stopped === 'gone' && tries.delete(id)) changed();
         continue;
       }
-      const settled = settleFinding(outcome);
+      // a try of it had gone out before the device could not be read: that one has no answer
+      const settled: FindingSettled = unsureAfterTry
+        ? { kind: 'unconfirmed' }
+        : settleFinding(outcome);
       const replay = classifyReplay(settled);
       const route = '/jobs/[requestId]/findings';
       if (replay === 'COMMITTED') {
@@ -335,6 +345,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
         settled,
       });
       results.push(result);
+      untold.delete(id);
       unseen.set(operation.subject_id.toLowerCase(), result);
       // FIX-TECH-017 S-6: the Sync Center's log (memory only) and the last retryable try
       const entry = logged(result);
@@ -393,6 +404,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       unseen.clear();
       log.clear();
       tries.clear();
+      untold.clear();
       remembered = undefined;
       changed();
     },
@@ -401,6 +413,9 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     },
     lastTry(operationId: string) {
       return tries.get(operationId);
+    },
+    wentOut(operationId: string) {
+      return untold.has(operationId);
     },
     dismiss(operationId: string) {
       const held = log.get(operationId);

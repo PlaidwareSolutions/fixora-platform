@@ -57,6 +57,7 @@ const offline = {
     holdsWords: () => false,
     // FIX-TECH-017: the Sync Center's log, inert
     answers: () => [],
+    wentOut: () => false,
     lastTry: () => undefined,
     dismiss: () => undefined,
     restore: () => false,

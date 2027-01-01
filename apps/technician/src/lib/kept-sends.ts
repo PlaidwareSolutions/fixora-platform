@@ -523,19 +523,23 @@ export function storeOfEntry(name: string): string | undefined {
   return name.startsWith(ENTRY_PREFIX) ? name.slice(ENTRY_PREFIX.length).split('/')[0] : undefined;
 }
 
-/** What a send needs to know right before every attempt, and what the screen says when it may not go out. */
+/**
+ * What a send needs to know right before every attempt, and what the screen says when it may not go
+ * out. "Nothing was sent" (`unchecked`) is only for a stop before the first request; after one, Fixora
+ * may have it (`unconfirmed`).
+ */
 export function keptSend(
   standing: () => Standing,
-  stopped: (why: 'elsewhere' | 'unchecked') => void,
-): { readonly still: () => boolean; readonly gone: () => void } {
+  stopped: (why: 'elsewhere' | 'unchecked' | 'unconfirmed') => void,
+): { readonly still: () => boolean; readonly gone: (tried: boolean) => void } {
   let last: Standing = 'stored';
   return {
     still: () => {
       last = standing();
       return maySend(last);
     },
-    gone: () => {
-      stopped(last === 'unsure' ? 'unchecked' : 'elsewhere');
+    gone: (tried) => {
+      stopped(last !== 'unsure' ? 'elsewhere' : tried ? 'unconfirmed' : 'unchecked');
     },
   };
 }

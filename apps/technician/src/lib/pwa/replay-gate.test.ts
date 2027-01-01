@@ -117,6 +117,7 @@ describe('the replay gate', () => {
       dismiss: () => undefined,
       restore: () => true,
       answers: () => [],
+      wentOut: () => false,
       onChange: (listener: () => void) => {
         announce = listener;
         return () => undefined;

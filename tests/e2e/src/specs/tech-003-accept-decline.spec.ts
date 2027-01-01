@@ -13,7 +13,15 @@ import {
   seedOffers,
   test,
 } from '../harness/index.js';
-import { anotherTab, expectOldScreenHarmless, keptText } from '../harness/other-tab.js';
+import {
+  anotherTab,
+  deviceReadable,
+  deviceUnreadable,
+  expectOldScreenHarmless,
+  expectSaidUnchecked,
+  expectSaidUnconfirmed,
+  keptText,
+} from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -852,6 +860,39 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(page.getByTestId('accept')).toBeVisible();
     await page.waitForTimeout(700); // a send would have gone out by now
     expect(sent.length).toBe(before);
+  });
+
+  test('the device cannot be read after the first try: "may or may not have received it"; before a try: "nothing was sent"', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    let lost = true;
+    await mockDetail(page, {
+      accept: async (route) => {
+        if (!lost) return answer(route, 200, accepted());
+        // the request is out; its answer is lost, and from now on the device cannot be read
+        await deviceUnreadable(page);
+        await route.abort('failed');
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expectSaidUnconfirmed(page);
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    await page.waitForTimeout(2_500); // a retry would have gone out by now
+    expect(sent).toHaveLength(1);
+    // still not to be read: this tap sends nothing, and says so
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expectSaidUnchecked(page);
+    expect(sent).toHaveLength(1);
+    lost = false;
+    await deviceReadable(page);
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect(page.locator('[data-state="accepted"]')).toBeVisible();
+    expect(sent).toHaveLength(2);
+    expect(new Set(sent.map((p) => p.key)).size).toBe(1); // the one key throughout
   });
 
   test('the inbox links an open offer to its detail', async ({ page, signInAs }) => {

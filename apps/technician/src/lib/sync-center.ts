@@ -450,7 +450,9 @@ export type SyncSendOutcome =
   | 'nothing_left'
   | 'not_sent'
   /** The device cannot say what it keeps now: nothing of it was sent. */
-  | 'unchecked';
+  | 'unchecked'
+  /** A try went out and the round was stopped before an answer: Fixora may have it. */
+  | 'unconfirmed';
 
 /**
  * Send now's result from the round's answers and what still waits: nothing answered while something
@@ -478,9 +480,12 @@ export async function roundOfSendNow(args: {
   readonly run: () => Promise<readonly Pick<ReplayResult, 'replay'>[]>;
   readonly waitingFor: (ownerId: string) => number;
   readonly canRead: () => boolean;
+  /** Whether a try of what the tap was for went out without its outcome being told. */
+  readonly wentOut: () => boolean;
 }): Promise<SyncSendOutcome> {
   const roundOwner = args.ownerNow();
   const results = await args.run();
+  if (results.length === 0 && args.wentOut()) return 'unconfirmed';
   if (results.length === 0 && !args.canRead()) return 'unchecked';
   return sentOutcome(results, typeof roundOwner === 'string' ? args.waitingFor(roundOwner) : 0);
 }

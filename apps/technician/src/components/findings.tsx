@@ -1283,7 +1283,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     if (!mounted.current || answers.some((answer) => answer.operationId === id)) return;
     const stands = offline.queue.standing(owner, id);
     if (stands === 'gone') showStored();
-    else if (stands === 'unsure') showStored('unchecked');
+    else if (stands === 'unsure')
+      showStored(offline.replayer.wentOut(id) ? 'unconfirmed' : 'unchecked');
   };
 
   const handlers: FindingsHandlers = {
