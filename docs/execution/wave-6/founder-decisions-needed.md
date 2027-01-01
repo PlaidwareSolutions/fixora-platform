@@ -767,7 +767,8 @@ Not a founder decision. Example: staff refund Maria $120. Before it is sent, her
 - **Before:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, was refused. That was not asked again just before the send. The refund went out once. Fixora then could not record it, because no refund leaves a `DISPUTED` payment: it stayed `REQUESTED`, and a person got the item `PROVIDER_FACT_REFUSED`.
 - **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-26-plan.md`).** It is asked again just before the send, under the payment's lock. Nothing is sent, and a person gets the item `PROVIDER_CALL_NOT_SENT`. A refund that was tried before, on a payment whose dispute was only reported, stays open, so a mistaken report cannot leave it stuck.
 - **Also closed: a dispute Fixora could not record.** A partly refunded payment can never read `DISPUTED`, so its dispute is only an item for a person. A second refund was accepted and sent all the same. Now no refund is accepted or sent while such an item is open. Closing it, after a look at the provider, frees the refund. Recommended option, taken under the part-owner's standing instruction; it refuses more than before, never less.
-- **What remains:** a dispute reported after the send cannot be stopped. What real Stripe does is not tested.
+- **Built 2027-01-01:** the refund waits for a dispute report that is being saved, as a payout does (`docs/implementation/G-COM-002-26-leftovers-plan.md`).
+- **What remains:** refunds while a dispute is unclear (the same plan, section 2; an open decision). A dispute reported after the send cannot be stopped. What real Stripe does is not tested.
 
 ### G-COM-002-24 A false item holds a retry back when the sweep applied the report (lead item; found while following up pull request #762)
 
