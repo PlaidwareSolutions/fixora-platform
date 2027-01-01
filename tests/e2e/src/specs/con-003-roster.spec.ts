@@ -142,6 +142,17 @@ test('AC: an administrator sees the roster with server-reported status, and page
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0).getByTestId('technician-status')).toHaveText('Documents pending');
   await expect(rows.nth(1).getByTestId('technician-status')).toHaveText('Active');
+  // the name and its code are two words to the eye as well
+  const gap = await rows
+    .nth(0)
+    .locator('.row-title')
+    .evaluate((title) => {
+      const name = document.createRange();
+      name.selectNodeContents(title.firstChild ?? title);
+      const code = title.querySelector('.ref');
+      return (code?.getBoundingClientRect().left ?? 0) - name.getBoundingClientRect().right;
+    });
+  expect(gap).toBeGreaterThan(3);
   await checkAccessibility();
   // the next page is requested with the cursor the server gave, and appended
   await page.getByRole('button', { name: 'Show more' }).click();

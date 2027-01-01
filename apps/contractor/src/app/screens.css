@@ -502,7 +502,10 @@ main .notice .actions {
 }
 .rows a.row-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  /* the space between a name and its code is not drawn inside a flex box */
+  column-gap: 0.375rem;
 }
 .rows .open-row a.row-title {
   min-height: 0;
