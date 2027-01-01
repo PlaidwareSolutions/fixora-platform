@@ -18,6 +18,7 @@ import { type CommerceRuntime, requireDatabase } from './runtime.js';
  *   check through the composed port; each later counted failure refreshes that same record.
  * - A run that names what fails (`recordIds`: the companies whose payouts are not compared) opens one record for
  *   each instead, so that a second one shows, and closes those of what it no longer names (G-COM-005-55).
+ *   A run that threw knows nothing of them: it opens the one record of the check and closes none.
  * - The first run that works sets the count back to none and closes the record, in one transaction.
  * - The count is in the database, so a restart loses nothing and replicas share it.
  */
@@ -39,8 +40,13 @@ export interface CheckAlertPort {
       readonly errorCode: string;
       readonly failures: number;
       readonly failedAt: Date;
-      /** One record for each of these, and none for any other one of the check; absent: one for the check. */
+      /**
+       * One record for each of these, and every other one of the check is closed. Absent: the one record of the
+       * check, and no other one is touched, because the run says nothing about them.
+       */
       readonly recordIds?: readonly string[];
+      /** More fail than `recordIds` names: the one record of the check says so with this code. */
+      readonly moreCode?: string;
     },
   ): Promise<void>;
   close(tx: Transaction, check: AlertedCheck): Promise<void>;
@@ -68,6 +74,8 @@ export type CheckRun =
       readonly ended: CheckRunEnd;
       /** What fails, each told apart from the others by a record of its own (G-COM-005-55); never a name. */
       readonly recordIds?: readonly string[];
+      /** More fail than `recordIds` names. */
+      readonly more?: boolean;
     }
   | { readonly error: unknown };
 
@@ -87,6 +95,8 @@ const REFUSED = 'PROVIDER_REFUSED';
 
 /** The payouts of a company were not compared with the provider's list for days (FIX-COM-005 box 4). */
 const NOT_COMPARED = 'PAYOUTS_NOT_COMPARED';
+/** Of still more companies than have a record of their own. */
+const MORE_NOT_COMPARED = 'MORE_PAYOUTS_NOT_COMPARED';
 
 /** Failures of a run that gave nobody an item, by the count keys of the sweeps. */
 function untold(check: AlertedCheck, of: (key: string) => number): number {
@@ -167,13 +177,14 @@ export async function noteCheck(
     );
     if (!counted) return 'TOO_SOON';
     if (failures < CHECK_ALERT_SETTINGS.alertAfterFailures) return 'COUNTED';
-    const recordIds = 'error' in run ? [] : (run.recordIds ?? []);
+    const { recordIds = [], more = false } = 'error' in run ? {} : run;
     await alerts.open(tx, {
       check,
       errorCode: verdict.code,
       failures,
       failedAt,
       ...(recordIds.length === 0 ? {} : { recordIds }),
+      ...(more ? { moreCode: MORE_NOT_COMPARED } : {}),
     });
     return 'TOLD';
   });

@@ -252,6 +252,7 @@ describe('the provider made a payout that it never reported', () => {
       examined: 1,
       outcomes: { payout_found: 1, payout_list_compared: 1 },
       recordIds: [],
+      more: false,
       interrupted: false,
     });
     const [query] = fake.sentInputs('listPayouts');
@@ -439,6 +440,62 @@ describe('the provider made a payout that it never reported', () => {
     expect((await compare(3 * DAY + 3 * HOUR)).outcomes).toEqual({ payout_list_compared: 1 });
   });
 
+  /** The first of those that staff are told of, with room for one, and how many there are. */
+  const longestUnread = (after: number) =>
+    inTx((tx) =>
+      payoutComparisonRepository.listNotCompared(tx, {
+        provider: fake.providers.provider,
+        coverMs: 35 * DAY + HOUR,
+        wholeBefore: at(after),
+        limit: 1,
+      }),
+    );
+  /** What the query of the runbook shows at that time, in its order. */
+  const asTheRunbookLooks = (after: number) => {
+    const page = readFileSync(
+      new URL('../../../../../docs/runbooks/payment-provider-outage.md', import.meta.url),
+      'utf8',
+    );
+    const query = /```sql\n(SELECT md5[^;]+);/.exec(page)?.[1] ?? '';
+    return rows<{ record_id: string; payee_organization_id: string }>(
+      query.replaceAll('now()', `'${at(after).toISOString()}'::timestamptz`),
+    );
+  };
+
+  test('G-COM-005-55: a company that was never read counts from its first request, not as the oldest of all', async () => {
+    const read = await paid();
+    shows(listed(read.reference, read.operationId));
+    expect((await compare(2 * HOUR)).outcomes).toEqual({ payout_list_compared: 1 });
+    world.now = at(DAY);
+    const never = await paid();
+    const shown = await asTheRunbookLooks(4 * DAY);
+    expect(shown.map((row) => row.payee_organization_id)).toEqual([
+      read.payout.payeeOrganizationId,
+      never.payout.payeeOrganizationId,
+    ]);
+    expect(await longestUnread(DAY)).toEqual({ recordIds: [shown[0]?.record_id], total: 2 });
+  });
+
+  test('G-COM-005-55: of more companies than have a record of their own all are counted, and it says that there are more', async () => {
+    for (let n = 0; n < 21; n += 1) await paid();
+    const told = async (after: number) => {
+      fake.scripts.listPayouts.reset();
+      fake.scripts.listPayouts.script(succeed({ complete: true, payouts: [] }));
+      for (let n = 0; n < 20; n += 1) {
+        fake.scripts.listPayouts.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listPayouts'));
+      }
+      return compare(after);
+    };
+    fake.scripts.listPayouts.reset();
+    const all = await app.jobs.comparePayouts({ now: at(3 * DAY + HOUR), shouldStop: () => true });
+    expect(all.outcomes).toEqual({ payouts_not_compared: 21 });
+    expect([new Set(all.recordIds).size, all.more]).toEqual([20, true]);
+    // one was read: each of the others has a record
+    const rest = await told(3 * DAY + HOUR);
+    expect(rest.outcomes).toMatchObject({ payouts_not_compared: 20 });
+    expect([rest.recordIds.length, rest.more]).toEqual([20, false]);
+  });
+
   test('G-COM-005-55: each company whose list is not read has a record of its own, which names nobody', async () => {
     const second = await paid();
     world.now = new Date(world.now.getTime() - 60_000);
@@ -467,25 +524,16 @@ describe('the provider made a payout that it never reported', () => {
     expect(named.filter((id) => both.recordIds.includes(id))).toEqual([]);
 
     // with more than there is room for, the one that was not read for the longest time has the record
-    const [longest] = await inTx((tx) =>
-      payoutComparisonRepository.listNotCompared(tx, {
-        provider: fake.providers.provider,
-        coverMs: HOUR,
-        wholeBefore: at(HOUR),
-        limit: 1,
-      }),
-    );
+    const {
+      recordIds: [longest],
+      total,
+    } = await longestUnread(HOUR);
+    expect(total).toBe(2);
 
     // the runbook's own query says which company a record is about
-    const page = readFileSync(
-      new URL('../../../../../docs/runbooks/payment-provider-outage.md', import.meta.url),
-      'utf8',
+    const mine = (await asTheRunbookLooks(3 * DAY + HOUR)).filter((row) =>
+      both.recordIds.includes(row.record_id),
     );
-    const query = /```sql\n(SELECT md5[^;]+);/.exec(page)?.[1] ?? '';
-    const listedThere = await rows<{ record_id: string; payee_organization_id: string }>(
-      query.replaceAll('now()', `'${at(3 * DAY + HOUR).toISOString()}'::timestamptz`),
-    );
-    const mine = listedThere.filter((row) => both.recordIds.includes(row.record_id));
     expect(mine.map((row) => row.payee_organization_id).sort()).toEqual(
       [first.payout.payeeOrganizationId, second.payout.payeeOrganizationId].sort(),
     );

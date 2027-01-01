@@ -98,7 +98,12 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
           ...(asking
             ? {}
             : { readPayeeStatuses: () => Promise.reject(new Error('the read is broken')) }),
-          ...(compared === undefined ? {} : { comparePayouts: () => Promise.resolve(compared) }),
+          ...(compared === undefined
+            ? {}
+            : {
+                comparePayouts: () =>
+                  compared instanceof Error ? Promise.reject(compared) : Promise.resolve(compared),
+              }),
           ...(comparing ? {} : { comparePayouts: () => new Promise<never>(() => undefined) }),
         },
       };
@@ -750,13 +755,9 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     test('G-COM-005-55: a second company whose payouts are not compared shows beside the first, and each record closes alone', async () => {
       const LISTS = 'commerce-check-payout-lists';
       const [first, second] = [randomUUID(), randomUUID()].sort() as [string, string];
-      const compared = async (minutes: number, ...recordIds: readonly string[]) => {
-        composedWith.compared = {
-          examined: 1,
-          outcomes: recordIds.length === 0 ? {} : { payouts_not_compared: recordIds.length },
-          interrupted: false,
-          recordIds,
-        };
+      const OTHER = 'commerce-refused-reports';
+      const runs = async (minutes: number, run: unknown) => {
+        composedWith.compared = run;
         try {
           await providerRun(minutes, {});
         } finally {
@@ -768,6 +769,21 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
           .map((row) => [row.jobId, row.status, row.withheld])
           .sort();
       };
+      const listed = (recordIds: readonly string[], more = false) => ({
+        examined: 1,
+        outcomes: recordIds.length === 0 ? {} : { payouts_not_compared: recordIds.length },
+        interrupted: false,
+        recordIds,
+        more,
+      });
+      const compared = (minutes: number, ...recordIds: readonly string[]) =>
+        runs(minutes, listed(recordIds));
+      const ofType = (type: string) =>
+        ta().rows<{ id: string; status: string; code: string; since: Date }>(
+          `SELECT job_id AS id, status, last_error_code AS code, first_failed_at AS since
+             FROM platform.job_failures WHERE job_type = $1 ORDER BY job_id`,
+          [type],
+        );
       // what was opened before: the one record for all companies
       await db().transaction((tx) =>
         recordJobFailure(tx, {
@@ -777,6 +793,19 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
           entityId: null,
           code: 'PAYOUTS_NOT_COMPARED',
           attemptCount: 5,
+          failedAt: new Date(START),
+          correlationId: randomUUID(),
+        }),
+      );
+      // and a record of another kind, which is none of this check's business
+      await db().transaction((tx) =>
+        recordJobFailure(tx, {
+          jobType: OTHER,
+          jobId: first,
+          entityType: null,
+          entityId: null,
+          code: 'PAYMENT_REPORTS_REFUSED',
+          attemptCount: 1,
           failedAt: new Date(START),
           correlationId: randomUUID(),
         }),
@@ -791,17 +820,40 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
         [first, 'open', []],
         [second, 'open', []],
       ]);
+      const since = (await ofType(LISTS)).filter(({ id }) => id !== CHECK_ALERT_JOB_ID);
+      // a run that breaks off says nothing about them: the record of the check opens, and theirs stay as they are
+      expect(await runs(180, new Error('the run broke off'))).toEqual([
+        [CHECK_ALERT_JOB_ID, 'open', []],
+        [first, 'open', []],
+        [second, 'open', []],
+      ]);
+      expect((await ofType(LISTS))[0]).toMatchObject({ id: CHECK_ALERT_JOB_ID, code: 'INTERNAL' });
+      // the next one that names them closes it, and each has failed since when it first did
+      expect(await compared(210, first, second)).toEqual([
+        before,
+        [first, 'open', []],
+        [second, 'open', []],
+      ]);
+      expect((await ofType(LISTS)).filter(({ id }) => id !== CHECK_ALERT_JOB_ID)).toEqual(since);
+      // more than have a record of their own: the record of the check says so, for as long as it is so
+      await runs(240, listed([first, second], true));
+      expect((await ofType(LISTS)).map(({ status, code }) => [status, code])).toEqual([
+        ['open', 'MORE_PAYOUTS_NOT_COMPARED'],
+        ['open', 'PAYOUTS_NOT_COMPARED'],
+        ['open', 'PAYOUTS_NOT_COMPARED'],
+      ]);
       // the first was read: only its record closes
-      expect(await compared(180, second)).toEqual([
+      expect(await compared(270, second)).toEqual([
         before,
         [first, 'resolved', []],
         [second, 'open', []],
       ]);
-      expect(await compared(185)).toEqual([
+      expect(await compared(275)).toEqual([
         before,
         [first, 'resolved', []],
         [second, 'resolved', []],
       ]);
+      expect(await ofType(OTHER)).toMatchObject([{ id: first, status: 'open' }]);
     });
 
     test('a payout nobody could be told of counts, and a good page of other payouts neither ends the count nor closes the record', async () => {

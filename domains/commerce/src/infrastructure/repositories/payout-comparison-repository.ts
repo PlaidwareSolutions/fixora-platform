@@ -94,14 +94,24 @@ export const payoutComparisonRepository: PayoutComparisonRepository =
         'limit',
         'an integer from 1 to 100',
       );
-      const { rows } = await tx.query<{ readonly record_id: string } & QueryRow>(
-        `SELECT md5('payouts-not-compared:' || p.id)::uuid AS record_id FROM ${NOT_COVERED}
+      const { rows } = await tx.query<
+        { readonly record_id: string; readonly total: number } & QueryRow
+      >(
+        // `p.id` is Fixora's own id of a row, a random uuid. Never the provider's reference in its place: who knows
+        // that one could work out the id of the record, and from it the company
+        `SELECT md5('payouts-not-compared:' || p.id)::uuid AS record_id,
+                count(*) OVER ()::int AS total
+           FROM ${NOT_COVERED}
             AND r.asked_at < $3 AND l.last_whole < $3
           GROUP BY p.id, l.last_whole
-          ORDER BY l.last_whole, min(r.asked_at), p.id LIMIT $4`,
+          ORDER BY CASE WHEN isfinite(l.last_whole) THEN l.last_whole ELSE min(r.asked_at) END, p.id
+          LIMIT $4`,
         [input.provider, input.coverMs, input.wholeBefore, input.limit],
       );
-      return Object.freeze(rows.map((row) => row.record_id));
+      return Object.freeze({
+        recordIds: Object.freeze(rows.map((row) => row.record_id)),
+        total: rows[0]?.total ?? 0,
+      });
     },
 
     async recordCheck(tx: Transaction, input) {

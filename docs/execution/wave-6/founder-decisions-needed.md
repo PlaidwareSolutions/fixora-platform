@@ -1731,7 +1731,7 @@ Area: the daily comparison of payouts with the provider's list. **Now:** that a 
 
 Area: the daily comparison of payouts with the provider's list. **Now:** staff see one record for all companies, and it names none, which is right for privacy. A company that can never be read keeps it open, and a second one that starts to fail does not show. Until then the engineering lead looks with the query in `docs/runbooks/payment-provider-outage.md`. **Remedy:** a second company that fails is told of, still without a name on that page. Owner: the lead.
 
-**Built 2027-01-01, in force once its pull request is merged.** Each company whose payouts were not compared for three days has its own record under Job failures, up to 20. The id of the record says nothing about the company; the engineering lead finds it with the query in the runbook. A record closes when a whole list of its company was read, whatever the others do. **Not covered:** with more than 20 such companies, the newest ones show only in the query.
+**Built 2027-01-01, in force once its pull request is merged.** Each company whose payouts were not compared for three days has its own record under Job failures, up to 20. The id of the record says nothing about the company; the engineering lead finds it with the query in the runbook. A record closes when a whole list of its company was read, whatever the others do. With more than 20, one more record says so, and the query shows them all. **Not covered:** a company that is no longer with Fixora and whose list can never be read keeps its record open, and nobody can end it by hand.
 
 ### G-COM-005-56 Whose a payout is, when that is not clear (lead item; found while the closing of FIX-COM-005 was prepared, 2026-12-30). **Before live keys.**
 

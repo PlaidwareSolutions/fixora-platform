@@ -1412,8 +1412,9 @@ export interface PayoutComparisonRepository {
     },
   ): Promise<readonly AccountToCompare[]>;
   /**
-   * Those with a request from before `wholeBefore` that is not covered, and no whole look since then: the longest
-   * without one first. Each is a uuid that stays the same for that company and says nothing about it: staff see it
+   * Those with a request from before `wholeBefore` that is not covered, and no whole look since then: how many, and
+   * the first `limit` of them, the longest without one first; one never looked at whole counts from its first
+   * request. Each id is a uuid that stays the same for that company and says nothing about it: staff see it
    * as the id of a record (G-COM-005-55). The query of `docs/runbooks/payment-provider-outage.md` shows it beside the company.
    */
   listNotCompared(
@@ -1424,7 +1425,7 @@ export interface PayoutComparisonRepository {
       readonly wholeBefore: Date;
       readonly limit: number;
     },
-  ): Promise<readonly string[]>;
+  ): Promise<{ readonly recordIds: readonly string[]; readonly total: number }>;
   recordCheck(
     tx: Transaction,
     input: {

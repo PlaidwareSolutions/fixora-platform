@@ -114,23 +114,34 @@ export const CHECK_ALERT_JOB_TYPES: Readonly<Record<AlertedCheck, string>> = Obj
 /**
  * One record per check, for good: the staff read shows only a uuid as a record's id, and the job type
  * tells the checks apart. Only the payouts that are not compared have one for each company, whose id is the
- * domain's and names nobody (G-COM-005-55).
+ * domain's and names nobody (G-COM-005-55); this one then says that there are more, or that the check broke off.
  */
 export const CHECK_ALERT_JOB_ID = '00000000-0000-4000-8000-000000000031';
 
 const checkAlerts: CheckAlertPort = Object.freeze<CheckAlertPort>({
   async open(tx, alert) {
     const jobType = CHECK_ALERT_JOB_TYPES[alert.check];
-    const recordIds = alert.recordIds ?? [CHECK_ALERT_JOB_ID];
-    // what no longer fails is closed: a company whose list was read, or the one record of before (G-COM-005-55)
-    await resolveOtherJobFailures(tx, jobType, recordIds);
-    for (const jobId of recordIds) {
+    const { recordIds, moreCode } = alert;
+    const failing: [string, string][] =
+      recordIds === undefined
+        ? [[CHECK_ALERT_JOB_ID, alert.errorCode]]
+        : recordIds.map((id) => [id, alert.errorCode]);
+    if (recordIds !== undefined) {
+      if (moreCode !== undefined) failing.push([CHECK_ALERT_JOB_ID, moreCode]);
+      // what no longer fails is closed: a company whose list was read, and the one record of the check
+      await resolveOtherJobFailures(
+        tx,
+        jobType,
+        failing.map(([id]) => id),
+      );
+    }
+    for (const [jobId, code] of failing) {
       await recordJobFailure(tx, {
         jobType,
         jobId,
         entityType: null,
         entityId: null,
-        code: alert.errorCode,
+        code,
         attemptCount: alert.failures,
         failedAt: alert.failedAt,
         correlationId: getContext()?.correlation_id ?? randomUUID(),
@@ -499,6 +510,7 @@ export function createCommerceWorker(deps: {
         await note('PAYOUT_LISTS', {
           outcomes: compared.outcomes,
           recordIds: compared.recordIds,
+          more: compared.more,
           ended: compared.interrupted ? 'INCONCLUSIVE' : 'COMPLETE',
         });
       } catch (error) {

@@ -40,7 +40,7 @@ export const COMPARE_PAYOUTS_SETTINGS = Object.freeze({
   clockToleranceMs: 5 * 60 * 1000,
   /** Staff are told when no list of a company was read to its end for this long. */
   tellAfterMs: 3 * DAY_MS,
-  /** Each such company has a record of its own, up to this many; then it is not about one company any more. */
+  /** Each such company has a record of its own, up to this many; one more record says that there are more. */
   tellApart: 20,
   /** Companies in one run. */
   batch: 20,
@@ -59,6 +59,8 @@ export interface PayoutComparisonSummary {
   readonly interrupted: boolean;
   /** `listNotCompared`; empty while the provider is not composed. */
   readonly recordIds: readonly string[];
+  /** More companies are not compared than `recordIds` has; `outcomes.payouts_not_compared` counts them all. */
+  readonly more: boolean;
 }
 
 export interface PayoutComparisonRuntime extends PayoutRuntime {
@@ -101,8 +103,9 @@ export function createComparePayoutsJob(
       examined: number,
       interrupted: boolean,
       recordIds: readonly string[] = [],
+      more = false,
     ): PayoutComparisonSummary =>
-      Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted, recordIds });
+      Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted, recordIds, more });
     const { providers } = runtime;
     if (providers === undefined) return summary(0, false);
     const database = requireDatabase(runtime);
@@ -146,8 +149,9 @@ export function createComparePayoutsJob(
         limit: settings.tellApart,
       }),
     );
-    count('payouts_not_compared', notCompared.length);
-    return summary(examined, interrupted, notCompared);
+    const { recordIds, total } = notCompared;
+    count('payouts_not_compared', total);
+    return summary(examined, interrupted, recordIds, total > recordIds.length);
   }
 
   return (run: PayoutComparisonRun = {}) =>
