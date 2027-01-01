@@ -84,6 +84,8 @@ export function lastSent(): SentBefore {
  * For a submission that adds a record: each one that may have been carried out keeps its key, also
  * after another one was sent, so the very same thing sent again is not recorded a second time. Not for
  * a submission that replaces something: the answer to its earlier key would say what held then.
+ * It lives as long as the panel that holds it: after another page, another technician or a reload
+ * nothing is kept, and the list read anew does not say that a send was in doubt.
  */
 export function unsettledSent(): SentBefore {
   const kept = new Map<string, CommandOutcome<unknown>>();

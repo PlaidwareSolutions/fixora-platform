@@ -78,3 +78,7 @@ Built on the branch; the requirement file is marked DONE on the branch and count
 - Deployed environments offer no upload until `PUBLIC_STORAGE_ORIGIN` is set on `contractor-web`, the bucket CORS allows `PUT` from the app origin, and the document limits exist (OD-SUP-002-01). Nothing was set by this requirement.
 - OD-W3-02: when the required-credential list lands, a later requirement swaps the code field for a picker over the requirement set.
 - OD-W3-11: PARTIAL as FIX-SUP-005: nothing here says who reviews or when.
+
+## Dated note (2027-01-01): a record without an answer
+
+A credential whose answer was lost keeps its request code while the panel is open, also after another one was sent, and the add form and the renewal form share it. **Limit:** the panel holds it. After another page, another technician or a reload it is gone: the list is read anew and does not say that a send was in doubt, so the person looks there before sending it again.

@@ -52,3 +52,7 @@ Results are recorded in section 5 when run.
 | OD-W3-09 (retention) | Open; no duration, no deletion control |
 | OD-SUP-002-01 (evidence limits) | Open (backend); upload fails closed |
 | OD-W3-11 | PARTIAL as FIX-SUP-005 / CON-005: nothing says who reviews or when |
+
+## Dated note (2027-01-01): a record without an answer
+
+A policy whose answer was lost keeps its request code while the panel is open, also after another one was sent, and the add form and the renewal form share it. **Limit:** the panel holds it. After another page, another company or a reload it is gone: the list is read anew and does not say that a send was in doubt, so the person looks there before sending it again.
