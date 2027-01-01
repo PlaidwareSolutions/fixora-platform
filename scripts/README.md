@@ -401,6 +401,11 @@ comments, or a setting name) to an entry, or a new entry. The class decides what
 | `neutral`    | Matches a search word and refuses nobody                                  | no     |
 
 Every entry has exactly one row in the checklist: a gate in section 3, any other class in section 14.
+The record types without a decided keeping period are also compared by name (`deferredClasses` in
+`register.json`, every `deferred` id of `platform/retention/src/registry.ts`): a period decided for one
+while another is left open is reported, both by name. Add or remove the id there. Other equal lines of one
+file are only counted: one removed and another added in the same change goes unnoticed.
+
 A line that refuses by environment cannot be `neutral`; the check says so. It follows a local variable
 or small function that holds an environment test inside one file, not across files.
 

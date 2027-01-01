@@ -271,6 +271,99 @@ describe('release gate check', () => {
     assert.equal(runJson().unregistered.length, 2);
   });
 
+  describe('the record types whose keeping period is undecided', () => {
+    const FILE = 'platform/retention/src/registry.ts';
+    const LINE = "status: 'deferred',";
+    /** As the real file writes them: two literals, and one made by a helper. */
+    const registry = (states, last = '') =>
+      [
+        "const kept = (id: string) => ({ id, status: 'deferred' as const });",
+        'export const RETENTION_CLASSES = [',
+        ...Object.entries(states).map(
+          ([id, state]) => `  {\n    id: '${id}',\n    status: '${state}',\n  },`,
+        ),
+        `  kept('made-by-helper'),${last}`,
+        '];',
+      ].join('\n');
+    const withRegistry = (list) => {
+      const own = register();
+      own.entries[1].code.push(
+        { file: FILE, text: LINE },
+        { file: FILE, text: "const kept = (id: string) => ({ id, status: 'deferred' as const });" },
+      );
+      if (list !== undefined) own.deferredClasses = list;
+      return own;
+    };
+    const LIST = { entry: 'RG-01', file: FILE, ids: ['first', 'made-by-helper'] };
+    const found = () => {
+      const { code, unregistered, stale } = runJson();
+      return { code, added: unregistered.map(({ path }) => path), gone: stale.map((s) => s.path) };
+    };
+
+    beforeEach(() => {
+      put(REGISTER_PATH, withRegistry(LIST));
+      put(FILE, registry({ first: 'deferred', second: 'active' }));
+    });
+
+    it('are compared by name: nothing to report while they are the registered ones', () => {
+      assert.deepEqual(found(), { code: 1, added: [], gone: [] });
+    });
+
+    it('a period decided for one while another is left open is noticed, although the lines are as many as before', () => {
+      put(FILE, registry({ first: 'active', second: 'deferred' }));
+      assert.deepEqual(found(), { code: 1, added: ['class second'], gone: ['class first'] });
+      const { text } = run();
+      assert.match(text, /platform\/retention\/src\/registry\.ts class second/);
+      assert.match(text, /RG-01 {2}platform\/retention\/src\/registry\.ts class first/);
+    });
+
+    it('one more, made by a helper, is noticed, although no line says so', () => {
+      put(FILE, registry({ first: 'deferred', second: 'active' }, " kept('one-more'),"));
+      assert.deepEqual(found(), { code: 1, added: ['class one-more'], gone: [] });
+    });
+
+    it('one that is registered and no longer there is noticed', () => {
+      put(REGISTER_PATH, withRegistry({ ...LIST, ids: [...LIST.ids, 'no-longer-there'] }));
+      assert.deepEqual(found(), { code: 1, added: [], gone: ['class no-longer-there'] });
+    });
+
+    it('stops the check, never "none", when the list or the file is not sound', () => {
+      for (const [list, words] of [
+        [{ ...LIST, entry: 'RG-99' }, /deferredClasses/],
+        [{ ...LIST, entry: 'PM-01' }, /deferredClasses/],
+        [{ ...LIST, file: '' }, /deferredClasses/],
+        [{ ...LIST, ids: [] }, /deferredClasses/],
+        [{ ...LIST, ids: ['first', 'first'] }, /deferredClasses/],
+        [null, /deferredClasses/],
+        [{ ...LIST, file: 'platform/retention/src/gone.ts' }, /gone\.ts cannot be read/],
+      ]) {
+        put(REGISTER_PATH, withRegistry(list));
+        const { code, text } = run();
+        assert.equal(code, 2, JSON.stringify(list));
+        assert.match(text, words);
+      }
+    });
+
+    for (const [name, text] of [
+      ['holds no list', 'export const OTHER = [];'],
+      ['holds an empty list', 'export const RETENTION_CLASSES = [];'],
+      ['holds a class without a name', "export const RETENTION_CLASSES = [{ status: 'active' }];"],
+    ]) {
+      it(`stops when the file ${name}`, () => {
+        put(FILE, text);
+        const { code, text: said } = run();
+        assert.equal(code, 2);
+        assert.match(said, /registry\.ts cannot be read/);
+      });
+    }
+
+    it('are listed for this repository', () => {
+      const own = JSON.parse(readFileSync(REAL(REGISTER_PATH), 'utf8'));
+      assert.equal(own.deferredClasses?.entry, 'RG-31');
+      assert.equal(own.deferredClasses.file, FILE);
+    });
+  });
+
   it('is not disturbed by a registered line that moved or was re-indented', () => {
     put(GATE_FILE, `\n\n\n    ${GATE_LINE}\n`);
     const { unregistered, stale } = runJson();
