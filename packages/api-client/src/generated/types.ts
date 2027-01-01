@@ -2665,6 +2665,7 @@ export type HomeownerServiceRequestResponse = {
   readonly closed_by_staff?: {
     readonly reason_code: string | null;
   };
+  readonly times_passed?: true;
   readonly question?: {
     readonly question_id: string;
     readonly asked_at: string;

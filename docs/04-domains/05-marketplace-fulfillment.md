@@ -663,3 +663,12 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 **Recorded under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged where this does not say so; no command, state, route, error code, permission or migration is added.**
 
 - **Section 9, Domain Events Produced.** `HOMEOWNER_QUESTION_ASKED` version 1: the request and the instant, never the question or a person. `AskHomeowner` appends it in its own transaction, once for each question. No state moves. A refused or repeated call publishes nothing, and neither does the answer.
+
+# Amendment 2027-01-01: a job with a technician whose times have passed (reads only)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as a lead decision under the part-owner's standing instruction to take the recommended option. The text above is unchanged; one optional field and one reason code are added, and no command, state, event, error code, permission or migration. Plan: `docs/implementation/assigned-times-passed-plan.md`.**
+
+- **The rule.** The request is ASSIGNED or SCHEDULED, its assignment is live, that assignment has no open appointment, and the last of the homeowner's times ended at or before now, by the server's clock. It is worked out when it is read and nothing is stored.
+- **Section 8, `ListOpenDispatchExceptions` and `GetDispatchRequest`.** Such a request is listed and read with the reason ASSIGNED_TIMES_PASSED. A reason recorded because the assigned technician may not do the job any more comes before it. The list keeps its limit and its order.
+- **Section 8, `GetServiceRequest`.** The household's read carries the field times_passed (true) while the rule holds, and no such field otherwise.
+- **What is not decided here.** New times on the same request (OD-FUL-007-01) and how soon staff must act.

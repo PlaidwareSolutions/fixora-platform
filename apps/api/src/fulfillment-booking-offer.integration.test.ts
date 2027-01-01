@@ -385,6 +385,34 @@ describe('FIX-FUL-006: the booking offer and the case requests over HTTP', () =>
     expect(await ids()).toEqual([(second.data.request as { id: string }).id, id]);
   });
 
+  test('after the whole request is cancelled, the same result is offered and booked again with other times, naming nothing', async () => {
+    const caseId = (await publishedCase(a(), here(), undefined, 'PLUMBING')).caseId;
+    const o = offered((await offer(caseId, principal('owner'))).data);
+    const [x, y] = (o?.allowed_windows ?? []).map(({ starts_at, ends_at }) => ({
+      starts_at,
+      ends_at,
+    }));
+    if (x === undefined || y === undefined) throw new Error('no blocks');
+    const first = await book(caseId, x);
+    expect(first.status).toBe(201);
+    const { id } = first.data.request as { id: string };
+    const cancelled = await a().call({
+      operationId: 'cancelServiceRequest',
+      method: 'POST',
+      path: `/api/v1/service-requests/${id}/cancel`,
+      principal: principal('owner'),
+      key: randomUUID(),
+      body: { reason_code: 'SCHEDULING_CONFLICT' },
+    });
+    expect(cancelled.status).toBe(200);
+    expect(offered((await offer(caseId, principal('owner'))).data)?.allowed_windows).toContainEqual(
+      expect.objectContaining(y),
+    );
+    const second = await book(caseId, y);
+    expect(second.status).toBe(201);
+    expect((second.data.request as { id: string }).id).not.toBe(id);
+  });
+
   test('amendment of 2026-11-26 (FIX-VS-004 finding 1): a home created before its ZIP was covered has no offer; once a coverage change covers it, it has one', async () => {
     /** A second fixture ZIP in the 997xx test range, uncovered until this test covers it. */
     const LATE_ZIP = '99707';
