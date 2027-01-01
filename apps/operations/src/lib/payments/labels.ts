@@ -351,8 +351,14 @@ export const beforeClosing = (
   return isNoAmount(item.difference) ? (text.beforeAtZero ?? text.before) : text.before;
 };
 
-/** The button under the open items; other pages name it. */
+/** The button under the open items. */
 export const SHOW_MORE = 'Show more items';
+
+/**
+ * How to find an item on the list, for the pages that send somebody there. The button is there only while more
+ * items are open than are shown, and never with an older server, so no page promises it.
+ */
+export const FIND_THE_ITEM = `The oldest items come first. If it is not among them, press “${SHOW_MORE}” for as long as the list offers it. If it is still not there, tell the commerce lead.`;
 
 /** The same for a dispute that matches no payment: there is no payment here to look at (G-COM-004-9). */
 export const UNMATCHED_DISPUTE_CLOSE_EFFECT =

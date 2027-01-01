@@ -155,6 +155,10 @@ describe('what a payment’s page offers (D-4)', () => {
         }),
       ).replace(/<!-- -->/g, '');
     expect(ids()).toContain('“Tied to no payment”. The oldest');
+    // the button may not be there: with an older server, or when nothing more is open
+    expect(ids()).toContain(
+      'press “Show more items” for as long as the list offers it. If it is still not there, tell the commerce lead.',
+    );
     expect(ids([READ_ID])).toContain(`, as item ${READ_ID.slice(0, 8)}. The oldest`);
     expect(ids([READ_ID, PAYOUT_ID])).toContain(
       `, as items ${READ_ID.slice(0, 8)}, ${PAYOUT_ID.slice(0, 8)}. The oldest`,
@@ -1102,6 +1106,10 @@ describe('a lost customer record or company account (section 4c)', () => {
     const both = company('PROVIDER_OUTCOME_UNKNOWN', true, true);
     expect(actions(both)).toEqual([`look-${ITEM_ID}`, `close-${ITEM_ID}`]);
     expect(both).toContain(COMPANY_ID);
+    // the same short reference as its row on the list
+    expect(both.replace(/<!-- -->/g, '')).toContain(
+      `company ${COMPANY_ID.slice(0, 8)} (item ${ITEM_ID.slice(0, 8)}), opened`,
+    );
     expect(both).not.toContain('data-testid="not-your-action"');
     const onboard = company('PROVIDER_OUTCOME_UNKNOWN', true, false);
     expect(actions(onboard)).toEqual([`look-${ITEM_ID}`]);

@@ -222,25 +222,111 @@ test('exactly 50 open items: nothing more is offered', async ({ page }) => {
   noViolations(ps);
 });
 
-test('the next items cannot be read: what is shown stays, and the button reads them again', async ({
+test('the next items cannot be read: Refresh brings back what is shown, and only the button asks for them again', async ({
   page,
 }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ps = manyItems(51);
   const { stubs } = await enter(page, ps, '/ops/payments');
   const rows = openRows(page);
+  const section = page.locator('[data-section="open-items"]');
   await expect(rows).toHaveCount(50);
-  let refuse = true;
-  stubs.handler = (request) =>
-    refuse && request.query.after !== undefined ? UNAVAILABLE : ps.handler(request);
+  const first = itemId(100);
+  const form = `close-${first}`;
+  await page.locator(`[data-unmatched="${first}"] > summary`).click();
+  await giveReason(page, form);
+  // its first request does not reach the server, so it is kept, with its key
+  const sent: { path: string; key: string | undefined }[] = [];
+  const asked: (string | undefined)[] = [];
+  let [lose, refuse] = [true, true];
+  stubs.handler = (request) => {
+    if (request.method === 'POST') {
+      sent.push({ path: request.path, key: request.headers['idempotency-key'] });
+      if (lose) return UNAVAILABLE;
+    }
+    if (request.path.endsWith('/reconciliation-items')) asked.push(request.query.after);
+    return refuse && request.query.after !== undefined ? UNAVAILABLE : ps.handler(request);
+  };
+  await confirm(page, form);
+  await expect(refusal(page)).toBeVisible();
+  lose = false;
+  await expect(review(page, form)).toBeEnabled();
+  asked.length = 0;
+
   await showMore(page).click();
-  await expect(page.locator('[data-section="open-items"] [data-refusal]')).toBeVisible();
+  await expect(section.locator('[data-refusal]')).toBeVisible();
   await expect(rows).toHaveCount(50);
+  expect(asked).toContain(itemId(149));
+  // while the last read failed, nothing can be sent
+  await expect(review(page, form)).toBeDisabled();
+
+  asked.length = 0;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(section.locator('[data-refusal]')).toHaveCount(0);
+  expect(asked).toEqual([undefined]);
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByTestId('open-items-truncated')).toBeVisible();
+  await expect(panel(page, form).getByLabel('Reason (required)')).toHaveValue(REASON);
+  await expect(review(page, form)).toBeEnabled();
+
   refuse = false;
   await showMore(page).click();
   await expect(rows).toHaveCount(51);
-  await expect(page.locator('[data-section="open-items"] [data-refusal]')).toHaveCount(0);
   await axe(page);
+  // the reason and the key stayed with this item, and no other one got them
+  await page.locator(`[data-unmatched="${itemId(150)}"] > summary`).click();
+  await expect(panel(page, `close-${itemId(150)}`).getByLabel('Reason (required)')).toHaveValue('');
+  await confirm(page, form);
+  await expect(done(page)).toBeVisible();
+  await expect(rows).toHaveCount(50);
+  expect(new Set(sent.map((r) => r.path))).toEqual(
+    new Set([`/api/v1/manage/reconciliation-items/${first}/resolve`]),
+  );
+  expect(sent.length).toBeGreaterThan(1);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  noViolations(ps);
+});
+
+test('the browser tab is looked at again while the next items are read: they still come', async ({
+  page,
+}) => {
+  const ps = manyItems(51);
+  await enter(page, ps, '/ops/payments');
+  await expect(openRows(page)).toHaveCount(50);
+  const letGo = await holdReads(page, '/reconciliation-items');
+  await showMore(page).click();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  letGo();
+  await expect(openRows(page)).toHaveCount(51);
+  noViolations(ps);
+});
+
+test('the next page comes from an older server: the page never says that everything is shown', async ({
+  page,
+}) => {
+  const ps = manyItems(51);
+  const { stubs } = await enter(page, ps, '/ops/payments');
+  await expect(openRows(page)).toHaveCount(50);
+  await showMore(page).click();
+  await expect(page.getByText('Everything is shown.')).toBeVisible();
+  // it says that more are open, and names no next page
+  stubs.handler = (request) => {
+    if (!request.path.endsWith('/reconciliation-items')) return ps.handler(request);
+    const answer = ps.handler({ ...request, query: { status: 'OPEN' } });
+    const body = answer?.body as { data: Record<string, unknown> };
+    return {
+      status: 200,
+      // left out of the answer, as an undefined field is
+      body: { ...body, data: { ...body.data, truncated: true, next_after: undefined } },
+    };
+  };
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('open-items-truncated')).toContainText(
+    'More items are open than are shown',
+  );
+  await expect(openRows(page)).toHaveCount(50);
+  await expect(page.getByText('Everything is shown.')).toHaveCount(0);
+  await expect(showMore(page)).toHaveCount(0);
   noViolations(ps);
 });
 
@@ -1827,7 +1913,7 @@ test('a dispute that matches no payment: the page and the confirmation say so, a
   // the item may not be there yet, or be further down the list: the page says both
   await expect(warning).toContainText('no payout is sent until a person has looked at it');
   await expect(warning).toContainText('can take about 15 minutes to appear');
-  await expect(warning).toContainText('press “Show more items” there until you see it');
+  await expect(warning).toContainText('for as long as the list offers it');
   const overflow = () =>
     page.evaluate(() => {
       const { scrollWidth, clientWidth } = document.documentElement;

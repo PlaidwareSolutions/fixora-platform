@@ -7,7 +7,7 @@ import type {
   StaffPaymentResponse,
   StaffPayoutResponse,
 } from '@fixora/api-client';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 
 import { readQueueCases, readQueues } from '../queues/queues-api';
 import type { QueueRefusal } from '../queues/refusals';
@@ -35,25 +35,37 @@ export type PaymentRead<T> = ReadState<T, PaymentRefusal>;
 export const usePaymentDeps = (): PaymentDeps | undefined => useReviewDeps();
 
 /**
- * The open items, as many pages as were asked for with `more`. Every later read takes the same pages again:
- * the page reads again after each command and whenever the browser tab is looked at again, and a person who
- * went to look something up at the provider must find the item, and what they typed about it, still there.
+ * The open items, as many pages as were shown last, or one more after `more`. Every later read takes the shown
+ * pages again: the page reads again after each command and whenever the browser tab is looked at again, and a
+ * person who went to look something up at the provider must find the item, and what they typed about it, still
+ * there. A next page that cannot be read leaves what is shown as it is, and stale; only `more` asks for it again,
+ * so that Refresh can bring the actions back.
  */
 export function useOpenItems(): PaymentRead<ReconciliationItemListResponse> & {
   readonly more: () => void;
 } {
-  const [pages, setPages] = useState(1);
-  const read = useCallback((d: PaymentDeps) => readOpenItems(d, pages), [pages]);
-  // the pages that the newest good answer was asked for; `pages` is ahead of it after a failed read
-  const [shown, setShown] = useState(1);
-  const base = useRead(usePaymentDeps(), read, REPORT, () => {
-    setShown(pages);
-  });
+  const pages = useRef({ shown: 1, asked: 1, run: 0 });
+  const read = useCallback(async (d: PaymentDeps) => {
+    const now = pages.current;
+    const { asked } = now;
+    const run = ++now.run;
+    const answer = await readOpenItems(d, asked);
+    // a read that a newer one took over from says nothing: what it was asked for, the newer one asks too
+    if (run === now.run) {
+      if (answer.ok) now.shown = asked;
+      else now.asked = now.shown;
+    }
+    return answer;
+  }, []);
+  const base = useRead(usePaymentDeps(), read, REPORT);
   const { refresh } = base;
   const more = useCallback(() => {
-    if (pages > shown) refresh();
-    else setPages(shown + 1);
-  }, [pages, shown, refresh]);
+    const now = pages.current;
+    now.asked = now.shown + 1;
+    // an earlier read that answers only now must not take this back
+    now.run += 1;
+    refresh();
+  }, [refresh]);
   return { ...base, more };
 }
 

@@ -608,15 +608,18 @@ export function PaymentList() {
               <PaymentNotice refusal={state.stale} reads="unsaid" />
             )}
             <ItemTable data={state.data} mayClose={mayClose} mayOnboard={mayOnboard} />
-            <MoreButton
-              more={typeof state.data.next_after === 'string'}
-              reading={items.busy}
-              failed={state.stale !== undefined}
-              off={items.offline}
-              onMore={items.more}
-            >
-              {SHOW_MORE}
-            </MoreButton>
+            {/* an older server says that more are open, and has no next page to ask for */}
+            {state.data.truncated && typeof state.data.next_after !== 'string' ? null : (
+              <MoreButton
+                more={typeof state.data.next_after === 'string'}
+                reading={items.busy}
+                failed={state.stale !== undefined}
+                off={items.offline}
+                onMore={items.more}
+              >
+                {SHOW_MORE}
+              </MoreButton>
+            )}
           </>
         ) : null}
       </section>
