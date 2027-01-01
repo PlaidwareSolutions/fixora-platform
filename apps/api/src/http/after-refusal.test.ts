@@ -10,6 +10,7 @@ import {
   createStubActorResolver,
 } from '../test-support/access.js';
 import { API_BODY_TOO_LARGE } from './errors.js';
+import { AFTER_REFUSAL_MS } from './pipeline.js';
 import { createRouter, defineRoute } from './router.js';
 import { type ApiServer, createApiServer } from './server.js';
 
@@ -28,9 +29,10 @@ interface Options {
   readonly transactional: boolean;
   readonly work: () => Promise<void>;
   readonly step?: () => Promise<void>;
+  readonly requestTimeoutMs?: number;
 }
 
-async function start({ transactional, work, step }: Options) {
+async function start({ transactional, work, step, requestTimeoutMs = 150 }: Options) {
   const seen: string[] = [];
   const handled = async () => {
     await work();
@@ -77,7 +79,7 @@ async function start({ transactional, work, step }: Options) {
     }),
     authorizer: TEST_ROUTE_AUTHORIZER,
     actorResolver: createStubActorResolver(),
-    settings: { bodyLimitBytes: 1024, requestTimeoutMs: 150 },
+    settings: { bodyLimitBytes: 1024, requestTimeoutMs },
     database,
   });
   const address = await server.listen(0, '127.0.0.1');
@@ -128,6 +130,25 @@ describe('afterRefusal (G-COM-005-10)', () => {
       expect(h.log()).toContain('api after-refusal step failed');
     }
   });
+
+  test('a step that never ends keeps nobody from the refusal: it is given up within its own limit', async () => {
+    for (const transactional of [true, false]) {
+      const never = {
+        transactional,
+        work: refuse,
+        step: () => new Promise<never>(() => undefined),
+      };
+      // the deadline is near: the refusal is still answered before it
+      const near = await start({ ...never, requestTimeoutMs: 1_000 });
+      expect([near.status, near.code]).toEqual([400, API_BODY_TOO_LARGE.code]);
+      expect(near.log()).toContain('api after-refusal step failed');
+      // it is far away: two seconds
+      const from = performance.now();
+      const far = await start({ ...never, requestTimeoutMs: 20_000 });
+      expect([far.status, far.code]).toEqual([400, API_BODY_TOO_LARGE.code]);
+      expect(performance.now() - from).toBeLessThan(AFTER_REFUSAL_MS + 2_000);
+    }
+  }, 15_000);
 
   test('a refusal that comes after the deadline has it as well', async () => {
     const h = await start({

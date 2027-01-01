@@ -199,6 +199,26 @@ function deadlineReason(signal: AbortSignal): Error {
   return reason instanceof Error ? reason : new AppError(API_REQUEST_TIMEOUT);
 }
 
+/** How long the answer of a refused request waits for its `afterRefusal` step (G-COM-005-10). */
+export const AFTER_REFUSAL_MS = 2_000;
+
+/** Settles with `work`, or rejects after `ms`; what becomes of `work` then is nobody's concern any more. */
+async function within(ms: number, work: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('the step took too long and is no longer waited for'));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Settles with `work`, or rejects with the deadline's reason once `signal` aborts; a late outcome of
  * `work` is then discarded (its rejection handled), so a slow handler can neither answer twice nor
@@ -499,6 +519,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     const client = readClientHeaders(header);
     const method = request.method ?? '';
     const controller = new AbortController();
+    const endsAt = performance.now() + settings.requestTimeoutMs;
     const deadline = setTimeout(() => {
       controller.abort(new AppError(API_REQUEST_TIMEOUT));
     }, settings.requestTimeoutMs);
@@ -968,7 +989,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         status = writeSuccess(response, context, result, cors.headers);
       } else if (route.idempotency !== 'required') {
         const result = await underDeadline(
-          afterwards(route, apiRequest, route.handle(apiRequest)),
+          afterwards(route, apiRequest, endsAt, route.handle(apiRequest)),
           controller.signal,
         );
         if (onceOf(result) !== undefined) {
@@ -1012,6 +1033,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           afterwards(
             route,
             apiRequest,
+            endsAt,
             retryOnSerializationFailure(route.serializationRetries, () => {
               afterCommitHooks.length = 0;
               once = undefined;
@@ -1078,11 +1100,14 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
 
   /**
    * G-COM-005-10: `work`, and the step of a route that opted in when it fails. Inside the deadline's race, so a
-   * refusal that comes after the deadline has the step too.
+   * refusal that comes after the deadline has the step too. The step has a limit of its own: a slow one must not
+   * turn a clear refusal into "the outcome is not known". It is then no longer waited for and may still end well.
    */
   async function afterwards<T>(
     route: RouteDefinition,
     request: ApiRequest,
+    /** When the deadline of the request comes, on the clock of `performance`. */
+    endsAt: number,
     work: Promise<T>,
   ): Promise<T> {
     try {
@@ -1090,7 +1115,12 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     } catch (failure) {
       if (route.afterRefusal !== undefined) {
         try {
-          await route.afterRefusal(Object.freeze({ ...request }), failure);
+          const left = endsAt - performance.now();
+          await within(
+            // half of what is left at most, so that the refusal itself is still answered in time
+            left > 0 ? Math.min(AFTER_REFUSAL_MS, left / 2) : AFTER_REFUSAL_MS,
+            route.afterRefusal(Object.freeze({ ...request }), failure),
+          );
         } catch (error) {
           logger.error('api after-refusal step failed', {
             request_id: request.context.request_id,

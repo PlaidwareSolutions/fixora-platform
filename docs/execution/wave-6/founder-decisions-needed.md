@@ -1474,7 +1474,7 @@ Raising a hold uses Stripe's incremental authorization. Its availability on stan
 
 Someone who closed a dispute item and then tries to release or retry that payout is refused with `SECOND_PERSON_NEEDED`. The attempt leaves no audit row. **Now:** the refusal is safe; only the trace is missing. **Remedy:** an audit row for the refused attempt, written outside the refused transaction. **Deadline:** before real money. Owner: the lead.
 
-**Built 2027-01-01, in force once its pull request is merged** (`docs/implementation/G-COM-005-10-refused-second-person-plan.md`). Every two-person rule of Commerce leaves an audit row when it refuses the same person, with who, when, on what and which rule. The refusals are unchanged.
+**Built 2027-01-01, in force once its pull request is merged** (`docs/implementation/G-COM-005-10-refused-second-person-plan.md`). When `SECOND_PERSON_NEEDED`, `PAYEE_SET_UP_BY_YOU` or `PAYOUT_SENT_BY_YOU` refuses somebody, an audit row says who, when, on what and which rule. The refusals are unchanged.
 
 ### G-COM-005-11 What a declined capture does at the provider is not proven (lead item; raised by the declined-charge plan of 2026-12-24; links ADR-0021 SC-8). **Blocks live keys.**
 

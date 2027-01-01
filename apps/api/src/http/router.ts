@@ -372,7 +372,8 @@ export interface RouteInput {
   /**
    * G-COM-005-10, opt-in and only on a route that changes something: runs when the handler's own work failed, once
    * its transaction has rolled back, and before the answer. For what must outlive a refusal, such as an audit
-   * row, in a transaction of its own. It decides nothing: its failure is logged, and the answer is the handler's.
+   * row, in a transaction of its own. It decides nothing: its failure is logged, as is one that takes
+   * longer than `AFTER_REFUSAL_MS`, and the answer is the handler's.
    */
   readonly afterRefusal?: RouteAfterRefusal;
 }
