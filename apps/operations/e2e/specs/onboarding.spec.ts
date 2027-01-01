@@ -180,7 +180,10 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   await done(page).toContainText('sandbox test step');
 
   // the skills, in review
-  await page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE').check();
+  await page.getByLabel('Fixture trade: Fixture skill one').check();
+  const codes = page.getByTestId('skill-codes');
+  await codes.getByText('Details for support').click();
+  await expect(codes.getByText('FIXTURE_TRADE: FIXTURE_SKILL_ONE')).toBeVisible();
   await page.getByLabel('Reason code for the skills').fill('PILOT_TRADE_ONBOARDING');
   await confirm(page, 'skills');
   await done(page).toContainText('skills are changed');
@@ -532,8 +535,8 @@ test('skills: a change made meanwhile by someone else is kept, and a person of t
   cs.technicians = [technician(1, { status: 'ACTIVE' })];
   cs.skills.set(technicianId(1), [skillId(3)]);
   await enter(page, cs, workbench(1));
-  await expect(page.getByLabel(/FIXTURE_SKILL_OLD \(retired/)).toBeChecked();
-  await page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE').check();
+  await expect(page.getByLabel(/Fixture skill old \(retired/)).toBeChecked();
+  await page.getByLabel('Fixture trade: Fixture skill one').check();
   await page.getByLabel('Reason code for the skills').fill('FIXTURE_REASON');
   // someone else gives the technician another skill after this page read the set
   const row = cs.find(technicianId(1));
@@ -541,8 +544,8 @@ test('skills: a change made meanwhile by someone else is kept, and a person of t
   cs.skills.set(technicianId(1), [skillId(3), skillId(2)]);
   await confirm(page, 'skills');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
-  await expect(page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_TWO')).toBeChecked();
-  await expect(page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE')).toBeChecked();
+  await expect(page.getByLabel('Fixture trade: Fixture skill two')).toBeChecked();
+  await expect(page.getByLabel('Fixture trade: Fixture skill one')).toBeChecked();
 
   cs.sameCompany = true;
   await confirm(page, 'skills');
@@ -635,7 +638,7 @@ for (const [id, path, title] of [
       await enter(page, cs, workbench(1));
       const form = panel(page, id);
       if (id === 'skills') {
-        await page.getByLabel('FIXTURE_TRADE: FIXTURE_SKILL_ONE').check();
+        await page.getByLabel('Fixture trade: Fixture skill one').check();
         await page.getByLabel('Reason code for the skills').fill('FIXTURE_REASON');
       } else {
         await form.getByRole('checkbox', { name: /Dec 28, 2026, 9:00 AM/ }).uncheck();
