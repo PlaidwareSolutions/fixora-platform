@@ -14,7 +14,7 @@ import {
   stillBooked,
   visitsOf,
 } from './visits';
-import { deviceZone } from './zoned-time';
+import { deviceZone, zoneOf } from './zoned-time';
 
 const WINDOW = { startsAt: '2030-01-06T02:00:00Z', endsAt: '2030-01-06T04:00:00Z' };
 const appointment = (id: string, over: Partial<AppointmentView> = {}): AppointmentView => ({
@@ -148,6 +148,9 @@ describe('visits for the schedule and the calendar', () => {
     const mine = [appointment('a1')];
     expect(visitsOf(mine, NO_JOBS_YET)).toMatchObject({ jobs: 'waiting' });
     expect(visitsOf(mine, NO_JOBS_YET).visits).toHaveLength(1);
+    // without a stated zone, every time of the page is in the one zone it is drawn in
+    const drawn = visitsOf(mine, NO_JOBS_YET, zoneOf('America/Denver'));
+    expect([drawn.zone.id, drawn.visits[0]?.zone.id]).toEqual(['America/Denver', 'America/Denver']);
     expect(visitsOf(mine, nextJobs(NO_JOBS_YET, failed(503)))).toMatchObject({
       jobs: 'failed',
       zone: deviceZone(),

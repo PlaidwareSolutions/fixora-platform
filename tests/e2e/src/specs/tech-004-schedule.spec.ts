@@ -10,7 +10,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectOldScreenHarmless, keptText } from '../harness/other-tab.js';
+import { anotherTab, expectOldScreenHarmless, keptText } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -294,6 +294,39 @@ test('signed-out access redirects to sign-in and calls no API', async ({ page })
     await expect(page).toHaveURL(/\/sign-in$/);
   }
   expect(calls).toEqual([]);
+});
+
+test.describe('the schedule on a device that travels', () => {
+  test.use({ timezoneId: undefined });
+  test('the zone changes while the visits are read again: the note and the times name the same zone', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let release = (): void => undefined;
+    let held = Promise.resolve();
+    await mock(page, {
+      list: async (route) => {
+        await held;
+        return answer(route, 200, { data: { appointments: [read('SCHEDULED')] } });
+      },
+    });
+    const cdp = await page.context().newCDPSession(page);
+    const travel = (timezoneId: string) =>
+      cdp.send('Emulation.setTimezoneOverride', { timezoneId });
+    await travel('America/Chicago');
+    await page.goto('/schedule');
+    const shown = page.getByTestId('appointment-window');
+    await expect(shown).toContainText('9:00 AM to 11:00 AM CST');
+    held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await travel('America/New_York');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('pull-note')).toContainText('Eastern Time');
+    await expect(shown).toContainText('10:00 AM to 12:00 PM EST');
+    release();
+  });
 });
 
 test.describe('the schedule', () => {
@@ -1418,6 +1451,41 @@ test.describe('the availability editor (OD-W4-11)', () => {
         expected_version: 4,
         windows: [{ starts_at: '2030-01-05T15:00:00Z', ends_at: '2030-01-05T21:30:00.000Z' }],
       });
+    });
+
+    test('the device changes its zone while a save is not confirmed, and the save is forgotten in another tab: the form shows the instants that were sent', async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      await mock(page, { availabilitySet: (route) => route.abort('failed') });
+      const cdp = await page.context().newCDPSession(page);
+      const travel = (timezoneId: string) =>
+        cdp.send('Emulation.setTimezoneOverride', { timezoneId });
+      await travel('America/Chicago');
+      await page.goto('/availability');
+      await page.getByTestId('add-window').click();
+      await page.getByLabel('Window 1 starts').fill('2030-01-06T09:00');
+      await page.getByLabel('Window 1 ends').fill('2030-01-06T13:00');
+      await page.getByTestId('save').click();
+      await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+      const windows = [
+        { starts_at: '2030-01-06T15:00:00.000Z', ends_at: '2030-01-06T19:00:00.000Z' },
+      ];
+      expect(JSON.parse(posts[0]?.body ?? '{}')).toMatchObject({ windows });
+      await travel('America/New_York');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await anotherTab(page, INTENTS_KEY, 'forgot');
+      const before = posts.length;
+      await page.getByTestId('check').click();
+      await expect(page.getByTestId('device-zone')).toHaveText('Eastern Time (America/New_York)');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-06T10:00');
+      await expect(page.getByLabel('Window 1 ends')).toHaveValue('2030-01-06T14:00');
+      expect(posts).toHaveLength(before);
+      await page.getByTestId('save').click();
+      await expect.poll(() => posts.length).toBeGreaterThan(before);
+      expect(JSON.parse(posts[before]?.body ?? '{}')).toMatchObject({ windows });
     });
   });
 

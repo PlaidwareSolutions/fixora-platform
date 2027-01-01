@@ -484,6 +484,11 @@ describe('FIX-TECH-001 source scans', () => {
       .map((f) => relative(SRC, f).split(sep).join('/'))
       .filter((name) => /\bownZone\b/.test(code(join(SRC, name))));
     expect(importsOwnZone).toEqual(['lib/zoned-time.ts']);
+    // the zone of the calendar grid is no zone of a time: only the grid's own module takes it
+    const gridZone = files
+      .map((f) => relative(SRC, f).split(sep).join('/'))
+      .filter((name) => /\bCALENDAR_ZONE\b/.test(code(join(SRC, name))));
+    expect(gridZone.sort()).toEqual(['lib/week.ts', 'lib/zoned-time.ts']);
     // every zone-aware format lives in that module, and a typed time is read by the shared rule alone
     for (const name of files.map((f) => relative(SRC, f).split(sep).join('/'))) {
       const text = code(join(SRC, name));

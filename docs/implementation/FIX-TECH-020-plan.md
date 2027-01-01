@@ -115,7 +115,7 @@ None blocking. Two gaps registered in `docs/execution/wave-4/founder-decisions-n
 | B4  | Paging unbounded on a polled screen                   | unit "review lesson 8: a polled load makes at most MAX_JOB_PAGES calls ..."          |
 | B5  | Ranges not cut by the technician's availability       | unit candidate ranges (3 tests)                                                      |
 | B6  | A retry gets a new key                                | unit "calls scheduleAppointment with the stored body and key ..."                    |
-| B7  | The window reason read without `Object.hasOwn`        | unit "the window refusal with reason **proto** ..."                                  |
+| B7  | The window reason read without `Object.hasOwn`        | unit "the window refusal with reason `__proto__` ..."                                  |
 | B8  | A stored intent resent by itself on load              | browser "a reload with an unresolved intent ... sends nothing by itself"             |
 | B9  | "No answer" resolves the key                          | unit settle table (6 tests)                                                          |
 | B10 | No in-flight guard on a tap                           | browser, unmocked: the double tap sent 2 requests (same key)                         |

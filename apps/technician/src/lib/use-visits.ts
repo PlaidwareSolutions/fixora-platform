@@ -15,6 +15,7 @@ import { POLL_INTERVAL_MS } from './offers';
 import { type Poller, createPoller } from './poller';
 import { accountRefusalOf, createRounds, isReadRefusal } from './refusal';
 import { isExpiredAnswer } from './use-load';
+import { deviceZone } from './zoned-time';
 import { type HeldJobs, NO_JOBS_YET, type VisitsAnswer, nextJobs, visitsOf } from './visits';
 
 export type VisitsPhase =
@@ -145,6 +146,8 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
     };
   }, [api, session, reporter, route]);
 
+  // asked at every render, as the note beside the visits does: both name the same zone
+  const here = deviceZone();
   const view = useMemo<VisitsPhase>(
     () =>
       listed.phase !== 'ready'
@@ -154,9 +157,9 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
             answer:
               listed.answer.kind === 'refused'
                 ? { kind: 'refused' }
-                : visitsOf(listed.answer.appointments, jobs),
+                : visitsOf(listed.answer.appointments, jobs, here),
           },
-    [listed, jobs],
+    [listed, jobs, here],
   );
   return { view, refresh, refreshing, updatedAt, failedAt };
 }

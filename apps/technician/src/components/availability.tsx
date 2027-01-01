@@ -447,6 +447,12 @@ export function AvailabilityEditor({
   const droppedRef = useRef<{ readonly rows: readonly DraftRow[]; readonly zone: string }>(
     undefined,
   );
+  /** The save the page shows as not confirmed: its instants, whatever zone the device moves to. */
+  const shownSave = useRef<ActionIntent>(undefined);
+  /** A save that is gone from the device: its windows are typed again from the instants that were sent. */
+  const dropSave = useCallback((intent: ActionIntent) => {
+    droppedRef.current = { rows: rowsOf(intent.payload), zone: deviceZone().id };
+  }, []);
   const route = '/availability';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
   useHoldsUnsent(route, unsentStage(editor, view, draft));
@@ -523,7 +529,7 @@ export function AvailabilityEditor({
           keptSend(
             () => store.standing(intent.ownerId, intent.idempotencyKey),
             (why) => {
-              droppedRef.current = { rows: rowsOf(intent.payload), zone: deviceZone().id };
+              dropSave(intent);
               say(why);
               setAttempt((n) => n + 1);
             },
@@ -543,6 +549,7 @@ export function AvailabilityEditor({
           return;
         }
         if (settled.kind === 'unconfirmed') {
+          shownSave.current = intent;
           show({ phase: 'unconfirmed', sendKey: intent.idempotencyKey });
           return;
         }
@@ -595,6 +602,7 @@ export function AvailabilityEditor({
       technicianId,
       ownerId,
       adopt,
+      dropSave,
       onOwnerChanged,
       say,
       clearNotice,
@@ -623,6 +631,7 @@ export function AvailabilityEditor({
       const dropped = droppedRef.current;
       droppedRef.current = undefined;
       if (stored !== undefined && body !== undefined) {
+        shownSave.current = stored;
         write(rowsOf(stored.payload));
         show({ phase: 'unconfirmed', sendKey: stored.idempotencyKey, initial: true });
       } else {
@@ -701,8 +710,9 @@ export function AvailabilityEditor({
       if (stored?.action === 'availability') void run(stored);
       else {
         if (shownKey !== undefined) {
-          // what was typed is still in the editor: it stays there after the re-read
-          droppedRef.current = { rows: draft, zone: zoneRef.current.id };
+          // what was typed is back in the editor after the re-read. Never the texts of the draft: they
+          // may have been typed in another zone, and nobody saw the form since
+          if (shownSave.current?.idempotencyKey === shownKey) dropSave(shownSave.current);
           say('elsewhere');
         }
         setAttempt((n) => n + 1);

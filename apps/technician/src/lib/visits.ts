@@ -77,9 +77,16 @@ export function bookedVisits(visits: readonly Visit[]): readonly BookedVisit[] {
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
 }
 
+/** The zone the server stated, else the one the page is drawn in (`here`). */
+const zoneIn = (stated: string | null | undefined, here: Zone): Zone => {
+  const zone = zoneOf(stated);
+  return zone.local ? zone : here;
+};
+
 export function joinVisits(
   appointments: readonly AppointmentView[],
   jobs: readonly JobView[],
+  here: Zone = deviceZone(),
 ): readonly Visit[] {
   const byRequest = new Map(jobs.map((job) => [job.requestId, job]));
   return appointments.map((appointment) => {
@@ -88,7 +95,7 @@ export function joinVisits(
       appointment,
       tradeCode: job?.tradeCode ?? null,
       postalCode: job?.postalCode ?? null,
-      zone: zoneOf(job?.timeZone),
+      zone: zoneIn(job?.timeZone, here),
     };
   });
 }
@@ -100,12 +107,13 @@ export function joinVisits(
 export function visitsOf(
   appointments: readonly AppointmentView[],
   { jobs, read }: HeldJobs,
+  here: Zone = deviceZone(),
 ): Extract<VisitsAnswer, { kind: 'visits' }> {
-  const visits = joinVisits(appointments, jobs ?? []);
+  const visits = joinVisits(appointments, jobs ?? [], here);
   const zone =
     bookedVisits(visits).find((v) => v.zone.local)?.zone ??
     jobs?.map((job) => zoneOf(job.timeZone)).find((z) => z.local) ??
-    deviceZone();
+    here;
   return { kind: 'visits', visits, zone, jobs: read };
 }
 
