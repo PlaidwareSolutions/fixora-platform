@@ -359,9 +359,10 @@ fieldset {
 }
 @media (min-width: 48rem) {
   /* before sign-in the pages keep the narrow column, and the name stands over it */
-  div:not(.has-dock) > header.shell {
+  .welcome > header.shell {
     box-sizing: border-box;
-    max-width: 42rem;
+    max-width: 27rem;
+    padding-inline: 0;
   }
 }
 /* the parts of a company's one card: the answer about new work, then the steps, then the details */
