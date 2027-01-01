@@ -41,6 +41,8 @@ export function ProfileForm({
 }) {
   const [name, setName] = useState(initialName);
   const [touched, setTouched] = useState(false);
+  // typed since the last save: "Name saved." would be said of a name that is not saved
+  const [edited, setEdited] = useState(false);
   const id = useId();
   const local = touched ? legalNameProblem(name) : undefined;
   const shown = local ?? problem;
@@ -51,7 +53,9 @@ export function ProfileForm({
       onSubmit={(event) => {
         event.preventDefault();
         setTouched(true);
-        if (legalNameProblem(name) === undefined) onSubmit(name.trim());
+        if (legalNameProblem(name) !== undefined) return;
+        setEdited(false);
+        onSubmit(name.trim());
       }}
       noValidate
     >
@@ -67,6 +71,7 @@ export function ProfileForm({
         aria-describedby={shown === undefined ? undefined : `${id}-problem`}
         onChange={(event) => {
           setName(event.target.value);
+          setEdited(true);
         }}
         onBlur={() => {
           setTouched(true);
@@ -82,7 +87,7 @@ export function ProfileForm({
           Save name
         </button>
       </p>
-      {saved ? (
+      {saved && !edited ? (
         <p className="done" tabIndex={-1} ref={focusOnMount} data-testid="profile-saved">
           Name saved.
         </p>

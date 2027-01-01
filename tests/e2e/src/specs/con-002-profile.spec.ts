@@ -188,6 +188,9 @@ test('AC: an administrator edits the profile; the saved name survives a reload',
   });
   expect(world.saves[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
   await expect(name).toHaveValue('Acme Plumbing and Heating LLC');
+  // "Name saved." is not said beside a name that is not saved
+  await name.fill('Acme Typed Later LLC');
+  await expect(page.getByTestId('profile-saved')).toHaveCount(0);
   // a reload reads the server again and the person is still signed in on the same session storage
   await page.reload();
   await expect(page.getByLabel('Legal name of the company')).toHaveValue(
