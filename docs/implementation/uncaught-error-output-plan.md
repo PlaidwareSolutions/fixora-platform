@@ -48,4 +48,4 @@ delivered again. How often a job may end its process is a rule of the queue and 
   log at level `debug`.
 - An error that comes from a library with no frame of ours has an empty `positions`; the class and the code remain.
 - The line has no request id.
-- Not part of this: the command-line tools, and the web applications.
+- Not part of this: the command-line tools. The web applications: `web-uncaught-output-plan.md`.

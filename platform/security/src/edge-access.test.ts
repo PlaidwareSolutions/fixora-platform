@@ -1,5 +1,6 @@
 import type { webcrypto } from 'node:crypto';
 
+import { ConfigError } from '@fixora/platform-config';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -11,6 +12,7 @@ import {
   MAX_KEYS,
   MAX_ASSERTION_LENGTH,
   createCloudflareAccessVerifier,
+  createMisconfigurationLog,
   createRefusalLog,
   dropHeldStaffEdgeAccessGuard,
   REFUSAL_LOG_INTERVAL_MS,
@@ -481,6 +483,43 @@ describe('the request guard (P3-D3)', () => {
       },
     );
     expect((await guard(headersWith()))?.status).toBe(403);
+  });
+
+  it('a guard that could not be built: the line names class and settings, never the text, once in ten seconds', () => {
+    const lines: string[] = [];
+    let at = 1_000;
+    const log = createMisconfigurationLog(
+      'test-web',
+      (line) => lines.push(line),
+      () => at,
+    );
+    const planted = 'planted sentence';
+    log(Object.assign(new Error(planted), { code: planted, note: planted }));
+    log(new Error(planted));
+    at += REFUSAL_LOG_INTERVAL_MS;
+    log(
+      new ConfigError([
+        {
+          code: 'CONFIG_MISSING',
+          section: 'staff_edge_access',
+          key: 'STAFF_EDGE_ACCESS_AUDIENCE',
+          message: planted,
+          owner: 'test',
+        },
+      ]),
+    );
+    at += REFUSAL_LOG_INTERVAL_MS;
+    log(planted);
+    const same = { level: 'error', event: 'staff_edge_access_misconfigured', service: 'test-web' };
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
+      { ...same, error_class: 'Error' },
+      {
+        ...same,
+        error_class: 'ConfigError',
+        config_findings: ['CONFIG_MISSING STAFF_EDGE_ACCESS_AUDIENCE'],
+      },
+      { ...same, error_class: 'NotAnError' },
+    ]);
   });
 
   it('holds one guard per application for the process; a build that throws is not kept', () => {

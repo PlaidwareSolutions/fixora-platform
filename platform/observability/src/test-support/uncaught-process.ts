@@ -2,7 +2,7 @@
  * A process of its own for `uncaught.test.ts`, started with Node's type stripping: installs the
  * handler and fails in the way `argv[2]` names. Test-only.
  */
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { Worker } from 'node:worker_threads';
 
 import type * as Uncaught from '../uncaught.js';
@@ -12,6 +12,17 @@ import type * as Uncaught from '../uncaught.js';
 new Worker(`setTimeout(() => process.kill(process.pid, 'SIGKILL'), 20_000)`, {
   eval: true,
 }).unref();
+
+// the sources name each other as they are after the build
+registerHooks({
+  resolve: (name, context, next) =>
+    next(
+      name.startsWith('./') && context.parentURL?.endsWith('.ts') === true
+        ? name.replace(/\.js$/, '.ts')
+        : name,
+      context,
+    ),
+});
 
 // Node runs the source itself, so the file's real name; the compiler knows it as `uncaught.js`
 const { installUncaughtHandler } = (await import(

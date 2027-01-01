@@ -13,6 +13,14 @@
       "types": "./dist/uncaught.d.ts",
       "default": "./dist/uncaught.js"
     },
+    "./web-server-errors": {
+      "types": "./dist/web-server-errors.d.ts",
+      "default": "./dist/web-server-errors.js"
+    },
+    "./error-line": {
+      "types": "./dist/error-line.d.ts",
+      "default": "./dist/error-line.js"
+    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
