@@ -109,7 +109,8 @@ function UnmatchedDispute() {
         <Link className="in-text" href="/ops/payments">
           Look at the open items
         </Link>
-        . The item of a dispute can take about 15 minutes to appear. {FIND_THE_ITEM}
+        . {FIND_THE_ITEM} The item of a dispute can take about 15 minutes to appear. If it is still
+        not there after that time, tell the commerce lead.
       </p>
     </div>
   );

@@ -432,7 +432,8 @@ export function PaymentBody({
           <p data-testid="unmatched-report">
             The provider sent a report about this payment’s card hold or its charge, and Fixora
             could not match it by itself. It waits on the Payments page, under “Open items”, marked
-            “Tied to no payment”{waitsAs(payment.unmatched_report_item_ids)}. {FIND_THE_ITEM}{' '}
+            “Tied to no payment”{waitsAs(payment.unmatched_report_item_ids)}. {FIND_THE_ITEM} If it
+            is still not there, tell the commerce lead.{' '}
             <Link className="in-text" href="/ops/payments">
               Open the Payments page
             </Link>

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { withoutRandomIds } from '@fixora/test-utils/leak-check';
-import { type Locator, type Page, expect } from '@playwright/test';
+import { type Locator, type Page, type Route, expect } from '@playwright/test';
 
 import {
   DISCONNECTED,
@@ -287,17 +287,44 @@ test('the next items cannot be read: Refresh brings back what is shown, and only
   noViolations(ps);
 });
 
-test('the browser tab is looked at again while the next items are read: they still come', async ({
+test('the browser tab is looked at again while the next items are read: they still come, also when the first read fails', async ({
   page,
 }) => {
+  expectConsoleErrors(REFUSED_STATUS);
   const ps = manyItems(51);
   await enter(page, ps, '/ops/payments');
-  await expect(openRows(page)).toHaveCount(50);
-  const letGo = await holdReads(page, '/reconciliation-items');
+  const rows = openRows(page);
+  await expect(rows).toHaveCount(50);
+  const isList = (url: URL) => url.pathname.endsWith('/reconciliation-items');
+  const held: Route[] = [];
+  await page.route(isList, (route) => {
+    held.push(route);
+  });
   await showMore(page).click();
+  await expect.poll(() => held.length).toBe(1);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  letGo();
-  await expect(openRows(page)).toHaveCount(51);
+  await expect.poll(() => held.length).toBe(2);
+  // the read of the press fails while the read that took over from it is still under way
+  const failed = page.waitForEvent('requestfailed');
+  await held[0]?.abort();
+  await failed;
+  await page.unroute(isList);
+  await held[1]?.fallback();
+  await expect(rows).toHaveCount(51);
+  await expect(page.locator('[data-section="open-items"] [data-refusal]')).toHaveCount(0);
+
+  // the later reads take both pages too
+  const before = ps.requests.length;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect
+    .poll(() =>
+      ps.requests
+        .slice(before)
+        .filter((r) => r.path.endsWith('/reconciliation-items'))
+        .map((r) => r.query.after),
+    )
+    .toEqual([undefined, itemId(149)]);
+  await expect(rows).toHaveCount(51);
   noViolations(ps);
 });
 
@@ -1914,6 +1941,7 @@ test('a dispute that matches no payment: the page and the confirmation say so, a
   await expect(warning).toContainText('no payout is sent until a person has looked at it');
   await expect(warning).toContainText('can take about 15 minutes to appear');
   await expect(warning).toContainText('for as long as the list offers it');
+  await expect(warning).toContainText('not there after that time, tell the commerce lead');
   const overflow = () =>
     page.evaluate(() => {
       const { scrollWidth, clientWidth } = document.documentElement;

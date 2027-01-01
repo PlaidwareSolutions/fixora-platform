@@ -44,26 +44,26 @@ export const usePaymentDeps = (): PaymentDeps | undefined => useReviewDeps();
 export function useOpenItems(): PaymentRead<ReconciliationItemListResponse> & {
   readonly more: () => void;
 } {
-  const pages = useRef({ shown: 1, asked: 1, run: 0 });
-  const read = useCallback(async (d: PaymentDeps) => {
-    const now = pages.current;
-    const { asked } = now;
-    const run = ++now.run;
-    const answer = await readOpenItems(d, asked);
-    // a read that a newer one took over from says nothing: what it was asked for, the newer one asks too
-    if (run === now.run) {
-      if (answer.ok) now.shown = asked;
-      else now.asked = now.shown;
-    }
-    return answer;
-  }, []);
-  const base = useRead(usePaymentDeps(), read, REPORT);
+  const pages = useRef({ shown: 1, asked: 1 });
+  const read = useCallback((d: PaymentDeps) => readOpenItems(d, pages.current.asked), []);
+  // both follow only the answers that count, so a late failure never takes back what was asked for since
+  const base = useRead(
+    usePaymentDeps(),
+    read,
+    REPORT,
+    () => {
+      pages.current.shown = pages.current.asked;
+    },
+    false,
+    undefined,
+    undefined,
+    () => {
+      pages.current.asked = pages.current.shown;
+    },
+  );
   const { refresh } = base;
   const more = useCallback(() => {
-    const now = pages.current;
-    now.asked = now.shown + 1;
-    // an earlier read that answers only now must not take this back
-    now.run += 1;
+    pages.current.asked = pages.current.shown + 1;
     refresh();
   }, [refresh]);
   return { ...base, more };
