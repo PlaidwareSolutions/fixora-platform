@@ -2,11 +2,13 @@
 
 **Owner:** ecosystem (FIX-VS-012). **Plan:** `docs/implementation/FIX-VS-012-plan.md`, sections 5 and 7. **Homeowner journey used:** [Dispatch run on Staging](dispatch-staging-run.md). **Rehearsal:** `tests/e2e/src/specs/vs-012-partner-outage.spec.ts` runs the same screens on the local stack, with shorter waits.
 
-> **Status: not run.** Written on 2026-12-28. Nothing here has been tried on Staging. The run record at the end is empty and is filled in only from the run itself.
+> **Status: not run.** Written on 2026-12-28, corrected on 2026-12-29: one new visit, not two. Nothing here has been tried on Staging. The run record at the end is empty and is filled in only from the run itself.
 
 It proves the exit gate of Wave 10 on Staging: a partner that stops answering does not reach a homeowner. There is no real partner. Fixora's worker sends signed test messages to a receiver on Fixora's own Staging API. Every person and home is synthetic.
 
-It takes **two sessions, at least 9 hours apart**. A failing message is tried six times over about 8 hours and 36 minutes before it is given up, and this run does not shorten that. Start the outage one day and finish the next.
+It takes **a booking on an earlier day and then two sessions, at least 9 hours apart**. A failing message is tried six times over about 8 hours and 36 minutes before it is given up, and this run does not shorten that. Start the outage one day and finish the next.
+
+**Only one visit is made in this run, and session 1 is on its day.** A booked block must start at least 24 hours after the booking, and "I'm on my way" is accepted only on the day of the visit, so two whole visits do not fit in one session. The visit with the partner **healthy** is therefore the one already recorded: the run of 2026-11-26, `docs/implementation/FIX-VS-004-plan.md` section 10.
 
 ## Who does what
 
@@ -29,6 +31,8 @@ No secret, code or session goes into chat, a ticket or the run record.
 | B4 | The receiver does not exist yet | a POST to `https://fixora-staging-api.nawazcoded.me/webhooks/integrations/fixora-test-receiver` answers 404 |
 | B5 | Everything the dispatch run needs | its own list |
 | B6 | Open items and integrations today | write down the counts on the Management page |
+| B7 | On an earlier day the Runner has booked a request for the day of session 1, and the Technician has accepted it and set the visit time (dispatch run, phases 0 to 7) | the homeowner's page: "Your appointment is scheduled" |
+| B8 | The Runner has also made a published result that is not booked yet, for the booking of section 5 | "Request a technician" is shown on it |
 
 ## Session 1
 
@@ -57,9 +61,11 @@ While the switch is not `off`, `apply.mjs verify` reports it as a difference fro
 
 Lead: the API log has one accepted request on the receiver's address for that delivery.
 
-### 3. The homeowner's visit with the partner healthy (Runner)
+### 3. The comparison: a visit with the partner healthy (Lead)
 
-Run the dispatch run from booking to "Your technician has arrived". Write down each state the homeowner sees. If a visit from an earlier recorded run is used for the comparison instead, say so in the record.
+Copy from the recorded run (`docs/implementation/FIX-VS-004-plan.md` section 10) each state the homeowner saw, in order, from booking to "Your technician has arrived". Write in the record that the comparison is that earlier run, with its date. The words of some pages have changed since; compare the states and their order, not the wording.
+
+If a second visit was booked for another day, its states before the outage may be used instead. Say so in the record.
 
 ### 4. Start the outage
 
@@ -69,7 +75,10 @@ Run the dispatch run from booking to "Your technician has arrived". Write down e
 
 ### 5. The homeowner's visit with the partner down (Runner)
 
-Run the same visit again with a new request. The homeowner sees the same states in the same order. No screen mentions a partner. The delivery is still not acknowledged.
+1. Do the visit of B7, which is today: "I'm on my way", then "I've arrived" (dispatch run, phase 8).
+2. Book the result of B8 for a later day, let it be matched, accept it and set the visit time (dispatch run, phases 4 to 7).
+
+Together the two requests pass through every state from booking to arrival while the partner is down. The states and their order are those of section 3. No screen mentions a partner. The delivery is still not acknowledged. Cancel the request of step 2 afterwards, on the homeowner's page.
 
 Leave the switch at `down`. Merges to `main` may go on: a restart does not lose the delivery.
 

@@ -1,3 +1,4 @@
+import { fixtureTrades } from './trades-stub';
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 import { ADMIN_ME, MARKET_ID, type Recorded, fixtureMarkets } from './geography-stub';
 
@@ -41,6 +42,13 @@ export const POLICY_ADMIN_ME = me([
   'policy-decision.read',
   'geography.read',
 ]);
+/** And manages the trades, so may choose one for a version (C-10). */
+export const POLICY_TRADE_ME = me([
+  'policy-version.read',
+  'policy-version.create',
+  'geography.read',
+  'trade.manage',
+]);
 /** May read policies, may not author or read decisions. */
 export const POLICY_READER_ME = me(['policy-version.read']);
 /** Every lifecycle permission and the preview, as `platform_admin` holds them. */
@@ -56,12 +64,35 @@ export const POLICY_LIFECYCLE_ME = me([
   'geography.read',
 ]);
 
+/** FIX-MGMT-008: every step of a price, the trades and the markets, as `platform_admin` holds them. */
+export const PRICING_ME = me([
+  'policy-version.read',
+  'policy-version.create',
+  'policy-version.validate',
+  'policy-version.approve',
+  'policy-version.activate',
+  'policy-version.retire',
+  'geography.read',
+  'trade.manage',
+]);
+
+/** The same without the right to approve. */
+export const PRICING_NO_APPROVE_ME = me([
+  'policy-version.read',
+  'policy-version.create',
+  'policy-version.validate',
+  'policy-version.activate',
+  'policy-version.retire',
+  'geography.read',
+  'trade.manage',
+]);
+
 interface StubVersion {
   policy_version_id: string;
   policy_version: string;
   state: 'DRAFT' | 'VALIDATED' | 'APPROVED' | 'ACTIVE' | 'RETIRED';
   version: number;
-  scope: { geography: Record<string, string> };
+  scope: { geography: Record<string, string>; trade?: string };
   effective_from: string | null;
   effective_to: string | null;
   state_changed_at: string;
@@ -77,6 +108,8 @@ interface StubPolicy {
   owner: string;
   declared: boolean;
   parameters: Record<string, string> | null;
+  /** C-10: a version of it may be for one trade. */
+  tradeScopes?: true;
   versions: StubVersion[];
 }
 
@@ -135,6 +168,39 @@ export function fixturePolicies(): StubPolicy[] {
   ];
 }
 
+export const PRICES = 'service.minimum-job-price';
+export const HVAC_ID = '40000000-0000-4000-8000-000000000011';
+
+/** The policy of the lowest job prices with no version yet, and a second active trade. */
+export function pricingStub(): PoliciesStub {
+  const stub = new PoliciesStub();
+  stub.policies.push({
+    name: PRICES,
+    owner: 'service-execution',
+    declared: true,
+    parameters: { minimumAmountMinor: 'integer', currency: 'string', placeholder: 'boolean' },
+    tradeScopes: true,
+    versions: [],
+  });
+  stub.trades.push({ id: HVAC_ID, trade_code: 'HVAC', retired_at: null, skills: [] });
+  return stub;
+}
+
+/** A price already in use when the page opens. */
+export function priceInUse(ps: PoliciesStub, scope: StubVersion['scope'], cents: number): void {
+  const versions = ps.policy(PRICES)?.versions;
+  const number = (versions?.length ?? 0) + 1;
+  versions?.push({
+    ...v1(`50000000-0000-4000-8000-00000000000${String(number)}`, 'ACTIVE', {
+      minimumAmountMinor: cents,
+      currency: 'USD',
+      placeholder: true,
+    }),
+    policy_version: `v${String(number)}`,
+    scope,
+  });
+}
+
 const DECISION = {
   decision_id: DECISION_ID,
   operation_id: NIL,
@@ -187,6 +253,7 @@ let next = 100;
 
 export class PoliciesStub {
   policies: StubPolicy[] = fixturePolicies();
+  trades = fixtureTrades();
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   failNext: ApiAnswer | undefined;
@@ -226,11 +293,15 @@ export class PoliciesStub {
             .filter((v) => v.state === 'ACTIVE')
             .map((v) => v.policy_version),
           parameters: p.parameters,
+          trade_scopes: p.tradeScopes === true,
         })),
       });
     }
     if (method === 'GET' && path === '/api/v1/manage/markets') {
       return ok({ markets: fixtureMarkets() });
+    }
+    if (method === 'GET' && path === '/api/v1/manage/trades') {
+      return ok({ trades: this.trades });
     }
     const versions = /^\/api\/v1\/manage\/policies\/([^/]+)\/versions$/.exec(path);
     if (versions !== null) {
@@ -448,7 +519,16 @@ export class PoliciesStub {
     if (typeof raw !== 'object' || raw === null) {
       return err(400, 'RISK_REQUEST_INVALID', { fields: ['scope'] });
     }
-    const scope = raw as Record<string, unknown>;
+    const { trade, ...scope } = raw as Record<string, unknown>;
+    if (trade !== undefined && policy.tradeScopes !== true) {
+      return err(400, 'POLICY_SCOPE_INVALID', { reason: 'trade-not-supported' });
+    }
+    if (
+      trade !== undefined &&
+      !this.trades.some((one) => one.id === trade && one.retired_at === null)
+    ) {
+      return err(400, 'POLICY_SCOPE_INVALID', { reason: 'unknown-node' });
+    }
     if (typeof scope.market === 'string' && scope.market !== MARKET_ID) {
       return err(400, 'POLICY_SCOPE_INVALID', { reason: 'unknown-node' });
     }
@@ -471,7 +551,7 @@ export class PoliciesStub {
       policy_version: `v${String(number)}`,
       state: 'DRAFT',
       version: 1,
-      scope: { geography },
+      scope: { geography, ...(typeof trade === 'string' ? { trade } : {}) },
       effective_from: (body.effective_from as string | undefined) ?? null,
       effective_to: (body.effective_to as string | undefined) ?? null,
       state_changed_at: new Date().toISOString(),

@@ -90,7 +90,7 @@ describe('the consequence sentences', () => {
     const lines = consequences(['technician'], ['contractor_admin'], 'other');
     expect(lines[0]).toContain('This member will be able to manage the company profile');
     expect(lines[1]).toContain('This member will no longer be able to work as a technician');
-    expect(lines.at(-1)).toContain('applies on their next request');
+    expect(lines.at(-1)).toContain('takes effect the next time the app is used');
     expect(lines.at(-1)).toContain('at least one administrator');
   });
 

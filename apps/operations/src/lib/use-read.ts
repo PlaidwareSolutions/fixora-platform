@@ -77,6 +77,43 @@ export function useRefreshTriggers(refresh: () => void, onSeen = refresh): boole
 
 const nothing = (): void => undefined;
 
+/**
+ * What a failed read leaves. An earlier answer stays, marked `stale`, unless `drops` says that this
+ * refusal ends it: it is then no longer held at all, so that only a new success can show it again.
+ * Pure, so it is unit tested.
+ */
+export function afterFailure<T, R extends ReadRefusal>(
+  previous: Loaded<T, R>,
+  refusal: R,
+  drops?: (refusal: R) => boolean,
+): Loaded<T, R> {
+  return previous.phase === 'ready' && drops?.(refusal) !== true
+    ? { phase: 'ready', data: previous.data, stale: refusal }
+    : { phase: 'failed', refusal };
+}
+
+/**
+ * Lets only the newest question be answered. A question asked later, or `supersede`, ends every
+ * earlier one, so that its late answer is never used. Outside the hook, so it is unit tested.
+ */
+export function newestAnswer(): {
+  readonly supersede: () => void;
+  readonly take: <A>(answer: Promise<A>, use: (value: A) => void) => void;
+} {
+  let latest = 0;
+  return {
+    supersede: () => {
+      latest += 1;
+    },
+    take: (answer, use) => {
+      const run = ++latest;
+      void answer.then((value) => {
+        if (run === latest) use(value);
+      });
+    },
+  };
+}
+
 /** One read that may be repeated; the latest answer wins, a failure after a success is `stale`. */
 export function useRead<T, R extends ReadRefusal>(
   deps: ReviewDeps | undefined,
@@ -87,12 +124,14 @@ export function useRead<T, R extends ReadRefusal>(
   joinWhenSeen = false,
   /** The `turn` of another read this one is made together with; it then has no triggers of its own. */
   follow?: number,
+  /** The refusals after which nothing of an earlier answer is kept; a function that never changes. */
+  drops?: (refusal: R) => boolean,
 ): RepeatedRead<T, R> {
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T, R>>({ phase: 'loading' });
   const [tick, setTick] = useState(0);
   const [answered, setAnswered] = useState<string | undefined>(undefined);
-  const latest = useRef(0);
+  const [newest] = useState(newestAnswer);
   // the caller's success callback, kept current without restarting the read
   const succeeded = useRef(onSuccess);
   useEffect(() => {
@@ -101,9 +140,9 @@ export function useRead<T, R extends ReadRefusal>(
   const refresh = useCallback(() => {
     // review N-C: a read already in flight is superseded at once, not when the next one starts, so
     // a read started before a command can never answer (or judge the command's answer) after it
-    latest.current += 1;
+    newest.supersede();
     setTick((value) => value + 1);
-  }, []);
+  }, [newest]);
   const reading = useRef(false);
   const seen = useCallback(() => {
     if (!joinWhenSeen || !reading.current) refresh();
@@ -115,10 +154,8 @@ export function useRead<T, R extends ReadRefusal>(
 
   useEffect(() => {
     if (deps === undefined || read === undefined) return;
-    const run = ++latest.current;
     reading.current = true;
-    void read(deps).then((result) => {
-      if (run !== latest.current) return;
+    newest.take(read(deps), (result) => {
       reading.current = false;
       setAnswered(asked);
       if (result.ok) {
@@ -134,13 +171,9 @@ export function useRead<T, R extends ReadRefusal>(
         state: refusal.id,
         correlationId: refusal.reference,
       });
-      setState((previous) =>
-        previous.phase === 'ready'
-          ? { phase: 'ready', data: previous.data, stale: refusal }
-          : { phase: 'failed', refusal },
-      );
+      setState((previous) => afterFailure(previous, refusal, drops));
     });
-  }, [deps, read, asked, reporter, name, route]);
+  }, [deps, read, asked, reporter, name, route, drops, newest]);
 
   return { state, refresh, busy: deps !== undefined && answered !== asked, offline, turn: tick };
 }

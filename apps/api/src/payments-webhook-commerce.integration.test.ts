@@ -1,3 +1,5 @@
+import { createHmac, randomUUID } from 'node:crypto';
+
 import { composeCommerceApplication } from '@fixora/domain-commerce/application';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { SecretValue } from '@fixora/platform-config';
@@ -11,6 +13,10 @@ import {
 import { findRepositoryRoot, loadEventContracts, systemActorId } from '@fixora/platform-events';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { WEBHOOK_RECEIPT_RETENTION } from '@fixora/platform-idempotency';
+import {
+  STRIPE_WEBHOOK_API_VERSION,
+  createStripeWebhookVerifier,
+} from '@fixora/platform-payments-stripe';
 import { createOutbox } from '@fixora/platform-outbox';
 import {
   TEST_SIGNATURE_HEADER,
@@ -30,7 +36,8 @@ import { paymentWebhookRoutes } from './routes/payments-webhook.js';
  * provider's) and Commerce's own recorder, composed here for the test (no deployable composes it:
  * OD-W6-17). The receipt, the provider event and the fact Commerce keeps commit together; a resend
  * and a re-signed changed body under the same event id are answered as duplicates and record
- * nothing more. The application of joined facts is proven in Commerce's own suite.
+ * nothing more. The application of joined facts is proven in Commerce's own suite. The last tests use the
+ * Stripe verifier with a secret made here (G-COM-006-3); nothing is sent to Stripe.
  */
 function testDatabaseUrl(): string {
   const raw = process.env.DATABASE_URL;
@@ -92,6 +99,7 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database,
           recorder: commerce.providerWebhooks.recorder,
+          payeeChanged: commerce.payeeStatus.askAfterReport,
         }),
       ),
       logger,
@@ -266,7 +274,7 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
    * G-COM-006-2 with G-COM-004-9 (row 6 of its plan): the sweep needs the receipt to apply a waiting
    * dispute, so without it the dispute is never applied. A person must know of it before that.
    */
-  test('a dispute still waiting for its charge reaches a person a day later, well before its receipt expires, and stays with them after', async () => {
+  test('a dispute still waiting for its charge reaches a person some minutes later, well before its receipt expires, and stays with them after', async () => {
     const dispute = {
       subject: 'DISPUTE',
       outcome: 'CONFIRMED',
@@ -295,13 +303,14 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
     const told = [{ kind: 'UNMATCHED_DISPUTE', status: 'OPEN' }];
 
     expect((await deliver(body('evt_waiting', dispute))).status).toBe(202);
-    await sweep(0.9);
+    const minutes = (n: number) => n / (24 * 60);
+    await sweep(minutes(8));
     expect(await items()).toEqual([]);
-    await sweep(1.1);
+    await sweep(minutes(12));
     expect(await items()).toEqual(told);
     // it names a charge, so it still waits: a capture recorded later joins it
     expect(await swept()).toEqual([]);
-    // told while the receipt is still there: 29 days before the retention job may delete it
+    // told while the receipt is still there: weeks before the retention job may delete it
     expect(await markers('evt_waiting')).toHaveLength(1);
 
     await expireMarker('evt_waiting');
@@ -310,5 +319,129 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
     expect((await deliver(body('evt_waiting', dispute))).status).toBe(202);
     await sweep(32);
     expect(await items()).toEqual(told);
+  });
+
+  /** G-COM-006-3, end to end with the Stripe verifier: signed in the test, no provider is called. */
+  describe('an event of Stripe that cannot be read', () => {
+    const secret = `whsec_${randomUUID()}`;
+    let stripe: ApiServer | undefined;
+    let url = '';
+    beforeAll(async () => {
+      if (commerce === undefined) throw new Error('commerce not composed');
+      stripe = createApiServer({
+        router: createRouter(
+          paymentWebhookRoutes({
+            provider: 'stripe',
+            verifier: createStripeWebhookVerifier({ secret: new SecretValue(secret) }),
+            database: db(),
+            recorder: commerce.providerWebhooks.recorder,
+            payeeChanged: commerce.payeeStatus.askAfterReport,
+          }),
+        ),
+        logger: createLogger({ identity, sink: createMemorySink() }),
+        database: db(),
+        provider: UNSELECTED_PROVIDER,
+        authorizer: DENY_ALL_AUTHORIZER,
+        settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
+      });
+      url = `http://127.0.0.1:${String((await stripe.listen(0, '127.0.0.1')).port)}/webhooks/payments/stripe`;
+    });
+    afterAll(async () => {
+      await stripe?.close(1000);
+    });
+
+    const eventOf = (id: string, changes: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        id,
+        object: 'event',
+        api_version: STRIPE_WEBHOOK_API_VERSION,
+        account: 'acct_Fx0000000001',
+        created: 1_764_590_400,
+        livemode: false,
+        type: 'refund.updated',
+        data: { object: { id: 're_Fx0000000001', status: 'a_new_status', amount: 12_345 } },
+        request: null,
+        ...changes,
+      });
+    const send = (text: string, signedWith = secret) => {
+      const at = Math.floor(Date.now() / 1000);
+      const signature = createHmac('sha256', signedWith)
+        .update(`${String(at)}.${text}`)
+        .digest('hex');
+      return fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'stripe-signature': `t=${String(at)},v1=${signature}`,
+        },
+        body: text,
+      });
+    };
+    const held = () =>
+      adm().rows<{ provider_event_id: string; kind: string; status: string }>(
+        `SELECT u.provider_event_id, u.event_type, u.provider_payee_reference, i.kind, i.status
+           FROM commerce.unreadable_provider_events u
+           JOIN commerce.reconciliation_items i ON i.id = u.reconciliation_item_id
+          WHERE u.provider = 'stripe' ORDER BY u.created_at`,
+      );
+    const receiptsOfStripe = () =>
+      adm().rows<{ idempotency_key: string }>(
+        "SELECT idempotency_key FROM platform.idempotency_records WHERE operation = 'webhook:payments.stripe'",
+      );
+
+    test('forged, live or of another version: refused as before, and nothing is stored', async () => {
+      expect((await send(eventOf('evt_forged'), `whsec_${randomUUID()}`)).status).toBe(401);
+      for (const changes of [
+        { livemode: true },
+        { api_version: '2020-08-27' },
+        { account: null },
+      ]) {
+        expect((await send(eventOf('evt_wrong', changes))).status).toBe(400);
+      }
+      expect(await held()).toEqual([]);
+      expect(await receiptsOfStripe()).toEqual([]);
+    });
+
+    test('authentic: 202, one item and one announcement, however often it comes', async () => {
+      for (const id of ['evt_odd1', 'evt_odd1', 'evt_odd2']) {
+        const answer = await send(eventOf(id));
+        expect(answer.status).toBe(202);
+        expect(JSON.stringify(await answer.json())).not.toContain('a_new_status');
+      }
+      const row = {
+        event_type: 'refund.updated',
+        provider_payee_reference: 'acct_Fx0000000001',
+        kind: 'UNREADABLE_PROVIDER_EVENT',
+        status: 'OPEN',
+      };
+      expect(await held()).toEqual([
+        { provider_event_id: 'evt_odd1', ...row },
+        { provider_event_id: 'evt_odd2', ...row },
+      ]);
+      // announced through the real event contracts, without a word of the event itself
+      const announced = await adm().rows<{ payload: unknown }>(
+        `SELECT payload_json AS payload FROM platform.outbox_events
+          WHERE payload_json::text LIKE '%UNREADABLE_PROVIDER_EVENT%'`,
+      );
+      expect(announced).toHaveLength(1);
+      expect(JSON.stringify(announced)).not.toMatch(/evt_odd|a_new_status|12345|acct_/);
+    });
+
+    test('once the code can read it, the same event sent again is taken as an ordinary report', async () => {
+      const readable = eventOf('evt_odd1', {
+        data: {
+          object: { id: 're_Fx0000000001', status: 'succeeded', amount: 12_345, currency: 'usd' },
+        },
+      });
+      const answer = await send(readable);
+      expect(await answer.json()).toMatchObject({
+        data: { event_id: 'evt_odd1', duplicate: false },
+      });
+      expect(
+        await adm().rows(
+          "SELECT event_kind FROM commerce.provider_events WHERE provider = 'stripe' AND provider_event_id = 'evt_odd1'",
+        ),
+      ).toEqual([{ event_kind: 'REFUND_CONFIRMED' }]);
+    });
   });
 });

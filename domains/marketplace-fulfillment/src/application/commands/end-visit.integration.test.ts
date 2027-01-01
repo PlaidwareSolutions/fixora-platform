@@ -99,6 +99,7 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
       }),
     );
     const made = { ...base, visitId: visit.data.appointment.id };
+    await world.visitDayHasCome(made.visitId);
     if (stage !== 'CONFIRMED') await setOut(made);
     if (stage === 'ARRIVED') await arrive(made);
     return made;
@@ -830,6 +831,92 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
       expect([...nothing.not_read].sort()).toEqual(['TECHNICIAN_STATUS', 'WORK_STATE']);
       expect(nothing.visits).toEqual([]);
       world.suspended.delete(j.technicianId);
+    });
+  });
+
+  describe("the homeowner's cancellation of the whole request, beside the staff ending", () => {
+    const REASONS = ['NO_LONGER_NEEDED', 'FOUND_ANOTHER_PROVIDER', 'SCHEDULING_CONFLICT', 'OTHER'];
+    const cancel = (j: Job) =>
+      inTx((tx) =>
+        app.commands.cancelServiceRequest(tx, {
+          actor: user(j.requester),
+          operationId: randomUUID(),
+          requestId: j.requestId,
+          reasonCode: 'NO_LONGER_NEEDED',
+        }),
+      );
+    const offered = async (j: Job, viewer: { userId?: string; mayCancel?: boolean } = {}) =>
+      (
+        await app.queries.getServiceRequest(j.requestId, {
+          userId: viewer.userId ?? j.requester,
+          mayCancel: viewer.mayCancel ?? true,
+        })
+      ).allowed_actions?.cancel.reason_codes;
+
+    test('staff end the visit between the two reads of the cancellation: it is refused, not half done, and works when it is sent again', async () => {
+      const j = await job('EN_ROUTE');
+      let locked = (): void => undefined;
+      const held = new Promise<void>((resolve) => (locked = resolve));
+      let go = (): void => undefined;
+      const waiting = new Promise<void>((resolve) => (go = resolve));
+      const version = await versionOf(j);
+      // the visits cannot be read while this runs: the cancellation has read the request and waits here
+      const ending = inTx(async (tx) => {
+        await tx.query('LOCK TABLE fulfillment.appointments IN ACCESS EXCLUSIVE MODE');
+        locked();
+        await waiting;
+        return app.commands.endVisitUnderWay(tx, {
+          actor: user(STAFF),
+          operationId: randomUUID(),
+          requestId: j.requestId,
+          expectedVersion: version,
+          nextStep: 'REPLACE',
+          reasonCode: 'TECHNICIAN_UNAVAILABLE',
+          readWork: () => Promise.resolve([]),
+        });
+      });
+      await held;
+      const cancelling = appRejection(cancel(j));
+      for (let attempt = 0; ; attempt += 1) {
+        const [count] = await sql<{ n: string }>(
+          "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if (Number(count?.n) >= 1) break;
+        if (attempt > 200) throw new Error('the cancellation never waited');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      go();
+      expect((await ending).outcome).toBe('changed');
+      expect((await cancelling).code).toBe('VERSION_CONFLICT');
+      expect(await rowsOf(j)).toEqual(REPLACED);
+      expect(await offered(j)).toEqual(REASONS);
+      await cancel(j);
+      expect((await rowsOf(j)).request).toBe('CANCELLED');
+    });
+
+    test('a closed request is judged before its visit: the refusal is about the request, never "contact Fixora"', async () => {
+      const j = await job('ARRIVED');
+      // no command leaves this today; rows of the time before the rule look like it
+      await sql(
+        "UPDATE fulfillment.service_requests SET state = 'CANCELLED', version = version + 1 WHERE id = $1",
+        [j.requestId],
+      );
+      const before = await fingerprint(j.requestId);
+      const refusal = await appRejection(cancel(j));
+      expect(refusal.code).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
+      expect(JSON.stringify(refusal.details ?? {})).not.toContain('VISIT_UNDER_WAY');
+      expect(await fingerprint(j.requestId)).toBe(before);
+      expect(await offered(j)).toEqual([]);
+    });
+
+    test('the read offers it to the person who made the request, with the permission, until the technician sets out', async () => {
+      for (const stage of ['ASSIGNED', 'CONFIRMED'] as const) {
+        const j = await job(stage);
+        expect(await offered(j), stage).toEqual(REASONS);
+        expect(await offered(j, { mayCancel: false }), stage).toEqual([]);
+        expect(await offered(j, { userId: randomUUID() }), stage).toEqual([]);
+      }
+      expect(await offered(await job('EN_ROUTE'))).toEqual([]);
     });
   });
 });

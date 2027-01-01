@@ -35,7 +35,7 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
         <dd data-testid="property-status">{statusLabel(property.status)}</dd>
         {property.geography.market_name === null ? null : (
           <>
-            <dt>Market</dt>
+            <dt>Area</dt>
             <dd>{property.geography.market_name}</dd>
           </>
         )}

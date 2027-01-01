@@ -14,6 +14,8 @@ import {
   test,
 } from '../harness/index.js';
 import { PHONE, axe, structural } from '../harness/a11y-baseline.js';
+import { tabTo } from '../harness/keyboard.js';
+import { scrollPast } from '../harness/scroll-past.js';
 
 /**
  * FIX-HO-023: the model and serial number from a photo of the label. Everything is the real API over
@@ -148,6 +150,17 @@ async function take(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Take a(nother)? photo/ }).click();
   await (await chooser).setFiles(file);
 }
+/** Every element that receives the focus from now on, by its words: what a screen reader reads out. */
+const focusMoves = async (page: Page): Promise<() => Promise<string[]>> => {
+  await page.evaluate(() => {
+    const moves: string[] = [];
+    Object.assign(window, { focusMoves: moves });
+    document.addEventListener('focusin', ({ target }) => {
+      moves.push((target as HTMLElement).textContent);
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { focusMoves: string[] }).focusMoves);
+};
 const panel = (page: Page) => page.getByTestId('label-photo');
 const step = (propertyId: string) => `/property/onboard/equipment?property=${propertyId}`;
 
@@ -191,6 +204,57 @@ test('AC-1, AC-2: an item is added with numbers from a photo, and a corrected on
     return image.width;
   }, sent[0]?.photo ?? '');
   expect(width).toBe(2000);
+});
+
+test('AC-5 with the keyboard alone: from the permission over the photo and a correction to the added item', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs, false);
+  const sent = await reader(page, answer(READ));
+  await visit(page, step(at.propertyId));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const title = (name: string) => page.getByRole('heading', { name, exact: true });
+  const model = page.getByLabel('Model number (optional)');
+  const serial = page.getByLabel('Serial number (optional)');
+  const file = await photo(page);
+  await expect(panel(page)).toHaveAttribute('data-phase', 'ready');
+  // no mouse and no touch from here on; the first Tab starts at the top of the page
+  await tabTo(page, button('Take a photo of the label'), 40);
+  await page.keyboard.press('Enter');
+  await expect(title('May Fixora use your photos?')).toBeFocused();
+  // typing is one press away, and leads into the first field
+  await tabTo(page, button('Allow photos'), 1);
+  await tabTo(page, button('Type the numbers instead'), 1);
+  await page.keyboard.press('Space');
+  await expect(model).toBeFocused();
+  // back up to the panel: nothing holds the focus
+  await tabTo(page, button('Choose a photo'), 6, 'Shift+Tab');
+  await tabTo(page, button('Take a photo of the label'), 1, 'Shift+Tab');
+  await page.keyboard.press('Enter');
+  await tabTo(page, button('Allow photos'), 1);
+  await page.keyboard.press('Enter');
+  await expect(title('Let the label fill this in')).toBeFocused();
+  await tabTo(page, button('Take a photo of the label'), 1);
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await (await chooser).setFiles(file);
+
+  await expect(title('Check these numbers')).toBeFocused();
+  await tabTo(page, button('Use these numbers'), 1);
+  await page.keyboard.press('Space');
+  await expect(title('Now in the form below')).toBeFocused();
+  await tabTo(page, model);
+  await tabTo(page, serial, 1);
+  await page.keyboard.press('ArrowRight'); // Tab selected the whole number: go to its end
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('8');
+  await tabTo(page, button('Add equipment'));
+  expect(await numbers(at)).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('added-list')).toContainText('Furnace');
+  expect(await numbers(at)).toEqual([{ model: 'NVC-3614A', serial: 'SYN24H0071938' }]);
+  expect(sent).toHaveLength(1);
 });
 
 test('AC-1: an item without its numbers gets them on its own page, only the missing ones', async ({
@@ -274,8 +338,11 @@ test('AC-4: every failed read keeps what was typed and leads on; none is sent tw
     ['The photo could not be read this time', refusal('DIAGNOSIS_LABEL_READ_FAILED', 502)],
     // refused by the server although the browser is connected: 503 is repeated for other operations
     ['The photo could not be read this time', refusal('DIAGNOSIS_LABEL_CHECK_UNAVAILABLE', 503)],
+    // the server cannot count reads just now, so it takes no photo (FIX-DIAG-013 D-49)
+    ['The photo could not be read this time', refusal('RATE_LIMIT_UNAVAILABLE', 503)],
     ['You are offline', (route) => route.abort('connectionreset')],
     ['Too many photos for now', refusal('RATE_LIMITED', 429)],
+    ['No more photos today', refusal('DIAGNOSIS_LABEL_DAY_LIMIT_REACHED', 429)],
   ];
   for (const [title, ending] of endings) {
     reply = ending;
@@ -297,7 +364,7 @@ test('AC-4: every failed read keeps what was typed and leads on; none is sent tw
       expect(sent[1]?.photo).toBe(sent[0]?.photo);
       expect(sent[1]?.key).not.toBe(sent[0]?.key);
     }
-    if (title === 'Too many photos for now') {
+    if (title === 'Too many photos for now' || title === 'No more photos today') {
       await page.getByRole('button', { name: 'Type the numbers instead' }).click();
       await expect(page.getByLabel('Model number (optional)')).toBeFocused();
     }
@@ -309,6 +376,28 @@ test('AC-4: every failed read keeps what was typed and leads on; none is sent tw
     .setInputFiles({ name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') });
   await expect(page.getByRole('heading', { name: 'This picture cannot be used' })).toBeVisible();
   expect(sent).toHaveLength(0);
+});
+
+test('AC-4: a read that never answers ends by itself, was sent once and keeps what was typed', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  await page.clock.install();
+  const sent = await reader(page, () => new Promise<void>(() => undefined)); // the server is silent
+  await visit(page, step(at.propertyId));
+  await page.getByLabel('Model number (optional)').fill('TYPED-1');
+  await take(page);
+  await expect.poll(() => sent.length).toBe(1);
+  await expect(panel(page)).toHaveAttribute('data-phase', 'reading');
+  await page.clock.fastForward(16_000); // the shared client waits 15 seconds
+  await expect(
+    page.getByRole('heading', { name: 'The photo could not be read this time' }),
+  ).toBeFocused();
+  await page.clock.fastForward(16_000); // no repeat, however long the person waits
+  await page.waitForTimeout(300);
+  expect(sent).toHaveLength(1);
+  await expect(page.getByLabel('Model number (optional)')).toHaveValue('TYPED-1');
 });
 
 test('not available: the offer goes away and the step is finished by typing', async ({
@@ -323,6 +412,7 @@ test('not available: the offer goes away and the step is finished by typing', as
   await expect(panel(page)).toHaveText(
     'Photos of labels cannot be read right now. Please type the numbers.',
   );
+  await expect(panel(page)).toBeFocused();
   await expect(page.getByRole('button', { name: /photo/i })).toHaveCount(0);
   await checkAccessibility();
   await page.getByLabel('Model number (optional)').fill('TYPED-2');
@@ -408,6 +498,85 @@ test('a late answer leaves the person in the field they are typing in, and is an
   await expect(model).toBeFocused();
 });
 
+test('a field tapped the moment the panel changes keeps the focus: the panel never takes it back', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  await reader(page, answer(READ));
+  await visit(page, step(at.propertyId));
+  // the quickest person there can be: in the field at once when the photo is on the page
+  await page.getByLabel('Model number (optional)').evaluate((field) => {
+    const box = document.querySelector('[data-testid="label-photo"]')?.parentElement;
+    if (box === null || box === undefined) throw new Error('no panel');
+    const lost: string[] = [];
+    Object.assign(window, { lost });
+    field.addEventListener('blur', () => lost.push('the field lost the focus'));
+    new MutationObserver((_, observer) => {
+      if (box.querySelector('[data-phase="reading"] img') === null) return;
+      observer.disconnect();
+      (field as HTMLElement).focus();
+    }).observe(box, { subtree: true, childList: true, attributes: true });
+  });
+  await take(page);
+  await expect(page.getByTestId('label-news')).toHaveText(
+    'Photo of the label: Check these numbers',
+  );
+  await expect(page.getByLabel('Model number (optional)')).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { lost: string[] }).lost)).toEqual([]);
+});
+
+test('each new state is told: the focus moves again for a good read and for an unreadable label', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  let reply = answer(READ);
+  await reader(page, (route) => reply(route));
+  await visit(page, step(at.propertyId));
+  const moves = await focusMoves(page);
+  await take(page);
+  await expect
+    .poll(moves)
+    .toEqual(expect.arrayContaining(['Reading the label', 'Check these numbers']));
+  reply = answer(NOTHING);
+  await take(page);
+  await expect.poll(moves).toContain('We could not read this label');
+});
+
+for (const tapped of [true, false]) {
+  test(`an answer never pulls the page back: scrolled down${tapped ? ' and tapped the page' : ''}`, async ({
+    page,
+    signInAs,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    const at = await home(signInAs);
+    const late = Promise.withResolvers<undefined>();
+    await reader(page, async (route) => {
+      await late.promise;
+      await answer(READ)(route);
+    });
+    await visit(page, step(at.propertyId));
+    await take(page);
+    const old = page.getByRole('heading', { name: 'Reading the label' });
+    await expect(old).toBeFocused();
+    const before = await scrollPast(page, panel(page), old);
+    if (tapped) {
+      await page.mouse.click(2, 300); // beside the form
+      await expect(page.locator('body')).toBeFocused();
+    }
+    late.resolve(undefined);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'read');
+    if (tapped) {
+      await expect(page.getByTestId('label-news')).toHaveText(
+        'Photo of the label: Check these numbers',
+      );
+      await expect(page.locator('body')).toBeFocused();
+    } else await expect(page.getByRole('heading', { name: 'Check these numbers' })).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 2);
+  });
+}
+
 test('a number from a photo that the person corrected survives the next photo', async ({
   page,
   signInAs,
@@ -427,6 +596,15 @@ test('a number from a photo that the person corrected survives the next photo', 
   await page.getByRole('button', { name: 'Use these numbers' }).click();
   await expect(serial).toHaveValue('SYN24H0071930');
   await expect(model).toHaveValue('NVC-3614B'); // untouched since the first photo, so replaced
+
+  // changed and put back by hand: it is the person's now, also when it reads as the photo did
+  await model.fill('NVC-3614');
+  await model.fill('NVC-3614B');
+  reply = answer({ ...READ, model: value('NVC-3614C') });
+  await take(page);
+  await expect(panel(page)).toContainText('Your form keeps “NVC-3614B”');
+  await expect(page.getByRole('button', { name: 'Use these numbers' })).toHaveCount(0); // both are theirs
+  await expect(model).toHaveValue('NVC-3614B');
 });
 
 test('the type of equipment may change while the label is read: the choice and the numbers both hold', async ({

@@ -2,8 +2,10 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import {
   type PaymentWebhookFact,
   acknowledgedOnlyReason,
+  payeeChangedReference,
   readPaymentWebhook,
   settleCallFromWebhook,
+  unreadableEventOf,
 } from '@fixora/platform-payments';
 import { type WebhookVerifier, isWebhookVerifier, webhookPath } from '@fixora/platform-webhooks';
 import { isRecord } from '@fixora/shared-types';
@@ -20,6 +22,19 @@ import { type RouteDefinition, defineRoute } from '../http/router.js';
  */
 export interface PaymentWebhookRecorder {
   record(transaction: Transaction, delivery: PaymentWebhookFact): Promise<'RECORDED' | 'DUPLICATE'>;
+  /**
+   * G-COM-006-3: tells a person of a verified event the adapter cannot read, in the receipt's transaction.
+   * It moves nothing. The answer says only what became of the telling, for the log.
+   */
+  recordUnreadable(transaction: Transaction, event: UnreadableDelivery): Promise<string>;
+}
+
+/** All that is known of an unreadable event: labels, never its content. */
+export interface UnreadableDelivery {
+  readonly provider: string;
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly accountReference: string;
 }
 
 /** What the bootstrap composes once a payment provider is configured (FIX-COM-006 Part 2). */
@@ -36,10 +51,18 @@ export interface PaymentWebhookComposition {
    */
   readonly database: Database;
   /**
-   * Told, once the receipt has committed, of a verified event acknowledged and not applied
-   * (G-COM-006-3): its provider, type, id and reason only. The bootstrap logs it. Optional.
+   * Told, once the receipt has committed, of a verified event acknowledged and not applied, or not
+   * readable (G-COM-006-3): its provider, type, id and reason only. The bootstrap logs it. Optional.
    */
   readonly acknowledged?: (event: AcknowledgedPaymentWebhook) => void;
+  /**
+   * G-COM-002-7: asks the provider about an account it reported as changed, after the receipt committed.
+   * A step that is lost costs time only: Commerce asks again before anything depends on the answer.
+   */
+  readonly payeeChanged: (change: {
+    readonly provider: string;
+    readonly payeeReference: string;
+  }) => Promise<void>;
 }
 
 /** What an acknowledged-only event is observed by: labels and ids, never its content. */
@@ -71,14 +94,16 @@ export function paymentWebhookRoutes(
     !isWebhookVerifier(composition.verifier) ||
     !isRecord(composition.recorder) ||
     typeof composition.recorder.record !== 'function' ||
+    typeof composition.recorder.recordUnreadable !== 'function' ||
+    typeof composition.payeeChanged !== 'function' ||
     !isRecord(composition.database) ||
     typeof composition.database.transaction !== 'function'
   ) {
     throw new TypeError(
-      'paymentWebhookRoutes: a composition needs { provider, verifier, recorder, database } with a WebhookVerifier, a recorder and a database',
+      'paymentWebhookRoutes: a composition needs { provider, verifier, recorder, database, payeeChanged } with a WebhookVerifier, a recorder and a database',
     );
   }
-  const { provider, verifier, recorder, database } = composition;
+  const { provider, verifier, recorder, database, payeeChanged } = composition;
   const acknowledged =
     typeof composition.acknowledged === 'function' ? composition.acknowledged : null;
   return [
@@ -99,17 +124,35 @@ export function paymentWebhookRoutes(
         // G-COM-006-3: a verified event Fixora does not apply (a refund still pending, a payout the
         // provider's own schedule made) is acknowledged: the receipt is marked, nothing is recorded
         // or changed, and the provider stops retrying it
-        const reason = acknowledgedOnlyReason(webhook.payload);
-        if (reason !== null) {
+        const observe = (eventId: string, why: string): void => {
           const observed = Object.freeze({
             provider,
-            eventId: webhook.eventId,
+            eventId,
             eventType: webhook.eventType,
-            reason,
+            reason: why,
           });
           afterCommit(() => {
             acknowledged?.(observed);
           });
+        };
+        const reason = acknowledgedOnlyReason(webhook.payload);
+        if (reason !== null) {
+          observe(webhook.eventId, reason);
+          return { status: 202, data: { event_id: webhook.eventId, duplicate: false } };
+        }
+        const unreadable = unreadableEventOf(webhook.payload);
+        if (unreadable !== null) {
+          const told = await recorder.recordUnreadable(transaction, {
+            provider,
+            eventType: webhook.eventType,
+            ...unreadable,
+          });
+          observe(unreadable.eventId, `UNREADABLE_${told}`);
+          return { status: 202, data: { event_id: webhook.eventId, duplicate: false } };
+        }
+        const payeeReference = payeeChangedReference(webhook.payload);
+        if (payeeReference !== null) {
+          afterCommit(() => payeeChanged({ provider, payeeReference }));
           return { status: 202, data: { event_id: webhook.eventId, duplicate: false } };
         }
         // second review B1: the join is a read on the receipt's own connection, never a second one

@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import {
   CSV_HEADER,
   PAYOUT_STATUS_WORDS,
+  UNFINISHED_JOB_WORDS,
   UNKNOWN_STATUS_WORDS,
   type PayoutReport,
   amountText,
   csvCell,
+  moneyInWords,
   nextLastGood,
   payoutsCsv,
   payoutsDisplay,
@@ -29,7 +31,7 @@ const CONTRACT = JSON.parse(
   ),
 ) as { components: { schemas: Record<string, Schema> } };
 const STATUSES =
-  CONTRACT.components.schemas.ContractorPayoutsResponse?.properties?.payouts?.items?.properties
+  CONTRACT.components.schemas.ContractorPayoutsV2Response?.properties?.payouts?.items?.properties
     ?.status?.enum ?? [];
 
 const ORG = '33333333-3333-4333-8333-333333333333';
@@ -57,6 +59,15 @@ const good = (): PayoutReport => {
   if (report === undefined) throw new Error('fixture unreadable');
   return report;
 };
+
+describe('an amount on the page', () => {
+  it('US dollars have their sign, any other currency its code', () => {
+    expect(moneyInWords('40.50', 'USD')).toBe('$40.50');
+    expect(moneyInWords('1250.00', 'USD')).toBe('$1,250.00');
+    expect(moneyInWords('1234567.05', 'USD')).toBe('$1,234,567.05');
+    expect(moneyInWords('40.50', 'CAD')).toBe('40.50 CAD');
+  });
+});
 
 describe('the status words are pinned to the contract (D-10)', () => {
   it('names every payout state of the contract and nothing else, each with words', () => {
@@ -120,6 +131,65 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     expect(readPayouts(body({ payouts: [payout({ payout_id: '=1+1' })] }), ORG)).toBeUndefined();
     expect(readPayouts(body({ has_more: 'no' }), ORG)).toBeUndefined();
     expect(readPayouts(null, ORG)).toBeUndefined();
+  });
+
+  it('FIX-COM-005 box 4: a decision about an unfinished job, without any amount of the homeowner; an older answer has none', () => {
+    const job = (over: Record<string, unknown> = {}) => ({
+      work_order_id: W1,
+      outcome: 'CHARGED',
+      decided_at: '2026-11-30T10:00:00.000Z',
+      ...over,
+    });
+    const jobs = (...list: unknown[]) =>
+      readPayouts(body({ unfinished_jobs: list }), ORG)?.unfinishedJobs;
+    expect(readPayouts(body(), ORG)?.unfinishedJobs).toEqual([]);
+    const plain = {
+      workOrderId: W1,
+      outcome: 'CHARGED',
+      decidedAt: '2026-11-30T10:00:00.000Z',
+      decidedText: 'Nov 30, 2026, 10:00 AM UTC',
+    };
+    expect(jobs(job(), job({ outcome: 'BEING_CHECKED' }))).toEqual([
+      plain,
+      { ...plain, outcome: 'BEING_CHECKED' },
+    ]);
+    // an API older than this app sends what the homeowner was charged and got back: it is not kept
+    const usd = { amount_minor: 4_000, currency: 'USD' };
+    expect(jobs(job({ amount: usd, given_back: usd }))).toEqual([plain]);
+    for (const over of [
+      { outcome: 'LATER' },
+      { outcome: 'toString' },
+      { decided_at: 'yesterday' },
+      { work_order_id: '=1+1' },
+    ]) {
+      expect(jobs(job(over)), JSON.stringify(over)).toBeUndefined();
+    }
+    // the words are the contract's outcomes
+    const outcomes =
+      CONTRACT.components.schemas.ContractorPayoutsV2Response?.properties?.unfinished_jobs?.items
+        ?.properties?.outcome?.enum ?? [];
+    expect(Object.keys(UNFINISHED_JOB_WORDS).sort()).toEqual([...outcomes].sort());
+  });
+
+  it('G-COM-005-16: the jobs whose pay waits are read whole or not at all', () => {
+    const job = (over: Record<string, unknown> = {}) => ({
+      work_order_id: '0a1b2c3d-4e5f-4a6b-8c7d-000000000901',
+      since: '2026-11-30T10:00:00.000Z',
+      ...over,
+    });
+    const report = readPayouts(body({ pay_waiting: [job()] }), ORG);
+    expect(report?.payWaiting.map((r) => r.sinceText)).toEqual(['Nov 30, 2026, 10:00 AM UTC']);
+    // an API older than this app sends no such list
+    expect(readPayouts(body(), ORG)?.payWaiting).toEqual([]);
+    for (const bad of [
+      [job({ work_order_id: 'x' })],
+      [job({ since: 'soon' })],
+      [null],
+      'x',
+      null,
+    ]) {
+      expect(readPayouts(body({ pay_waiting: bad }), ORG)).toBeUndefined();
+    }
   });
 
   it('a state this app does not know keeps its row: "Status not known", the code and the amount', () => {
@@ -275,11 +345,48 @@ describe('the CSV export (D-7)', () => {
     expect(lines[0]).toBe('"Report as of (UTC)","2026-12-01T14:05:09.123Z"');
     expect(lines[1]).toBe(CSV_HEADER.map((h) => `"${h}"`).join(','));
     expect(lines[2]).toBe(
-      `"${P1}","${W1}","Waiting for Fixora to release it","HOLD","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
+      `"Payout","${P1}","${W1}","Waiting for Fixora to release it","HOLD","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
     );
     expect(lines[3]).toContain('"Paid to your company","PAID","0.01","USD"');
     expect(lines).toHaveLength(5);
     expect(payoutsFileName(report)).toBe('fixora-payouts-2026-12-01.csv');
+  });
+
+  it('box 5: holds the rows of the two other lists after the payouts, by kind, never with an amount', () => {
+    const read = readPayouts(
+      body({
+        pay_waiting: [{ work_order_id: W1, since: '2026-11-30T10:00:00.000Z', amount: 4_000 }],
+        unfinished_jobs: [
+          {
+            work_order_id: W1,
+            outcome: 'CHARGED',
+            decided_at: '2026-11-28T10:00:00.000Z',
+            // an API older than this app still sends it
+            amount: { amount_minor: 4_000, currency: 'USD' },
+          },
+        ],
+      }),
+      ORG,
+    );
+    if (read === undefined) throw new Error('unreadable');
+    const lines = payoutsCsv(read).trimEnd().split('\r\n');
+    expect(lines).toHaveLength(3 + read.rows.length + 1);
+    expect(lines.slice(-2)).toEqual([
+      `"Pay on hold","","${W1}","Waiting for Fixora","","","","2026-11-30T10:00:00.000Z",""`,
+      `"Job that ended unfinished","","${W1}","The homeowner was charged","CHARGED","","","2026-11-28T10:00:00.000Z",""`,
+    ]);
+    expect(lines.slice(-2).join()).not.toMatch(/40\.00|4000|USD/);
+    for (const line of lines.slice(1)) expect(line.split('","')).toHaveLength(CSV_HEADER.length);
+  });
+
+  it('the injection guard holds for the cells of the two other lists too', () => {
+    const csv = payoutsCsv({
+      ...good(),
+      rows: [],
+      payWaiting: [{ workOrderId: '=1+1', since: '+2', sinceText: '' }],
+      unfinishedJobs: [{ workOrderId: '@a', outcome: 'CHARGED', decidedAt: '-3', decidedText: '' }],
+    });
+    for (const cell of ["'=1+1", "'+2", "'@a", "'-3"]) expect(csv).toContain(`"${cell}"`);
   });
 
   it('every cell of a file starts with a quote, so no cell can begin with a formula character', () => {

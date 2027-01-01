@@ -1,5 +1,7 @@
 'use client';
 
+import { When } from '@fixora/staff-shell';
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   AnalyticsCatalogMetric,
   AnalyticsCatalogProjection,
@@ -20,7 +22,6 @@ import {
 import { type AnalyticsRefusal, analyticsCopy } from '../../lib/analytics/refusals';
 import {
   MAX_REASON_LENGTH,
-  at,
   isShown,
   kindWords,
   metricWords,
@@ -63,8 +64,20 @@ export type AnalyticsFormContext = CommonFormContext<AnalyticsRefusal>;
 export const REBUILD_LOSS_TEXT =
   'A rebuild deletes every stored count and figure and works them out again from the events the platform still holds. Events are held for 30 days, so any figure for an earlier period is gone for good.';
 
-export function AnalyticsOutcomeView({ outcome }: { readonly outcome: Outcome<AnalyticsRefusal> }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => analyticsCopy(refusal.id)} />;
+export function AnalyticsOutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome<AnalyticsRefusal>;
+  readonly reads: ScreenReads;
+}) {
+  return (
+    <OutcomeNotice
+      outcome={outcome}
+      reads={reads}
+      copyOf={(refusal) => analyticsCopy(refusal.id)}
+    />
+  );
 }
 
 /** What a version counts, in one sentence made of the events' own words. */
@@ -169,7 +182,9 @@ export function ValueTable({
                   <td data-label="Figure" data-testid="figure">
                     {valueText(row.value, kind)}
                   </td>
-                  <td data-label="Worked out">{at(row.computed_at)}</td>
+                  <td data-label="Worked out">
+                    <When iso={row.computed_at} />
+                  </td>
                 </tr>
               );
             })}

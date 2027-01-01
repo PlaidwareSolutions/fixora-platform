@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   CREDENTIAL_KIND_LABEL,
   CREDENTIAL_STATUS_LABEL,
+  ELIGIBILITY_REASON_WORDS,
   TECHNICIAN_STATUS_LABEL,
+  TECHNICIAN_STATUS_NOTE,
   dateOf,
   labelOf,
   shortId,
@@ -25,11 +27,37 @@ const CONTRACT = JSON.parse(
 const enumOf = (schema: string, property: string): string[] =>
   CONTRACT.components.schemas[schema]?.properties[property]?.enum ?? [];
 
+/** The closed list of reasons, read from the domain that answers them. */
+const REASONS = (() => {
+  const source = readFileSync(
+    join(
+      import.meta.dirname,
+      '../../../../domains/marketplace-supply/src/domain/state-machines/eligibility.ts',
+    ),
+    'utf8',
+  );
+  const list = /ELIGIBILITY_REASONS = Object\.freeze\(\[([^\]]*)\]/.exec(source)?.[1] ?? '';
+  return [...list.matchAll(/'([A-Z_]+)'/g)].map((match) => match[1] ?? '');
+})();
+
 describe('status copy is pinned to the OpenAPI enums (FIX-CON-003)', () => {
   it('names every technician status of the contract, and nothing else', () => {
     const published = enumOf('TechnicianResponse', 'status');
     expect(published.length).toBeGreaterThan(5);
     expect(Object.keys(TECHNICIAN_STATUS_LABEL).sort()).toEqual([...published].sort());
+  });
+
+  it('explains every technician status, and every reason a technician cannot take jobs', () => {
+    expect(Object.keys(TECHNICIAN_STATUS_NOTE).sort()).toEqual(
+      Object.keys(TECHNICIAN_STATUS_LABEL).sort(),
+    );
+    expect(REASONS.length).toBeGreaterThan(5);
+    expect(Object.keys(ELIGIBILITY_REASON_WORDS).sort()).toEqual([...REASONS].sort());
+  });
+
+  it('says of an ended record that the person cannot start again yet', () => {
+    for (const status of ['REJECTED', 'INACTIVE'] as const)
+      expect(TECHNICIAN_STATUS_NOTE[status]).toContain('cannot start again at your company yet');
   });
 
   it('names every credential status and kind of the contract, and nothing else', () => {

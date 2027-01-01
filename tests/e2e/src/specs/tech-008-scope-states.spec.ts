@@ -145,6 +145,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
           id: TECHNICIAN,
           contractor_id: CONTRACTOR,
           status: 'ACTIVE',
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: '2026-10-30T18:00:00.000Z',
           status_changed_at: '2026-11-02T00:00:00Z',
           version: 3,
           service_profile_approved: true,

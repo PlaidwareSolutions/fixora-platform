@@ -1,20 +1,23 @@
 'use client';
 
-import type {
-  ChangedOrganizationMemberRolesResponse,
-  OrganizationMembersResponse,
-  OrganizationMembershipsResponse,
+import {
+  type ChangedOrganizationMemberRolesResponse,
+  type OrganizationMembersResponse,
+  type OrganizationMembershipsResponse,
+  mayBeCarriedOut,
 } from '@fixora/api-client';
+import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { type PartnerRole, offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { happenedOn } from '../lib/technician-status';
+import { NO_NAMES_NOTE, happenedOn } from '../lib/technician-status';
 import {
   ROLE_CHOICES,
   REFUSAL_COPY,
+  SIGN_IN_AGAIN_UNCLEAR,
   type Identity,
   canReview,
   changeRefusal,
@@ -98,8 +101,8 @@ export function RoleEditor({
       </fieldset>
       {selection.length === 0 ? (
         <p className="help" data-testid="role-needed">
-          Choose at least one role. To take a person out of the company, remove them from the
-          members list instead.
+          Choose at least one role. To take a person out of the company, use Remove someone at the
+          top of this page instead.
         </p>
       ) : null}
       <div className="actions">
@@ -225,6 +228,7 @@ function Review({
   identity,
   after,
   onBack,
+  onSend,
   onDone,
 }: {
   readonly organizationId: string;
@@ -232,7 +236,10 @@ function Review({
   readonly identity: Identity;
   readonly after: readonly PartnerRole[];
   readonly onBack: () => void;
-  readonly onDone: (reload: boolean) => void;
+  /** The change is sent: what was said of an earlier one is over. */
+  readonly onSend: () => void;
+  /** `changed`: the server confirmed the change. */
+  readonly onDone: (changed: boolean) => void;
 }) {
   const { api, reporter } = useServices();
   const command = useCommand<ChangedOrganizationMemberRolesResponse>();
@@ -242,8 +249,10 @@ function Review({
     failed === undefined
       ? undefined
       : kind === undefined
-        ? `Could not change these roles. Try again. Support reference ${failed.failure.correlationId}.`
-        : REFUSAL_COPY[kind];
+        ? `${mayBeCarriedOut(failed) ? 'We could not confirm whether these roles were changed.' : 'Could not change these roles.'} Try again. Support reference ${failed.failure.correlationId}.`
+        : kind === 'sign_in_again' && mayBeCarriedOut(failed)
+          ? SIGN_IN_AGAIN_UNCLEAR
+          : REFUSAL_COPY[kind];
   return (
     <ReviewChange
       member={member}
@@ -253,13 +262,17 @@ function Review({
       refusal={refusal}
       onBack={onBack}
       onConfirm={() => {
+        onSend();
+        const request = {
+          params: { organizationId, membershipId: member.organization_membership_id },
+          body: { role_keys: [...after] },
+        };
         void command
-          .submit((intent) =>
+          .submit(request, (intent) =>
             api.call('changeOrganizationMemberRoles', {
-              params: { organizationId, membershipId: member.organization_membership_id },
+              ...request,
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
-              body: { role_keys: [...after] },
             }),
           )
           .then((outcome) => {
@@ -272,7 +285,7 @@ function Review({
             }
             // the list is what the server says now after a change or when the member is already
             // gone; any other refusal keeps the review open, so its message stays beside it
-            if (reloadsAfter(outcome)) onDone(true);
+            if (reloadsAfter(outcome)) onDone(outcome.ok);
           });
       }}
     />
@@ -283,12 +296,15 @@ function Row({
   organizationId,
   member,
   identity,
+  onSend,
   reload,
 }: {
   readonly organizationId: string;
   readonly member: Member;
   readonly identity: Identity;
-  readonly reload: () => void;
+  readonly onSend: () => void;
+  /** `now`: the roles the server confirmed. */
+  readonly reload: (now: readonly PartnerRole[] | undefined) => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: 'view' });
   const [opened, setOpened] = useState(false);
@@ -333,9 +349,10 @@ function Row({
           onBack={() => {
             setStep({ kind: 'edit' });
           }}
-          onDone={(reloadNow) => {
+          onSend={onSend}
+          onDone={(changed) => {
             setStep({ kind: 'view' });
-            if (reloadNow) reload();
+            reload(changed ? selection : undefined);
           }}
         />
       ) : null}
@@ -354,14 +371,23 @@ function TeamList({ organizationId }: { readonly organizationId: string }) {
     (correlationId) => api.call('getOrganizationMemberships', { correlationId }),
     'team-me',
   );
+  // the last change was confirmed: said above the list, also while the list cannot be read
+  const [changed, setChanged] = useState<string | undefined>(undefined);
   if (members.result.phase === 'loading') return <StateView state="loading" />;
   if (members.result.phase === 'error') {
     return (
-      <StateView
-        state={members.result.state}
-        reference={members.result.failure.correlationId}
-        onRetry={members.retry}
-      />
+      <>
+        {changed === undefined ? null : (
+          <p className="done" role="status" data-testid="roles-changed">
+            {changed} The list could not be read again just now.
+          </p>
+        )}
+        <StateView
+          state={members.result.state}
+          reference={members.result.failure.correlationId}
+          onRetry={members.retry}
+        />
+      </>
     );
   }
   const self = me.result.phase === 'success' ? me.result.data.user_id : undefined;
@@ -374,18 +400,35 @@ function TeamList({ organizationId }: { readonly organizationId: string }) {
     );
   }
   return (
-    <ul className="rows roster" aria-label="Company members">
-      {list.map((member) => (
-        <Row
-          // keyed by the roles too: a reload that changed them starts the row afresh
-          key={`${member.organization_membership_id}:${member.role_keys.join(',')}`}
-          organizationId={organizationId}
-          member={member}
-          identity={identityOf(member.user_id, self)}
-          reload={members.retry}
-        />
-      ))}
-    </ul>
+    <>
+      {changed === undefined ? null : (
+        <p className="done" tabIndex={-1} ref={focusOnMount} data-testid="roles-changed">
+          {changed}
+        </p>
+      )}
+      <ul className="rows roster" aria-label="Company members">
+        {list.map((member) => (
+          <Row
+            // keyed by the roles too: a reload that changed them starts the row afresh
+            key={`${member.organization_membership_id}:${member.role_keys.join(',')}`}
+            organizationId={organizationId}
+            member={member}
+            identity={identityOf(member.user_id, self)}
+            onSend={() => {
+              setChanged(undefined);
+            }}
+            reload={(now) => {
+              setChanged(
+                now === undefined
+                  ? undefined
+                  : `Member ${memberRef(member.user_id)}${member.user_id === self ? ' (you)' : ''} was changed to: ${wordsOf(now)}.`,
+              );
+              members.retry();
+            }}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -403,13 +446,21 @@ export function TeamScreen() {
     <>
       <PageHead
         title="Team and roles"
-        lead="A person can be an administrator, a technician or both."
-      />
+        lead="Everyone who can use Fixora for your company, and what each person can do. A person can be an administrator, a technician or both."
+      >
+        <Link href={ROUTES.members} className="button secondary">
+          Remove someone
+        </Link>
+        <Link href={ROUTES.technicianInvite} className="button">
+          Invite a technician
+        </Link>
+      </PageHead>
       <TeamList organizationId={view.organizationId} />
       <p className="help">
-        A change applies on their next request, and the company always keeps at least one
-        administrator.
+        A change takes effect the next time that person uses the app. Your company always keeps at
+        least one administrator.
       </p>
+      <p className="help">{NO_NAMES_NOTE}</p>
     </>
   );
 }

@@ -4,7 +4,7 @@
 platform; OD-W11-16 adopted at the recommended option in founder round 28: drills run on Staging).
 **Branches:** Part 1 `req/FIX-PROD-004-outage-drills` (#790), stacked on
 `fix/database-connection-loss-crash` (#786). Part 2 `req/FIX-PROD-004-part-2`, stacked on Part 1, with
-`fix/stalled-file-store-holds-connection` (#798).
+`fix/stalled-file-store-holds-connection` (#798). Part 3 `req/FIX-PROD-004-payment-outage`.
 **Review tier:** HIGH (the requirement's own tier).
 **Decision rule:** no founder, legal or commercial value is set: no alert threshold, no accepted
 outage length, no escalation person, no customer wording. Nothing is spent, keyed or deployed.
@@ -15,10 +15,10 @@ outage length, no escalation person, no customer wording. Nothing is spent, keye
 | --- | --- | --- |
 | **1** | PostgreSQL and Redis outages, rehearsed against the real API pipeline and the real worker process, automated in CI | Nothing outside the repository |
 | **2** | R2, AI and email failures: the real adapters over a server of the suite on `127.0.0.1`, after listing what the existing suites already prove | Nothing outside the repository |
-| 3 | Payment | FIX-COM-006 and its runbook (FIX-PROD-006 Part 2) |
+| **3** | Payment: the real Stripe adapter and Commerce over a server of the suite on `127.0.0.1`. On Staging: with Part 4 | Nothing outside the repository |
 | 4 | The drills on Staging, following each runbook; alerts | Staging access; a telemetry sink (OD-W11-06, OD-W11-22); escalation persons (FD-15, OD-W11-09) |
 
-**The requirement stays IN PROGRESS after Parts 1 and 2.** A local rehearsal is not the Staging drill, so
+**The requirement stays IN PROGRESS after Parts 1 to 3.** A local rehearsal is not the Staging drill, so
 no acceptance box is ticked and each runbook keeps "last drilled: never" for Staging.
 
 ## 2. What already existed
@@ -36,6 +36,13 @@ For Part 2, much is proved already, mostly with a fake provider inside the progr
 | AI | The orchestrator's fallback (`orchestrator.integration`, `orchestrator.part2`); the adapter's answers (`real-provider/adapter.integration`, `anthropic.test`); the queue without a provider (`media-worker.integration`) | The started worker, the real queue and the real adapter together, during an outage and after it |
 | Email | The sender's answers (`platform/notifications/src/resend/provider.test.ts`); the hand-off with a scripted sender (`email-channel.integration`); a failed notice leaves the business record alone (`engagement-delivery.integration`); the webhook (`email-webhook.integration`) | The real sender with the hand-off and the jobs, when an email was taken but the answer was lost |
 
+For Part 3 most is proved with a provider that is scripted inside the program: lost answers of a hold, a
+charge, a refund and a payout, declined ones, a report that comes twice
+(`apps/api/src/vs-007-payment-payout.integration.test.ts`, steps 5 to 9), and the worker's alerts for a
+check that keeps failing (`apps/worker/src/commerce-worker.integration.test.ts`). The adapter's answers are
+proved against recorded replies (`platform/payments-stripe/src/adapter.test.ts`). Missing, so drilled: both
+together over a real connection that breaks, with the provider's side of the count: what moved, and how often.
+
 ## 3. Decisions
 
 | ID | Topic | Decision |
@@ -48,6 +55,7 @@ For Part 2, much is proved already, mostly with a fake provider inside the progr
 | P-6 | Durations | The suite asserts that recovery happens, inside a generous bound. Times taken on a shared machine or in CI are not published as detection or recovery times; those come from Staging (Part 4) |
 | P-7 | Rate limits | Not drilled: no route binds a rate limit, so the API composes no limiter and uses no Redis. The limiter's fail-closed answer is proved in its own package |
 | P-8 | Providers (Part 2) | No real provider is called. Each real adapter talks to a server of the suite on `127.0.0.1` that can answer, fail, or take a request and stay silent. Keys are made up |
+| P-10 | Payment (Part 3) | The stand-in keeps the provider's keys and a list of the money that moved, so "once" is counted at the provider. The adapter's payouts are switched on in the suite only; every deployable withholds them (`DEPLOYED_PAYOUTS`). The fee, refund and release rules are test versions. The worker's two payment checks are called through the application at a chosen time, not by the started worker: its adapter has a fixed address and cannot be pointed at a stand-in |
 | P-9 | What is seeded | The first active AI rollout (no command can make one until the owner's approval is recorded, OD-DIAG-011-01) and an email notice in `SENT` (no command can send one while the quiet hours are undecided, OD-W7-10). Both follow the existing suites; everything after the seed is production code |
 
 ## 4. Drill records (rehearsal, local; not Staging)
@@ -87,6 +95,23 @@ person; no time limit on the AI call; an unknown email outcome recorded as refus
 person written more than once; a second bounce report applied again; and the request's signal taken from
 each upload confirmation (#798).
 
+**Part 3.** Suite: `apps/api/src/payment-outage-drills.integration.test.ts`. Runbook:
+`docs/runbooks/payment-provider-outage.md`.
+
+| Drill | Fault | Expected | Observed |
+| --- | --- | --- | --- |
+| 12. Payment, not reachable | Connections refused while a card form, a hold and a charge are asked for | Nothing is held or charged, and nobody is told that it was; afterwards each is done once | As expected. The form answers a retryable 503. The hold ends its payment and the homeowner starts again. The charge waits with an item; the worker's checks send nothing; a person's `READ` sends it once, under the same number |
+| 13. Payment, answers lost | The provider takes a hold and stays silent; it takes a charge and a refund and the connection breaks | Never shown as done, never sent twice; a person confirms each from what the provider shows | As expected. The homeowner sees "pending"; a second request is refused; the worker's check learns nothing during the outage and finds the hold after it, and still a person confirms. Three requests, three movements |
+| 14. Payment, error page | Something in front of the provider answers a hold with a 503 page; the provider never got it | The outcome is unknown, and "not found" is not taken for "nothing happened" | As expected: nothing moved and the item stays open. **Nothing in Fixora can close it** (section 5) |
+| 15. Payment and PostgreSQL | The database is cut while the provider charges the card | The charge is neither lost nor made again | As expected. The job opens an item once the request's time is over; a person reads and confirms; one charge |
+| 16. Payout | Not reached at release; at the repeat the provider takes it and the connection breaks | A second person repeats it under the same number; the company is paid once | As expected. The person who released it cannot repeat it, and an unclear payout cannot be repeated at all. `READ` finds a payout only once it has arrived at the bank |
+
+**Six rules of Part 3 were broken once, and a drill failed each time:** a broken connection read as "not sent"
+(13, 16); an error page read as "not taken" (14); a result read from the provider applied without a person
+(13, 16); a repeat by the person who released (16); a new number at every sending (12, 16); a request without
+an answer that waits for good (15). **One was not noticed by the drills:** a sweep that may send. Its own test
+holds that rule (`domains/commerce/src/application/commands/sweep.integration.test.ts`).
+
 ## 5. Findings
 
 | Finding | Result |
@@ -94,7 +119,6 @@ each upload confirmation (#798).
 | A lost connection in use ended the API or worker process | Fixed with tests in #786 |
 | Both outage runbooks named health words that never appear (`failed`, `ok`). The real ones are `pass`, `fail` and `timeout`, and a lost Redis reads `timeout` | Runbooks corrected |
 | `redis-unavailable.md` and `postgresql-restore.md` said no tool sends lost jobs again; FIX-EVT-003B does | Runbooks corrected |
-
 | **Part 2.** A file store that never answers kept the API's database connection after the request had ended; ten such uploads would stop the API | Fixed with tests in #798. The other waits inside a transaction are G-PROD-004-1; the privacy export blocks live use |
 | When R2 is down, confirming a homeowner's or a contractor's upload answers `PROVIDER_UNAVAILABLE` (503, retryable), a code those operations do not publish. Both apps show the general "unavailable" state, so people are not misled | Open: publish the code, or answer the domain's own; a change of the API contract, for its owners (G-PROD-004-5) |
 | An email with an unknown outcome is flagged once, in the audit log only: no Operations case, no count | Open: Engagement; nobody sees it without looking (G-PROD-004-3) |
@@ -102,14 +126,17 @@ each upload confirmation (#798).
 | `messaging-provider-outage.md` said a refused email (429) is sent again by itself. It is not: it ends `FAILED_FINAL` and is escalated. It also named a delivery state `UNKNOWN` that does not exist, and a missing count that exists since G-ENG-005-3 | Runbook corrected |
 | `ai-provider-outage.md` said an outage shows as failed and exhausted jobs. It does not: the job succeeds and the case goes to a person, so those signals stay silent. The log also never names the provider's error code: an outage and a rejected request differ only in the number of `error` lines | Runbook corrected; naming the code in the log is open, for Diagnosis & AI (G-PROD-004-4). A case with nothing to send also gives one `error` line |
 | `r2-upload-failure.md` did not name a store that never answers | Runbook corrected |
+| **Part 3.** A hold that the provider never got, behind an error page, stays unclear for good: `READ` finds nothing, the item cannot be closed, and the homeowner cannot enter another card for that job | Open: recorded as G-COM-002-16, which now names a first hold and a charge as well. No money moves. **Built 2026-12-29:** two staff members end it (FIX-COM-005 plan, last part) |
+| The payment runbook did not say that `READ` finds nothing for a payout that was sent and has not arrived | Runbook corrected |
 
-Not covered here: `fixora-ai-worker` in a PostgreSQL or Redis outage (no drill runs it), a database
+Not covered here: raising and freeing a hold during an outage, and the started worker with the real payment
+adapter (P-10); `fixora-ai-worker` in a PostgreSQL or Redis outage (no drill runs it), a database
 that answers slowly instead of not at all, and an alert (none exists).
 
 ## 6. Acceptance criteria
 
-| Criterion | After Part 2 |
+| Criterion | After Part 3 |
 | --- | --- |
-| Six drill records | Open: five dependencies rehearsed locally (payment not yet), none drilled on Staging |
-| No ambiguous outcome recorded as success | Open for payment and for Staging; held in the five rehearsed |
-| Findings fixed or recorded; runbooks carry "last drilled" | Open: findings above are fixed; "last drilled" stays "never" until Staging |
+| Six drill records | Open: all six rehearsed locally, none drilled on Staging |
+| No ambiguous outcome recorded as success | Open for Staging; held in all six rehearsed |
+| Findings fixed or recorded; runbooks carry "last drilled" | Open: each finding above is fixed or a recorded item; "last drilled" stays "never" until Staging |

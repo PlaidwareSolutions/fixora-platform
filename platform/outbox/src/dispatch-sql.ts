@@ -39,6 +39,10 @@ export const UPSERT_JOB_FAILURE_SQL =
 export const RESOLVE_JOB_FAILURE_SQL =
   "UPDATE platform.job_failures SET status = 'resolved', resolved_at = now() WHERE job_type = $1 AND job_id = $2 AND status = 'open'";
 
+/** Closes a record only once nothing failed for `$3` milliseconds. */
+export const RESOLVE_QUIET_JOB_FAILURE_SQL =
+  "UPDATE platform.job_failures SET status = 'resolved', resolved_at = now() WHERE job_type = $1 AND job_id = $2 AND status = 'open' AND last_failed_at <= now() - make_interval(secs => $3::float8 / 1000)";
+
 export const JOB_FAILURE_OPEN_WITH_SQL =
   "SELECT 1 FROM platform.job_failures WHERE job_type = $1 AND job_id = $2 AND status = 'open' AND last_error_code = $3";
 

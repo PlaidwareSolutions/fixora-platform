@@ -158,26 +158,21 @@ export interface NavEntry {
 }
 
 export const NAV: readonly NavEntry[] = Object.freeze([
+  // in the order of the dashboard: the work, the people, the company. Every entry but the dashboard and
+  // support is for the company's administrators; the server refuses anyone else
   { label: 'Dashboard', href: '/dashboard', roles: ['contractor_admin', 'technician'] },
-  // FIX-CON-003: the roster is for the company's administrators; the server refuses anyone else
-  { label: 'Technicians', href: '/technicians', roles: ['contractor_admin'] },
-  // FIX-CON-008: availability is read-only and for the company's administrators; the server refuses anyone else
-  { label: 'Availability', href: '/availability', roles: ['contractor_admin'] },
-  // FIX-CON-002: the profile and the agreement are for the company's administrators; the server refuses anyone else
-  { label: 'Company profile', href: '/profile', roles: ['contractor_admin'] },
-  // FIX-CON-007: service areas are for the company's administrators; the server refuses anyone else
-  { label: 'Service areas', href: '/service-zones', roles: ['contractor_admin'] },
-  // FIX-CON-011: the company's people and their roles are for its administrators; the server refuses anyone else
-  // FIX-CON-005: credentials and their documents are for the company's administrators; the server refuses anyone else
-  { label: 'Credentials', href: '/credentials', roles: ['contractor_admin'] },
-  // FIX-CON-006: insurance records are for the company's administrators; the server refuses anyone else
-  { label: 'Insurance', href: '/insurance', roles: ['contractor_admin'] },
-  { label: 'Team and roles', href: '/team', roles: ['contractor_admin'] },
-  // FIX-CON-009: the job report is for the company's administrators; the server refuses anyone else
+  // a technician gets no notice about the company; their own notices are not this app's (FIX-CON-013 D-24)
+  { label: 'Notifications', href: '/notifications', roles: ['contractor_admin'] },
   { label: 'Jobs', href: '/jobs', roles: ['contractor_admin'] },
-  // FIX-CON-010: the payout report (amounts) is for the company's administrators only (plan D-2);
-  // the server refuses anyone else
   { label: 'Payouts', href: '/payouts', roles: ['contractor_admin'] },
+  { label: 'Availability', href: '/availability', roles: ['contractor_admin'] },
+  { label: 'Technicians', href: '/technicians', roles: ['contractor_admin'] },
+  { label: 'Team and roles', href: '/team', roles: ['contractor_admin'] },
+  { label: 'Company profile', href: '/profile', roles: ['contractor_admin'] },
+  { label: 'Service areas', href: '/service-zones', roles: ['contractor_admin'] },
+  { label: 'Credentials', href: '/credentials', roles: ['contractor_admin'] },
+  { label: 'Insurance', href: '/insurance', roles: ['contractor_admin'] },
+  { label: 'Support', href: '/support', roles: ['contractor_admin', 'technician'] },
 ]);
 
 export function navFor(role: PartnerRole): readonly NavEntry[] {

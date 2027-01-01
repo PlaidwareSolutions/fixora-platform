@@ -7,10 +7,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useServices } from '../../lib/app-context';
 import {
   currentSystemCategory,
+  equipmentLabel,
   equipmentPayload,
   fittingEquipment,
   identifierError,
   identifierPayload,
+  systemLabel,
   systemPayload,
 } from '../../lib/onboarding-property/equipment';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
@@ -18,13 +20,14 @@ import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import { ROUTES } from '../../lib/routes';
 import { LabelPhoto } from '../label-photo/label-photo';
-import { ArchivedHome } from '../property-edit/edit-gate';
+import { ArchivedHome, ReadingAgain } from '../property-edit/edit-gate';
 import { StateView, type ViewState } from '../state-view';
 import {
   EquipmentStepView,
   type EquipmentValues,
   type UnfinishedItem,
 } from './equipment-step-view';
+import { TryAgain } from '../try-again';
 
 interface Notice {
   readonly state: ViewState;
@@ -44,9 +47,9 @@ export function EquipmentFlow() {
   // opened from a home that is already set up: no longer a step of adding it
   const later = query.get('back') === 'list';
   const propertyId = isUuid(raw) ? raw : undefined;
-  const { access, recheck } = usePropertyAccess(propertyId);
+  const { access, recheck, reread: readHomeAgain } = usePropertyAccess(propertyId);
   const alive = useAlive();
-  const commands = useCommandBook(recheck);
+  const commands = useCommandBook(readHomeAgain);
   const [values, setValues] = useState<EquipmentValues>({
     systemCategory: 'heating_cooling',
     systemId: '',
@@ -80,6 +83,22 @@ export function EquipmentFlow() {
     if (document.activeElement === document.body)
       document.getElementById('equipment-save')?.focus();
   }, [equipmentNotice, nothingTyped]);
+  useEffect(() => {
+    if (systemNotice === undefined) return;
+    if (document.activeElement === document.body) document.getElementById('system-save')?.focus();
+  }, [systemNotice]);
+  // a success is heard as well: the focus goes to the heading that says what was added, unless the
+  // person has gone on to something else since the press
+  const [justAdded, setJustAdded] = useState<
+    { readonly text: string; readonly pressedFrom: Element | null } | undefined
+  >(undefined);
+  const addedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (justAdded === undefined) return;
+    const { activeElement } = document;
+    if (activeElement === document.body || activeElement === justAdded.pressedFrom)
+      addedHeading.current?.focus();
+  }, [justAdded]);
   // the label photo of one item: a new one after each item that was added
   const [round, setRound] = useState(0);
 
@@ -90,9 +109,7 @@ export function EquipmentFlow() {
     return (
       <section role="status" data-testid="access-pending">
         <p>Your home is saved. We are still finishing setting up access.</p>
-        <button className="secondary" type="button" onClick={recheck}>
-          Check again
-        </button>
+        <TryAgain inRegion onRetry={recheck} label="Check again" />
       </section>
     );
   if (access.phase === 'error')
@@ -164,6 +181,8 @@ export function EquipmentFlow() {
 
   const addSystem = async (): Promise<void> => {
     setSystemNotice(undefined);
+    setJustAdded(undefined);
+    const pressedFrom = document.activeElement;
     const expected = version;
     const outcome = await commands.run(
       'system',
@@ -183,6 +202,7 @@ export function EquipmentFlow() {
     }
     setLastVersion(outcome.data.version);
     setAddedAny(true);
+    setJustAdded({ text: `System added: ${systemLabel(values.systemCategory)}`, pressedFrom });
     recheck();
   };
 
@@ -204,6 +224,8 @@ export function EquipmentFlow() {
 
   const addEquipment = async (): Promise<void> => {
     setEquipmentNotice(undefined);
+    setJustAdded(undefined);
+    const pressedFrom = document.activeElement;
     setNothingTyped(unfinished !== undefined && pending.length === 0);
     if (errors.model !== undefined || errors.serial !== undefined || systemId === '') return;
     if (unfinished !== undefined && pending.length === 0) return;
@@ -273,6 +295,7 @@ export function EquipmentFlow() {
       item = { ...item, saved: { ...item.saved, [type]: value } };
     }
     startAnother();
+    setJustAdded({ text: `Equipment added: ${equipmentLabel(item.category)}`, pressedFrom });
     recheck();
   };
 
@@ -300,6 +323,7 @@ export function EquipmentFlow() {
         ) : null}
         <StateView
           state={value.mismatch ? 'validation' : value.state}
+          change
           reference={value.reference}
           retryAfterMs={value.retryAfterMs}
           alwaysRetry
@@ -325,12 +349,25 @@ export function EquipmentFlow() {
       pending={pending}
       nothingTyped={nothingTyped && pending.length === 0}
       headingRef={heading}
+      justAdded={justAdded?.text}
+      addedRef={addedHeading}
       onDifferentItem={() => {
         restarted.current = true;
+        setJustAdded(undefined);
         startAnother();
       }}
-      systemNotice={notice(systemNotice, () => void addSystem())}
-      equipmentNotice={notice(equipmentNotice, () => void addEquipment())}
+      systemNotice={
+        <>
+          <ReadingAgain on={commands.rereading === 'system'} />
+          {notice(systemNotice, () => void addSystem())}
+        </>
+      }
+      equipmentNotice={
+        <>
+          <ReadingAgain on={commands.rereading !== undefined && commands.rereading !== 'system'} />
+          {notice(equipmentNotice, () => void addEquipment())}
+        </>
+      }
       labelPhoto={
         <LabelPhoto
           key={round}

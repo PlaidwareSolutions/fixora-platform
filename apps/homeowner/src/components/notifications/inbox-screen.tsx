@@ -48,11 +48,11 @@ interface Older {
 function InboxScreen() {
   const { api, session } = useServices();
   const router = useRouter();
-  const { state, retry, revision } = useRevalidatingLoad(
+  const { state, retry, reread, revision, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadInboxPage(api, null, correlationId, signal),
     'notifications:inbox',
   );
-  const commands = useCommandBook(retry);
+  const commands = useCommandBook(reread);
   // review n1, n3: one send or open per notice at a time, guarded outside React state
   const sendGuard = useRef(createInFlight());
   const openGuard = useRef(createInFlight());
@@ -164,7 +164,11 @@ function InboxScreen() {
             setAnswers((current) => new Map(current).set(target.id.toLowerCase(), result.answer));
             setNotice({ kind: 'read', id: target.id });
             focus.current = { kind: 'notice', id: target.id };
-          } else if (result.kind === 'conflict') {
+            return;
+          }
+          // the pressed button was switched off while it was sent: the focus is not lost with it
+          focus.current = { kind: 'mark_read', id: target.id };
+          if (result.kind === 'conflict') {
             // the command book already re-read page one (never an overwrite)
             setNotice({ kind: 'conflict' });
           } else if (result.kind === 'unreadable') {
@@ -173,6 +177,7 @@ function InboxScreen() {
           } else {
             setFailure(target.id, {
               state: result.state,
+              change: true,
               ...(result.reference === undefined ? {} : { reference: result.reference }),
             });
           }
@@ -258,7 +263,11 @@ function InboxScreen() {
 
   return (
     <>
-      <InboxNoticeRegion notice={notice} />
+      <InboxNoticeRegion
+        notice={notice}
+        rereading={commands.rereading !== undefined}
+        reads={{ failed: state.stale, running: reading }}
+      />
       <InboxList
         items={items}
         hasOlder={nextAfter !== null}
@@ -277,6 +286,11 @@ function InboxScreen() {
         }}
         onOlder={() => {
           void showOlder();
+        }}
+        onReadAgain={() => {
+          // the note goes once the read answers, and the button with it
+          document.getElementById(INBOX_HEADING_ID)?.focus();
+          return retry();
         }}
         onCheckNew={() => {
           focus.current = { kind: 'heading' };

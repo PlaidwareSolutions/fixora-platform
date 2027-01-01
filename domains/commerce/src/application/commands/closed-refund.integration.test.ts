@@ -29,7 +29,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   FollowUp,
@@ -40,6 +39,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { compareOnResolvedIntent } from './advance.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -57,6 +57,9 @@ import {
   seedProfile,
   sweepLater,
   usd,
+  seenUnpaid,
+  type TestApplication as CommerceApplication,
+  SETTLER,
 } from './application.test-support.js';
 
 /**
@@ -164,6 +167,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     );
     expect(await app.providerCalls.advance(followUpOf(charged))).toMatchObject({ kind: 'APPLIED' });
     const chargedVersion = await versionOf(payment.id);
+    await inTx((tx) => seenUnpaid(tx, payment.id));
     const refund = await inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -239,8 +243,38 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     expect(read?.found).toBe('SUCCEEDED');
     return String(read?.id);
   }
+  /** The same, and the provider keeps no other refund of the charge. */
+  async function seenPaidAlone(of: Asked): Promise<string> {
+    fake.scripts.listRefunds.script(
+      succeed({
+        complete: true,
+        refunds: [{ providerReference: of.reference, status: 'SUCCEEDED', amount: FIFTY }],
+      }),
+    );
+    return seenPaid(of);
+  }
   const confirm = (of: Asked, readId: string, over: Over = {}) =>
     reconcile(of, 'CONFIRM', { ...over, readId });
+
+  /**
+   * G-COM-005-20: something said otherwise. Nobody confirms it while the provider's list of refunds was not read,
+   * nor whoever asked; another person does.
+   */
+  async function settledByTwo(of: Asked): Promise<void> {
+    const alone = await seenPaid(of);
+    for (const actor of [STAFF, OTHER_STAFF]) {
+      expect(await refused(of, () => confirm(of, alone, { actor }))).toEqual(
+        notApplicable('NOTHING_TO_CONFIRM'),
+      );
+    }
+    const readId = await seenPaidAlone(of);
+    expect(await refused(of, () => confirm(of, readId))).toEqual(
+      notApplicable('SECOND_PERSON_NEEDED'),
+    );
+    await confirm(of, readId, { actor: OTHER_STAFF });
+    expect((await refundOf(of))?.status).toBe('COMPLETED');
+    expect(completions()).toHaveLength(1);
+  }
 
   /** A refused step records nothing. */
   async function refused(of: Asked, step: () => Promise<unknown>) {
@@ -261,7 +295,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     outcome: 'CONFIRMED' | 'DECLINED',
     over: {
       readonly reference?: string;
-      readonly amount?: Money;
+      readonly amount?: Money | null;
       readonly settles?: boolean;
     } = {},
   ) {
@@ -272,7 +306,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         subject: 'REFUND',
         outcome,
         providerReference: over.reference ?? of.reference,
-        amount: over.amount ?? FIFTY,
+        amount: over.amount === undefined ? FIFTY : over.amount,
         occurredAt: REPORTED,
         operationId: of.ask.operationId,
       }),
@@ -291,7 +325,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId: of.paymentId,
           reconciliationItemId: item.id,
@@ -506,6 +540,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
   describe('shown as paid and not recorded yet', () => {
     const more = async (of: Asked, amount = 5_000) => {
       const expectedVersion = await versionOf(of.paymentId);
+      await inTx((tx) => seenUnpaid(tx, of.paymentId));
       return inTx((tx) =>
         app.commands.refundPayment(tx, {
           actor: person(OTHER_STAFF),
@@ -555,6 +590,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       };
       const ask = async (of: Asked, minor: number) => {
         const version = await versionOf(of.paymentId);
+        await inTx((tx) => seenUnpaid(tx, of.paymentId));
         return inTx((tx) =>
           app.commands.refundPayment(tx, {
             actor: person(STAFF),
@@ -618,7 +654,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         const item = items.find((i) => i.kind === kind);
         if (item === undefined) throw new Error(`no ${kind}`);
         return inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(OTHER_STAFF),
             paymentId: of.paymentId,
             reconciliationItemId: item.id,
@@ -648,10 +684,9 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       await confirm(of, await seenPaid(of));
       appended.length = 0;
       const readId = await seenPaid(second);
-      expect(await refused(second, () => confirm(second, readId))).toEqual({
-        code: 'COMMERCE_PRECONDITION_NOT_MET',
-        details: { precondition: 'PROVIDER_REFERENCE_MISMATCH', reconciliation_required: true },
-      });
+      expect(await refused(second, () => confirm(second, readId, { actor: OTHER_STAFF }))).toEqual(
+        notApplicable('NOTHING_TO_CONFIRM'),
+      );
     });
   });
 
@@ -680,13 +715,24 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     test.each([
       ['another amount', { amount: usd(4_000n) }],
       ['another refund', { reference: 're_another_one' }],
-    ] as const)('a report that %s was paid stops it for good', async (_name, over) => {
+      ['another refund, without an amount,', { reference: 're_another_one', amount: null }],
+    ] as const)('a report that %s was paid: two people settle it', async (_name, over) => {
       const of = await declined();
       await report(of, 'CONFIRMED', over);
-      const readId = await seenPaid(of);
-      expect(await refused(of, () => confirm(of, readId))).toEqual(
+      await settledByTwo(of);
+    });
+
+    test('two people settle it, and another refund is reported without an amount in between: the provider is asked again first', async () => {
+      const of = await declined();
+      await report(of, 'CONFIRMED', { reference: 're_another_one' });
+      await seenPaid(of);
+      const readId = await seenPaidAlone(of);
+      await report(of, 'CONFIRMED', { reference: 're_a_third_one', amount: null });
+      expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
         notApplicable('REPORT_DISAGREES'),
       );
+      await confirm(of, await seenPaidAlone(of), { actor: OTHER_STAFF });
+      expect((await refundOf(of))?.status).toBe('COMPLETED');
     });
 
     test('a payment that moved meanwhile is a stale version', async () => {
@@ -805,17 +851,8 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
           }),
       ],
     ] as const)(
-      'another amount or refund stops the confirmation, whoever asks for it: %s',
-      async (_name, attempt) => {
-        const of = await attempt();
-        const readId = await seenPaid(of);
-        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
-        expect(await refused(of, () => confirm(of, readId))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
-      },
+      'another amount or refund: one person cannot confirm it, two people can: %s',
+      async (_name, attempt) => settledByTwo(await attempt()),
     );
 
     test.each(['SUCCEEDED', 'PENDING'] as const)(
@@ -838,16 +875,13 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       ['that settled the call: its record still names the amount', false],
       ['that contradicts what settled it: nobody can tell the amount', true],
     ] as const)(
-      'an answer saved before its amount was kept, %s, stops the confirmation',
+      'an answer saved before its amount was kept, %s: two people settle it',
       async (_name, settles) => {
         const of = await answeredLate((asked) => answer('SUCCEEDED', asked.reference, FORTY), {
           settles,
         });
         await inTx((tx) => forgetAnswerAmounts(tx, of.ask.operationId));
-        const readId = await seenPaid(of);
-        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
+        await settledByTwo(of);
       },
     );
 
@@ -885,9 +919,12 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
       await closeItems(of, STAFF);
       const readId = await seenPaid(of);
-      expect(await refused(of, () => confirm(of, readId, { actor: STAFF }))).toEqual(
-        notApplicable('SECOND_PERSON_NEEDED'),
-      );
+      // two people ended it, and both judged it
+      for (const actor of [STAFF, SETTLER]) {
+        expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
+          notApplicable('SECOND_PERSON_NEEDED'),
+        );
+      }
       // closing the declined item was no judgement about conflicting answers
       await confirm(of, readId, { actor: OTHER_STAFF });
       expect((await refundOf(of))?.status).toBe('COMPLETED');
@@ -1181,6 +1218,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
   describe('a declined refund that may be sent again', () => {
     const again = async (of: Asked) => {
       const version = await versionOf(of.paymentId);
+      await inTx((tx) => seenUnpaid(tx, of.paymentId));
       return inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(STAFF),

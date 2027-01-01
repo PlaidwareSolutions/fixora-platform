@@ -28,17 +28,19 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication, FollowUp } from '../../contracts/application.js';
+import type { FollowUp } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -46,6 +48,8 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -158,8 +162,13 @@ describe('one refund, not two: news about the first one while a second one waits
     return { job, paymentId: payment.id };
   }
 
-  async function askRefund(paid: Paid, amount: Money = FIFTY): Promise<Asked> {
+  async function askRefund(
+    paid: Paid,
+    amount: Money = FIFTY,
+    earlier: 'CHECKED' | 'NOT_CHECKED' = 'CHECKED',
+  ): Promise<Asked> {
     const { version } = await paymentOf(paid.paymentId);
+    if (earlier === 'CHECKED') await inTx((tx) => seenUnpaid(tx, paid.paymentId));
     const asked = await inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -226,7 +235,7 @@ describe('one refund, not two: news about the first one while a second one waits
     for (const item of (await paymentOf(paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId,
           reconciliationItemId: item.id,
@@ -256,7 +265,7 @@ describe('one refund, not two: news about the first one while a second one waits
     );
     for (const { id, version } of unmatched) {
       await inTx((tx) =>
-        app.commands.resolveUnmatchedReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           reconciliationItemId: id,
           reason: 'looked at it',
@@ -413,6 +422,14 @@ describe('one refund, not two: news about the first one while a second one waits
     });
   });
 
+  test('G-COM-005-39: the clock is set back before the alert is closed: the second one is still not sent', async () => {
+    const { first, second, before } = await waiting();
+    await inTx((tx) => clockWasAhead(tx, first.paymentId));
+    await report(first, 'CONFIRMED');
+    await lookedAt(first);
+    await notSent(second, before);
+  });
+
   test('a report that no sweep looked at yet: no second refund is asked for, and one that waits stays', async () => {
     const early = await askRefund(await captured());
     // ahead of the call's own answer: it joins no call yet
@@ -471,35 +488,45 @@ describe('one refund, not two: news about the first one while a second one waits
     ['paid, for another amount', 'SUCCEEDED', usd(4_000n)],
     ['paid, and names no amount', 'SUCCEEDED', null],
   ] as const)(
-    'the provider\u2019s record shows the first one %s: the second one waits, and is not sent once a person looked',
+    'the provider\u2019s record shows the first one %s: the second one waits, and is not sent once the record is clear',
     async (_name, status, amount) => {
       const reference = newReference();
       const first = await decline(await askRefund(await captured()), reference);
       const second = await askRefund(first, TEN);
       const before = calls();
-      const { version } = await paymentOf(first.paymentId);
-      const asked = await inTx((tx) =>
-        app.commands.reconcilePayment(tx, {
-          actor: person(OTHER_STAFF),
-          paymentId: first.paymentId,
-          operationId: first.ask.operationId,
-          action: 'READ',
-          reason: 'looked at the provider',
-          expectedVersion: version,
-        }),
-      );
-      fake.scripts.getPaymentStatus.script(
-        succeed({
-          found: true,
-          subject: 'REFUND',
-          status,
-          providerReference: reference,
-          amount,
-          occurredAt: REPORTED,
-        }),
-      );
-      await app.providerCalls.advance(followUpOf(asked), { resolverUserId: OTHER_STAFF });
+      const read = async (shown: typeof status | 'DECLINED') => {
+        const { version } = await paymentOf(first.paymentId);
+        const asked = await inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: first.paymentId,
+            operationId: first.ask.operationId,
+            action: 'READ',
+            reason: 'looked at the provider',
+            expectedVersion: version,
+          }),
+        );
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'REFUND',
+            status: shown,
+            providerReference: reference,
+            amount: shown === 'DECLINED' ? null : amount,
+            occurredAt: REPORTED,
+          }),
+        );
+        return app.providerCalls.advance(followUpOf(asked), { resolverUserId: OTHER_STAFF });
+      };
+      await read(status);
       expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'WAITING' });
+      // an answer without its amount cannot be read, so nothing in it waits to be recorded
+      if (amount !== null) {
+        expect(await appRejection(closeItems(first.paymentId))).toMatchObject({
+          details: { reason: 'CONFIRMATION_WAITING' },
+        });
+        await read('DECLINED');
+      }
       await closeItems(first.paymentId);
       await notSent(second, before);
     },
@@ -605,6 +632,7 @@ describe('one refund, not two: news about the first one while a second one waits
         answered === null ? null : reference,
       );
       const { version } = await paymentOf(first.paymentId);
+      await inTx((tx) => seenUnpaid(tx, first.paymentId));
       const again = await inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(STAFF),
@@ -655,6 +683,13 @@ describe('one refund, not two: news about the first one while a second one waits
       await owed(first, SIXTY);
     });
 
+    const UNSETTLED = {
+      details: {
+        precondition: expect.stringMatching(
+          /^EARLIER_(ANSWER_IN_CONFLICT|REQUEST_UNDECIDED)$/,
+        ) as string,
+      },
+    };
     const TOO_MUCH = { details: { rule: 'REFUND_EXCEEDS_REFUNDABLE' } };
     const WAITS = { details: { reason: 'CONFIRMATION_WAITING' } };
 
@@ -718,7 +753,7 @@ describe('one refund, not two: news about the first one while a second one waits
       expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
     });
 
-    test('pending, and then paid for another amount: a new alert says so, both can be closed, and the rest can be refunded', async () => {
+    test('pending, and then paid for another amount: a new alert says so and stays, and nothing more goes out until the record is clear', async () => {
       const { first, second, read } = await sentAgain(FIFTY);
       await paid(second, FIFTY);
       await read('PENDING');
@@ -731,9 +766,12 @@ describe('one refund, not two: news about the first one while a second one waits
       ]);
       // the first one counts now: 50 and 50 of 125.50
       expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+      expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+      // which of its alerts a person could close first decides the word, never whether it is refused
+      expect(await appRejection(askRefund(first, usd(2_000n)))).toMatchObject(UNSETTLED);
+      await read('DECLINED');
       await closeItems(first.paymentId);
-      expect(await appRejection(askRefund(first, usd(3_000n)))).toMatchObject(TOO_MUCH);
-      await owed(first, usd(2_000n));
+      await owed(first, usd(7_500n));
     });
 
     test.each(['UNREADABLE', 'UNAVAILABLE'] as const)(
@@ -800,17 +838,15 @@ describe('one refund, not two: news about the first one while a second one waits
       ['at once', ['PAID_OTHERWISE']],
       ['after it was shown as pending', ['PENDING', 'PAID_OTHERWISE']],
     ] as const)(
-      'a refund the provider did not take, shown %s as paid for another amount: it counts, also once every alert is closed, until it is shown as not paid',
+      'a refund the provider did not take, shown %s as paid for another amount: nothing else is refunded and its alert stays, until it is shown as not paid',
       async (_name, shown) => {
         const first = await ENDED['not taken'](await askRefund(await captured()));
         const reference = newReference();
         const before = calls();
         for (const each of shown) await look(first, each, reference, FIFTY);
-        await closeItems(first.paymentId);
-        // 50 of 125.50 count: 75.50 are left, not 125.50
-        for (const amount of [MOST, usd(7_551n)]) {
-          expect(await appRejection(askRefund(first, amount))).toMatchObject(TOO_MUCH);
-        }
+        expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+        expect(await appRejection(askRefund(first, MOST))).toMatchObject(TOO_MUCH);
+        expect(await appRejection(askRefund(first, TEN))).toMatchObject(UNSETTLED);
         expect(calls()).toBe(before);
         await look(first, 'DECLINED', reference, FIFTY);
         await closeItems(first.paymentId);
@@ -820,6 +856,7 @@ describe('one refund, not two: news about the first one while a second one waits
 
     const sendAgain = async (of: Asked, actor: string) => {
       const { version } = await paymentOf(of.paymentId);
+      await inTx((tx) => seenUnpaid(tx, of.paymentId));
       return inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(actor),
@@ -834,7 +871,7 @@ describe('one refund, not two: news about the first one while a second one waits
     /** The table of the plan, section 1.3: a declined refund, everything closed that can be. */
     test.each([
       ['PAID', false, 'REFUND_REPORTED_PAID'],
-      ['PAID_OTHERWISE', true, 'REFUND_REPORTED_PAID'],
+      ['PAID_OTHERWISE', false, 'REFUND_REPORTED_PAID'],
       ['PENDING', false, 'RECONCILIATION_ITEM_OPEN'],
       ['OLD_ROW', false, 'RECONCILIATION_ITEM_OPEN'],
       ['UNREADABLE', true, null],
@@ -922,12 +959,12 @@ describe('one refund, not two: news about the first one while a second one waits
       ['at once', ['PAID_OTHERWISE']],
       ['after it was shown as pending', ['PENDING', 'PAID_OTHERWISE']],
     ] as const)('a declined refund, shown %s as paid for another amount', (_name, shown) => {
-      test('every alert closed by one person: another one cannot send it again, until it is shown as not paid', async () => {
+      test('its alert stays, and nobody can send it again, until it is shown as not paid', async () => {
         const reference = newReference();
         const first = await decline(await askRefund(await captured()), reference);
         const before = calls();
         for (const each of shown) await look(first, each, reference, FIFTY);
-        await closeItems(first.paymentId);
+        expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
         for (const actor of [STAFF, OTHER_STAFF]) {
           expect(await appRejection(sendAgain(first, actor))).toMatchObject(
             PRECONDITION('REFUND_REPORTED_PAID'),
@@ -1080,6 +1117,7 @@ describe('one refund, not two: news about the first one while a second one waits
     await closeItems(other.paymentId);
     const first = await decline(await askRefund(other));
     const { version } = await paymentOf(first.paymentId);
+    await inTx((tx) => seenUnpaid(tx, first.paymentId));
     const again = await inTx((tx) =>
       app.commands.retryDeclinedRefund(tx, {
         actor: person(STAFF),
@@ -1118,7 +1156,7 @@ describe('one refund, not two: news about the first one while a second one waits
         (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT',
       );
       return inTx(async (tx) => {
-        await app.commands.resolveReconciliationItem(tx, {
+        await closeAlert(app, tx, {
           actor: person(OTHER_STAFF),
           paymentId: of.paymentId,
           reconciliationItemId: item?.id,
@@ -1222,7 +1260,7 @@ describe('one refund, not two: news about the first one while a second one waits
       const first = await decline(await askRefund(await captured()));
       await report(first, 'CONFIRMED');
       const closing = await held((beforeCommit) => closeConflict(first, beforeCommit));
-      expect(await appRejection(askRefund(first, TEN))).toMatchObject(
+      expect(await appRejection(askRefund(first, TEN, 'NOT_CHECKED'))).toMatchObject(
         PRECONDITION('EARLIER_ANSWER_IN_CONFLICT'),
       );
       await closing.commit();
@@ -1235,6 +1273,7 @@ describe('one refund, not two: news about the first one while a second one waits
       let second: Asked | undefined;
       const asking = await held((beforeCommit) =>
         inTx(async (tx) => {
+          await seenUnpaid(tx, first.paymentId);
           const asked = await app.commands.refundPayment(tx, {
             actor: person(STAFF),
             paymentId: first.paymentId,

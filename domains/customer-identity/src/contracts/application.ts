@@ -207,6 +207,7 @@ import {
   CONSENT_READ,
   getConsentHistory,
   getEffectiveConsent,
+  getVoiceInputConsent,
 } from '../application/queries/consents.js';
 import { ACCOUNT_READ, getCurrentUserContext } from '../application/queries/current-user.js';
 import {
@@ -333,7 +334,11 @@ export type {
   PropertyAccessDto,
   PropertyAccessGrantHolder,
 } from '../application/queries/property-access.js';
-export type { ConsentHistoryDto, EffectiveConsentDto } from '../application/queries/consents.js';
+export type {
+  ConsentHistoryDto,
+  EffectiveConsentDto,
+  VoiceInputConsentDto,
+} from '../application/queries/consents.js';
 export type { AccountDeletionStatusDto } from '../application/queries/account-deletion.js';
 export type { PrivacyExportStatusDto } from '../application/queries/privacy-export.js';
 export type {
@@ -507,6 +512,12 @@ export interface CustomerIdentityApplicationOptions {
    * `IssueExportDownloadLink` fail closed with `IDENTITY_EXPORT_UNAVAILABLE`.
    */
   readonly privacyExport?: PrivacyExportRuntime;
+  /**
+   * FIX-ID-010 D-4: the version of the current wording of the `voice_input` consent. Absent, which is
+   * every composition that ships, the consent cannot be granted and voice input is not offered. No
+   * environment variable supplies it: opening it is a reviewed change with counsel's wording.
+   */
+  readonly voiceInputWordingVersion?: string;
 }
 
 type Command<I, R> = (tx: Transaction, input: I) => Promise<R>;
@@ -650,6 +661,8 @@ export interface CustomerIdentityQueries {
   readonly getPrivacyExportStatus: (userId: string) => ReturnType<typeof getPrivacyExportStatus>;
   /** `GetConsentHistory` (FIX-ID-006): the append-only ledger of the acting user's consents. */
   readonly getConsentHistory: (userId: string) => ReturnType<typeof getConsentHistory>;
+  /** `GetVoiceInputConsent` (FIX-ID-010 D-8): whether voice input is offered, and the own consent. */
+  readonly getVoiceInputConsent: (userId: string) => ReturnType<typeof getVoiceInputConsent>;
   /** `GetAccountDeletionStatus` (FIX-ID-006): the acting user's own deletion request, if any. */
   readonly getAccountDeletionStatus: (
     userId: string,
@@ -748,6 +761,9 @@ export function createCustomerIdentityApplication(
       : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
     ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
+    ...(options.voiceInputWordingVersion === undefined
+      ? {}
+      : { voiceInputWordingVersion: options.voiceInputWordingVersion }),
   });
   const commands: CustomerIdentityCommands = {
     registerUser: (tx, input) => registerUser(runtime, tx, input),
@@ -798,6 +814,8 @@ export function createCustomerIdentityApplication(
         )
       ).data,
     getConsentHistory: (userId) => getConsentHistory(database, userId),
+    getVoiceInputConsent: (userId) =>
+      getVoiceInputConsent(database, userId, runtime.voiceInputWordingVersion),
     getAccountDeletionStatus: (userId) => getAccountDeletionStatus(database, userId),
     getCommunicationPreferences: (userId) => getCommunicationPreferences(database, userId),
     getContactAddresses: (userId) => getContactAddresses(database, userId),

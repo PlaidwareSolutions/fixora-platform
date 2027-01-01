@@ -6,6 +6,10 @@
 >
 > **Corrected on 2026-12-28:** how staff sign in (nothing can be copied from the Operations browser any more); the preconditions B1 to B5, B7, B9, B10 and B12, which described the state before the first run; phase 0, whose date is over; phase 3, where the AI worker moves a held case to review by itself and the review calls take the version of the **case**; phases 5 and 6, for an offer whose booked times run out; the lists of a homeowner's requests, which exist now.
 
+**It takes two days since G-FUL-007-1.** The server accepts "I'm on my way" only on the calendar day of the visit, and with the decided values (`leadDays` 1) the earliest visit is the day after the booking. So phases 0 to 7, 9 and 10 are done on day one, and phases 8, 11 and 12 on the day of the visit (about half an hour). The four policy versions and the preconditions stay as they are overnight.
+
+**The 24-hour rule.** `leadDays` 1 means that the booked block must **start at least 24 hours after the moment of booking**; "tomorrow" is not enough. To have the visit on the next day, book its morning block (8 AM to 12 PM Central) before 8 AM, or its afternoon block (12 PM to 5 PM) before noon. Later in the day, the next day's blocks are no longer offered and the visit is one day further on. Blocks are offered from Monday to Saturday only.
+
 One joint session of about two and a half hours, the owner and the lead engineer. The length is set by the decided offer expiry (2 hours, OD-W4-02): the forced-failure request is booked as soon as the main request is accepted, offered by the worker within a minute and left unanswered while the main journey runs. It proves the Wave 4 exit gate on Staging: a homeowner books from a published result, the request is matched and offered, the technician accepts, schedules, goes en route and arrives in the browsers, and a second request that automation cannot place reaches a person who resolves it. Every identity, property, case and company in it is synthetic.
 
 ## Who does what
@@ -20,7 +24,7 @@ One joint session of about two and a half hours, the owner and the lead engineer
 | Staff A | the first staff identity (`platform_admin`, authenticator enrolled) | authors the policy versions; the dispatch operations; the case review |
 | Staff B | the second staff identity (`platform_admin`, authenticator enrolled) | approves and activates the policy versions; clears a block; retires the versions |
 | Homeowner | the synthetic homeowner of the Wave 2 proof | books and follows the visit in the homeowner application |
-| Technician | a synthetic technician with status `ACTIVE`: the **second** one of the 2026-11-26 run (the first was suspended for good in its phase 11) | sets availability, accepts, schedules, goes en route and arrives in the technician application |
+| Technician | a synthetic technician with status `ACTIVE`: the **second** one of the 2026-11-26 run (the first was suspended for good in its phase 11), or a new one from the [Onboarding run](onboarding-staging-run.md) if that mailbox is not at hand | sets availability, accepts, schedules, goes en route and arrives in the technician application |
 | Administrator | the synthetic company administrator of the Wave 3 proof | checks the company's service zone in the contractor application (only if step B5 finds it missing) |
 
 Browsers: a **separate browser profile (or browser application) per person**: two people in one profile end each other's sessions. The Homeowner uses `fixora-staging-homeowner.nawazcoded.me`; the Technician uses `fixora-staging-technician.nawazcoded.me` (a second tab or device of the same technician for phase 10); the Administrator uses `fixora-staging-contractor.nawazcoded.me`. Staff A and Staff B need no browser: they sign in with the staff script's helper (below). The homeowner's Wave 2 password was discarded: sign in by email code (or reset the password on the sign-in page). Approving, activating, retiring and clearing a block each need a staff sign-in within the last 15 minutes: sign in again when the API answers `AUTH_RECENT_SIGN_IN_REQUIRED`.
@@ -159,13 +163,13 @@ The booking route accepts only a case of the property in `CUSTOMER_DECISION` who
 **Before the booking, the Technician sets availability** (matching is automatic: the worker matches a booked request within about a minute, so the windows must already exist): **Availability** page, "Your windows", add one window (UTC) that covers, with at least two hours to spare in each, the homeowner windows booked in this run (request M's in phase 4; F's and R's too if phases 9 and 10 are run, each on another day). Then "Save availability"; the page says "Saved. Fixora confirmed it." Staff A reads `getTechnicianAvailability` to confirm. The page reads and saves through the technician's own routes (`getMyAvailability`, `setMyAvailability`; FIX-SUP-006), which the server answers only for the signed-in technician's own record.
 
 1. On the result page (`/diagnose/result?case=<caseId>`), under "Booking", "Request a technician" is shown (the server's booking offer for this case). If it is not shown, check phase 2 (both `fulfillment.scheduling` and `fulfillment.booking-blocks` ACTIVE), phase 3 (the reviewer named `<TRADE>`, and `<TRADE>` is on `bookableTradeCodes`) and that the home has a market: a home saved before its ZIP code was covered has none, and gets one when the Homeowner saves its address again ("Change the address" on the home's page). The screen gives no reason by design.
-2. Follow it. "When are you available?" lists the offered blocks, each as date, part of the day, hours and zone, for example "Thursday, November 26, morning, 8 AM to 12 PM, Central Time". Only blocks from one day ahead to fourteen days ahead are listed.
-3. Tick one **morning** block, "Review request", then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address.
+2. Follow it. "When are you available?" lists the offered blocks, each as date, part of the day, hours and zone, for example "Thursday, November 26, morning, 8 AM to 12 PM, Central Time". Only blocks that start at least 24 hours from now, up to fourteen days ahead, are listed.
+3. Tick one **morning** block of the **day on which phase 8 will be done** (the next day, if you book before 8 AM Central; otherwise an afternoon block, or the day after: see the 24-hour rule at the top), "Review request", then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address.
 4. Go back to the result page: "Your requests for this result" lists the request; its link opens the request page (`/diagnose/request?request=<id>`). The **Services** page (`/services`) and the **Calendar** page (`/calendar`) lead to it too.
 
 There is no script fallback for this step: the staff script refuses `createServiceRequest` (a homeowner command, not a staff operation), and its allowlist is not changed. If the screen does not offer booking, stop and check the conditions of step 1.
 
-This is request **M** (the main journey). Book **only M** now: with matching automatic, every booked request is offered within about a minute and its two-hour offer clock starts then, so request F (phase 9) is booked only after the Technician has accepted M, and request R (phase 10) after that. One result may be booked more than once (founder round 20, D-9).
+This is request **M** (the main journey). Book **only M** now: with matching automatic, every booked request is offered within about a minute and its two-hour offer clock starts then, so request F (phase 9) is booked only after the Technician has accepted M, and request R (phase 10) after that. One result may be booked more than once (founder round 20, D-9). While an earlier request for the result is open, the first "Send request" is refused and the page says "You already have a request for this problem": for F and R press "Ask for another one as well".
 
 ### 5. Matching and the offer (the worker, automatically)
 
@@ -196,6 +200,8 @@ The assigned Technician picks the 2-hour arrival window inside the homeowner's w
 
 ### 8. En route and arrived (screen; FIX-FUL-007)
 
+**On the day of the visit, not before (G-FUL-007-1).** On an earlier day the appointment page shows no "I'm on my way"; look once on day one and note it as evidence. The server refuses the tap then (409 `FULFILLMENT_PRECONDITION_NOT_MET`, `VISIT_DAY_NOT_REACHED`). The day is the one of the area (Central Time), and the hour does not matter: it can be done before the arrival window.
+
 The appointment page shows only the buttons the server allows: before en route "I'm on my way" and no "I've arrived".
 
 Technician presses "I'm on my way" ("Marked en route. Fixora confirmed it."); the Homeowner's card turns to "Your technician is on the way" ("This is not live tracking."). Then, on the reloaded page, "I've arrived" ("Marked arrived. Fixora confirmed it."); the Homeowner sees "Your technician has arrived".
@@ -208,7 +214,7 @@ Forced without any code change, by the decided expiry: an offer nobody answers. 
 
 | When | Who | Call or screen | Expected |
 | --- | --- | --- | --- |
-| right after phase 6 | Homeowner | book request **F** as in phase 4 (the result page, "Request a technician"), with the window of F's day that the phase 4 availability covers | request F, "Looking for a technician" |
+| right after phase 6 | Homeowner | book request **F** as in phase 4 (the result page, "Request a technician"), with the window of F's day that the phase 4 availability covers; M is still open, so press "Ask for another one as well" when the page names it | request F, "Looking for a technician" |
 | within about a minute | worker | job `fulfillment-match-service-request` (every minute) | an offer of F to the Technician, `expires_at` two hours on, as for M; nobody calls anything |
 | same | Technician | Job offers page: the F offer is the only open offer; **do not open or answer it** from now until it expires | |
 | `expires_at` + up to 1 minute | worker | job `fulfillment-expire-job-offers` (every minute) | offer `EXPIRED`; the Technician's offer page says "This offer has expired" |
@@ -223,7 +229,7 @@ Record actor, time and outcome of each row (checklist item 3). If the session ca
 
 ### 10. Two simultaneous accepts (see R-6)
 
-With one technician and the decided `maxSimultaneousOffers` 1, two technicians cannot race for one request on Staging. What can be shown: after phase 9's F is resolved, book a request **R** with a window inside the phase 4 availability on a day other than M's (so it cannot clash with M's appointment), let the worker offer it (as in phase 5), and have the Technician open the R offer in two tabs or devices and press "Accept this job" in both at the same moment. Expected: one assignment; both tabs settle on accepted (the second press is the same technician's replay, which writes nothing). Record honestly that this is one technician pressing twice, not two technicians competing. The two-technician race is proven server-side in Part 1 test 3 (three rounds, exactly one 200, the loser's offer `WITHDRAWN`, one `technician_assigned` event) and in the browser on the local stack by `tests/e2e/src/specs/tech-003-accept-decline.spec.ts`. Whether that suffices for the acceptance criterion "Two simultaneous accepts yield one assignment on Staging" is the owner's decision R-6.
+With one technician and the decided `maxSimultaneousOffers` 1, two technicians cannot race for one request on Staging. What can be shown: after phase 9's F is resolved, book a request **R** with a window inside the phase 4 availability on a day other than M's (so it cannot clash with M's appointment; press "Ask for another one as well" when the page names the open requests), let the worker offer it (as in phase 5), and have the Technician open the R offer in two tabs or devices and press "Accept this job" in both at the same moment. Expected: one assignment; both tabs settle on accepted (the second press is the same technician's replay, which writes nothing). Record honestly that this is one technician pressing twice, not two technicians competing. The two-technician race is proven server-side in Part 1 test 3 (three rounds, exactly one 200, the loser's offer `WITHDRAWN`, one `technician_assigned` event) and in the browser on the local stack by `tests/e2e/src/specs/tech-003-accept-decline.spec.ts`. Whether that suffices for the acceptance criterion "Two simultaneous accepts yield one assignment on Staging" is the owner's decision R-6.
 
 ### 11. The suspended technician and the staff takeover (GAP-1 and GAP-2, FIX-FUL-008; irreversible, runs last)
 
@@ -263,7 +269,7 @@ The record goes into plan section 8 and the reconciliation that marks FIX-VS-004
 
 ## Known limits of this run
 
-- The staff side has no screen; it goes through the script (OD-W4-01 option A). The Operations dispatch workbench is Wave 8 (FIX-OPSW-006).
+- In this sheet the staff side goes through the script (OD-W4-01 option A). Screens exist now: **Dispatch exceptions** (`/ops/dispatch`) and **Credential review** (`/ops/credentials`) in Operations, and **Policies** in Management. The [exceptions run](vs-009-staging-run.md) proves the Operations ones on Staging and must use them; until it has passed, the script stays the path of this sheet (OD-W8-27).
 - Matching is automatic only on Staging and only for this session (the switch is on between phases 2 and 11); Production refuses it. The staff commands stay the fallback.
 - No route lists eligibility blocks; phase 0 uses an id the lead reads from the database.
 - The homeowner finds a request on its result page ("Your requests for this result"), on the **Services** page and, once a visit is set, on the **Calendar** page.

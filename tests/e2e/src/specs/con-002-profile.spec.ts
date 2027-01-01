@@ -178,7 +178,7 @@ test('AC: an administrator edits the profile; the saved name survives a reload',
   await expect(name).toHaveValue('Acme Plumbing LLC');
   await checkAccessibility();
   await name.fill('Acme Plumbing and Heating LLC');
-  await page.getByRole('button', { name: 'Save profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByTestId('profile-saved')).toBeVisible();
   // the save names the version the person read, the new name, and carries an idempotency key
   expect(world.saves).toHaveLength(1);
@@ -202,7 +202,7 @@ test('AC: a blank name is not sent', async ({ page }) => {
   await signIn(page);
   await openProfile(page);
   await page.getByLabel('Legal name of the company').fill('   ');
-  await page.getByRole('button', { name: 'Save profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByTestId('profile-problem')).toHaveText(
     'Enter the legal name of your company.',
   );
@@ -220,13 +220,15 @@ test('AC: a stale version is not overwritten; the latest is shown with a conflic
   // someone else saved in the meantime
   world.company = { ...world.company, legal_name: 'Acme Renamed Elsewhere LLC', version: 5 };
   await page.getByLabel('Legal name of the company').fill('Acme Mine LLC');
-  await page.getByRole('button', { name: 'Save profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.locator('[data-state="conflict"]')).toBeVisible();
   await checkAccessibility();
   await expect(page.getByLabel('Legal name of the company')).toHaveValue(
     'Acme Renamed Elsewhere LLC',
   );
   expect(world.company.legal_name).toBe('Acme Renamed Elsewhere LLC');
+  // what the person typed is not lost
+  await expect(page.getByTestId('profile-sent')).toHaveText('You entered: Acme Mine LLC');
 });
 
 test('AC: the server refusing the save shows the forbidden state and nothing as saved', async ({
@@ -239,8 +241,11 @@ test('AC: the server refusing the save shows the forbidden state and nothing as 
   await signIn(page);
   await openProfile(page);
   await page.getByLabel('Legal name of the company').fill('Acme Other LLC');
-  await page.getByRole('button', { name: 'Save profile' }).click();
-  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await expect(page.locator('[data-state="forbidden"]')).toContainText(
+    'You cannot make this change',
+  );
+  await expect(page.getByTestId('command-failure')).toBeFocused();
   await expect(page.getByTestId('profile-saved')).toHaveCount(0);
   await checkAccessibility();
 });

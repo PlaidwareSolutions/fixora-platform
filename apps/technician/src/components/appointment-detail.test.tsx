@@ -5,8 +5,9 @@ import type { Settled } from '../lib/appointment-actions';
 import type { AppointmentView } from '../lib/appointments';
 import { ACTION_INTENTS_STORAGE_KEY, createActionIntentStore } from '../lib/action-intents';
 import type { NewTime } from '../lib/visit-time';
-import { UTC_ZONE } from '../lib/zoned-time';
+import { deviceZone, zoneOf } from '../lib/zoned-time';
 import {
+  AreaWindow,
   type Detail,
   DetailBody,
   announcementOf,
@@ -49,8 +50,10 @@ const ready = (a = appt()): Detail => ({ phase: 'ready', appointment: a, form: '
 describe('the appointment detail (FIX-TECH-004)', () => {
   it('shows window, state and area; with no server section there is no address, contact or action', () => {
     const out = html(ready());
-    expect(out).toContain('Arrival window (<span data-testid="appointment-zone">UTC</span>)');
-    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 3:00 PM to 5:00 PM UTC');
+    expect(out).toContain(
+      'Arrival window (<span data-testid="appointment-zone">Central Time (America/Indiana/Knox)</span>)',
+    );
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(out.replace(/<[^>]+>/g, '')).toContain('Scheduled.');
     expect(out).toContain('77406');
     expect(out).toContain('No address or contact is shown here.');
@@ -65,7 +68,7 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     const out = html(ready(appt({ timeZone: 'America/Chicago' })));
     expect(out).toContain('Central Time (America/Chicago)');
     expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
-    expect(out).not.toContain('Times are in UTC');
+    expect(out).not.toContain('did not state');
   });
   it('draws no brief link, and does not crash, when the request id is not a UUID', () => {
     for (const requestId of ['a\uD800', '..', '', 'REQUEST-ID']) {
@@ -108,15 +111,63 @@ describe('the appointment detail (FIX-TECH-004)', () => {
       expect(html(ready(appt({ state }))), state).not.toMatch(/data-testid="(reschedule|cancel)"/);
     }
   });
-  it('the reschedule form labels its inputs UTC and sends nothing by itself', () => {
+  it('the reschedule form names the zone of the device and sends nothing by itself', () => {
     const out = html({
       phase: 'ready',
       appointment: appt({ allowed: ['RESCHEDULE'] }),
       form: 'reschedule',
     });
-    expect(out).toContain('New start (UTC)');
+    expect(out).toContain('>New start</label>');
+    expect(out).toContain(
+      'Enter the times in <span data-testid="reschedule-zone">Central Time (America/Indiana/Knox)</span>',
+    );
+    expect(out).not.toContain('UTC');
+    expect(out).not.toContain('The job is in');
+    // before anything is typed: the job is in another zone
+    expect(
+      html({
+        phase: 'ready',
+        appointment: appt({ allowed: ['RESCHEDULE'], timeZone: 'America/Denver' }),
+        form: 'reschedule',
+      }),
+    ).toContain(
+      'The job is in Mountain Time (America/Denver); the form says what your window is there.',
+    );
+    // another name for the same clock: nothing to say, so nothing is promised
+    expect(
+      html({
+        phase: 'ready',
+        appointment: appt({ allowed: ['RESCHEDULE'], timeZone: 'America/Chicago' }),
+        form: 'reschedule',
+      }),
+    ).not.toContain('The job is in');
+    // the same clock at the start and another one at the end: only one of the two changed in between
+    expect(
+      html({
+        phase: 'ready',
+        appointment: appt({
+          allowed: ['RESCHEDULE'],
+          timeZone: 'America/Regina',
+          startsAt: '2030-03-10T07:00:00Z',
+          endsAt: '2030-03-10T09:00:00Z',
+        }),
+        form: 'reschedule',
+      }),
+    ).toContain('The job is in');
     expect(out).toContain('type="datetime-local"');
     expect(out).toContain('nothing changes until it confirms');
+  });
+  it('says what a typed window is at the job, only when that is another zone than the one typed in', () => {
+    const area = (stated: string | null, start = '2030-02-01T09:00') =>
+      renderToStaticMarkup(
+        <AreaWindow start={start} end="2030-02-01T11:00" zone={zoneOf(stated)} />,
+      );
+    expect(area('America/Denver')).toContain(
+      'At the job, in Mountain Time (America/Denver), this is Fri, Feb 1, 8:00 AM MST to Fri, Feb 1, 10:00 AM MST.',
+    );
+    expect(area('America/Chicago')).toBe('');
+    expect(area(null)).toBe('');
+    expect(area('America/Denver', '')).toBe('');
   });
   it('the cancel form offers only the listed reasons and no free text', () => {
     const out = html({
@@ -179,11 +230,11 @@ describe('the appointment detail (FIX-TECH-004)', () => {
         ...(newTime === undefined ? {} : { newTime }),
       });
     expect(moving({ kind: 'loading' })).toContain('Reading the times you can choose.');
-    expect(moving({ kind: 'choices', starts: [1], arrival: 120, zone: UTC_ZONE })).toContain(
+    expect(moving({ kind: 'choices', starts: [1], arrival: 120, zone: deviceZone() })).toContain(
       'The times you can choose are on the page.',
     );
     expect(moving({ kind: 'none', reason: 'all_busy' })).toContain('no other time to choose');
-    expect(moving()).toContain('Type the new time in UTC.');
+    expect(moving()).toContain('Type the new time, in the time zone of this device.');
     expect(takesFocus(ready())).toBe(false);
     expect(takesFocus({ phase: 'sending', appointment: appt(), action: 'cancel' })).toBe(true);
     // in-session unconfirmed takes focus; the same state shown from a stored intent on first load does not
@@ -259,6 +310,17 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     expect(out).toContain('query=1%20A%20St%26query%3Dx%22%3E%3Cb%3E');
     expect(out).toContain('rel="noopener noreferrer"');
     expect(out).toContain('Fixora does not read or send your location');
+  });
+  it('an address that is unavailable now is said, and the time and the buttons stay (OD-W4-09)', () => {
+    const allowed = ['MARK_EN_ROUTE'] as const;
+    const out = html(ready(appt({ allowed: [...allowed], disclosureUnavailable: true })));
+    expect(out).toContain('The address cannot be shown now. Try again.');
+    expect(out).not.toContain('No address or contact is shown here.');
+    expect(out).toContain('data-testid="en-route"');
+    expect(out).toContain('Arrival window');
+    const usual = html(ready(appt({ allowed: [...allowed] })));
+    expect(usual).toContain('No address or contact is shown here.');
+    expect(usual).not.toContain('cannot be shown now');
   });
   it('FIX-TECH-016 Part 2: a progress tap refused offline says nothing was sent or kept, keeps the buttons, and is announced', () => {
     for (const [action, words] of [

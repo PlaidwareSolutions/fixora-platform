@@ -89,6 +89,8 @@ const call = (kind: string, input = INPUTS[kind] ?? {}): ManualActionCall => ({
   targetType: 'WORK_ORDER',
   targetId: 'target-1',
   actorUserId: 'user-1',
+  proposedByUserId: 'user-2',
+  authorizedByUserId: 'user-3',
   reasonCode: 'REASON_1',
   idempotencyKey: 'op-1',
 });
@@ -125,17 +127,29 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
           requestId: 'target-1',
           expectedVersion: 7,
           reasonCode: 'REASON_1',
+          alsoDecidedBy: ['user-2', 'user-3'],
         },
       },
       {
         command: 'confirmRejectionPath',
         tx: TX,
-        input: { actor, operationId: 'op-1', workOrderId: 'target-1' },
+        input: {
+          actor,
+          operationId: 'op-1',
+          workOrderId: 'target-1',
+          alsoDecidedBy: ['user-2', 'user-3'],
+        },
       },
       {
         command: 'closeWorkOrderAfterAssignmentEnded',
         tx: TX,
-        input: { actor, operationId: 'op-1', workOrderId: 'target-1', reasonCode: 'REASON_1' },
+        input: {
+          actor,
+          operationId: 'op-1',
+          workOrderId: 'target-1',
+          reasonCode: 'REASON_1',
+          alsoDecidedBy: ['user-2', 'user-3'],
+        },
       },
       // FIX-OPS-006 D-3, D-4: exactly the recorded input, nothing read again
       {
@@ -146,6 +160,7 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
           operationId: 'op-1',
           requestId: 'target-1',
           assigneeTechnicianId: TECHNICIAN,
+          alsoDecidedBy: ['user-2', 'user-3'],
         },
       },
       {
@@ -156,6 +171,7 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
           operationId: 'op-1',
           credentialId: 'target-1',
           body: { expected_version: 4 },
+          alsoDecidedBy: ['user-2', 'user-3'],
         },
       },
       {
@@ -166,6 +182,7 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
           operationId: 'op-1',
           credentialId: 'target-1',
           body: { expected_version: 4, reason_code: 'REASON_1' },
+          alsoDecidedBy: ['user-2', 'user-3'],
         },
       },
     ]);

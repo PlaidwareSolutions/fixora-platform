@@ -1,5 +1,6 @@
 'use client';
 
+import { When, instantOfLocal, localTimeProblem, ownZone, whenText } from '@fixora/staff-shell';
 import { type FocusEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -19,7 +20,6 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { useNow } from '../../lib/use-now';
 import { CheckedField } from '../checked-field';
-import { whenText } from '../../lib/words';
 import { ReasonSelect } from '../reason-select';
 import { CredentialNotice } from './credential-notice';
 import { Decision, type DecisionContext, ONBOARDING_REPORTS } from './decision-forms';
@@ -29,10 +29,18 @@ import { Loading } from '../blocks';
  * When a technician can work (FIX-OPSW-007 AC-1; the last staff leg of the runbook). The technician
  * sets it in the technician app (OD-W4-11 A); staff read it here, and change it only when the
  * technician cannot. The change replaces the complete list at the version it was read at. Every time
- * is UTC, as in the technician app: no answer names a time zone.
+ * is in the zone of the staff member's own computer, shown and typed, with the zone beside it.
  */
 const span = (window: Window): string =>
   `${whenText(window.starts_at)} to ${whenText(window.ends_at)}`;
+
+function Span({ window }: { readonly window: Window }) {
+  return (
+    <>
+      <When iso={window.starts_at} /> to <When iso={window.ends_at} />
+    </>
+  );
+}
 
 const PAST_WARNING = {
   over: 'This time is already over.',
@@ -116,7 +124,7 @@ function ChangeAvailability({
       reportAs="override_availability"
       reports={ONBOARDING_REPORTS}
       title="Change when the technician can work"
-      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}${over.length === 0 ? '' : `Already over: ${over.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. ${reason === undefined ? '' : `Reason: ${reason.label} (${reason.code}). `}The change is recorded with your account, the times before and after, and the reason.`}
+      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}${over.length === 0 ? '' : `Already over: ${over.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. ${reason === undefined ? '' : `Reason: ${reason.label}. `}The change is recorded with your account, the times before and after, and the reason.`}
       // a time that is typed but not in the list would be lost without a word
       valid={changed && !tooMany && !typing && reason !== undefined}
       onReview={readClock}
@@ -145,7 +153,7 @@ function ChangeAvailability({
                     keep(window, event.target.checked);
                   }}
                 />{' '}
-                {span(window)}
+                <Span window={window} />
                 {noteOf(window)}
               </label>
             </li>
@@ -157,20 +165,25 @@ function ChangeAvailability({
         <CheckedField
           id={START_FIELD}
           type="datetime-local"
-          label="New time: start (UTC)"
+          label="New time: start (your time)"
           value={start}
-          invalid={false}
-          error=""
+          invalid={start !== '' && instantOfLocal(start) === undefined}
+          error={localTimeProblem(start, 'Enter a full date and time.')}
           onChange={typeInto(setStart)}
         />
         <CheckedField
           id="availability-end"
           type="datetime-local"
-          label="New time: end (UTC)"
+          label="New time: end (your time)"
           value={end}
           invalid={start !== '' && end !== '' && typed === undefined}
-          error="The end must be after the start."
-          hint="Add the time to the list, or empty both fields, before you confirm."
+          error={localTimeProblem(
+            end,
+            instantOfLocal(start) === undefined
+              ? 'The start is not a time that can be used.'
+              : 'The end must be after the start.',
+          )}
+          hint={`These are times of your computer (${ownZone()}). The technician app shows them in the time zone of the technician's own device, which may be another one. Add the time to the list, or empty both fields, before you confirm.`}
           onChange={typeInto(setEnd)}
         />
       </div>
@@ -198,7 +211,7 @@ function ChangeAvailability({
         value={reasonCode}
         options={TECHNICIAN_AVAILABILITY_REASONS}
         onChange={setReasonCode}
-        hint="Choose why you change the times and the technician does not. The reason is recorded and audited with the change; Fixora refuses any other reason."
+        hint="Choose why you change the times and the technician does not. The reason is kept with the change, with your account."
       />
     </Decision>
   );
@@ -217,10 +230,11 @@ function Availability({
   const shell = useShell();
   const mayChange = (shell.permissions ?? []).includes(AVAILABILITY_OVERRIDE_PERMISSION);
   if (state.phase === 'loading') return <Loading>Reading the times.</Loading>;
-  if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} />;
+  if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} reads="unsaid" />;
   const { windows } = state.data;
   // a list older than the technician just read is on its way out: no change may start from it
-  const behind = busy || state.data.version < version;
+  // (after a failed read none is on its way: the panel is switched off, and nobody waits for it)
+  const behind = busy || (state.stale === undefined && state.data.version < version);
   return (
     <ShellContext.Provider
       value={{
@@ -229,7 +243,7 @@ function Availability({
         readingAgain: shell.readingAgain === true || behind,
       }}
     >
-      {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} />}
+      {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} reads="unsaid" />}
       {windows.length === 0 ? (
         <p className="nothing-yet" data-testid="availability-none">
           No time is set, so the technician is offered no job.
@@ -237,7 +251,9 @@ function Availability({
       ) : (
         <ul className="plain-rows" aria-label="Times set now" data-testid="availability-now">
           {windows.map((window) => (
-            <li key={`${window.starts_at}/${window.ends_at}`}>{span(window)}</li>
+            <li key={`${window.starts_at}/${window.ends_at}`}>
+              <Span window={window} />
+            </li>
           ))}
         </ul>
       )}

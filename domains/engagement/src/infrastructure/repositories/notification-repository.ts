@@ -197,6 +197,11 @@ const MARK_WITHHELD_SQL = `UPDATE engagement.notifications SET withheld_at = $3,
 // FIX-ENG-004 D-9, D-10: what the jobs read; a withheld notice is never listed (D-8)
 const IN_STATE_SQL = `SELECT ${NOTIFICATION_COLUMNS} FROM engagement.notifications
   WHERE state = $1 AND withheld_at IS NULL ORDER BY state_changed_at, id LIMIT $2`;
+// FIX-VS-010 plan section 12: the notice the drill names; two rows are enough to refuse "more than one"
+const WAITING_SQL = `SELECT ${NOTIFICATION_COLUMNS} FROM engagement.notifications
+  WHERE recipient_user_id = $1 AND notification_type = $2 AND related_record_id = $3
+    AND channel = $4 AND state = $5 AND withheld_at IS NULL
+  ORDER BY created_at, id LIMIT 2`;
 // G-ENG-005-3 D-3: the notices waiting for a person, by channel, in one statement. A notice needs a
 // person when it is SENT ($2) and its latest attempt holds an answer outside the resolved outcomes
 // ($3, derived from the domain's classifyOutcome); an open attempt (no answer yet) is not counted.
@@ -627,6 +632,24 @@ export function createNotificationRepository(): NotificationRepository {
         'an integer from 1 to 500',
       );
       const { rows } = await tx.query<NotificationRow>(IN_STATE_SQL, [state, limit]);
+      return Object.freeze(rows.map(toNotification));
+    },
+
+    async findWaitingNotices(tx: Transaction, match) {
+      const operation = 'findWaitingNotices';
+      assertTransaction(tx, operation);
+      assertThat(isNotificationState(match.state), operation, 'state', 'a notification state');
+      assertThat(isDeliveryChannel(match.channel), operation, 'channel', 'a delivery channel');
+      assertThat(isUuid(match.recipientUserId), operation, 'recipientUserId', 'a lowercase uuid');
+      assertThat(isCode(match.notificationType), operation, 'notificationType', 'a type code');
+      assertThat(isUuid(match.relatedRecordId), operation, 'relatedRecordId', 'a lowercase uuid');
+      const { rows } = await tx.query<NotificationRow>(WAITING_SQL, [
+        match.recipientUserId,
+        match.notificationType,
+        match.relatedRecordId,
+        match.channel,
+        match.state,
+      ]);
       return Object.freeze(rows.map(toNotification));
     },
 

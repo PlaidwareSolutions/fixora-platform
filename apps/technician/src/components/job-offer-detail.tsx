@@ -35,9 +35,10 @@ import {
 import { isReadRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
-import { OfferCard, when, windowText } from './job-offers';
 import { keptSend } from '../lib/kept-sends';
 import { stillStored } from '../lib/shown-send';
+import { whenHere } from '../lib/time';
+import { OfferCard, windowText } from './job-offers';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { Sheet } from './sheet';
@@ -107,7 +108,7 @@ function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
         <div className="fact" data-icon="clock">
           <dt>Assigned at</dt>
           <dd>
-            <time dateTime={assignment.assignedAt}>{when(assignment.assignedAt)}</time>
+            <time dateTime={assignment.assignedAt}>{whenHere(assignment.assignedAt)}</time>
           </dd>
         </div>
         <div className="fact" data-icon="tools">

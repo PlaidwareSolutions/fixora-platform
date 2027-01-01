@@ -29,6 +29,7 @@ import {
   engagementLogContext,
 } from '../../domain/value-objects/log-context.js';
 import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
+import type { DeliveryDrillSettings } from '../../domain/value-objects/delivery-drill.js';
 import type { EmailSwitchOn } from '../../domain/value-objects/email-switch.js';
 import type { ContactFactsPort } from '../ports/contact-facts.js';
 import type { DeliveryAddressPort, EmailChannel } from '../ports/email-channel.js';
@@ -141,6 +142,8 @@ export interface EngagementRuntime {
     tx: Transaction,
     request: { readonly userId: string; readonly since: Date },
   ) => Promise<boolean>;
+  /** FIX-VS-010 plan section 12: the delivery failure drill; absent, it is off. */
+  readonly deliveryDrill: DeliveryDrillSettings | undefined;
   readonly transitions: TransitionSink;
   readonly logger: Logger;
   readonly counter: Counter;

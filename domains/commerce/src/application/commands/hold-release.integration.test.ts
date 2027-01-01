@@ -22,11 +22,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  CommerceApplication,
-  CommerceOutbox,
-  CommerceOutboxEventInput,
-} from '../../contracts/application.js';
+import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
 import {
   appRejection,
@@ -35,6 +31,7 @@ import {
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { statusReadScopeOf } from './advance.js';
 import {
+  closeAlert,
   type Job,
   STAFF,
   TEST_FEE_BPS,
@@ -44,6 +41,7 @@ import {
   failingDatabase,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   racedDatabase,
   runtimeFor,
@@ -51,6 +49,7 @@ import {
   seedProfile,
   sweepLater,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { TAKEN_BACK_SETTLES_MS, askForRelease } from './hold-release.js';
 
@@ -208,7 +207,11 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       }),
     );
   };
-  const reconcile = async (paymentId: string, operationId: string, action: 'READ' | 'CONFIRM') => {
+  const reconcile = async (
+    paymentId: string,
+    operationId: string,
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM',
+  ) => {
     const { version } = await view(paymentId);
     return inTx((tx) =>
       app.commands.reconcilePayment(tx, {
@@ -255,7 +258,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
     );
     if (item === undefined) throw new Error(`no open ${kind}`);
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId: item.id,
@@ -759,9 +762,8 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
 
     test.each([
       ['has no clear answer', PROVIDER_OUTCOME_UNKNOWN],
-      ['did not reach the provider', PROVIDER_UNAVAILABLE],
       ['was refused', PROVIDER_REJECTED],
-    ] as const)('never once a release was sent, also when it %s', async (_n, failure) => {
+    ] as const)('never by itself once the provider has a release that %s', async (_n, failure) => {
       const { job, paymentId } = await held();
       const operationId = await asked(paymentId);
       cancelled(job);
@@ -773,6 +775,23 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       expect((await appRejection(captureAsk(paymentId))).code).toBe(
         'COMMERCE_INVALID_STATE_TRANSITION',
       );
+    });
+
+    test('also when it did not reach the provider: nothing was freed, and nothing will be (FIX-COM-005 box 4)', async () => {
+      const { job, paymentId } = await held();
+      const operationId = await asked(paymentId);
+      cancelled(job);
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'releaseAuthorization'),
+      );
+      await send(operationId);
+      completedFirst(job);
+      await send(operationId);
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+      expect((await send(operationId)).kind).toBe('RESOLVED');
+      await captureAsk(paymentId);
+      expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
     });
 
     test('never when the provider reported on it, whatever the record of the call says', async () => {
@@ -1001,7 +1020,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await app.providerCalls.advance(charge);
       fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
       await app.providerCalls.advance(
-        followUpOf(await reconcile(paymentId, charge.operationId, 'READ')),
+        followUpOf(await reconcile(paymentId, charge.operationId, 'SEND_AGAIN')),
       );
       expect(fake.scripts.capture.callCount).toBe(2);
       cancelled(job);
@@ -1066,7 +1085,10 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         await inTx((tx) =>
           statusReadScopeOf(runtimeFor(db(), world, fake.providers), tx, operationId),
         ),
-      ).toEqual({ paymentReference: HOLD });
+      ).toEqual({
+        paymentReference: HOLD,
+        accountReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+      });
       fake.scripts.getPaymentStatus.script(
         succeed({
           found: true,
@@ -1141,9 +1163,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       );
       expect(await itemsOf(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
       fake.scripts.releaseAuthorization.script(freed(job.price));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+        {
+          resolverUserId: STAFF,
+        },
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(await itemsOf(paymentId)).toEqual([]);
     });
@@ -1168,9 +1193,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         ),
       ).toEqual([{ resolution: null }]);
       fake.scripts.releaseAuthorization.script(freed(job.price));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+        {
+          resolverUserId: STAFF,
+        },
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(await itemsOf(paymentId)).toEqual([]);
     });
@@ -1190,7 +1218,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         expect(
           await appRejection(
             inTx((tx) =>
-              app.commands.resolveReconciliationItem(tx, {
+              closeAlert(app, tx, {
                 actor: person(STAFF),
                 paymentId,
                 reconciliationItemId: item?.id ?? '',
@@ -1222,7 +1250,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         [paymentId],
       );
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item?.id ?? '',
@@ -1241,7 +1269,9 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       );
       await inTx((tx) => ageTestPaymentCall(tx, operationId, 48 * 3_600));
       fake.scripts.releaseAuthorization.script(freed(job.price, true));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')));
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(fake.scripts.releaseAuthorization.callCount).toBe(2);
       await nothingCharged(paymentId);
@@ -1275,12 +1305,17 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         });
       const readOf = async (paymentId: string) =>
         (await view(paymentId)).hold_release_request?.provider_read ?? null;
-      const confirmRead = async (paymentId: string, operationId: string, readId?: string) => {
+      const confirmRead = async (
+        paymentId: string,
+        operationId: string,
+        readId?: string,
+        by = STAFF,
+      ) => {
         const { version } = await view(paymentId);
         const providerReadId = readId ?? (await readOf(paymentId))?.id;
         return inTx((tx) =>
           app.commands.reconcilePayment(tx, {
-            actor: person(STAFF),
+            actor: person(by),
             paymentId,
             operationId,
             action: 'CONFIRM',
@@ -1318,13 +1353,25 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       });
 
       test.each([
-        ['the hold as charged', (job: Job) => holdReads('SUCCEEDED', job)],
-        ['another hold as gone', (job: Job) => holdReads('DECLINED', job, 'pi_other')],
-        ['nothing', () => succeed({ found: false as const })],
-        ['no answer', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus') as never],
+        [
+          'the hold as charged for another amount',
+          (job: Job) => holdReads('SUCCEEDED', { ...job, price: usd(1n) }),
+          'SECOND_PERSON_NEEDED',
+        ],
+        [
+          'another hold as gone',
+          (job: Job) => holdReads('DECLINED', job, 'pi_other'),
+          'NOTHING_TO_CONFIRM',
+        ],
+        ['nothing', () => succeed({ found: false as const }), 'NOTHING_TO_CONFIRM'],
+        [
+          'no answer',
+          () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus') as never,
+          'NOTHING_TO_CONFIRM',
+        ],
       ] as const)(
         'a newer read that shows %s takes the earlier "gone" away, and the item stays',
-        async (_name, shows) => {
+        async (_name, shows, why) => {
           const { job, paymentId, operationId } = await refusedToFree();
           fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
           await look(paymentId, operationId);
@@ -1334,7 +1381,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
           expect(await readOf(paymentId)).toMatchObject({ found: 'NOTHING' });
           for (const [readId, reason] of [
             [older, 'READ_REPLACED'],
-            [undefined, 'NOTHING_TO_CONFIRM'],
+            [undefined, why],
           ] as const) {
             const refused = await appRejection(confirmRead(paymentId, operationId, readId));
             expect(refused.details).toEqual({ reason });
@@ -1344,26 +1391,26 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         },
       );
 
-      test('never when the provider answered the release with "it was charged"', async () => {
+      test('never by one person when the provider answered the release with "it was charged"', async () => {
         const { job, paymentId, operationId } = await sent(declined(HOLD));
         fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
         await look(paymentId, operationId);
         const refused = await appRejection(confirmRead(paymentId, operationId));
-        expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(refused.details).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
         expect(await stateOf(paymentId)).toBe('VOID_PENDING');
       });
 
-      test('never when a report said about the release that the hold was charged', async () => {
+      test('never by one person when a report said about the release that the hold was charged', async () => {
         const { job, paymentId, operationId } = await refusedToFree();
         await report('AUTHORIZATION_RELEASE', operationId, job.price, app, 'DECLINED');
         fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
         await look(paymentId, operationId);
         const refused = await appRejection(confirmRead(paymentId, operationId));
-        expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(refused.details).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
         expect(await stateOf(paymentId)).toBe('VOID_PENDING');
       });
 
-      test('never once a charge of the hold was reported, also after the read', async () => {
+      test('never by one person once a charge of the hold was reported, also after the read', async () => {
         const { job, paymentId } = await held();
         const charge = followUpOf(await captureAsk(paymentId));
         cancelled(job);
@@ -1378,6 +1425,16 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         await report('CAPTURE', charge.operationId, job.price);
         const refused = await appRejection(confirmRead(paymentId, operationId));
         expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+        expect((await itemsOf(paymentId)).length).toBeGreaterThan(0);
+        // FIX-COM-005 box 4: a newer read that still shows it gone says nothing about the other object that was
+        // reported as charged, so no second person settles that either (a report of this hold: kept-holds)
+        fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
+        await look(paymentId, operationId);
+        for (const second of [undefined, randomUUID()]) {
+          const still = await appRejection(confirmRead(paymentId, operationId, undefined, second));
+          expect(still.details).toEqual({ reason: 'REPORT_DISAGREES' });
+        }
         expect(await stateOf(paymentId)).toBe('VOID_PENDING');
         expect((await itemsOf(paymentId)).length).toBeGreaterThan(0);
       });
@@ -1450,6 +1507,523 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
     await report('CAPTURE', charge.operationId, job.price);
     expect(await stateOf(paymentId)).toBe('VOIDED');
     expect(await itemsOf(paymentId)).not.toEqual([]);
+  });
+
+  describe('what starts it', () => {
+    // the check reads every payment that holds money, so each test starts with none; the guards that
+    // refuse such a change are off for this transaction only
+    beforeEach(() =>
+      inTx(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(
+          "UPDATE commerce.payments SET state = 'AUTH_FAILED' WHERE state IN ('AUTHORIZED', 'CAPTURE_PENDING', 'VOID_PENDING')",
+        );
+        await tx.query(
+          "UPDATE commerce.provider_call_intents SET resolution = 'RECONCILIATION', resolved_at = asked_at WHERE resolution IS NULL",
+        );
+      }),
+    );
+    const check = (
+      run: Parameters<CommerceApplication['jobs']['releaseHolds']>[0] = {},
+      by = app,
+    ) => by.jobs.releaseHolds({ now: world.now, ...run });
+    const minutes = (n: number) => new Date(world.now.getTime() + n * 60_000);
+    const news = (job: Job, by = app) => {
+      const consumer = by.consumers.find((c) => c.name === 'commerce.work-order-cancelled');
+      if (consumer === undefined) throw new Error('no consumer');
+      return inTx((tx) =>
+        consumer.handle(tx, {
+          event_id: randomUUID(),
+          event_type: consumer.eventType,
+          event_version: 1,
+          occurred_at: AT.toISOString(),
+          payload: {
+            work_order_id: job.workOrderId,
+            service_request_id: job.serviceRequestId,
+            state: 'CANCELLED',
+            cause: 'SUPERSEDED',
+            cancelled_at: AT.toISOString(),
+          },
+        }),
+      );
+    };
+    /** The item stays until the case is decided, also once the hold is older than the provider keeps one. */
+    const staysWhenLapsed = async (...paymentIds: readonly string[]) => {
+      const closing = async (paymentId: string) => {
+        const [item] = await rows<{ id: string }>(
+          'SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1',
+          [paymentId],
+        );
+        return inTx((tx) =>
+          closeAlert(app, tx, {
+            actor: person(STAFF),
+            paymentId,
+            reconciliationItemId: item?.id ?? '',
+            reason: 'the company was paid another way',
+            expectedVersion: 1,
+          }),
+        );
+      };
+      for (const age of [0, HOLD_VALIDITY_MS]) {
+        world.now = new Date(world.now.getTime() + age);
+        for (const paymentId of paymentIds) {
+          const refused = await appRejection(closing(paymentId));
+          expect(refused.details).toEqual({ reason: 'REQUEST_STUCK' });
+        }
+      }
+    };
+    const releases = (paymentId: string) =>
+      rows(
+        `SELECT 1 FROM commerce.provider_call_intents
+          WHERE payment_id = $1 AND command = 'ReleaseAuthorization'`,
+        [paymentId],
+      );
+
+    test.each([
+      [
+        'cancelled',
+        (job: Job) => {
+          cancelled(job);
+        },
+      ],
+      [
+        'taken back by staff',
+        (job: Job) => {
+          world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+        },
+      ],
+      [
+        'cancelled by the homeowner',
+        (job: Job) => {
+          world.assignmentEnds.set(job.serviceRequestId, 'REQUEST_CANCELLED');
+        },
+      ],
+    ] as const)(
+      'the regular check alone frees the hold of a job that was %s, once',
+      async (_n, end) => {
+        const { job, paymentId } = await held();
+        const other = await held();
+        await check();
+        expect([await stateOf(paymentId), await stateOf(other.paymentId)]).toEqual([
+          'AUTHORIZED',
+          'AUTHORIZED',
+        ]);
+        end(job);
+        fake.scripts.releaseAuthorization.script(freed(job.price));
+        await check();
+        await check();
+        expect([await stateOf(paymentId), await stateOf(other.paymentId)]).toEqual([
+          'VOIDED',
+          'AUTHORIZED',
+        ]);
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+        expect(await itemsOf(paymentId)).toEqual([]);
+        await nothingCharged(paymentId);
+        const audited = await readAuditEvents(db(), {
+          actorId: COMMERCE_SYSTEM_ACTORS['commerce.release-hold'],
+        });
+        expect(
+          audited.filter(
+            (row) => row.resource_id === paymentId && row.action === 'payment.hold-release.ask',
+          ),
+        ).toHaveLength(1);
+      },
+    );
+
+    test('the news of the cancellation asks at once and sends nothing; the next check sends it; the same news again changes nothing', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      expect(await news(job)).toBe('applied');
+      expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      expect(await news(job)).toBe('skipped');
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+      expect(await news(job)).toBe('skipped');
+      expect(await releases(paymentId)).toHaveLength(1);
+    });
+
+    test.each(['STARTED', 'NOT_KNOWN'])(
+      'cancelled after the start of the work reads %s: with the news or without it the hold stays, and a person is told once and keeps the alert',
+      async (value) => {
+        const withNews = await held();
+        const found = await held();
+        for (const { job } of [withNews, found]) {
+          workStart(job, value);
+          cancelled(job);
+        }
+        expect(await news(withNews.job)).toBe('applied');
+        await check();
+        await check();
+        for (const { paymentId } of [withNews, found]) {
+          expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+          expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+        }
+        await staysWhenLapsed(withNews.paymentId, found.paymentId);
+        await news(withNews.job);
+        await check({ now: minutes(60) });
+        for (const { paymentId } of [withNews, found]) {
+          expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+          expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+          await nothingCharged(paymentId);
+        }
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      },
+    );
+
+    test('the news and two workers at the same moment free the hold once', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await Promise.all([news(job), check(), check({}, appOn(db()))]);
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+      expect(await releases(paymentId)).toHaveLength(1);
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+      expect(await itemsOf(paymentId)).toEqual([]);
+    });
+
+    test('a news item that is not about a cancelled work order is refused before any write', async () => {
+      const consumer = app.consumers.find((c) => c.name === 'commerce.work-order-cancelled');
+      const { job, paymentId } = await held();
+      const payload = { work_order_id: job.workOrderId, state: 'IN_PROGRESS' };
+      await expect(
+        inTx(async (tx) =>
+          consumer?.handle(tx, {
+            event_id: randomUUID(),
+            event_type: consumer.eventType,
+            event_version: 1,
+            occurred_at: AT.toISOString(),
+            payload,
+          }),
+        ),
+      ).rejects.toThrow(/state is not CANCELLED/);
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+    });
+
+    test('a cancelled job with no payment is left alone, and nothing is freed of a charged one: a person is told (G-COM-002-27)', async () => {
+      const none = seedJob(world);
+      cancelled(none);
+      expect(await news(none)).toBe('skipped');
+      const { job, paymentId } = await held();
+      const charge = followUpOf(await captureAsk(paymentId));
+      fake.scripts.capture.script(confirmed('ch_1', job.price));
+      await app.providerCalls.advance(charge);
+      cancelled(job);
+      expect(await news(job)).toBe('skipped');
+      await check();
+      expect(await stateOf(paymentId)).toBe('CAPTURED');
+      expect(await itemsOf(paymentId)).toEqual(['CHARGED_JOB_ENDED']);
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    });
+
+    test('a hold that lands after the news is freed by the next check', async () => {
+      const job = seedJob(world);
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+      const { payment } = (
+        await inTx((tx) =>
+          app.commands.createPayment(tx, {
+            actor: person(job.payerUserId),
+            workOrderId: job.workOrderId,
+          }),
+        )
+      ).data;
+      const ask = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: payment.id,
+          expectedVersion: payment.version,
+          paymentMethodReference: 'pm_test',
+        }),
+      );
+      // the job is cancelled while the provider is asked
+      let told = false;
+      const slow = appOn(
+        racedDatabase(db(), /UPDATE platform\.payment_provider_calls/i, async () => {
+          if (told) return;
+          told = true;
+          cancelled(job);
+          expect(await news(job)).toBe('skipped');
+        }),
+      );
+      fake.scripts.authorize.script(confirmed(HOLD, job.price));
+      await slow.providerCalls.advance(followUpOf(ask));
+      expect(told).toBe(true);
+      expect(await stateOf(payment.id)).toBe('AUTHORIZED');
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(payment.id)).toBe('VOIDED');
+    });
+
+    test('a charge held back because the job ended: the check finds that payment too', async () => {
+      const { job, paymentId } = await held();
+      const charge = followUpOf(await captureAsk(paymentId));
+      cancelled(job);
+      await app.providerCalls.advance(charge);
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('completed, then cancelled, and the news comes late: the hold stays and a person is told once and keeps the alert', async () => {
+      const { job, paymentId } = await held();
+      inState(job, 'COMPLETED');
+      world.assignmentEnds.set(job.serviceRequestId, 'REQUEST_CANCELLED');
+      await check();
+      await check();
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+      await staysWhenLapsed(paymentId);
+      await check();
+      expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    });
+
+    test('a declined charge on a job that then ended: its open item already shows the payment, so none is added and nothing is freed', async () => {
+      const { job, paymentId } = await held();
+      const charge = followUpOf(await captureAsk(paymentId));
+      fake.scripts.capture.script(declined('ch_no'));
+      await app.providerCalls.advance(charge);
+      cancelled(job);
+      const [payment] = await rows<{ at: Date }>(
+        'SELECT state_changed_at AS at FROM commerce.payments WHERE id = $1',
+        [paymentId],
+      );
+      const at = payment?.at.getTime() ?? 0;
+      for (const n of [1, 11, 21]) await check({ now: new Date(at + n * 60_000) });
+      expect(await itemsOf(paymentId)).toEqual(['PROVIDER_DECLINED']);
+      // the last item about a waiting charge cannot be closed (G-COM-005-14), so the payment stays shown
+      const [item] = await rows<{ id: string }>(
+        'SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1',
+        [paymentId],
+      );
+      const closing = inTx((tx) =>
+        closeAlert(app, tx, {
+          actor: person(STAFF),
+          paymentId,
+          reconciliationItemId: item?.id ?? '',
+          reason: 'the card was declined',
+          expectedVersion: 1,
+        }),
+      );
+      expect((await appRejection(closing)).details).toMatchObject({ reason: 'REQUEST_STUCK' });
+      expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    });
+
+    test('the work is completed between the ask and the send of one check: the finished work can be charged', async () => {
+      const { job, paymentId } = await held();
+      world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+      const during = appOn(
+        racedDatabase(db(), /INSERT INTO commerce\.provider_call_intents/i, () => {
+          inState(job, 'COMPLETED');
+          return Promise.resolve();
+        }),
+      );
+      await check({}, during);
+      await check();
+      await check({ now: minutes(60) });
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      expect(await releases(paymentId)).toHaveLength(1);
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+      fake.scripts.capture.script(confirmed('ch_1', job.price));
+      await app.providerCalls.advance(followUpOf(await captureAsk(paymentId)));
+      expect(await stateOf(paymentId)).toBe('CAPTURED');
+    });
+
+    test('a raise still on its way when the job ends: a person is told ten minutes after that request, not after the hold', async () => {
+      const { job, paymentId } = await held();
+      const [payment] = await rows<{ at: Date }>(
+        'SELECT state_changed_at AS at FROM commerce.payments WHERE id = $1',
+        [paymentId],
+      );
+      const raisedAt = new Date((payment?.at.getTime() ?? 0) + 60 * 60_000);
+      world.now = raisedAt;
+      const raised = usd(20_000n);
+      approveChange(world, job, raised);
+      workStart(job, 'NOT_STARTED');
+      const raise = followUpOf(await raiseAsk(job, paymentId));
+      cancelled(job);
+      await news(job);
+      await check({ now: new Date(raisedAt.getTime() + 60_000) });
+      expect(await itemsOf(paymentId)).toEqual([]);
+      await check({ now: new Date(raisedAt.getTime() + 11 * 60_000) });
+      expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+      await app.providerCalls.advance(raise);
+    });
+
+    test('a worker that cannot call the provider of the payment asks for nothing; one that can does', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      const other = createScriptedPaymentProvider({ provider: 'other' });
+      for (const providers of [undefined, other.providers]) {
+        expect(await news(job, composeFor(db(), world, providers, { outbox }))).toBe('skipped');
+      }
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('a release asked for at another provider is left alone too', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      await news(job);
+      const other = createScriptedPaymentProvider({ provider: 'other' });
+      expect(
+        await composeFor(db(), world, other.providers, { outbox }).jobs.releaseHolds(),
+      ).toMatchObject({ examined: 0, outcomes: {} });
+      expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('a work order that keeps failing to be read: an open item about the customer record does not stand in for the alert', async () => {
+      const { job, paymentId } = await held();
+      await inTx((tx) => openCustomerItem(tx, { paymentId, job }, fake.providers.provider));
+      cancelled(job);
+      world.failScope = true;
+      for (const n of [0, 30, 60, 90, 120, 150]) await check({ now: minutes(n) });
+      const told = await itemsOf(paymentId);
+      expect(told.filter((kind) => kind === 'SWEEP_ADVANCE_FAILED')).toHaveLength(1);
+      expect(told).toHaveLength(2);
+    });
+
+    test('a work order that cannot be read is taken up later; when it keeps failing a person is told once', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      world.failScope = true;
+      // failures close together count once
+      for (const n of [0, 5, 10, 30, 60, 90]) await check({ now: minutes(n) });
+      expect(await itemsOf(paymentId)).toEqual([]);
+      await check({ now: minutes(120) });
+      await check({ now: minutes(150) });
+      expect(await itemsOf(paymentId)).toEqual(['SWEEP_ADVANCE_FAILED']);
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      // closed while it still fails: told again, after as many failures as the first time, not sooner
+      await closeItem(paymentId, 'SWEEP_ADVANCE_FAILED');
+      for (const n of [180, 210, 240]) await check({ now: minutes(n) });
+      expect(await itemsOf(paymentId)).toEqual([]);
+      await check({ now: minutes(270) });
+      expect(await itemsOf(paymentId)).toEqual(['SWEEP_ADVANCE_FAILED']);
+      for (const n of [300, 330, 360, 390, 420, 450]) await check({ now: minutes(n) });
+      expect(await itemsOf(paymentId)).toEqual(['SWEEP_ADVANCE_FAILED']);
+      world.failScope = false;
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check({ now: minutes(455) });
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('a job taken back only moments ago: nothing is asked and nobody is told; the next check after the wait frees it', async () => {
+      const { job, paymentId } = await held();
+      world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+      world.assignmentEndedAt.set(job.serviceRequestId, world.now);
+      expect((await check()).outcomes).toMatchObject({ job_just_taken_back: 1 });
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      expect(await itemsOf(paymentId)).toEqual([]);
+      expect(await releases(paymentId)).toEqual([]);
+      world.assignmentEndedAt.set(
+        job.serviceRequestId,
+        new Date(world.now.getTime() - TAKEN_BACK_SETTLES_MS - 1),
+      );
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test.each([
+      ['work was started and nobody completed it', 'STARTED', 'CANCELLED'],
+      ['work was completed and the job taken back', 'STARTED', 'COMPLETED'],
+    ])(
+      '%s, and an alert about the charge is open: the case gets its own, which outlives the end of the payment',
+      async (_name, start, state) => {
+        const { job, paymentId } = await held();
+        const charge = followUpOf(await captureAsk(paymentId));
+        cancelled(job);
+        await app.providerCalls.advance(charge);
+        expect(await itemsOf(paymentId)).toEqual(['WORK_ORDER_NOT_CHARGEABLE']);
+        workStart(job, start);
+        inState(job, state);
+        world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+        for (let run = 0; run < 2; run += 1) await check();
+        expect(await itemsOf(paymentId)).toEqual([
+          'HOLD_NOT_RELEASED',
+          'WORK_ORDER_NOT_CHARGEABLE',
+        ]);
+        world.now = new Date(world.now.getTime() + HOLD_VALIDITY_MS);
+        await closeItem(paymentId, 'WORK_ORDER_NOT_CHARGEABLE');
+        expect(await stateOf(paymentId)).toBe('AUTH_FAILED');
+        expect((await appRejection(closeItem(paymentId, 'HOLD_NOT_RELEASED'))).details).toEqual({
+          reason: 'REQUEST_STUCK',
+        });
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      },
+    );
+
+    test('a release that could not be sent because a domain was away is sent by a later run, also when a person was told meanwhile', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      await news(job);
+      world.failScope = true;
+      await check();
+      await app.jobs.reconcilePayments({ now: sweepLater() });
+      expect(await itemsOf(paymentId)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+      world.failScope = false;
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('a release the provider did not take is not sent again by the check', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'releaseAuthorization'),
+      );
+      await check();
+      await check();
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+      expect(await itemsOf(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+    });
+
+    test('payments that keep failing never keep a later one from being freed; a run stops when told', async () => {
+      const stuck = [await held(), await held()];
+      const last = await held();
+      for (const { job } of stuck) world.scopes.delete(job.workOrderId);
+      cancelled(last.job);
+      expect(await check({ shouldStop: () => true })).toMatchObject({
+        examined: 0,
+        interrupted: true,
+      });
+      fake.scripts.releaseAuthorization.script(freed(last.job.price));
+      for (let run = 0; run < 3; run += 1) await check({ batch: 1 });
+      expect(await stateOf(last.paymentId)).toBe('VOIDED');
+    });
+
+    test('a payment held at another provider is left alone', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      const other = createScriptedPaymentProvider({ provider: 'other' });
+      expect(
+        await composeFor(db(), world, other.providers, { outbox }).jobs.releaseHolds(),
+      ).toMatchObject({ examined: 0, providerComposed: true });
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+    });
+
+    test('without a payment provider nothing is read or written', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      expect(
+        await composeFor(db(), world, undefined, { outbox }).jobs.releaseHolds(),
+      ).toMatchObject({
+        examined: 0,
+        providerComposed: false,
+      });
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+    });
   });
 
   test('what the homeowner and staff read while it is freed and after', async () => {

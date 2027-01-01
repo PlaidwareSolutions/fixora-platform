@@ -62,6 +62,7 @@ import {
 } from './apply.mjs';
 import {
   DEPLOYMENT_YAML_PATH,
+  LABEL_READING_DAY_LIMIT_KEYS,
   LABEL_READING_REQUIRED_KEYS,
   checkLabelPhoto,
   LIMIT_SETTINGS,
@@ -78,13 +79,18 @@ import {
   checkManifestSet,
   emailSendCapsOf,
   PRODUCTION_ADAPTERS_OFF,
+  checkProduction,
   productionUnset,
   composedSections,
+  declaredSecretKeys,
   isCanonicalPath,
   loadContext,
+  loadManifests,
+  parseManifest,
   parseSectionFields,
   reference,
   sameOrigins,
+  secretKeysOf,
   templateOfImage,
 } from './rules.mjs';
 
@@ -514,6 +520,51 @@ describe('deploy/railway/development.json', () => {
     assert.deepEqual(findingsOf(repeated), ['RAILWAY_VARIABLE_INVALID fixora-api']);
   });
 
+  test('the address of a job for its technician is switched on in no manifest; a test environment may say test-data and no other word (OD-W4-09)', () => {
+    const KEY = 'TECHNICIAN_CUSTOMER_DISCLOSURE';
+    for (const file of ['development.json', 'staging.json', 'production.json']) {
+      const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      for (const service of shipped.services) {
+        const names = [...Object.keys(service.variables ?? {}), ...(service.sealedVariables ?? [])];
+        assert.equal(names.includes(KEY), false, `${file} ${service.name}`);
+      }
+    }
+    const findingsWith = (value) => {
+      const manifest = copy();
+      byName(manifest, 'fixora-api').variables[KEY] = value;
+      return findingsOf(manifest);
+    };
+    assert.deepEqual(findingsWith('off'), []);
+    assert.deepEqual(findingsWith('test-data'), []);
+    assert.deepEqual(findingsWith('on'), ['RAILWAY_VARIABLE_INVALID fixora-api']);
+  });
+
+  test('the delivery drill names a customer in no manifest; a test environment may name one user id and nothing else (FIX-VS-010 plan section 12)', () => {
+    const KEY = 'ENGAGEMENT_DELIVERY_DRILL_RECIPIENT';
+    for (const file of ['development.json', 'staging.json', 'production.json']) {
+      const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      for (const service of shipped.services) {
+        const names = [...Object.keys(service.variables ?? {}), ...(service.sealedVariables ?? [])];
+        assert.equal(names.includes(KEY), false, `${file} ${service.name}`);
+      }
+    }
+    const findingsWith = (value, service = 'fixora-api') => {
+      const manifest = copy();
+      byName(manifest, service).variables[KEY] = value;
+      return findingsOf(manifest);
+    };
+    assert.deepEqual(findingsWith('00000000-0000-4000-8000-00000000d211'), []);
+    for (const value of [
+      '*',
+      'off',
+      '00000000-0000-4000-8000-00000000d211,00000000-0000-4000-8000-00000000d212',
+    ]) {
+      assert.deepEqual(findingsWith(value), ['RAILWAY_VARIABLE_INVALID fixora-api'], value);
+    }
+    // no other service reads it
+    assert.notDeepEqual(findingsWith('00000000-0000-4000-8000-00000000d211', 'fixora-worker'), []);
+  });
+
   test('refuses a partial set of the credential document limits', () => {
     const manifest = copy();
     delete byName(manifest, 'fixora-api').variables.SUPPLY_EVIDENCE_MAX_SIZE_BYTES;
@@ -733,9 +784,32 @@ describe('deploy/railway/development.json', () => {
       const worker = manifest.services.find((service) => service.name === 'fixora-worker');
       assert.equal(worker.variables.FULFILLMENT_MATCHING_ENABLED, 'false', file);
     }
+    // FIX-PROD-005: the account erasure decisions, a worker key with a default (off), off everywhere
+    assert.equal(
+      context.keys.get('fixora-worker').allowed.has('ACCOUNT_ERASURE_DECISIONS_ENABLED'),
+      true,
+    );
+    assert.equal(
+      context.keys.get('fixora-worker').required.has('ACCOUNT_ERASURE_DECISIONS_ENABLED'),
+      false,
+    );
+    assert.equal(
+      context.keys.get('fixora-api').allowed.has('ACCOUNT_ERASURE_DECISIONS_ENABLED'),
+      false,
+    );
+    for (const file of ['development.json', 'staging.json', 'production.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      const worker = manifest.services.find((service) => service.name === 'fixora-worker');
+      assert.equal(worker.variables.ACCOUNT_ERASURE_DECISIONS_ENABLED, 'false', file);
+    }
   });
 
   const violations = [
+    [
+      'a field of a service that no rule knows',
+      (m) => (byName(m, 'fixora-api').env = {}),
+      'RAILWAY_FIELD_UNKNOWN fixora-api',
+    ],
     [
       'a renamed service',
       (m) => (m.services[0].name = 'homeowner'),
@@ -1573,6 +1647,138 @@ describe('deploy/railway/development.json', () => {
 // ---------------------------------------------------------------------------------------------
 // The link guard (D1)
 // ---------------------------------------------------------------------------------------------
+
+describe('a secret the owner seals never sits in a manifest, by its name (FIX-VS-012 Part 2b review)', () => {
+  // the names the sections declare today; section-secrets.test.mjs compares them with the sections
+  const SECRET_KEYS = [
+    'DATABASE_MIGRATION_URL',
+    'DIAGNOSIS_ANTHROPIC_API_KEY',
+    'EMAIL_PROVIDER_SECRET',
+    'EMAIL_PROVIDER_WEBHOOK_SECRET',
+    'ENGAGEMENT_UNSUBSCRIBE_SIGNING_KEYS',
+    'INTEGRATION_SECRET_TEST_RECEIVER',
+    'LABEL_READING_PROVIDER_API_KEY',
+    'PAYMENT_PROVIDER_SECRET',
+    'PAYMENT_WEBHOOK_SECRET',
+    'R2_ACCESS_KEY',
+    'R2_SECRET_KEY',
+    'STYTCH_SECRET',
+  ];
+
+  test('the list is read from the configuration sections', () => {
+    assert.deepEqual([...declaredSecretKeys(repoRoot)].sort(), SECRET_KEYS);
+  });
+
+  test('every declared secret is refused as a variable on every service that reads it, in every environment, also when it is no longer listed as sealed', () => {
+    const covered = new Set();
+    for (const environment of ['development', 'staging', 'production']) {
+      const scoped = loadContext(repoRoot, { environment });
+      const committed = scoped.manifests.find((m) => m.fileName === `${environment}.json`).manifest;
+      for (const { name } of committed.services) {
+        for (const key of SECRET_KEYS) {
+          if (scoped.keys.get(name)?.allowed.has(key) !== true) continue;
+          const manifest = structuredClone(committed);
+          const service = byName(manifest, name);
+          service.sealedVariables = (service.sealedVariables ?? []).filter((n) => n !== key);
+          service.variables[key] = 'a plain value of no known shape';
+          const found = checkManifest(manifest, scoped).filter(
+            (item) => item.code === 'RAILWAY_VARIABLE_SECRET',
+          );
+          assert.deepEqual(
+            found.map((item) => [item.service, item.message]),
+            [[name, `${key} is a secret the owner seals, never a plain variable`]],
+            `${environment} ${name} ${key}`,
+          );
+          covered.add(key);
+        }
+      }
+    }
+    assert.deepEqual([...covered].sort(), SECRET_KEYS);
+  });
+
+  test('a mark is seen however it is spaced; one outside the entry of its key refuses the file', () => {
+    const section = (entry, before = '') =>
+      `${before}\nexport const s = defineSection('s', {\n  PLAIN: field.string(),\n  ${entry}\n});\n`;
+    const read = (text) => secretKeysOf(text, 'a/config.ts');
+    assert.deepEqual(read(section('A_KEY: field.string({ owner: O }).secret(),')), ['A_KEY']);
+    assert.deepEqual(read(section('A_KEY: field.string().secret (),')), ['A_KEY']);
+    assert.deepEqual(read(section('A_KEY: field.string()\n    .secret()\n    .optional(),')), [
+      'A_KEY',
+    ]);
+    // a comment marks nothing
+    assert.deepEqual(
+      read(section('A_KEY: field.string(), // not .secret()', '/* .secret() */')),
+      [],
+    );
+    const shared = 'const shared = field.string().secret();';
+    const refused = /^Error: a\/config\.ts marks a secret outside the entry of its key/;
+    assert.throws(() => read(section('A_KEY: shared.optional(),', shared)), refused);
+    // the two addresses are shared fields with a rule of their own, and no more than those
+    assert.deepEqual(read(section('REDIS_URL: shared,', shared)), []);
+    assert.throws(
+      () => read(section('REDIS_URL: shared,\n  A_KEY: other,', `${shared}\n${shared}`)),
+      refused,
+    );
+  });
+});
+
+describe('nothing in a manifest goes unread', () => {
+  const committed = (environment) =>
+    JSON.parse(readFileSync(join(repoRoot, `deploy/railway/${environment}.json`), 'utf8'));
+  const unknown = (manifest, scoped) =>
+    checkManifest(manifest, scoped)
+      .filter((item) => item.code === 'RAILWAY_FIELD_UNKNOWN')
+      .map((item) => [item.service, item.message]);
+
+  for (const environment of ['development', 'staging', 'production']) {
+    test(`${environment}: a field no rule knows is refused at every level, and its value is not shown`, () => {
+      const scoped = loadContext(repoRoot, { environment });
+      assert.deepEqual(unknown(committed(environment), scoped), []);
+      const manifest = committed(environment);
+      const api = byName(manifest, 'fixora-api');
+      manifest.extra = 'CANARY';
+      manifest.project.extra = 'CANARY';
+      api.env = { ANY: 'CANARY' };
+      api.deploy.extra = 'CANARY';
+      api['CANARY value'] = 1;
+      const found = unknown(manifest, scoped);
+      assert.deepEqual(found.sort(), [
+        ['fixora-api', 'an unusual name is not a field of services[]'],
+        ['fixora-api', 'env is not a field of services[]'],
+        ['fixora-api', 'extra is not a field of services[].deploy'],
+        ['manifest', 'extra is not a field of a manifest'],
+        ['manifest', 'extra is not a field of project'],
+      ]);
+    });
+  }
+
+  test('a name given twice in one object is refused, however it is written', () => {
+    const read = (text) => parseManifest(text, 'm.json');
+    assert.deepEqual(read('{"a":[{"b":1},{"b":2}],"c":{"b":"b"}}'), {
+      a: [{ b: 1 }, { b: 2 }],
+      c: { b: 'b' },
+    });
+    assert.throws(() => read('{"v":{"KEY":"x","KEY":"y"}}'), /^Error: m\.json gives KEY twice$/);
+    assert.throws(() => read('{"KEY":{"a":[1]},"\\u004bEY":2}'), /gives KEY twice/);
+    // a value that looks like a name is none
+    assert.deepEqual(read('{"a":"\\"a\\":","b":["a","a"]}'), { a: '"a":', b: ['a', 'a'] });
+    assert.throws(() => read('{'), /^Error: m\.json cannot be read as JSON$/);
+  });
+
+  test('the checked files and the file of a run are both read that way', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'manifest-twice-'));
+    mkdirSync(join(dir, 'deploy', 'railway'), { recursive: true });
+    writeFileSync(join(dir, 'deploy', 'railway', 'staging.json'), '{"a":1,"a":2}');
+    assert.throws(() => loadManifests(dir), /staging\.json gives a twice/);
+    const lines = [];
+    const code = main(['plan', '--environment', 'staging'], {
+      root: dir,
+      out: (line) => lines.push(line),
+    });
+    assert.deepEqual([code, lines.length], [2, 1]);
+    assert.match(lines[0], /ERROR the manifest gives a twice$/);
+  });
+});
 
 describe('the link guard', () => {
   for (const mode of ['plan', 'apply', 'verify']) {
@@ -2790,7 +2996,7 @@ describe('verify', () => {
         const api = byName(shipped, 'fixora-api');
         assert.equal(api.variables.LABEL_READING_PROVIDER, 'none', file);
         // while it is off nobody decided a limit, and the API holds no Redis address
-        for (const name of [KEY, ...LABEL_READING_REQUIRED_KEYS]) {
+        for (const name of [KEY, ...LABEL_READING_REQUIRED_KEYS, ...LABEL_READING_DAY_LIMIT_KEYS]) {
           assert.equal(Object.hasOwn(api.variables, name), false, `${file} ${name}`);
         }
         assert.equal(api.sealedVariables.includes(KEY), file !== 'production.json', file);
@@ -2856,6 +3062,19 @@ describe('verify', () => {
       );
       byName(manifest, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic';
       assert.deepEqual(checkLabelPhoto(manifest), []);
+    });
+
+    test('the technician label photo needs the API reader and Development: off everywhere today (FIX-TECH-023 D-1)', () => {
+      for (const file of ['development.json', 'staging.json', 'production.json']) {
+        const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'));
+        assert.equal(byName(shipped, 'technician-web').variables.PUBLIC_LABEL_PHOTO, 'off', file);
+        byName(shipped, 'technician-web').variables.PUBLIC_LABEL_PHOTO = 'on';
+        byName(shipped, 'fixora-api').variables.LABEL_READING_PROVIDER = 'none';
+        const outside = file === 'development.json' ? 0 : 1;
+        assert.equal(checkLabelPhoto(shipped).length, 1 + outside, file);
+        byName(shipped, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic';
+        assert.equal(checkLabelPhoto(shipped).length, outside, file);
+      }
     });
 
     test('the scripted partner ships merged and off: off everywhere, its secret by name only and never in Production, and needed live in either mode (FIX-VS-012 Part 2b)', () => {
@@ -4034,6 +4253,18 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       (m) => (byName(m, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic'),
       'RAILWAY_PRODUCTION fixora-api',
     ],
+    [
+      'label reading on without a decided limit of the day (FIX-DIAG-013 D-47)',
+      (m) =>
+        Object.assign(byName(m, 'fixora-api').variables, {
+          LABEL_READING_PROVIDER: 'anthropic',
+          REDIS_URL: reference('redis.REDIS_URL'),
+          LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD: '20000000',
+          LABEL_READING_RATE_LIMIT: '7',
+          LABEL_READING_RATE_WINDOW_MS: '60000',
+        }),
+      'RAILWAY_VARIABLE_INVALID fixora-api',
+    ],
     ...['answering', 'down'].flatMap((value) =>
       ['fixora-api', 'fixora-worker'].map((service) => [
         `the scripted partner ${value} on ${service} (FIX-VS-012 Part 2b)`,
@@ -4042,9 +4273,26 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ]),
     ),
     [
+      'the address of a job told to its technician (OD-W4-09)',
+      (m) => (byName(m, 'fixora-api').variables.TECHNICIAN_CUSTOMER_DISCLOSURE = 'test-data'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
+      'a customer named for the delivery drill (FIX-VS-010)',
+      (m) =>
+        (byName(m, 'fixora-api').variables.ENGAGEMENT_DELIVERY_DRILL_RECIPIENT =
+          '00000000-0000-4000-8000-00000000d211'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
       'the label photo offered (FIX-HO-023)',
       (m) => (byName(m, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
       'RAILWAY_PRODUCTION homeowner-web',
+    ],
+    [
+      'the label photo offered to a technician (FIX-TECH-023)',
+      (m) => (byName(m, 'technician-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
+      'RAILWAY_PRODUCTION technician-web',
     ],
     [
       'diagnosis processing on',
@@ -4054,6 +4302,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
     [
       'automatic matching on',
       (m) => (byName(m, 'fixora-worker').variables.FULFILLMENT_MATCHING_ENABLED = 'true'),
+      'RAILWAY_PRODUCTION fixora-worker',
+    ],
+    [
+      'account erasure decisions on',
+      (m) => (byName(m, 'fixora-worker').variables.ACCOUNT_ERASURE_DECISIONS_ENABLED = 'true'),
       'RAILWAY_PRODUCTION fixora-worker',
     ],
     [
@@ -4082,10 +4335,13 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ['fixora-api', 'LABEL_READING_PROVIDER_API_KEY'],
       ['fixora-worker', 'PAYMENT_PROVIDER_SECRET'],
       ['fixora-api', 'INTEGRATION_SCRIPTED_PARTNER'],
+      ['fixora-api', 'TECHNICIAN_CUSTOMER_DISCLOSURE'],
+      ['fixora-api', 'ENGAGEMENT_DELIVERY_DRILL_RECIPIENT'],
       ['fixora-api', 'INTEGRATION_SECRET_TEST_RECEIVER'],
       ['fixora-worker', 'INTEGRATION_SCRIPTED_PARTNER'],
       ['fixora-worker', 'INTEGRATION_SECRET_TEST_RECEIVER'],
       ['fixora-worker', 'FULFILLMENT_MATCHING_ENABLED'],
+      ['fixora-worker', 'ACCOUNT_ERASURE_DECISIONS_ENABLED'],
       ['fixora-ai-worker', 'DIAGNOSIS_PROCESSING'],
       ['fixora-ai-worker', 'DIAGNOSIS_AI_PROVIDER'],
       ['fixora-api', 'R2_ACCOUNT_ID'],
@@ -4174,6 +4430,46 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
     });
   }
+
+  describe('while a payment case is unproven (FIX-COM-006 box 4)', () => {
+    const PROVIDER = ['PAYMENT', 'PROVIDER'].join('_');
+    const reasons = (change, unproven) => {
+      const manifest = production();
+      change(manifest);
+      return checkProduction(manifest, unproven).filter(({ message }) =>
+        message.includes('are unproven'),
+      );
+    };
+    const changes = {
+      'a provider switched on': (m) => (byName(m, 'fixora-api').variables[PROVIDER] = 'stripe'),
+      'a sealed payment key': (m) =>
+        byName(m, 'fixora-worker').sealedVariables === undefined
+          ? (byName(m, 'fixora-worker').sealedVariables = [`${PROVIDER}_SECRET`])
+          : byName(m, 'fixora-worker').sealedVariables.push(`${PROVIDER}_SECRET`),
+      'a publishable key as a plain value': (m) =>
+        (byName(m, 'fixora-api').variables.PAYMENT_PUBLISHABLE_KEY = 'some-value'),
+    };
+    for (const [label, change] of Object.entries(changes)) {
+      test(`refuses ${label} for that reason, with the list of this repository too`, () => {
+        assert.equal(reasons(change, ['capture: DECLINED']).length, 1);
+        assert.equal(reasons(change, undefined).length, 1);
+        assert.equal(reasons(change, []).length, 0);
+      });
+    }
+
+    test('the manifest as it is holds none of them', () => {
+      assert.deepEqual(
+        reasons(() => undefined, undefined),
+        [],
+      );
+    });
+
+    test('an empty list lifts no other rule: a provider stays refused', () => {
+      const manifest = production();
+      byName(manifest, 'fixora-api').variables[PROVIDER] = 'stripe';
+      assert.equal(checkProduction(manifest, []).length, 1);
+    });
+  });
 
   test('a test environment may not put Production in its shared budget (FIX-DEP-003 D-3)', () => {
     const staging = otherManifests[1];

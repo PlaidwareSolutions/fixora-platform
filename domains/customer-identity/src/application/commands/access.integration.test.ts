@@ -391,4 +391,93 @@ describe('FIX-ID-002 household, role and property access commands against a real
     );
     expect(audit.at(-1)?.after_summary).toMatchObject({ property_id: propertyId });
   });
+
+  describe('D9: a system grant respects an earlier decision on the same home', () => {
+    const ownedHousehold = async () => {
+      const owner = await userAt(h(), 'ACTIVE');
+      const created = await h().run((tx) =>
+        h().app.commands.createHousehold(tx, { actor: as(owner.userId) }),
+      );
+      return { owner, householdId: valueOf(created).data.household_id, propertyId: randomUUID() };
+    };
+    type Home = Awaited<ReturnType<typeof ownedHousehold>>;
+    const bySystem = (home: Home, propertyId = home.propertyId) =>
+      h().run((tx) =>
+        h().app.commands.grantPropertyAccessAsSystem(tx, {
+          actor: TEST_SYSTEM,
+          propertyId,
+          grantee: { type: 'household', householdId: home.householdId },
+        }),
+      );
+    const byStaff = (home: Home) =>
+      h().run((tx) =>
+        h().app.commands.grantPropertyAccess(tx, {
+          actor: as(operator),
+          body: {
+            property_id: home.propertyId,
+            grantee_type: 'household',
+            grantee_id: home.householdId,
+          },
+        }),
+      );
+    const revoke = (home: Home, grantId: string) =>
+      h().run((tx) =>
+        h().app.commands.revokePropertyAccess(tx, { actor: as(home.owner.userId), grantId }),
+      );
+    const homesOf = async (home: Home) =>
+      (await h().app.queries.getPropertyAccess(home.owner.userId)).property_ids;
+    const rowsOf = async (home: Home) =>
+      (
+        await db().transaction((tx) =>
+          tx.query<{ id: string }>(
+            'SELECT id FROM identity.property_access_grants WHERE property_id = $1',
+            [home.propertyId],
+          ),
+        )
+      ).rows.map((row) => row.id);
+
+    test('a decision that stands is kept: nothing is written, and a person can decide anew', async () => {
+      const home = await ownedHousehold();
+      const first = valueOf(await byStaff(home)).data.property_access_grant_id;
+      valueOf(await revoke(home, first));
+      for (let time = 0; time < 2; time += 1) {
+        const ran = await bySystem(home);
+        expect(valueOf(ran)).toMatchObject({
+          outcome: 'unchanged',
+          aggregateId: first,
+          event: null,
+        });
+        expect(ran.tables).toEqual([]);
+      }
+      expect(await homesOf(home)).toEqual([]);
+      expect(await rowsOf(home)).toEqual([first]);
+      const anew = valueOf(await byStaff(home));
+      expect(anew.outcome).toBe('created');
+      expect(await homesOf(home)).toEqual([home.propertyId]);
+      // the active grant is the one the system then names
+      expect(valueOf(await bySystem(home))).toMatchObject({
+        outcome: 'unchanged',
+        aggregateId: anew.aggregateId,
+      });
+    });
+
+    test('a home with no decision is granted once; another home and another household are judged alone', async () => {
+      const home = await ownedHousehold();
+      expect(valueOf(await bySystem(home)).outcome).toBe('created');
+      expect(valueOf(await bySystem(home)).outcome).toBe('unchanged');
+      const second = randomUUID();
+      expect(valueOf(await bySystem(home, second)).outcome).toBe('created');
+      expect([...(await homesOf(home))].sort()).toEqual([home.propertyId, second].sort());
+      const other = { ...(await ownedHousehold()), propertyId: home.propertyId };
+      expect(valueOf(await bySystem(other)).outcome).toBe('created');
+      expect(await homesOf(other)).toEqual([home.propertyId]);
+    });
+
+    test('two at once grant once', async () => {
+      const home = await ownedHousehold();
+      const both = await Promise.all([bySystem(home), bySystem(home)]);
+      expect(both.map((ran) => valueOf(ran).outcome).sort()).toEqual(['created', 'unchanged']);
+      expect(await rowsOf(home)).toHaveLength(1);
+    });
+  });
 });

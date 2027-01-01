@@ -329,7 +329,7 @@ test('preferences page: a choice changed back between two tries of one press sta
   await choice.getByTestId('preference-toggle').click();
   await choice.getByTestId('preference-confirm-send').click();
   await expect(page.getByTestId('preference-outcome')).toHaveText(
-    'This app could not confirm your change. This page now shows what Fixora holds.',
+    'This app could not confirm your change. This page now shows what Fixora has on record.',
   );
   await expect(choice).toHaveAttribute('data-enabled', String(before));
   // the same press is not sent once more

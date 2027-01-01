@@ -33,8 +33,9 @@ import type { EngagementRuntime } from './runtime.js';
  *
  * A notice is created in the consumer's own transaction, after the producer's commit (invariant 3):
  * nothing here can roll back or change the fact that triggered it. One event gives one notice (the
- * source-event key of `createNotificationForEvent`, beside the platform marker). Only the OD-W7-18
- * option A catalogue is used: in-app, the record's own person, no email, no marketing.
+ * source-event key of `createNotificationForEvent`, beside the platform marker); a notice about a
+ * company is one for each of its administrators. Only the OD-W7-18 option A catalogue is used: in-app,
+ * the record's own person or those administrators, no email, no marketing.
  */
 
 export const NOTICE_CONSUMERS = Object.freeze({
@@ -44,6 +45,9 @@ export const NOTICE_CONSUMERS = Object.freeze({
   SCOPE_CHANGE_REQUESTED: 'engagement.scope-change-requested',
   WORK_COMPLETED: 'engagement.work-completed',
   PRIVACY_EXPORT_READY: 'engagement.privacy-export-ready',
+  REQUEST_CLOSED_BEFORE_WORK: 'engagement.request-closed-before-work',
+  HOMEOWNER_QUESTION_ASKED: 'engagement.homeowner-question-asked',
+  PAYEE_SETUP_REQUESTED: 'engagement.payee-setup-requested',
 } as const);
 export const PREFERENCE_CHANGED_CONSUMER = 'engagement.preference-changed';
 
@@ -56,12 +60,18 @@ interface NoticeSpec {
   readonly type: NoticeType;
   /** The payload field holding the related record of the catalogue entry. */
   readonly related: string;
-  /** The record's own person, `null` for an unknown record; a rejection is retried. */
+  /**
+   * The record's own person, `null` for an unknown record, `NOBODY` when nobody needs the notice, or a list:
+   * each of a company's administrators. A rejection is retried.
+   */
   readonly recipient: (
     runtime: EngagementRuntime,
     payload: Readonly<Record<string, unknown>>,
-  ) => Promise<string | null>;
+  ) => Promise<string | null | typeof NOBODY | readonly string[]>;
 }
+
+/** A known record about which nobody has to be told any more: no notice, and no work for a person. */
+const NOBODY = Symbol('nobody');
 
 const lower = (value: unknown): unknown =>
   typeof value === 'string' ? value.toLowerCase() : value;
@@ -121,6 +131,31 @@ const SPECS: readonly NoticeSpec[] = Object.freeze([
     related: 'export_id',
     recipient: (_runtime, p) => Promise.resolve(uuidOf('export', p, 'user_id')),
   },
+  {
+    // G-FUL-002-1, Q7a: the notice is about the closed request; its wording never says what follows
+    type: 'REQUEST_CLOSED_BEFORE_WORK',
+    related: 'service_request_id',
+    recipient: requesterOf('service_request_id'),
+  },
+  {
+    // G-ID-009-4, part 2: the question itself is only on the page of the request. Only the person who
+    // made the request can answer it, and only while it is open and they still have the home (P-6)
+    type: 'HOMEOWNER_QUESTION_ASKED',
+    related: 'service_request_id',
+    recipient: async (runtime, p) => {
+      const answerer = await recipients(runtime).homeownerQuestionAnswerer(
+        uuidOf('request', p, 'service_request_id'),
+      );
+      return answerer === null ? null : (answerer.userId ?? NOBODY);
+    },
+  },
+  {
+    // FIX-CON-013 Part 3: whoever administers the company when the notice is written, the asker included
+    type: 'PAYEE_SETUP_REQUESTED',
+    related: 'payee_organization_id',
+    recipient: (runtime, p) =>
+      recipients(runtime).companyAdministrators(uuidOf('company', p, 'payee_organization_id')),
+  },
 ] satisfies NoticeSpec[]);
 
 function eventIdOf(name: string, event: EventEnvelope): string {
@@ -162,6 +197,8 @@ async function recordNeedsPerson(
   reason: string,
   /** FIX-ENG-007 D-3: one row per event and channel when a channel has no template. */
   part?: string,
+  /** FIX-CON-013 Part 3: how many people the refusal is about; never who. */
+  people?: number,
 ): Promise<ConsumerEffect> {
   const { recorded } = await runtime.operations.recordOperation(
     tx,
@@ -177,10 +214,12 @@ async function recordNeedsPerson(
       action: CONSUMER_NEEDS_PERSON_ACTION,
       resource: { type: 'event', id: eventId },
       reason,
-      after:
-        part === undefined
-          ? { consumer: name, event_type: event.event_type }
-          : { consumer: name, event_type: event.event_type, channel: part },
+      after: {
+        consumer: name,
+        event_type: event.event_type,
+        ...(part === undefined ? {} : { channel: part }),
+        ...(people === undefined ? {} : { people }),
+      },
     });
     try {
       runtime.logger.warn('engagement consumer needs a person', { consumer: name, reason });
@@ -212,58 +251,89 @@ async function onNoticeEvent(
   if (entry === undefined) throw new TypeError(`${name}: ${spec.type} is not in the catalogue`);
   const actor = { type: 'system' as const, id: actorIdOf(runtime, name) };
   // D-7: the record's own person; a rejection propagates (the delivery retries)
-  const recipient = lower(await spec.recipient(runtime, payload));
-  if (recipient === null)
-    return recordNeedsPerson(runtime, tx, name, event, eventId, 'RECORD_UNKNOWN');
-  if (!isUuid(recipient)) throw new TypeError(`${name}: the recipient port answered no uuid`);
-  // review M-3: nothing personal is written for a person whose erasure is cleared or done
-  if (await runtime.erasures.isErasureUnderway(tx, recipient)) {
-    logged(runtime, name, 'skipped', { reason: 'ERASURE_UNDERWAY' });
+  const found = await spec.recipient(runtime, payload);
+  if (found === NOBODY) {
+    logged(runtime, name, 'skipped', { reason: 'NOTHING_TO_ANSWER' });
     return 'skipped';
   }
-  // D-6: only for a person who can read in-app notices now; the preference is the send's recheck
-  if (
-    !(await canReadInApp(runtime.contactFacts, recipient, entry.topic, {
-      logger: runtime.logger,
-      operation: name,
-    }))
-  ) {
-    logged(runtime, name, 'skipped', { reason: 'RECIPIENT_CANNOT_READ' });
-    return 'skipped';
+  const several = Array.isArray(found);
+  const people = (several ? (found as readonly unknown[]) : [found]).map(lower);
+  if (several && people.length === 0) {
+    // somebody asked, and the company has nobody who can be told
+    return recordNeedsPerson(runtime, tx, name, event, eventId, 'NO_ADMINISTRATOR');
   }
-  let created;
-  try {
-    created = await createNotificationCommand(runtime, tx, {
-      actor,
-      recipientUserId: recipient,
-      notificationType: entry.notificationType,
-      channel: 'IN_APP',
-      relatedRecordId: relatedId,
-      sourceEventId: eventId,
-    });
-  } catch (error) {
-    // a decided refusal no redelivery changes: recorded for a person, never looped on; it is
-    // refused before any write, so the transaction is usable (a refusal with a database cause is not)
-    if (
-      isAppError(error) &&
-      error.cause === undefined &&
-      error.code === ENGAGEMENT_TEMPLATE_NOT_CONFIGURED.code
-    ) {
-      return recordNeedsPerson(runtime, tx, name, event, eventId, error.code);
+  let effect: ConsumerEffect = 'skipped';
+  let cannotRead = 0;
+  for (const recipient of people) {
+    if (recipient === null)
+      return recordNeedsPerson(runtime, tx, name, event, eventId, 'RECORD_UNKNOWN');
+    if (!isUuid(recipient)) throw new TypeError(`${name}: the recipient port answered no uuid`);
+    // review M-3: nothing personal is written for a person whose erasure is cleared or done
+    if (await runtime.erasures.isErasureUnderway(tx, recipient)) {
+      logged(runtime, name, 'skipped', { reason: 'ERASURE_UNDERWAY' });
+      continue;
     }
-    throw error;
+    // D-6: only for a person who can read in-app notices now; the preference is the send's recheck
+    if (
+      !(await canReadInApp(runtime.contactFacts, recipient, entry.topic, {
+        logger: runtime.logger,
+        operation: name,
+      }))
+    ) {
+      logged(runtime, name, 'skipped', { reason: 'RECIPIENT_CANNOT_READ' });
+      cannotRead += 1;
+      continue;
+    }
+    let created;
+    try {
+      created = await createNotificationCommand(runtime, tx, {
+        actor,
+        recipientUserId: recipient,
+        notificationType: entry.notificationType,
+        channel: 'IN_APP',
+        relatedRecordId: relatedId,
+        sourceEventId: eventId,
+      });
+    } catch (error) {
+      // a decided refusal no redelivery changes: recorded for a person, never looped on; it is
+      // refused before any write, so the transaction is usable (a refusal with a database cause is not)
+      if (
+        isAppError(error) &&
+        error.cause === undefined &&
+        error.code === ENGAGEMENT_TEMPLATE_NOT_CONFIGURED.code
+      ) {
+        return recordNeedsPerson(runtime, tx, name, event, eventId, error.code);
+      }
+      throw error;
+    }
+    if (created.outcome !== 'created') {
+      logged(runtime, name, 'skipped', { notification_id: created.aggregateId });
+      continue;
+    }
+    await queueNotificationCommand(runtime, tx, {
+      actor,
+      operationId: several
+        ? derivedOperationId(name, eventId, 'queue', recipient)
+        : derivedOperationId(name, eventId, 'queue'),
+      notificationId: created.aggregateId,
+    });
+    logged(runtime, name, 'applied', { notification_id: created.aggregateId });
+    effect = 'applied';
   }
-  if (created.outcome !== 'created') {
-    logged(runtime, name, 'skipped', { notification_id: created.aggregateId });
-    return 'skipped';
+  // FIX-CON-013 Part 3: an administrator who cannot open notices is not skipped in silence
+  if (several && cannotRead > 0) {
+    await recordNeedsPerson(
+      runtime,
+      tx,
+      name,
+      event,
+      eventId,
+      'RECIPIENT_CANNOT_READ',
+      undefined,
+      cannotRead,
+    );
   }
-  await queueNotificationCommand(runtime, tx, {
-    actor,
-    operationId: derivedOperationId(name, eventId, 'queue'),
-    notificationId: created.aggregateId,
-  });
-  logged(runtime, name, 'applied', { notification_id: created.aggregateId });
-  return 'applied';
+  return effect;
 }
 
 /** Customer & Identity's channel keys (migration 0006) in Engagement's vocabulary. */

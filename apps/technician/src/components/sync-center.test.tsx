@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import type { OfflineOperation } from '../lib/offline-queue';
 import type { LoggedAnswer } from '../lib/offline-replay';
 import { type CurrentState, sentOutcome } from '../lib/sync-center';
-import { whenHere } from '../lib/time';
 import {
   type OwnerState,
   type SyncSnapshot,
@@ -122,7 +121,7 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
     });
     expect(out).toContain('Not sent to Fixora yet');
     expect(out).toContain('data-testid="sync-waiting-text">Water stain behind the heater<');
-    expect(out).toContain(whenHere('2030-01-05T15:00:00.000Z'));
+    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
     expect(out).toContain('data-testid="sync-send-now"');
     expect(out).toContain('may or may not');
     expect(out).toContain(`href="/jobs/${REQUEST}/findings"`);

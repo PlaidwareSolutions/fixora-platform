@@ -35,6 +35,7 @@ import {
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-005 Part 1 (plan `docs/implementation/FIX-VS-005-plan.md`): the server-side proof of the
@@ -436,6 +437,9 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
     appointmentId: string;
   }
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /** Book, match, offer, accept, schedule, en route, arrive: every hop through its actor's own route. */
   async function arrivedTechnician(prefix: string, days: number): Promise<Visit> {
     const window = await offeredBlock(days);
@@ -451,10 +455,12 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
     );
     ok(booked, 201);
     const requestId = (booked.data.request as { id: string }).id;
+    bookedRequests.push(requestId);
     for (const [operationId, suffix] of [
       ['startMatching', 'start-matching'],
       ['generateMatchCandidates', 'generate-candidates'],
@@ -503,6 +509,7 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    await visitDayHasCome(sql, appointmentId);
     for (const [operationId, suffix] of [
       ['markTechnicianEnRoute', 'en-route'],
       ['markTechnicianArrived', 'arrived'],

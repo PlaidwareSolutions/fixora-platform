@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useServices, useSessionState } from '../lib/app-context';
 import { ROUTES, rememberedAddress } from '../lib/routes';
 import { SignInMethods } from './sign-in-methods';
-import { StateView } from './state-view';
+import { SignInAsked, StateView } from './state-view';
 
 /**
  * The client guard of a protected screen (FIX-HO-001 D9): it only redirects or waits; it never
@@ -58,7 +58,7 @@ export function Protected({ children }: { readonly children: ReactNode }) {
             <SignInMethods idPrefix="reauth" />
           </section>
         ) : null}
-        {children}
+        <SignInAsked value={status === 'session_expired'}>{children}</SignInAsked>
       </div>
     );
   }

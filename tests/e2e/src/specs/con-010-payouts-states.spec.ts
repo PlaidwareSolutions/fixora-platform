@@ -29,7 +29,7 @@ const CORS = {
 };
 const ORG = '33333333-3333-4333-8333-333333333333';
 const USER = '55555555-5555-4555-8555-555555555555';
-const PAYOUTS_PATH = `/contractors/${ORG}/payouts`;
+const PAYOUTS_PATH = `/contractors/${ORG}/payouts/v2`;
 const STATES = [
   'NOT_ELIGIBLE',
   'ELIGIBLE',
@@ -73,6 +73,8 @@ const report = (payouts: unknown[], over: Record<string, unknown> = {}) => ({
     as_of: '2026-12-01T14:05:09.000Z',
     has_more: false,
     payouts,
+    unfinished_jobs: [],
+    pay_waiting: [],
     ...over,
   },
 });
@@ -104,6 +106,17 @@ async function mock(page: Page, role: string, onPayouts: Handler, seen: string[]
     if (path === `/contractors/${ORG}`) {
       return answer(route, 200, { data: { id: ORG, legal_name: 'Acme Plumbing LLC', version: 1 } });
     }
+    // FIX-CON-013: the card over the report; its states are `con-013-payment-setup-states.spec.ts`
+    if (path === `/contractors/${ORG}/payment-setup`) {
+      return answer(route, 200, {
+        data: {
+          contractor_id: ORG,
+          state: 'READY',
+          provider_answered_at: '2026-12-01T13:00:00.000Z',
+          next_step: null,
+        },
+      });
+    }
     if (path === PAYOUTS_PATH) {
       seen.push(request.method());
       return onPayouts(route);
@@ -124,6 +137,60 @@ const rows = (page: Page) => page.getByTestId('payout-row');
 
 // times are shown in the viewer's own zone; these steps read them in one
 test.use({ timezoneId: 'UTC' });
+
+test('FIX-COM-005 box 4: the company sees what was decided about an unfinished job; no payout, no action', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const jobs = [
+    {
+      work_order_id: id(1, '6'),
+      outcome: 'CHARGED',
+      decided_at: '2026-11-30T10:00:00.000Z',
+    },
+    {
+      work_order_id: id(2, '6'),
+      outcome: 'NOTHING_CHARGED',
+      decided_at: '2026-11-29T10:00:00.000Z',
+    },
+  ];
+  await mock(page, 'contractor_admin', (route) =>
+    answer(route, 200, report([], { unfinished_jobs: jobs })),
+  );
+  await signIn(page);
+  await page.goto('/payouts');
+  const listed = page.getByTestId('unfinished-job');
+  await expect(listed).toHaveCount(2);
+  await expect(listed.first()).toContainText('The homeowner was charged');
+  await expect(listed.first()).not.toContainText('$');
+  await expect(page.getByTestId('unfinished-jobs').getByRole('link')).toHaveAttribute(
+    'href',
+    '/support',
+  );
+  await expect(listed.last()).toContainText('Nothing was charged to the homeowner');
+  await expect(page.getByTestId('payouts-empty')).toBeVisible();
+  // the file holds the jobs of this list
+  await expect(page.getByTestId('payouts-export')).toBeVisible();
+  await checkAccessibility();
+});
+
+test('G-COM-005-16: a job whose pay waits for Fixora is told, without an amount or a date', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const waiting = [{ work_order_id: id(1, '6'), since: '2026-11-30T10:00:00.000Z' }];
+  await mock(page, 'contractor_admin', (route) =>
+    answer(route, 200, report([], { pay_waiting: waiting })),
+  );
+  await signIn(page);
+  await page.goto('/payouts');
+  const section = page.getByTestId('pay-waiting');
+  await expect(section.getByRole('heading')).toHaveText('Pay on hold');
+  await expect(section).toContainText('Your company’s pay for them waits until that is settled.');
+  await expect(section.getByTestId('pay-waiting-job')).toHaveCount(1);
+  await expect(section).not.toContainText('USD');
+  await checkAccessibility();
+});
 
 test('AC: every payout state in words with the amount paid out; the screen derives nothing', async ({
   page,
@@ -146,7 +213,7 @@ test('AC: every payout state in words with the amount paid out; the screen deriv
     'Paid to your company',
     'The payout did not go through. Contact Fixora support',
   ]);
-  await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  await expect(page.getByTestId('payout-amount').first()).toHaveText('$82.00');
   // the whole work order reference opens in place, by keyboard as by touch
   const reference = page.getByTestId('work-order-reference').first();
   await expect(reference.getByText(id(1, '6'))).toBeHidden();
@@ -175,9 +242,40 @@ test('AC: the export is a CSV of exactly the rows on screen, every cell quoted',
   expect(lines).toHaveLength(9);
   expect(lines[0]).toBe('"Report as of (UTC)","2026-12-01T14:05:09.000Z"');
   expect(lines[2]).toBe(
-    `"${id(1, '4')}","${id(1, '6')}","Not ready for payout yet","NOT_ELIGIBLE","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
+    `"Payout","${id(1, '4')}","${id(1, '6')}","Not ready for payout yet","NOT_ELIGIBLE","82.00","USD","2026-11-30T10:00:00.000Z","2026-11-29T09:00:00.000Z"`,
   );
   for (const line of lines) expect(line.startsWith('"')).toBe(true);
+});
+
+test('AC: beside other lists the export holds their rows too, by kind and without an amount, and the page says so', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const others = {
+    pay_waiting: [{ work_order_id: id(8, '6'), since: '2026-11-30T10:00:00.000Z' }],
+    unfinished_jobs: [
+      { work_order_id: id(9, '6'), outcome: 'CHARGED', decided_at: '2026-11-30T10:00:00.000Z' },
+    ],
+  };
+  const both = { data: { ...EVERY.data, ...others } };
+  await mock(page, 'contractor_admin', (route) => answer(route, 200, both));
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(page.getByTestId('payouts-export-note')).toHaveText(
+    'The export holds every row on this page. Only payouts have an amount.',
+  );
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export CSV' }).click(),
+  ]);
+  const text = readFileSync(await file.path(), 'utf8');
+  const lines = text.trimEnd().split('\r\n');
+  expect(lines).toHaveLength(11);
+  expect(lines.slice(9)).toEqual([
+    `"Pay on hold","","${id(8, '6')}","Waiting for Fixora","","","","2026-11-30T10:00:00.000Z",""`,
+    `"Job that ended unfinished","","${id(9, '6')}","The homeowner was charged","CHARGED","","","2026-11-30T10:00:00.000Z",""`,
+  ]);
+  await checkAccessibility();
 });
 
 test('AC: a state newer than this app reads as words with its code, never blank or an error (D-10)', async ({
@@ -196,7 +294,7 @@ test('AC: a state newer than this app reads as words with its code, never blank 
     'Status not known: On review',
     'Paid to your company',
   ]);
-  await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  await expect(page.getByTestId('payout-amount').first()).toHaveText('$82.00');
   await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
   await checkAccessibility();
 });

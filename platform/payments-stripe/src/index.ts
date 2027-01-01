@@ -10,11 +10,9 @@ export {
   createStripePaymentProviders,
 } from './adapter.js';
 export type { StripePayeeOnboarding, StripePaymentProviderOptions } from './adapter.js';
-export {
-  DEPLOYED_PAYEE_ONBOARDING,
-  DEPLOYED_PAYOUTS,
-  composeStripePaymentPorts,
-} from './compose.js';
+export { composeStripePaymentPorts } from './compose.js';
+export { PAYMENT_ENVIRONMENTS } from './environments.js';
+export type { PaymentEnvironment } from './environments.js';
 export {
   LIVE_KEY_ENVIRONMENTS,
   PAYMENT_PROVIDERS,
@@ -28,14 +26,17 @@ export type {
   PaymentWorkerSettings,
   PaymentsConfig,
 } from './config.js';
+export { UNPROVEN_PAYMENT_CASES } from './unproven-cases.js';
+export type { UnprovenCase } from './unproven-cases.js';
 export { IDEMPOTENCY_KEY_PREFIX, OPERATION_METADATA_KEY, idempotencyKey } from './references.js';
 export {
   CLAIM_TO_SEND_MARGIN_MS,
-  MAX_REQUESTS_PER_CALL,
   PROVIDER_CALL_LEASE_MS,
   STRIPE_API_VERSION,
   STRIPE_WEBHOOK_API_VERSION,
   STRIPE_PROVIDER_NAME,
+  FOLLOW_UP_REQUESTS_PER_CALL,
+  STRIPE_FOLLOW_UP_TIMEOUT_MS,
   STRIPE_REQUEST_TIMEOUT_MS,
 } from './transport.js';
 export type { StripeFetch } from './transport.js';
@@ -46,3 +47,8 @@ export {
   createStripeWebhookVerifier,
 } from './verifier.js';
 export type { StripeWebhookVerifierOptions } from './verifier.js';
+export {
+  STRIPE_REPORTED_OPERATIONS,
+  STRIPE_REPORT_OF_OPERATION,
+  STRIPE_REPORT_RETRY_MS,
+} from './reported-operations.js';

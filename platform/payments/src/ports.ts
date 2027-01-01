@@ -117,6 +117,21 @@ export interface AdjustAuthorizationInput {
 }
 
 /**
+ * ADR-0023 RH-11 (G-HO-013-H5-1): a second hold, for the full new total, that takes the place of an
+ * earlier one. It frees and changes nothing: the earlier hold is released by a call of its own, once this
+ * one is confirmed.
+ */
+export interface ReplaceAuthorizationInput {
+  readonly operationId: string;
+  /** The hold whose place it takes. Its card is used again when no other one is named. */
+  readonly replacedAuthorizationReference: ProviderReference;
+  readonly customerReference: ProviderReference;
+  /** Another card the homeowner entered; absent for the card of the earlier hold. */
+  readonly paymentMethodReference?: ProviderReference;
+  readonly amount: Money;
+}
+
+/**
  * ADR-0023 RH-1, RH-4: releases an existing hold, whole and once; nothing is charged. It has no
  * smaller form: `amount` is the hold as Fixora recorded it (raises included), kept as the ask the
  * provider's answer is compared with, never an instruction to release a part.
@@ -172,6 +187,8 @@ export type StatusQuery =
 export interface StatusReadScope {
   readonly accountReference?: ProviderReference;
   readonly paymentReference?: ProviderReference;
+  /** For a first hold or a replacement: the customer it was asked for, whose holds a provider can list (G-COM-002-16). */
+  readonly customerReference?: ProviderReference;
 }
 
 /** The subjects a provider fact can be about (ADR-0019 PC-7). */
@@ -179,6 +196,8 @@ export const PAYMENT_FACT_SUBJECTS = Object.freeze([
   'AUTHORIZATION',
   // review C3: a raised hold is its own subject, so it can never be offered as a first hold
   'AUTHORIZATION_ADJUSTMENT',
+  // ADR-0023 RH-11: a second hold that takes the place of an earlier one is neither
+  'AUTHORIZATION_REPLACEMENT',
   // ADR-0023: a hold that ended without a charge
   'AUTHORIZATION_RELEASE',
   'CAPTURE',
@@ -218,6 +237,7 @@ export interface PaymentDisputeDetail {
 export const FIXORA_INITIATED_SUBJECT_OPERATION = Object.freeze({
   AUTHORIZATION: 'authorize',
   AUTHORIZATION_ADJUSTMENT: 'adjustAuthorization',
+  AUTHORIZATION_REPLACEMENT: 'replaceAuthorization',
   AUTHORIZATION_RELEASE: 'releaseAuthorization',
   CAPTURE: 'capture',
   REFUND: 'refund',
@@ -234,6 +254,7 @@ export type PaymentStatusQuery = StatusQuery & {
   readonly subject:
     | 'AUTHORIZATION'
     | 'AUTHORIZATION_ADJUSTMENT'
+    | 'AUTHORIZATION_REPLACEMENT'
     | 'AUTHORIZATION_RELEASE'
     | 'CAPTURE'
     | 'REFUND'
@@ -247,7 +268,35 @@ export type PaymentStatusQuery = StatusQuery & {
  * reach its end is a provider failure instead.
  */
 export type StatusAnswer =
-  | { readonly found: false }
+  | {
+      readonly found: false;
+      /**
+       * FIX-COM-005 box 4: on a read of a charge by its hold, `true` when the provider shows that very hold
+       * still on the card, not charged and not cancelled. Absent when it does not say so.
+       */
+      readonly holdStands?: true;
+      /**
+       * G-COM-002-16: with `holdStands`, how much that hold keeps on the card now, also after it was raised.
+       * Absent when the provider does not say it.
+       */
+      readonly heldAmount?: Money;
+      /**
+       * G-HO-013-H5-2: with `holdStands`, the Fixora request of the last raise that the hold itself names.
+       * Absent when it names none Fixora can read.
+       */
+      readonly raisedBy?: string;
+      /**
+       * G-COM-002-16: on a read by operation id, `true` when the provider's own records since the claim were
+       * read to their end and none carries that id. A search that may lag behind never says so. It says
+       * nothing about a request that is still on its way.
+       */
+      readonly nothingTaken?: true;
+      /**
+       * G-COM-005-46: on a read of a hold, that very hold when the provider shows it as cancelled and never
+       * charged. It says that nothing is held now, never whether something was held before.
+       */
+      readonly holdGone?: ProviderReference;
+    }
   | {
       readonly found: true;
       readonly subject: PaymentFactSubject;
@@ -260,6 +309,11 @@ export type StatusAnswer =
        * card processing fee, when its record already shows it; `null` or absent otherwise.
        */
       readonly processingFee?: Money | null;
+      /**
+       * G-COM-005-21: on a read of a succeeded capture, the platform fee (Fixora's application fee) that the
+       * provider's record of that charge names; `null` or absent when it does not say.
+       */
+      readonly platformFee?: Money | null;
       /**
        * ADR-0023 RH-9: on a read of a release that `SUCCEEDED`, `true` when the provider shows the
        * hold expired by itself; absent when it does not say who ended it.
@@ -277,6 +331,8 @@ export type PaymentDisputeStanding = (typeof PAYMENT_DISPUTE_STANDINGS)[number];
 export interface DisputeListItem {
   readonly providerReference: ProviderReference;
   readonly standing: PaymentDisputeStanding;
+  /** What is disputed; of a `LOST` one, what the bank gave back. */
+  readonly amount: Money;
 }
 
 /**
@@ -286,6 +342,71 @@ export interface DisputeListItem {
 export type DisputeListAnswer =
   | { readonly complete: false }
   | { readonly complete: true; readonly disputes: readonly DisputeListItem[] };
+
+/** One refund as the provider keeps it, whoever asked for it and whatever name it carries. */
+export interface RefundListItem {
+  readonly providerReference: ProviderReference;
+  /** `DECLINED`: it failed or was cancelled, so it took no money. */
+  readonly status: MoneyCallStatus;
+  readonly amount: Money;
+}
+
+/**
+ * The platform fee of one charge as the provider keeps it now (G-COM-005-41): what was taken, and what went back
+ * to the payee with refunds. A refund that fails later does not have to bring its share back, so the provider says
+ * it and Fixora never works it out.
+ */
+export interface PlatformFeeStanding {
+  readonly taken: Money;
+  readonly returned: Money;
+}
+
+/**
+ * Every refund of one charge (G-COM-005-13), also one that names no request of Fixora. `complete` as in
+ * `DisputeListAnswer`: otherwise the list proves nothing.
+ */
+export type RefundListAnswer =
+  | { readonly complete: false }
+  | {
+      readonly complete: true;
+      readonly refunds: readonly RefundListItem[];
+      /** Absent or `null`: the provider did not say it with this list. That says nothing about the refunds. */
+      readonly platformFee?: PlatformFeeStanding | null;
+    };
+
+/** One payout as the provider keeps it on the payee's account, whoever asked for it. */
+export interface PayoutListItem {
+  readonly providerReference: ProviderReference;
+  /** As `getPayoutStatus`: `SUCCEEDED` is paid, `DECLINED` failed or was canceled. */
+  readonly status: MoneyCallStatus;
+  /** `null`: not a payment to the payee in the platform's currency, so never one Fixora asked for. */
+  readonly amount: Money | null;
+  readonly occurredAt: Date;
+  /** The Fixora request that the payout's own data names; `null` when it names none Fixora can read. */
+  readonly operationId: string | null;
+}
+
+/**
+ * Every payout of one account since a moment (G-COM-005-19), also one that names no request of Fixora.
+ * `complete` as in `DisputeListAnswer`: otherwise the list proves nothing.
+ */
+export type PayoutListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly payouts: readonly PayoutListItem[] };
+
+/** One hold as the provider keeps it, whoever asked for it (G-COM-005-15). */
+export interface HoldListItem {
+  readonly providerReference: ProviderReference;
+  /** The request of Fixora that the hold itself names; `null` when it names none. */
+  readonly operationId: string | null;
+  /** The hold was cancelled or ran out, and nothing was ever charged on it. Anything unclear is `false`. */
+  readonly gone: boolean;
+}
+
+/** Every hold of one customer since a time. `complete` as in `DisputeListAnswer`: otherwise it proves nothing. */
+export type HoldListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly holds: readonly HoldListItem[] };
 
 /**
  * A read for a person's use (ADR-0019, amendment 2026-12-24, part B; ADR-0021 SC-7): the objects of a
@@ -308,6 +429,11 @@ export interface CreatedRecord {
 export interface PaymentGateway {
   /** The static label of the provider, a lower-case path segment (`webhookPath`'s grammar). */
   readonly provider: string;
+  /**
+   * Whether an existing hold can be raised here. `false`: `adjustAuthorization` is refused before any send,
+   * so a new total needs `replaceAuthorization`.
+   */
+  readonly raisesHolds: boolean;
   createCustomerReference(
     input: CreateCustomerReferenceInput,
     context: ProviderCallContext,
@@ -319,6 +445,10 @@ export interface PaymentGateway {
   authorize(input: AuthorizeInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   adjustAuthorization(
     input: AdjustAuthorizationInput,
+    context: ProviderCallContext,
+  ): Promise<MoneyCallAnswer>;
+  replaceAuthorization(
+    input: ReplaceAuthorizationInput,
     context: ProviderCallContext,
   ): Promise<MoneyCallAnswer>;
   releaseAuthorization(
@@ -333,6 +463,19 @@ export interface PaymentGateway {
     input: { readonly disputedReference: ProviderReference },
     context: ProviderCallContext,
   ): Promise<DisputeListAnswer>;
+  /** Reads every refund of one captured charge. It never makes, changes or cancels one. */
+  listRefunds(
+    input: { readonly captureReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<RefundListAnswer>;
+  /**
+   * Reads every hold of one customer that was made since `notBefore`, also one that names no request of
+   * Fixora. It never makes, changes or cancels one.
+   */
+  listHolds(
+    input: { readonly customerReference: ProviderReference; readonly notBefore: Date },
+    context: ProviderCallContext,
+  ): Promise<HoldListAnswer>;
   /** The customers on this payee's account that carry the operation id. */
   findCustomerReferences(
     input: CreatedRecordQuery & { readonly payeeReference: ProviderReference },
@@ -348,7 +491,10 @@ export interface OnboardPayeeInput {
 
 export interface PayeeOnboardingAnswer {
   readonly payeeReference: ProviderReference;
-  /** The provider's hosted onboarding page a person opens (OD-W6-21), if it gave one. */
+  /**
+   * The provider's hosted onboarding page a person opens (OD-W6-21), if it gave one. Never given while
+   * the provider may still pay the account out by itself.
+   */
   readonly onboarding: OnboardingAddress | null;
   readonly occurredAt: Date;
 }
@@ -359,7 +505,23 @@ export interface OnboardingAddress {
   readonly expiresAt: Date;
 }
 
-export const PAYEE_STATUSES = Object.freeze(['PENDING', 'ACTIVE', 'RESTRICTED'] as const);
+/**
+ * How a payee's account stands at the provider. **Only `ACTIVE` may ever allow a payment or a payout.**
+ *
+ * - `PENDING`: not finished yet. The company still has to finish its details with the provider, or the
+ *   provider still checks them or has to switch something on. This is where every new account begins; it is no
+ *   sanction.
+ * - `ACTIVE`: ready, and only Fixora starts its payouts.
+ * - `RESTRICTED`: the provider itself limits an account whose company did send its details.
+ * - `AUTOMATIC_PAYOUTS`: ready at the provider, but the provider pays it out by itself, or does not say
+ *   that it does not. Fixora would not decide when the money leaves (OD-W6-07 A).
+ */
+export const PAYEE_STATUSES = Object.freeze([
+  'PENDING',
+  'ACTIVE',
+  'RESTRICTED',
+  'AUTOMATIC_PAYOUTS',
+] as const);
 export type PayeeStatus = (typeof PAYEE_STATUSES)[number];
 
 export interface PayeeStatusAnswer {
@@ -376,6 +538,11 @@ export interface CreatePayoutInput {
 /** Payout-side port (section 41). */
 export interface MarketplacePayoutProvider {
   readonly provider: string;
+  /**
+   * Whether an account can be made for a company here. `false`: `onboardPayee` and `createOnboardingAddress`
+   * are refused before any send, so nobody is offered to start one.
+   */
+  readonly onboardsPayees: boolean;
   onboardPayee(
     input: OnboardPayeeInput,
     context: ProviderCallContext,
@@ -383,7 +550,8 @@ export interface MarketplacePayoutProvider {
   /**
    * G-COM-002-11 (a): another hosted onboarding address for an account that exists. It creates
    * nothing that lasts and moves no money, so it carries no operation id and is not a recorded call
-   * (ADR-0019 PC-1, note of 2026-12-25): each request answers a new address.
+   * (ADR-0019 PC-1, note of 2026-12-25): each request answers a new address. It fails, and gives none,
+   * unless the provider has confirmed that it does not pay the account out by itself.
    */
   createOnboardingAddress(
     input: { readonly payeeReference: ProviderReference },
@@ -400,6 +568,11 @@ export interface MarketplacePayoutProvider {
    * 2026-12-24: a person's confirmed read of it settles the payout).
    */
   getPayoutStatus(input: StatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
+  /** Reads every payout of one payee account created since `notBefore`. It never makes or changes one. */
+  listPayouts(
+    input: { readonly payeeReference: ProviderReference; readonly notBefore: Date },
+    context: ProviderCallContext,
+  ): Promise<PayoutListAnswer>;
   /** The payee accounts of the platform that carry the operation id. */
   findPayees(
     input: CreatedRecordQuery,
@@ -413,11 +586,14 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'createPaymentEntry',
   'authorize',
   'adjustAuthorization',
+  'replaceAuthorization',
   'releaseAuthorization',
   'capture',
   'refund',
   'getPaymentStatus',
   'listDisputes',
+  'listRefunds',
+  'listHolds',
   'findCustomerReferences',
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([
@@ -426,6 +602,7 @@ export const PAYOUT_PROVIDER_METHODS = Object.freeze([
   'getPayeeStatus',
   'createPayout',
   'getPayoutStatus',
+  'listPayouts',
   'findPayees',
 ] as const);
 export type PaymentGatewayMethod = (typeof PAYMENT_GATEWAY_METHODS)[number];
@@ -441,6 +618,7 @@ export const MUTATING_OPERATIONS = Object.freeze([
   'createPaymentEntry',
   'authorize',
   'adjustAuthorization',
+  'replaceAuthorization',
   'releaseAuthorization',
   'capture',
   'refund',
@@ -457,6 +635,7 @@ export const MONEY_OPERATION_SUBJECT: Readonly<
   Record<
     | 'authorize'
     | 'adjustAuthorization'
+    | 'replaceAuthorization'
     | 'releaseAuthorization'
     | 'capture'
     | 'refund'
@@ -466,6 +645,7 @@ export const MONEY_OPERATION_SUBJECT: Readonly<
 > = Object.freeze({
   authorize: 'AUTHORIZATION',
   adjustAuthorization: 'AUTHORIZATION_ADJUSTMENT',
+  replaceAuthorization: 'AUTHORIZATION_REPLACEMENT',
   releaseAuthorization: 'AUTHORIZATION_RELEASE',
   capture: 'CAPTURE',
   refund: 'REFUND',
@@ -497,6 +677,7 @@ export interface MutatingInputs {
   readonly createPaymentEntry: CreatePaymentEntryInput;
   readonly authorize: AuthorizeInput;
   readonly adjustAuthorization: AdjustAuthorizationInput;
+  readonly replaceAuthorization: ReplaceAuthorizationInput;
   readonly releaseAuthorization: ReleaseAuthorizationInput;
   readonly capture: CaptureInput;
   readonly refund: RefundInput;
@@ -510,6 +691,7 @@ export interface MutatingAnswers {
   readonly createPaymentEntry: PaymentEntry;
   readonly authorize: MoneyCallAnswer;
   readonly adjustAuthorization: MoneyCallAnswer;
+  readonly replaceAuthorization: MoneyCallAnswer;
   readonly releaseAuthorization: ReleaseAuthorizationAnswer;
   readonly capture: MoneyCallAnswer;
   readonly refund: MoneyCallAnswer;

@@ -29,6 +29,7 @@ import {
   FORBIDDEN_ME,
   STAFF_ME,
   type Stubs,
+  breakTheLayout,
   expectConsoleErrors,
   signInWithEmailCode,
   stub,
@@ -49,7 +50,7 @@ import { type Handler, SCREENS, type ScreenRead, type ScreenRow, type Typed } fr
 const NIL = '00000000-0000-4000-8000-000000000000';
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
 /** The buttons that start a command, and the search. */
-const ACTIONS = /^(Review and confirm|Take|Send to review|Search)$/;
+const ACTIONS = /^(Review and confirm: .+|Complete the review|Take|Send to review|Search)$/;
 /** The browser's own message for a read the stub refuses. */
 const NETWORK = /^Failed to load resource: the server responded with a status of/;
 const failure: ApiAnswer = {
@@ -205,12 +206,11 @@ for (const row of SCREENS) {
     }) => {
       const seen = record(page);
       const stubs = await openReady(page, row);
-      // the mark of the test version: once, and read without opening anything (rule R-1)
+      // the test version is said once, under "About this app" (rule R-1; owner decision 2026-12-26)
       const mark = page.getByTestId('r1-notice');
-      await expect(mark).toHaveCount(row.page === '/ops' ? 0 : 1);
-      if (row.page !== '/ops') {
-        await expect(mark.getByText('Test version: do not use with real data')).toBeVisible();
-      }
+      await expect(mark).toHaveCount(1);
+      const about = page.getByRole('main').getByTestId('about-app');
+      await expect(about.getByTestId('r1-notice')).toContainText('do not use with real data');
       await expectAccessible(page, 'ready');
       await expectKeyboard(page);
       await expectReflow(page);
@@ -440,6 +440,19 @@ test('an address that is no page, and a page that cannot be drawn', async ({ pag
   await expectAccessible(page, 'a page that cannot be drawn');
 });
 
+test('the layout itself cannot be drawn: the last page says so, without the app around it', async ({
+  page,
+}) => {
+  expectConsoleErrors(/./);
+  await stub(page, STAFF_ME);
+  await page.goto('/ops');
+  await breakTheLayout(page);
+  await signInWithEmailCode(page);
+  await expect(page.getByText('Fixora operations could not be shown. Try again.')).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expectAccessible(page, 'the layout cannot be drawn');
+});
+
 test('a confirmation takes the focus, and going back returns it (D-5)', async ({ page }) => {
   const stubs = await stub(page, CASE_ADMIN_ME);
   stubs.handler = new CaseStub().handler;
@@ -520,6 +533,8 @@ test('a refused command from a table row returns the focus to its button (D-5)',
 const CONFLICTS: readonly {
   readonly page: string;
   readonly action: string;
+  /** The words of its first button, when they are its own. */
+  readonly review?: string;
   readonly fill?: readonly Typed[];
   readonly handler: () => Handler;
 }[] = [
@@ -536,6 +551,7 @@ const CONFLICTS: readonly {
   {
     page: '/ops/ai-review/[reviewId]',
     action: 'safety-close',
+    review: 'Close the case for safety',
     fill: [
       { field: '[data-action="safety-close"] input >> nth=0', text: 'GUIDE_ONE' },
       { field: '[data-action="safety-close"] input >> nth=1', text: '1' },
@@ -614,7 +630,7 @@ function changedBeforePost(real: Handler, change: () => void): Handler {
   };
 }
 
-for (const { page: name, action, fill, handler } of CONFLICTS) {
+for (const { page: name, action, review: words, fill, handler } of CONFLICTS) {
   test(`${name}: a version conflict returns the focus to the button of the panel (G-OPSW-015-6)`, async ({
     page,
   }) => {
@@ -632,7 +648,7 @@ for (const { page: name, action, fill, handler } of CONFLICTS) {
     await settled(page, `[data-action="${action}"]`);
     for (const field of fill ?? []) await type(page, field);
     slow = true;
-    const button = panel.getByRole('button', { name: 'Review and confirm' });
+    const button = panel.getByRole('button', { name: words ?? 'Review and confirm' });
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('group', { name: /^Confirm: / })).toBeFocused();
@@ -865,7 +881,7 @@ test('ending a review is reported as ai_review_completed, with the action and no
   if (workbench === undefined) throw new Error('no review workbench row');
   await openReady(page, workbench);
   const panel = page.locator('[data-action="complete"]');
-  await panel.getByRole('button', { name: 'Review and confirm' }).click();
+  await panel.getByRole('button', { name: 'Complete the review' }).click();
   await panel.getByRole('button', { name: /^Confirm: / }).click();
   await expect(page.getByTestId('done')).toBeVisible();
   await expect
@@ -878,4 +894,57 @@ test('ending a review is reported as ai_review_completed, with the action and no
         state: 'complete:ok',
       },
     ]);
+});
+
+test('moving between pages: the title follows, and a screen reader is told it (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const claims = SCREENS.find((row) => row.page === '/ops/claims');
+  if (claims === undefined) throw new Error('no claims row');
+  const stubs = await stub(page, claims.me);
+  stubs.handler = claims.handler();
+  await page.goto('/ops/claims');
+  await expect(page).toHaveTitle('Sign in to continue - Fixora operations');
+  await signInWithEmailCode(page);
+  await expect(page).toHaveTitle('Claims - Fixora operations');
+  const told = page.locator('next-route-announcer');
+  await page.locator('main a[href^="/ops/claims/"]').first().click();
+  await expect(page).toHaveTitle(/^Claim [0-9a-f]{8} - Fixora operations$/);
+  await expect(told).toHaveText(await page.title());
+  await page.goBack();
+  await expect(page).toHaveTitle('Claims - Fixora operations');
+  await expect(told).toHaveText('Claims - Fixora operations');
+});
+
+test('from queue to queue: the new queue is named at the move, before its read answers (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const queue = SCREENS.find((row) => row.page === '/ops/queues/[queueId]');
+  if (queue === undefined) throw new Error('no queue row');
+  const qs = new QueueStub();
+  qs.cases = [stubCase(1, 0), stubCase(5, 1)];
+  const stubs = await stub(page, queue.me);
+  stubs.handler = (request) => {
+    const answer = qs.handler(request);
+    return answer !== undefined && /\/queues\/[0-9a-f-]+\/cases$/.test(request.path)
+      ? { ...answer, delayMs: 1500 }
+      : answer;
+  };
+  await page.goto('/ops');
+  await signInWithEmailCode(page);
+  const told = page.locator('next-route-announcer');
+  const main = page.locator('main');
+  const queues = page.getByTestId('queue-table');
+  await queues.getByRole('link', { name: 'Dispatch' }).click();
+  await expect(told).toHaveText('Dispatch queue - Fixora operations');
+  await main.getByRole('link', { name: 'Back to the Operations home' }).click();
+  await queues.getByRole('link', { name: 'Credentials' }).click();
+  await expect(told).toHaveText('Credentials queue - Fixora operations');
+  // straight from the one queue to the other
+  await page.evaluate(() => {
+    window.history.go(-2);
+  });
+  await expect(told).toHaveText('Dispatch queue - Fixora operations');
+  await expect(main.locator('.loading')).toBeVisible();
+  await expect(page).toHaveTitle('Dispatch queue - Fixora operations');
 });

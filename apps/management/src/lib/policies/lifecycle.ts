@@ -35,7 +35,7 @@ export function stepsFor(state: VersionSummary['state']): readonly LifecycleStep
 
 const sameScope = (a: VersionSummary['scope'], b: VersionSummary['scope']): boolean => {
   const keys = ['country', 'state', 'market', 'service_region'] as const;
-  return keys.every((key) => a.geography[key] === b.geography[key]);
+  return a.trade === b.trade && keys.every((key) => a.geography[key] === b.geography[key]);
 };
 
 const instant = (at: string | null, open: number): number => (at === null ? open : Date.parse(at));
@@ -73,15 +73,72 @@ export function supersededBy(
   return { replaced, conflicts };
 }
 
-/** Where an ACTIVE version stands now: its period over, not yet begun, or in force (PE-4). */
+/**
+ * The moment the periods are told by: this device's clock, but never earlier than what the server is
+ * known to have recorded already. A device a little behind would otherwise call a version that was
+ * just activated "not begun", and the one it replaced still in force.
+ */
+export function clockOf(versions: readonly VersionSummary[], device: number): number {
+  return versions.reduce((latest, { state_changed_at, activated_at, retired_at }) => {
+    const known = [state_changed_at, activated_at, retired_at]
+      .filter((at) => at !== null)
+      .map((at) => Date.parse(at));
+    return Math.max(latest, ...known);
+  }, device);
+}
+
+/** The next moment after `now` at which an ACTIVE version starts or ends. */
+export function nextBoundary(versions: readonly VersionSummary[], now: number): number | undefined {
+  const coming = versions
+    .filter(({ state }) => state === 'ACTIVE')
+    .flatMap(({ effective_from, effective_to }) => [effective_from, effective_to])
+    .filter((at) => at !== null)
+    .map((at) => Date.parse(at))
+    .filter((at) => at > now);
+  return coming.length === 0 ? undefined : Math.min(...coming);
+}
+
+/**
+ * Where an ACTIVE version stands at `now`: its period over, not yet begun, or in force (PE-4); or
+ * `never`, when another with the same start replaced it before it began and its period is empty.
+ */
 export function periodOf(
   version: VersionSummary,
-  now: number = Date.now(),
-): 'ended' | 'not_started' | 'in_force' {
+  now: number,
+): 'ended' | 'never' | 'not_started' | 'in_force' {
+  if (
+    version.effective_from !== null &&
+    version.effective_to !== null &&
+    Date.parse(version.effective_to) <= Date.parse(version.effective_from)
+  )
+    return 'never';
   if (version.effective_to !== null && Date.parse(version.effective_to) <= now) return 'ended';
   if (version.effective_from !== null && Date.parse(version.effective_from) > now)
     return 'not_started';
   return 'in_force';
+}
+
+const STATE_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  DRAFT: 'Draft',
+  VALIDATED: 'Validated',
+  APPROVED: 'Approved',
+  RETIRED: 'Retired',
+});
+const PERIOD_WORDS: Readonly<Record<ReturnType<typeof periodOf>, string>> = Object.freeze({
+  ended: 'Ended',
+  never: 'Never applied',
+  not_started: 'Starts later',
+  in_force: 'Active',
+});
+
+/**
+ * How a version reads in the list. The server keeps a version ACTIVE after its period is over, until
+ * someone retires it, and before its period begins; "Active" alone would read as "applies now" for
+ * all of them, so those say so. `now` is the page's one clock (`useVersionClock`).
+ */
+export function stateText(version: VersionSummary, now: number): string {
+  if (version.state !== 'ACTIVE') return STATE_WORDS[version.state] ?? version.state;
+  return PERIOD_WORDS[periodOf(version, now)];
 }
 
 /**

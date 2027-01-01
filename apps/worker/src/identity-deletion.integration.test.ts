@@ -8,8 +8,8 @@ import {
 import {
   DELETION_SWEEP_ACTOR_KEY,
   createIdentityDeletionRequestedConsumer,
+  createDeletionSweepJob,
   createTrustRiskApplication,
-  runDeletionSweep,
 } from '@fixora/domain-trust-risk/application';
 import {
   ERASURE_HARD_DELETE_ACTOR_KEY,
@@ -78,7 +78,7 @@ const IDENTITY = {
 };
 const HOUR = 3_600_000;
 const WINDOW_HOURS = 24;
-const T0 = new Date('2027-01-01T12:00:00.000Z');
+const T0 = new Date('2099-01-01T12:00:00.000Z');
 const at = (hours: number): Date => new Date(T0.getTime() + hours * HOUR);
 const SWEEP_ACTOR = {
   type: 'system' as const,
@@ -344,8 +344,21 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
         }),
       ),
     );
-  const sweep = (asOf: Date) =>
-    inTx((tx) => runDeletionSweep(trDeps(), tx, { actor: SWEEP_ACTOR, asOf, batchSize: 50 }));
+  /** FIX-PROD-005: one run of the scheduled sweep, as the worker composes it, at `asOf`. */
+  const runSweep = (asOf: Date) =>
+    unit(() =>
+      createDeletionSweepJob({ ...trDeps(), database: db(), clock: () => asOf }).run({
+        signal: new AbortController().signal,
+        correlationId: randomUUID(),
+        runBoundMs: 240_000,
+        boundReached: () => false,
+      }),
+    );
+  const sweep = async (asOf: Date) => {
+    const answer = await runSweep(asOf);
+    expect(answer.outcome).toBe('succeeded');
+    return answer.summary;
+  };
   const erasePass = (clock: Date) => {
     now = clock;
     return unit(() =>
@@ -593,6 +606,34 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     expect(await erased(user)).toBe(false);
     await appendDecision(VETOED, intent?.id ?? '', 1); // leave nothing pending
     await deliver(VETOED);
+    await retireWindow(handle);
+  });
+
+  test('FAIL CLOSED: a hold read that fails at the late check leaves the decision waiting; the next run settles it', async () => {
+    now = T0;
+    const handle = await activateWindow(WINDOW_HOURS);
+    const user = await dueUser();
+    await deletionDue(user);
+    await deliver(DELETION_DUE);
+    await deliver(REQUESTED);
+    const intent = await intentOf(user);
+    expect(await decisions(intent?.id ?? '')).toMatchObject([{ decision: 'PENDING' }]);
+    now = at(WINDOW_HOURS);
+    holdReadFails = true;
+    try {
+      expect(await runSweep(now)).toMatchObject({ outcome: 'failed', summary: { cleared: 0 } });
+    } finally {
+      holdReadFails = false;
+    }
+    expect(await decisions(intent?.id ?? '')).toMatchObject([{ decision: 'PENDING' }]);
+    expect(await deliver(CLEARED)).toBe(0);
+    // a hold placed in the meantime is seen by the next run
+    await placeHold(user);
+    expect(await sweep(now)).toMatchObject({ vetoed: 1 });
+    expect(await decisions(intent?.id ?? '')).toMatchObject([{ decision: 'VETOED' }]);
+    await deliver(VETOED);
+    expect(await erasePass(at(500))).toMatchObject({ erased: 0 });
+    expect(await requestState(user)).toBe('HELD');
     await retireWindow(handle);
   });
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { runCommand } from '@fixora/api-client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { consentGranted } from '../../lib/capture/steps';
@@ -60,8 +60,9 @@ export function LabelPhoto({
   const running = useRef<AbortController | undefined>(undefined);
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const moved = useRef(false);
+  const heading = useRef<HTMLElement>(null);
+  /** Where the focus was when the state changed; undefined when nobody has to be told. */
+  const moved = useRef<{ inside: boolean; seen: boolean } | undefined>(undefined);
   const panel = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLParagraphElement>(null);
 
@@ -82,28 +83,42 @@ export function LabelPhoto({
   }, [offered, readConsent, alive]);
   // leaving the page ends a read that is still running
   useEffect(() => () => running.current?.abort(), []);
-  // the pressed button is gone with its state: the focus goes to what replaced it. A person who has gone
-  // on to a field keeps it, and the change is announced instead
-  useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
+  // A new state has a new heading. The focus goes there only from inside the panel (its button or the old
+  // heading is gone), and the page scrolls only when what had the focus was on the screen. A person who has gone
+  // on, to a field or by tapping the page, stays where they are and the change is announced instead. It is done
+  // before the new state is painted: later, it would pull the focus out of a field tapped in the meantime
+  useLayoutEffect(() => {
+    const from = moved.current;
+    moved.current = undefined;
+    const title = heading.current;
+    if (from === undefined || title === null) return;
     const at = document.activeElement;
-    const free = at === null || at === document.body || panel.current?.contains(at) === true;
-    if (free) heading.current?.focus();
-    const told = free && heading.current !== null;
-    const news = heading.current ?? panel.current;
+    // between the change and now the person may have gone on to a field
+    const goneOn = at !== null && at !== document.body && panel.current?.contains(at) !== true;
+    const follow = from.inside && !goneOn;
+    if (follow) title.focus({ preventScroll: !from.seen });
     if (live.current !== null)
-      live.current.textContent = told ? '' : `Photo of the label: ${news?.textContent ?? ''}`;
+      live.current.textContent = follow ? '' : `Photo of the label: ${title.textContent}`;
   }, [phase]);
 
   if (saved !== seen) {
     setSeen(saved);
     if (phase.kind === 'used') setPhase({ kind: 'ready' });
   }
+  // once the person has changed a value from a photo it is theirs, also when they put it back
+  const kept = Object.entries(filled).filter(
+    ([name, text]) => current[name as LabelNumber]?.trim() === text,
+  );
+  if (kept.length < Object.keys(filled).length) setFilled(Object.fromEntries(kept));
   if (!offered) return null;
 
   const show = (next: LabelPhase): void => {
-    moved.current = true;
+    const at = document.activeElement;
+    const box = at?.getBoundingClientRect();
+    moved.current = {
+      inside: panel.current?.contains(at) === true,
+      seen: box !== undefined && box.bottom > 0 && box.top < window.innerHeight,
+    };
     setPhase(next);
   };
   const open = (input: HTMLInputElement | null): void => {
@@ -112,6 +127,7 @@ export function LabelPhoto({
   };
 
   const allow = async (): Promise<void> => {
+    heading.current?.focus(); // the pressed button is off while this runs, which would lose the focus
     setBusy(true);
     // granted elsewhere since the panel opened, or its first read failed: nothing to record again
     let granted = await readConsent();
@@ -239,7 +255,9 @@ export function LabelPhoto({
           nothingSaved={nothingSaved}
           typed={{ model: typed('model'), serial: typed('serial') }}
           busy={busy}
-          headingRef={heading}
+          headingRef={(element) => {
+            heading.current = element;
+          }}
           actions={{
             onTake: () => {
               open(camera.current);

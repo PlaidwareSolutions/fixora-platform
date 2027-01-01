@@ -1,6 +1,6 @@
 # FIX-TECH-023 - Technician: photograph a part or equipment label instead of typing it
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 12 - Low-Typing Input (label reading and voice)
 **Sequence:** 03 of 09 (`docs/execution/wave-12/execution-sequence.md`)
 **Priority:** P1
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DIAG-013, FIX-TECH-011, FIX-TECH-016, FIX-SVC-008; OD-W12-03, live: OD-W2-09, OD-W12-04, OD-W12-10
 **Required reading:** Technician App Specification; Client Experience Standard; Service Execution Domain Specification and its FIX-SVC-008 amendment; the FIX-TECH-011, FIX-TECH-016 and FIX-SVC-008 records; FD-14; `docs/execution/wave-12/outline.md`; `docs/execution/wave-12/founder-decisions-needed.md`; `docs/01-business/founder-decisions/owner-decision-2026-12-23-label-reading-and-voice-input.md`
 
-> Added on 2026-12-23 at the owner's request. READY for planning: it has no plan, and its body is a draft the plan may correct. Sections marked "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented here. Review tier: STANDARD proposed.
+> Added on 2026-12-23 at the owner's request. Planned on 2026-12-29: `docs/implementation/FIX-TECH-023-plan.md`, with the tests of each criterion. Built on made-up answers and switched off everywhere; it stays IN PROGRESS until FIX-DIAG-013 is DONE. Sections marked "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented here. Review tier: STANDARD proposed.
 
 ## Business Objective
 
@@ -55,10 +55,14 @@ Set by the plan. Typing is the fallback of every flow in this wave, so no Operat
 
 ## Acceptance Criteria
 
-- [ ] A technician records a part with its three identifiers read from a photo, without typing.
-- [ ] The fact the home learns holds the values as the technician saved them, not as the reader returned them.
-- [ ] Offline, refused, failed and "not available" reads all leave a working typed form.
-- [ ] A technician not assigned to the work order is refused.
+- [x] A technician records a part with its three identifiers read from a photo, without typing.
+  `tech-023-label-photo.spec.ts`, "AC-1" (with touch, and with the keyboard alone); the read is scripted, everything else is the real API.
+- [x] The fact the home learns holds the values as the technician saved them, not as the reader returned them.
+  `tech-023-label-photo.spec.ts`, "AC-2 from the photo to the home".
+- [x] Offline, refused, failed and "not available" reads all leave a working typed form.
+  `tech-023-label-photo.spec.ts`, "AC-3" (a server that never answers included) and "offline".
+- [x] A technician not assigned to the work order is refused.
+  `label-read.integration.test.ts`, "only the assigned technician the work order" and "a technician whose assignment has ended is refused".
 
 ## Tests
 

@@ -122,6 +122,74 @@ test.describe.serial('FIX-FUL-006 booking from a published result, on the real s
     expect(paths).toContain('POST /service-requests');
   });
 
+  test('a booking whose answer is lost, then other times: the page shows the request there is, and makes another one only when asked', async ({
+    browser,
+  }) => {
+    const owner = await mintPrincipal('homeowner');
+    await registerFor(owner);
+    const caseId = await concludedCase(owner, staff, 'PLUMBING');
+    const read = await api<{ property_id: string }>(owner, 'GET', `/diagnostics/${caseId}`);
+    const requests = async () =>
+      (
+        await api<{ service_requests: { id: string }[] }>(
+          owner,
+          'GET',
+          `/booking/service-requests?property_id=${read.body.data?.property_id ?? ''}&diagnostic_case_id=${caseId}`,
+        )
+      ).body.data?.service_requests.map((one) => one.id) ?? [];
+    const page = await signedIn(browser, owner.token);
+    await page.setViewportSize({ width: 390, height: 844 });
+    // the server makes the booking, and its answer never reaches the page
+    const bookings = '**/api/v1/service-requests';
+    await page.route(bookings, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await route.fetch();
+      return route.abort('connectionreset');
+    });
+    await page.goto(`${WEB_ORIGIN}/diagnose/book?case=${caseId}`);
+    const windows = page.getByTestId('booking-window');
+    await windows.nth(0).check();
+    await page.getByTestId('booking-review-button').click();
+    await page.getByTestId('booking-send').click();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 20_000 });
+    const [first] = await requests();
+    expect(await requests()).toEqual([first]);
+    await page.unroute(bookings);
+
+    // the person picks another time and sends again
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByTestId('booking-back').click();
+    await windows.nth(0).uncheck();
+    const other = page
+      .locator('label')
+      .filter({ has: page.getByTestId('booking-window') })
+      .nth(1);
+    const chosen = (await other.innerText()).trim();
+    await windows.nth(1).check();
+    await page.getByTestId('booking-review-button').click();
+    await page.getByTestId('booking-send').click();
+    const open = page.getByTestId('booking-open-request');
+    await expect(
+      open.getByRole('heading', { name: 'You already have a request for this problem' }),
+    ).toBeFocused();
+    await expect(open).toContainText('We did not make a new one.');
+    await expect(open).toContainText(/Your request: [a-z ]+, since [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+    await expect(open).toContainText(chosen);
+    await expect(open.getByTestId('booking-open-it')).toBeInViewport();
+    await expect(open.getByTestId('booking-open-it')).toHaveAttribute(
+      'href',
+      `/diagnose/request?request=${first ?? ''}`,
+    );
+    expect(await requests()).toEqual([first]);
+
+    // asked for all the same: a second request, with the times just chosen
+    await open.getByTestId('booking-another').click();
+    await expect(page).toHaveURL(/\/diagnose\/request\?request=[0-9a-f-]{36}$/);
+    const second = new URL(page.url()).searchParams.get('request');
+    expect(second).not.toBe(first);
+    expect(await requests()).toEqual([second, first]);
+  });
+
   test('a result whose reviewer named no trade shows no booking action', async ({ browser }) => {
     const owner = await mintPrincipal('homeowner');
     await registerFor(owner);

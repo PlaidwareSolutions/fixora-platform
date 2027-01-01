@@ -41,14 +41,15 @@ describe('G-FUL-002-1: workOfRequests', () => {
       ...all(['IN_PROGRESS', 'SCOPE_CHANGE_PENDING', 'CUSTOMER_APPROVED'], 'STARTED'),
       CUSTOMER_REJECTED: 'STARTED',
       ...all(['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'], 'COMPLETED'),
-      CANCELLED: 'NOT_KNOWN',
+      // cancelled before anything started: the stored fact says so
+      CANCELLED: 'NOT_STARTED',
     });
   });
 
   test.each([
     ['CANCEL', true, 'STOP_CONFIRMED'],
-    ['CANCEL', false, 'NOT_KNOWN'],
-    ['RESUME', true, 'NOT_KNOWN'],
+    ['CANCEL', false, 'STARTED'],
+    ['RESUME', true, 'STARTED'],
   ] as const)(
     'a cancelled work order with the choice %s, confirmed %s: %s',
     async (choice, confirmed, work) => {
@@ -94,17 +95,40 @@ describe('G-FUL-002-1: workOfRequests', () => {
     },
   );
 
+  test('a cancelled work order whose start was never recorded stays unknown', async () => {
+    const order = await inTx((tx) =>
+      tx.query<{ service_request_id: string }>(
+        `INSERT INTO service.work_orders (service_request_id, assignment_id, technician_id, state)
+         VALUES ($1, $2, $3, 'CANCELLED') RETURNING service_request_id`,
+        [newId(), newId(), newId()],
+      ),
+    );
+    const id = order.rows[0]?.service_request_id ?? '';
+    expect((await read()([id]))[0]?.work).toBe('NOT_KNOWN');
+  });
+
   test('one entry for each work order, by its assignment; a request without one has none', async () => {
     const one = await inTx((tx) => createWorkOrder(tx));
     const two = await inTx((tx) => createWorkOrder(tx));
     await setState(two.id, 'IN_PROGRESS');
     const answer = await read()([one.serviceRequestId, two.serviceRequestId, newId()]);
     expect([...answer].sort((x, y) => x.work.localeCompare(y.work))).toEqual([
-      { assignmentId: one.assignmentId, work: 'NOT_STARTED' },
-      { assignmentId: two.assignmentId, work: 'STARTED' },
+      { assignmentId: one.assignmentId, work: 'NOT_STARTED', cancelled: false },
+      { assignmentId: two.assignmentId, work: 'STARTED', cancelled: false },
     ]);
     expect(await read()([newId()])).toEqual([]);
     expect(await read()([])).toEqual([]);
+  });
+
+  test('a cancelled work order says so beside its word, from whatever state it was cancelled', async () => {
+    for (const before of ['ACCEPTED', 'IN_PROGRESS', 'CUSTOMER_REJECTED']) {
+      const order = await inTx((tx) => createWorkOrder(tx));
+      await setState(order.id, before);
+      const cancelled = async () => (await read()([order.serviceRequestId]))[0]?.cancelled;
+      expect([before, await cancelled()]).toEqual([before, false]);
+      await setState(order.id, 'CANCELLED');
+      expect([before, await cancelled()]).toEqual([before, true]);
+    }
   });
 
   test('a wrong id, more than 1,000 requests and a failed read reject: never "not started"', async () => {

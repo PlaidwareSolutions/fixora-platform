@@ -53,7 +53,12 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
   const book = (
     app: ReturnType<typeof build>['app'],
     windows: readonly TimeWindow[],
-    options: { requester?: string; caseId?: string; propertyId?: string } = {},
+    options: {
+      requester?: string;
+      caseId?: string;
+      propertyId?: string;
+      known?: readonly string[];
+    } = {},
   ) =>
     world.inTx((tx) =>
       app.commands.createServiceRequest(tx, {
@@ -70,6 +75,7 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
         postalCode: '77406',
         scope: SCOPE,
         serviceRegionId: CHICAGO_REGION,
+        ...(options.known === undefined ? {} : { knownRequestIds: options.known }),
       }),
     );
   const asWindow = (w: { starts_at: string; ends_at: string }): TimeWindow => ({
@@ -309,7 +315,7 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
     const block = { startsAt: at('2026-11-26T14:00:00Z'), endsAt: at('2026-11-26T18:00:00Z') };
     const mine = { requester: me, caseId, propertyId };
     const first = await book(build(TUESDAY).app, [block], mine);
-    const second = await book(build(later).app, [block], mine);
+    const second = await book(build(later).app, [block], { ...mine, known: [first.aggregateId] });
     await book(build(TUESDAY).app, [block], { ...mine, requester: randomUUID() });
     await book(build(TUESDAY).app, [block], { requester: me, propertyId });
     const list = (c: string, p: string) =>
@@ -321,6 +327,140 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
     );
     expect(await list(randomUUID(), propertyId)).toEqual([]);
     expect(await list(caseId, randomUUID())).toEqual([]);
+  });
+
+  describe('a second booking of the same case', () => {
+    const X = { startsAt: at('2026-11-26T14:00:00Z'), endsAt: at('2026-11-26T18:00:00Z') };
+    const Y = { startsAt: at('2026-11-27T14:00:00Z'), endsAt: at('2026-11-27T18:00:00Z') };
+    const one = () => ({
+      requester: randomUUID(),
+      caseId: randomUUID(),
+      propertyId: randomUUID(),
+    });
+    const app = () => build(TUESDAY).app;
+    const refused = async (attempt: Promise<unknown>) => {
+      const error = await appRejection(attempt);
+      expect([error.code, error.status]).toEqual(['FULFILLMENT_OPEN_REQUEST_EXISTS', 409]);
+      return (error.details as { open_request_ids: string[] }).open_request_ids;
+    };
+    const idsOf = async (who: ReturnType<typeof one>) =>
+      (await app().queries.listCaseServiceRequests(who.caseId, who.propertyId, who.requester)).map(
+        (r) => r.id,
+      );
+
+    test('is refused while an own open request is not named, and nothing is written', async () => {
+      const who = one();
+      const first = await book(app(), [X], who);
+      // other times after an answer that was lost: a client that names nothing is refused as well
+      expect(await refused(book(app(), [Y], who))).toEqual([first.aggregateId]);
+      expect(await refused(book(app(), [Y], { ...who, known: [] }))).toEqual([first.aggregateId]);
+      // an id that is no open request of the person opens nothing, and nothing is said of it
+      expect(await refused(book(app(), [Y], { ...who, known: [randomUUID()] }))).toEqual([
+        first.aggregateId,
+      ]);
+      expect(await idsOf(who)).toEqual([first.aggregateId]);
+    });
+
+    test('is made once the person names what they were shown (round 20, D-9), each open one by itself', async () => {
+      const who = one();
+      const first = await book(app(), [X], who);
+      const second = await book(app(), [Y], { ...who, known: [first.aggregateId] });
+      expect(second.outcome).toBe('created');
+      expect(await refused(book(app(), [Y], { ...who, known: [first.aggregateId] }))).toEqual([
+        second.aggregateId,
+      ]);
+    });
+
+    test('another case, and what another person booked, neither refuse nor are told', async () => {
+      const who = one();
+      const other = { ...who, requester: randomUUID() };
+      await book(app(), [X], other);
+      const mine = await book(app(), [X], who);
+      expect(mine.outcome).toBe('created');
+      expect(await refused(book(app(), [Y], who))).toEqual([mine.aggregateId]);
+      expect((await book(app(), [Y], { ...who, caseId: randomUUID() })).outcome).toBe('created');
+    });
+
+    test('a request that is cancelled, unfulfilled or completed is not open; one whose visit was taken over is', async () => {
+      for (const state of ['CANCELLED', 'UNFULFILLED']) {
+        const who = one();
+        const first = await book(app(), [X], who);
+        await db().transaction((tx) =>
+          tx.query('UPDATE fulfillment.service_requests SET state = $2 WHERE id = $1', [
+            first.aggregateId,
+            state,
+          ]),
+        );
+        expect((await book(app(), [Y], who)).outcome).toBe('created');
+      }
+      world.resetClock();
+      for (const [reason, open] of [
+        ['WORK_COMPLETED', false],
+        ['STAFF_TAKEOVER', true],
+      ] as const) {
+        const requester = randomUUID();
+        const seeded = await world.seedAssigned(world.technician().technicianId, { requester });
+        const { rows } = await db().transaction(async (tx) => {
+          await tx.query(
+            'UPDATE fulfillment.assignments SET ended_at = now(), end_reason = $2 WHERE service_request_id = $1',
+            [seeded.requestId, reason],
+          );
+          return tx.query<{ diagnostic_case_id: string; property_id: string }>(
+            'SELECT diagnostic_case_id, property_id FROM fulfillment.service_requests WHERE id = $1',
+            [seeded.requestId],
+          );
+        });
+        const row = rows[0];
+        if (row === undefined) throw new Error('no request');
+        const again = book(app(), [Y], {
+          requester,
+          caseId: row.diagnostic_case_id,
+          propertyId: row.property_id,
+        });
+        if (open) expect(await refused(again)).toEqual([seeded.requestId]);
+        else expect((await again).outcome).toBe('created');
+      }
+    });
+
+    test('two at once: exactly one is made, and the other is told of it (5 rounds)', async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const who = one();
+        const answers = await Promise.allSettled([book(app(), [X], who), book(app(), [Y], who)]);
+        const made = await idsOf(who);
+        expect(made).toHaveLength(1);
+        const lost = answers.filter((a) => a.status === 'rejected');
+        expect(lost).toHaveLength(1);
+        expect(lost[0]?.reason).toMatchObject({
+          code: 'FULFILLMENT_OPEN_REQUEST_EXISTS',
+          details: { open_request_ids: made },
+        });
+      }
+    });
+
+    test('a first send that arrives after the second is refused and told of the second', async () => {
+      const who = one();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // the first send is under way, but has not come to its check yet
+      const slow = held.then(() => book(app(), [X], who));
+      const second = await book(app(), [Y], who);
+      release();
+      expect(await refused(slow)).toEqual([second.aggregateId]);
+      expect(await idsOf(who)).toEqual([second.aggregateId]);
+    });
+
+    test('names that are no ids, or too many, are refused as invalid input', async () => {
+      const many = Array.from({ length: 51 }, () => randomUUID());
+      for (const known of [['not-an-id'], many]) {
+        const error = await appRejection(book(app(), [X], { ...one(), known }));
+        expect(error).toMatchObject({
+          code: 'FULFILLMENT_REQUEST_INVALID',
+          details: { fields: ['knownRequestIds'] },
+        });
+      }
+    });
   });
 
   test('item 5: a request booked as blocks is scheduled by the technician inside one block', async () => {

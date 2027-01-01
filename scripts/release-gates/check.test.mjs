@@ -59,9 +59,11 @@ const railway = (extra = {}) => ({
     },
   ],
 });
+const PM_ROW = '| PM-01 | seam | Permanent |\n';
 const checklist = (first = 'blocking', second = 'blocking') =>
-  `| ID | What | State |\n| --- | --- | --- |\n| RG-01 | code | ${first} |\n| RG-02 | set | ${second} |\n`;
+  `| ID | What | State |\n| --- | --- | --- |\n| RG-01 | code | ${first} |\n| RG-02 | set | ${second} |\n${PM_ROW}`;
 
+const REAL = (path) => join(import.meta.dirname, '../..', path);
 let root;
 const put = (path, content) => {
   const file = join(root, path);
@@ -95,6 +97,7 @@ beforeEach(() => {
   put(CONFIG_PATHS.r2, { account: { id: 'account-value' } });
   put(CONFIG_PATHS.baseline, { environments: ['staging', 'production'] });
   put(`${CONFIG_PATHS.promotions}/approval.json`, {});
+  put(CONFIG_PATHS.unproven, { cases: [] });
   put(REGISTER_PATH, register());
   put(CHECKLIST_PATH, checklist());
 });
@@ -122,6 +125,64 @@ describe('the unfinished wording of the homeowner app, in this repository', () =
     const ours = ({ file }) => file?.startsWith('apps/homeowner/');
     const wording = unregistered.filter((x) => ours(x) && x.rules.includes('placeholder'));
     assert.deepEqual([wording, stale.filter(ours)], [[], []]);
+  });
+});
+
+describe('the unproven payment cases (FIX-COM-006 box 4)', () => {
+  const unproven = (...names) => ({ cases: names.map((name) => ({ case: name, gap: 'G-X-1' })) });
+  const onlyTheList = () => {
+    const entries = register();
+    entries.entries[2].settings.push({ file: CONFIG_PATHS.unproven, path: 'cases[*]' });
+    put(REGISTER_PATH, entries);
+    const set = railway({ PAYMENT_PROVIDER: 'real' });
+    set.services[0].region = 'somewhere';
+    put(CONFIG_PATHS.railway, set);
+  };
+
+  it('hold their gate open by themselves, down to the last one', () => {
+    onlyTheList();
+    put(CONFIG_PATHS.unproven, unproven('capture: DECLINED'));
+    const { code, open } = runJson();
+    assert.equal(code, 1);
+    assert.deepEqual(open.find(({ id }) => id === 'RG-02').found, [
+      { file: CONFIG_PATHS.unproven, path: 'cases[capture: DECLINED]', rules: ['unproven'] },
+    ]);
+    put(CONFIG_PATHS.unproven, unproven());
+    assert.deepEqual(ids(runJson().open), ['RG-01']);
+  });
+
+  it('block when no gate of the register names them', () => {
+    put(CONFIG_PATHS.unproven, unproven('capture: DECLINED'));
+    assert.deepEqual(
+      runJson().unregistered.map(({ path }) => path),
+      ['cases[capture: DECLINED]'],
+    );
+  });
+
+  it('stop the check when the list is missing or not sound: never "none left"', () => {
+    const twice = unproven('capture: DECLINED', 'capture: DECLINED');
+    for (const list of ['[]', '{}', { cases: {} }, { cases: ['capture'] }, twice, 'x']) {
+      put(CONFIG_PATHS.unproven, list);
+      assert.equal(run().code, 2, JSON.stringify(list));
+    }
+    rmSync(join(root, CONFIG_PATHS.unproven));
+    assert.equal(run().code, 2);
+  });
+
+  it('hold RG-21 open in this repository, every listed case, whatever else is lifted', () => {
+    const { entries } = JSON.parse(readFileSync(REAL(REGISTER_PATH), 'utf8'));
+    const site = entries
+      .find(({ id }) => id === 'RG-21')
+      .settings.find(({ file }) => file === CONFIG_PATHS.unproven);
+    assert.deepEqual(site, { file: CONFIG_PATHS.unproven, path: 'cases[*]' });
+    const out = [];
+    main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
+    const gate = JSON.parse(out.join('\n')).open.find(({ id }) => id === 'RG-21');
+    const { cases } = JSON.parse(readFileSync(REAL(CONFIG_PATHS.unproven), 'utf8'));
+    assert.deepEqual(
+      gate.found.filter(({ file }) => file === CONFIG_PATHS.unproven).map(({ path }) => path),
+      cases.map((one) => `cases[${one.case}]`),
+    );
   });
 });
 
@@ -168,7 +229,7 @@ describe('release gate check', () => {
     open.services[0].region = 'somewhere';
     open.services[0].variables.PAYMENT_PROVIDER = 'real';
     put(CONFIG_PATHS.railway, open);
-    put(CHECKLIST_PATH, '| none |\n');
+    put(CHECKLIST_PATH, PM_ROW);
     put(REGISTER_PATH, { entries: register().entries.slice(0, 1) });
     const { code, text } = run();
     assert.equal(code, 0, text);
@@ -185,6 +246,11 @@ describe('release gate check', () => {
     ['new placeholder wording', 'const text = `Placeholder wording for the receipt`;'],
     ['a draft sentence with the quiet mark', '<p>Contact us here. (Placeholder)</p>'],
     ['a new deferred decision', "status: 'deferred',"],
+    ['a value named as a placeholder', 'const NEW_LIMIT_PLACEHOLDER = 5;'],
+    ['a value named as a placeholder in small letters', 'const newLimitPlaceholder = 5;'],
+    ['a refusal outside one environment', "throw new Error('refused outside Development');"],
+    ['a new empty table', 'export const LIMITS: Limits = Object.freeze({});'],
+    ['a new refusal until somebody decides', 'throw new AppError(TAX_RATE_UNDECIDED);'],
     ['a new list nobody configured', 'taxCodes: deps.taxCodes ?? UNCONFIGURED,'],
     ['a new refusal until approval', 'throw new AppError(TAX_TEXT_NOT_APPROVED);'],
     ['a new refusal until the owner approves', 'throw new AppError(TAX_OWNER_APPROVAL_REQUIRED);'],
@@ -284,12 +350,12 @@ describe('release gate check', () => {
       const set = railway({ PAYMENT_PROVIDER: 'real' });
       set.services[0].region = 'somewhere';
       put(CONFIG_PATHS.railway, set);
-      put(CHECKLIST_PATH, '| none |\n');
+      put(CHECKLIST_PATH, PM_ROW);
       put(REGISTER_PATH, { entries: register().entries.slice(0, 1) });
     });
 
     it('blocks on a disagreement alone', () => {
-      put(CHECKLIST_PATH, '| RG-09 | made up | blocking |\n');
+      put(CHECKLIST_PATH, `${PM_ROW}| RG-09 | made up | blocking |\n`);
       const { code, open, unregistered, stale, drift } = runJson();
       assert.deepEqual([open, unregistered, stale, drift.length], [[], [], [], 1]);
       assert.equal(code, 1);
@@ -326,6 +392,122 @@ describe('release gate check', () => {
     assert.match(text, /RG-09 is in the checklist and not in the register/);
     put(CHECKLIST_PATH, checklist() + checklist());
     assert.match(runJson().drift.join('\n'), /RG-01 has 2 rows/);
+  });
+
+  it('finds a refusal behind a local variable or a small function that tests the environment', () => {
+    for (const [test, use] of [
+      ["const local = env === 'development';", 'if (photo && !local) stop();'],
+      ["const live: boolean = env === 'production';", 'if (live) stop();'],
+      ["const isLive = (env) => env === 'production';", 'if (isLive(env)) stop();'],
+      [
+        "function isLive(env) { return env === 'production'; }",
+        'return isLive(env) ? null : open;',
+      ],
+    ]) {
+      put('domains/x/src/added.ts', `${test}\nconst other = 1;\n${use}\n`);
+      assert.deepEqual(
+        runJson().unregistered.map(({ line }) => line),
+        [1, 3],
+        use,
+      );
+    }
+    // an argument of a call names nothing, and a name that is only read decides nothing
+    const quiet = "const log = createLog(env === 'production');\nif (log) log.write();\n";
+    put('domains/x/src/added.ts', quiet);
+    assert.deepEqual(
+      runJson().unregistered.map(({ line }) => line),
+      [1],
+    );
+  });
+
+  describe('an entry that is not a gate', () => {
+    const FILE = 'domains/x/src/added.ts';
+    const neutral = (text) => {
+      const { entries } = register();
+      entries.push({
+        id: 'N-01',
+        class: 'neutral',
+        title: 't',
+        why: 'w',
+        code: [{ file: FILE, text }],
+      });
+      put(REGISTER_PATH, { entries });
+    };
+
+    it('needs exactly one row in the checklist, and the checklist invents none', () => {
+      const text = "const LOG = env === 'production';";
+      put(FILE, `${text}\n`);
+      neutral(text);
+      assert.deepEqual(runJson().drift, ['N-01 has no row in the checklist']);
+      put(CHECKLIST_PATH, `${checklist()}| N-01 | log | Neutral |\n`);
+      assert.deepEqual(runJson().drift, []);
+      put(CHECKLIST_PATH, `${checklist()}| N-01 | log |\n| N-01 | log |\n| PR-09 | made up |\n`);
+      assert.deepEqual(runJson().drift, [
+        'N-01 has 2 rows in the checklist',
+        'PR-09 is in the checklist and not in the register',
+      ]);
+    });
+
+    for (const [name, text, rest] of [
+      ['on one line', "if (env === 'production') throw new Error('no');", ''],
+      [
+        'in the block after it',
+        "if (env === 'production') {",
+        '  const a = 1;\n  return null;\n}\n',
+      ],
+      ['on the next line', "if (env !== 'development')", '  return undefined;\n'],
+      ['in its words', "const TEXT = 'Production does not allow this: refused.';", ''],
+    ]) {
+      it(`is not neutral when it refuses by environment ${name}, row or not`, () => {
+        put(FILE, `${text}\n${rest}`);
+        neutral(text);
+        put(CHECKLIST_PATH, `${checklist()}| N-01 | log | Neutral |\n`);
+        const { code, drift } = runJson();
+        assert.equal(code, 1);
+        assert.deepEqual(drift, [`N-01 is neutral, and ${FILE}:1 refuses by environment`]);
+      });
+    }
+
+    it('may name an environment, and may be followed by a refusal of something else', () => {
+      const text = "if (env === 'production') log();";
+      put(FILE, `${text}\nif (value === undefined) throw new Error('no value');\n`);
+      neutral(text);
+      put(CHECKLIST_PATH, `${checklist()}| N-01 | log | Neutral |\n`);
+      assert.deepEqual(runJson().drift, []);
+    });
+  });
+
+  describe('the counts of the checklist', () => {
+    const counted = (total, section) =>
+      `## 1. Short\n\n${total}\n\n## 3. Gates\n\n${section}\n\n${checklist()}`;
+    const TOTAL =
+      'Of the 2 lines below, **0 are met, 2 are blocking and 0 were not checked**. Another 0 are rules.';
+    const SECTION = '0 met, 2 blocking, 0 not checked.';
+
+    it('agree with its rows', () => {
+      put(CHECKLIST_PATH, counted(TOTAL, SECTION));
+      assert.deepEqual(runJson().drift, []);
+    });
+
+    it('block when a section or the total is wrong or missing', () => {
+      for (const section of [SECTION.replace('2', '1'), '']) {
+        put(CHECKLIST_PATH, counted(TOTAL, section));
+        assert.match(
+          runJson().drift.join('\n'),
+          /^the count of "3\. Gates" is wrong: .* 2 blocking/,
+        );
+      }
+      for (const total of [
+        TOTAL.replace('2 are', '1 are'),
+        TOTAL.replace('2 lines', '3 lines'),
+        '',
+      ]) {
+        put(CHECKLIST_PATH, counted(total, SECTION));
+        const { code, drift } = runJson();
+        assert.equal(code, 1);
+        assert.match(drift.join('\n'), /^the total of section 1 is wrong: .* 2 blocking/);
+      }
+    });
   });
 
   it('keeps blocking on a gate the checklist records as waived: a waiver is not met', () => {
@@ -431,19 +613,22 @@ describe('detection', () => {
   });
 });
 
-describe('the homeowner support page, in this repository', () => {
-  it('still blocks release while its contact details are examples (RG-20)', () => {
+describe('the support pages, in this repository', () => {
+  it('still block release while their contact details are examples (RG-20)', () => {
     const out = [];
     const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
     const { open, stale, unregistered } = JSON.parse(out.join('\n'));
-    const page = 'apps/homeowner/src/app/support/page.tsx';
+    const pages = [
+      'apps/homeowner/src/components/support-contact.tsx',
+      'apps/contractor/src/components/support-contact.tsx',
+    ];
     assert.equal(code, 1);
     assert.deepEqual(
       open.find(({ id }) => id === 'RG-20')?.found.map(({ file }) => file),
-      [page],
+      pages,
     );
     assert.deepEqual(
-      [...stale, ...unregistered].filter(({ file }) => file === page),
+      [...stale, ...unregistered].filter(({ file }) => pages.includes(file)),
       [],
     );
   });

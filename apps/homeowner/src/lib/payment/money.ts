@@ -1,5 +1,6 @@
 import {
   type Money,
+  compare,
   fromWire,
   isNegative,
   isPositive,
@@ -48,6 +49,20 @@ export function readAmount(value: unknown, currency?: string): Money | undefined
     return undefined;
   }
 }
+
+/** What is owed back, as the server states it: `null` when it says zero, undefined when unreadable. */
+export function readOwedBack(value: unknown, currency: string): Money | null | undefined {
+  try {
+    const amount = fromWire(value);
+    if (amount.currency !== currency || isNegative(amount)) return undefined;
+    return isZero(amount) ? null : amount;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Below, at or above zero as `a` is less than, equal to or more than `b`. */
+export const orderOf = (a: Money, b: Money): number => compare(a, b);
 
 /**
  * A scope version's `price` exactly as Fixora sent it: `{ total, lines: [{ kind, amount }] }`, one
@@ -135,4 +150,11 @@ export function formatAmount(amount: Money): string {
     minimumFractionDigits: fraction,
     maximumFractionDigits: fraction,
   }).format(decimal as Intl.StringNumericLiteral);
+}
+
+/** Whether nothing, a part or all of a charge is back with the person: compared, and never shown as a total. */
+export function howMuchBack(charged: Money, given: readonly Money[]): 'nothing' | 'part' | 'all' {
+  const back = sum(charged.currency, given);
+  if (!isPositive(back)) return 'nothing';
+  return compare(back, charged) < 0 ? 'part' : 'all';
 }

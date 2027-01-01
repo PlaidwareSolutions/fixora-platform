@@ -101,6 +101,20 @@ describe('seedFromVersion', () => {
     expect(seed.fields.label).toEqual({ mode: 'value', text: '', decision: '' });
   });
 
+  it('C-10: copies a trade that is offered, and leaves any other to choose', () => {
+    const version = { values: {}, scope: { geography: {}, trade: MARKET } };
+    const offered = seedFromVersion({}, version, { ...OFFERED, trades: new Set([MARKET]) });
+    expect([offered.scope.trade, offered.tradeToChoose]).toEqual([MARKET, false]);
+    for (const trades of [undefined, new Set<string>()]) {
+      const seed = seedFromVersion({}, version, {
+        ...OFFERED,
+        ...(trades === undefined ? {} : { trades }),
+      });
+      expect(seed.tradeToChoose).toBe(true);
+      expect(scopeOf(seed.scope).ok).toBe(false);
+    }
+  });
+
   it('does not read an inherited name as a stored value', () => {
     const seed = seedFromVersion(
       { toString: 'string' as const },

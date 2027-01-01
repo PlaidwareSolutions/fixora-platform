@@ -5,13 +5,13 @@ import type {
   Intent,
   RunCommandOptions,
 } from '@fixora/api-client';
+import { instantOfLocal } from '@fixora/shared-types';
 
 import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
 import { type AppointmentView, toView } from './appointments';
 import { PROGRESS_BODY } from './location-eta';
 import { saysOnlyAccount } from './refusal';
-import { parseUtcInput } from './time';
 import { windowRefusalOf } from './visit-time';
 
 /**
@@ -52,12 +52,12 @@ export type WindowProposal =
 
 /**
  * The typed window as the request body. Structural checks only: both entries are real minutes (read
- * as UTC) and the end is after the start. Length, lead time and overlap are the server's.
+ * in the zone of this device) and the end is after the start. Length, lead time and overlap are the server's.
  */
 export function proposeWindow(startText: string, endText: string): WindowProposal {
-  const start = parseUtcInput(startText);
+  const start = instantOfLocal(startText);
   if (start === undefined) return { ok: false, problem: 'start' };
-  const end = parseUtcInput(endText);
+  const end = instantOfLocal(endText);
   if (end === undefined) return { ok: false, problem: 'end' };
   if (Date.parse(end) <= Date.parse(start)) return { ok: false, problem: 'order' };
   return { ok: true, payload: { starts_at: start, ends_at: end } };

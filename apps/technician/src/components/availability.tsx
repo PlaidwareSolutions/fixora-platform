@@ -1,6 +1,7 @@
 'use client';
 
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
+import { SKIPPED_TIME } from '@fixora/shared-types';
 import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import {
@@ -17,25 +18,28 @@ import {
   bodyOf,
   buildSave,
   draftOf,
+  inZoneNow,
+  instantOf,
   isDirty,
   loadAvailability,
   resolvesSave,
+  rowOf,
   sendAvailability,
   settleSave,
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
 import { type OwnerRefusal, ownerAllows } from '../lib/owner';
 import { type AccountRefusal, accountRefusalOf, isAccountRefusal } from '../lib/refusal';
-import { parseUtcInput, toUtcInput, whenHere } from '../lib/time';
-import { UTC_ZONE } from '../lib/zoned-time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import { keptSend } from '../lib/kept-sends';
 import { stillStored } from '../lib/shown-send';
+import { type Zone, deviceZone } from '../lib/zoned-time';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
-import { TimeRange } from './time-range';
 import { useSendNotice } from './send-notice';
+import { TimeRange } from './time-range';
+import { TypedTimeNote } from './typed-time-note';
 
 /** What the last save attempt came to; the screen never claims more than the code proves. */
 export type Notice =
@@ -70,6 +74,9 @@ export interface EditorHandlers {
   readonly check: () => void;
   readonly reload: () => void;
 }
+
+const ZONE_MOVED_AT_SAVE =
+  'The time zone of this device has changed, so nothing was sent. Check the times below, then save.';
 
 const NOTICE_TEXT: Readonly<Record<string, string>> = Object.freeze({
   saved: 'Saved. Fixora confirmed it. The windows below are what Fixora now holds.',
@@ -151,31 +158,19 @@ function NoticeView({
   );
 }
 
-/** A window that is held and typed in UTC, said once more on the reader's own clock, as help only. */
-function OnThisClock({
-  startsAt,
-  endsAt,
-}: {
-  readonly startsAt: string | undefined;
-  readonly endsAt: string | undefined;
-}) {
-  if (startsAt === undefined || endsAt === undefined) return null;
-  return (
-    <p className="row-note" data-testid="on-this-clock">
-      On your clock: {whenHere(startsAt)} to {whenHere(endsAt)}
-    </p>
-  );
-}
-
 /** The presentational body of one editor (static-markup testable). */
 export function EditorBody(props: {
   readonly editor: Editor;
   readonly view: AvailabilityView | undefined;
   readonly draft: readonly DraftRow[];
+  /** The zone the texts of `draft` are in. */
+  readonly zone?: Zone;
+  /** The device changed its zone while the form was open. */
+  readonly zoneMoved?: boolean;
   readonly handlers: EditorHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
-  const { editor, view, draft, handlers, focusRef } = props;
+  const { editor, view, draft, handlers, focusRef, zone = deviceZone(), zoneMoved = false } = props;
   const live = (
     <div
       role="status"
@@ -226,9 +221,8 @@ export function EditorBody(props: {
                 <span className="icon-chip" data-icon="history" aria-hidden="true" />
                 <div className="row-text">
                   <p className="row-title">
-                    <TimeRange startsAt={w.startsAt} endsAt={w.endsAt} zone={UTC_ZONE} />
+                    <TimeRange startsAt={w.startsAt} endsAt={w.endsAt} zone={zone} />
                   </p>
-                  <OnThisClock startsAt={w.startsAt} endsAt={w.endsAt} />
                 </div>
               </li>
             ))}
@@ -281,14 +275,19 @@ export function EditorBody(props: {
         >
           <h3 id="edit-heading">Your windows</h3>
           <p className="help">
-            Enter times in UTC: Fixora does not send your market's time zone yet. Saving replaces
-            the whole list.
+            All times here are in <span data-testid="device-zone">{zone.label}</span>, the time zone
+            of this device. Saving replaces the whole list.
+          </p>
+          <p role="status" data-testid="zone-moved">
+            {zoneMoved
+              ? `The time zone of this device has changed. The times below are now in ${zone.label}. Check the ones you typed.`
+              : ''}
           </p>
           <ul className="plain windows" data-testid="draft-list">
             {draft.map((row, index) => (
               <li key={index} data-testid="draft-row">
                 <div>
-                  <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts (UTC)</label>
+                  <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts</label>
                   <input
                     id={`start-${String(index)}`}
                     type="datetime-local"
@@ -297,10 +296,16 @@ export function EditorBody(props: {
                     onChange={(e) => {
                       handlers.edit(index, 'start', e.target.value);
                     }}
+                    aria-describedby={`start-note-${String(index)}`}
+                  />
+                  <TypedTimeNote
+                    id={`start-note-${String(index)}`}
+                    text={row.start}
+                    iso={instantOf(row.start, row.givenStart)}
                   />
                 </div>
                 <div>
-                  <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends (UTC)</label>
+                  <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends</label>
                   <input
                     id={`end-${String(index)}`}
                     type="datetime-local"
@@ -309,9 +314,14 @@ export function EditorBody(props: {
                     onChange={(e) => {
                       handlers.edit(index, 'end', e.target.value);
                     }}
+                    aria-describedby={`end-note-${String(index)}`}
+                  />
+                  <TypedTimeNote
+                    id={`end-note-${String(index)}`}
+                    text={row.end}
+                    iso={instantOf(row.end, row.givenEnd)}
                   />
                 </div>
-                <OnThisClock startsAt={parseUtcInput(row.start)} endsAt={parseUtcInput(row.end)} />
                 <p>
                   <button
                     type="button"
@@ -398,10 +408,7 @@ export function unsentStage(
 
 /** The windows of a kept save, as the editor shows them. */
 const rowsOf = (payload: ActionIntent['payload']): readonly DraftRow[] =>
-  (bodyOf(payload)?.windows ?? []).map((w) => ({
-    start: toUtcInput(w.starts_at),
-    end: toUtcInput(w.ends_at),
-  }));
+  (bodyOf(payload)?.windows ?? []).map((w) => rowOf(w.starts_at, w.ends_at));
 
 /** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
 export function AvailabilityEditor({
@@ -426,22 +433,68 @@ export function AvailabilityEditor({
   const [draft, setDraft] = useState<readonly DraftRow[]>([]);
   const [store] = useState<ActionIntentStore>(() => deviceActionIntentStore());
   const [attempt, setAttempt] = useState(0);
+  /** The zone the texts of the draft are in; `followZone` moves it. */
+  const [zone, setZone] = useState<Zone>(() => deviceZone());
   const live = useRef(true);
   const sendingRef = useRef(false);
   const viewRef = useRef<AvailabilityView | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
-  /** The windows of a save forgotten in another tab: typed here, so they stay on the page after the re-read. */
-  const droppedRef = useRef<readonly DraftRow[]>(undefined);
+  /**
+   * The windows of a save forgotten in another tab: typed here, so they stay on the page after the
+   * re-read, with the zone they were written in.
+   */
+  const droppedRef = useRef<{ readonly rows: readonly DraftRow[]; readonly zone: string }>(
+    undefined,
+  );
   const route = '/availability';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
   useHoldsUnsent(route, unsentStage(editor, view, draft));
 
-  const adopt = useCallback((next: AvailabilityView) => {
-    viewRef.current = next;
-    setView(next);
-    setDraft(draftOf(next));
+  const [zoneMoved, setZoneMoved] = useState(false);
+  const zoneRef = useRef(zone);
+
+  /** The rows of a read or of a stored save, written in the zone the device has now. */
+  const write = useCallback((rows: readonly DraftRow[]) => {
+    zoneRef.current = deviceZone();
+    setZone(zoneRef.current);
+    setZoneMoved(false);
+    setDraft(rows);
   }, []);
+
+  /**
+   * The device may change its zone while the form is open. The form follows: times nobody changed are
+   * written anew, and the form asks to check the typed ones, without taking the focus. True when it had changed.
+   */
+  const followZone = useCallback((): boolean => {
+    const now = deviceZone();
+    if (now.id === zoneRef.current.id) return false;
+    zoneRef.current = now;
+    setZone(now);
+    setDraft(inZoneNow);
+    setZoneMoved(true);
+    return true;
+  }, []);
+  useEffect(() => {
+    const back = (): void => {
+      followZone();
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [followZone]);
+
+  const adopt = useCallback(
+    (next: AvailabilityView) => {
+      viewRef.current = next;
+      setView(next);
+      write(draftOf(next));
+    },
+    [write],
+  );
 
   const show = useCallback((next: Editor) => {
     if (live.current) setEditor(next);
@@ -470,7 +523,7 @@ export function AvailabilityEditor({
           keptSend(
             () => store.standing(intent.ownerId, intent.idempotencyKey),
             (why) => {
-              droppedRef.current = rowsOf(intent.payload);
+              droppedRef.current = { rows: rowsOf(intent.payload), zone: deviceZone().id };
               say(why);
               setAttempt((n) => n + 1);
             },
@@ -570,18 +623,22 @@ export function AvailabilityEditor({
       const dropped = droppedRef.current;
       droppedRef.current = undefined;
       if (stored !== undefined && body !== undefined) {
-        setDraft(rowsOf(stored.payload));
+        write(rowsOf(stored.payload));
         show({ phase: 'unconfirmed', sendKey: stored.idempotencyKey, initial: true });
       } else {
         if (stored !== undefined) store.resolve(technicianId, ownerId, stored.idempotencyKey);
-        if (dropped !== undefined) setDraft(dropped);
+        if (dropped !== undefined) {
+          write(inZoneNow(dropped.rows));
+          // the device changed its zone before the re-read: the form says so, as `followZone` does
+          setZoneMoved(dropped.zone !== zoneRef.current.id);
+        }
         show({ phase: 'ready' });
       }
     })();
     return () => {
       live.current = false;
     };
-  }, [api, session, reporter, technicianId, ownerId, attempt, show, store, adopt]);
+  }, [api, session, reporter, technicianId, ownerId, attempt, show, store, adopt, write]);
 
   const focusKey = takesFocus(editor)
     ? `${editor.phase}:${editor.phase === 'ready' ? (editor.notice?.kind ?? '') : ''}`
@@ -601,12 +658,17 @@ export function AvailabilityEditor({
       setDraft((rows) => rows.filter((_, i) => i !== index));
     },
     discard: () => {
-      if (viewRef.current !== undefined) setDraft(draftOf(viewRef.current));
+      if (viewRef.current !== undefined) write(draftOf(viewRef.current));
       show({ phase: 'ready' });
     },
     save: () => {
       const current = viewRef.current;
       if (current === undefined || sendingRef.current) return;
+      // never sends a time that is not the one the person was looking at
+      if (followZone()) {
+        show({ phase: 'ready', notice: { kind: 'problem', text: ZONE_MOVED_AT_SAVE } });
+        return;
+      }
       const built = buildSave(draft, current.version);
       if (!built.ok) {
         const where = built.row === undefined ? '' : ` Check window ${String(built.row)}.`;
@@ -615,7 +677,9 @@ export function AvailabilityEditor({
             ? `At most ${String(MAX_WINDOWS)} windows can be saved.`
             : built.problem === 'order'
               ? `A window must end after it starts.${where}`
-              : `Enter a real start and end for every window, or remove it.${where}`;
+              : built.problem === 'skipped'
+                ? `${SKIPPED_TIME}${where}`
+                : `Enter a real start and end for every window, or remove it.${where}`;
         show({ phase: 'ready', notice: { kind: 'problem', text } });
         return;
       }
@@ -638,7 +702,7 @@ export function AvailabilityEditor({
       else {
         if (shownKey !== undefined) {
           // what was typed is still in the editor: it stays there after the re-read
-          droppedRef.current = draft;
+          droppedRef.current = { rows: draft, zone: zoneRef.current.id };
           say('elsewhere');
         }
         setAttempt((n) => n + 1);
@@ -657,6 +721,8 @@ export function AvailabilityEditor({
         editor={editor}
         view={view}
         draft={draft}
+        zone={zone}
+        zoneMoved={zoneMoved}
         handlers={handlers}
         focusRef={focusRef}
       />

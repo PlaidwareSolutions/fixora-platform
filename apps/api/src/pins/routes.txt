@@ -5,6 +5,7 @@ acceptJobOffer
 acceptOrganizationInvitation
 acceptTerms
 acceptWorkOrder
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 activateProperty
@@ -13,13 +14,17 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+adjustAuthorizationV2
+answerHomeownerQuestion
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
 approveScopeChange
 approveTechnician
 archiveProperty
+askHomeowner
 assignOpsCase
 assignRole
 assignTechnician
@@ -27,6 +32,7 @@ assignTechnicianSkills
 attachCompletionEvidence
 authorizeOpsManualAction
 authorizePayment
+authorizePaymentV2
 cancelAccountDeletion
 cancelAppointmentAsHomeowner
 cancelAppointmentAsTechnician
@@ -43,6 +49,7 @@ closeComplaint
 closeOpsCase
 closeOwnAccount
 closeServiceRegion
+closeServiceRequestBeforeWork
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
@@ -52,10 +59,12 @@ completeWork
 concludeHeldCaseWithResult
 configureIntegration
 confirmCredentialEvidenceUpload
+confirmKeptHoldCharge
 confirmMediaUpload
 confirmOnboardingStep
 confirmPaymentReadiness
 confirmRecentSignIn
+confirmRefundOutside
 confirmRejectionPath
 confirmScope
 confirmScopeV2
@@ -85,6 +94,7 @@ createWorkOrder
 deactivateTechnician
 decideClaim
 declineAiRollout
+declineBusinessSettingChange
 declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
@@ -92,12 +102,15 @@ defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 disputePropertyFact
+draftBusinessSettingChange
 endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
 executeOpsManualAction
+failNotificationForDrill
 findUsersByEmail
+freeKeptHold
 generateMatchCandidates
 getAITrace
 getAccountDeletionStatus
@@ -149,6 +162,7 @@ getInstalledPartsAsTechnician
 getIntakeQuestions
 getIntegrationStatus
 getJobOffer
+getKeptHoldOptions
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
@@ -164,9 +178,11 @@ getOpsCaseSlaStatus
 getOpsCaseTimeline
 getOrganizationMemberships
 getOverrideHistory
+getOwnPayeeSetup
 getPartner
 getPartnerEntitlements
 getPartnerEntitlementsV2
+getPayeeSetup
 getPayment
 getPaymentAsStaff
 getPaymentStatus
@@ -191,6 +207,7 @@ getSegment
 getServiceOutcome
 getServiceRequest
 getServiceZoneOptions
+getSupportContact
 getTechnician
 getTechnicianAppointment
 getTechnicianAvailability
@@ -203,6 +220,7 @@ getTechnicianServiceZones
 getTechnicianSkills
 getUnreadNotificationCount
 getUser
+getVoiceInputConsent
 getWaitlistDemand
 getWebhookDelivery
 getWebhookDeliveryV2
@@ -228,6 +246,7 @@ listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents
+listBusinessSettings
 listCampaigns
 listCaseServiceRequests
 listClaimableTechnicians
@@ -235,6 +254,7 @@ listClaims
 listComplaints
 listContractorCredentials
 listContractorPayouts
+listContractorPayoutsV2
 listDiagnosticCases
 listEndedAssignmentWorkOrders
 listEquipment
@@ -275,8 +295,10 @@ listTechnicianActivationReview
 listTechnicianCredentials
 listTechnicianPropertyEquipment
 listTechnicians
+listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUnreadableProviderEvents
 listUsers
 listVisitsForStaff
 listWarranties
@@ -301,7 +323,9 @@ previewPolicy
 proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
+proposeKeptHoldCharge
 proposeOpsManualAction
+proposeRefundOutside
 proposeRoleChange
 readEquipmentLabel
 readEquipmentLabelAsTechnician
@@ -313,6 +337,7 @@ recordClaimEvidence
 recordCustomerConcern
 recordCustomerSignoff
 recordCustomerSignoffAsHomeowner
+recordHomeownerContact
 recordInstalledPart
 recordInsurance
 recordIntakeAnswer
@@ -339,6 +364,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+renewOwnPayeeSetupAddress
 renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestAccountDeletion
@@ -384,12 +410,14 @@ setContractorServiceZones
 setMyAvailability
 setTechnicianAvailability
 setTechnicianServiceZones
+settleReconciliationItemOutside
 startCampaignRun
 startClaimRemediation
 startComplaintInvestigation
 startCredentialVerification
 startHumanReview
 startMatching
+startOwnPayeeSetup
 startPayeeOnboarding
 startPayoutAgain
 startWork
@@ -416,9 +444,12 @@ updateMarket
 updateOperationalLocation
 updatePropertyAddress
 updateServiceRegionCoverage
+validateBusinessSettingChange
 validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
 withdrawConsent
+withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

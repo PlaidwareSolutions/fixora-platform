@@ -26,34 +26,38 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
     >
       <h2 id="timeline-title">Timeline</h2>
       <p className="hint">
-        What other parts of the platform recorded about this case&apos;s subject, oldest first. For
-        reading only: it changes nothing and decides nothing.
+        What Fixora recorded about the record this case is about, oldest first. For reading only.
       </p>
       {state.phase === 'loading' ? <Loading>Reading the timeline.</Loading> : null}
-      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} withAction={false} /> : null}
+      {state.phase === 'failed' ? (
+        <CaseNotice refusal={state.refusal} reads="unsaid" withAction={false} />
+      ) : null}
       {state.phase === 'ready' ? (
         <>
           {state.stale === undefined ? null : (
-            <CaseNotice refusal={state.stale} withAction={false} />
+            <CaseNotice refusal={state.stale} reads="unsaid" withAction={false} />
           )}
           {entries.length === 0 ? (
             <p className="nothing-yet" data-testid="timeline-empty">
-              Nothing is recorded about this case&apos;s subject yet.
+              Nothing is recorded about it yet.
             </p>
           ) : (
             <ol className="timeline" data-testid="timeline">
               {entries.map((e) => (
                 <li key={e.entry_id} data-entry={e.entry_id}>
                   <p>
-                    <strong>{eventLabel(e.event_type)}</strong>, <When iso={e.occurred_at} />, from{' '}
-                    {producerLabel(e.producer)}
+                    <strong>{eventLabel(e.event_type)}</strong>, <When iso={e.occurred_at} />
                   </p>
-                  <p className="hint fine">
-                    <code>{e.event_type}</code> version {e.event_version}; event{' '}
-                    <code title={e.event_id}>{shortRef(e.event_id)}</code>; about{' '}
-                    {readableCode(e.subject_type)}{' '}
-                    <code title={e.subject_id}>{shortRef(e.subject_id)}</code>
-                  </p>
+                  <details className="support">
+                    <summary>Details for support</summary>
+                    <p className="hint fine">
+                      Event from {producerLabel(e.producer)}: <code>{e.event_type}</code> version{' '}
+                      {e.event_version}; event{' '}
+                      <code title={e.event_id}>{shortRef(e.event_id)}</code>; about{' '}
+                      {readableCode(e.subject_type)}{' '}
+                      <code title={e.subject_id}>{shortRef(e.subject_id)}</code>
+                    </p>
+                  </details>
                 </li>
               ))}
             </ol>
@@ -66,7 +70,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
             </p>
           )}
           {moreRefusal === undefined ? null : (
-            <CaseNotice refusal={moreRefusal} withAction={false} />
+            <CaseNotice refusal={moreRefusal} reads="unsaid" withAction={false} />
           )}
           {hasMore ? (
             <button

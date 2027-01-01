@@ -43,13 +43,13 @@ The preconditions are not all met: FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 ar
 
 ## 3. Section 22 and the primary flow: evidence
 
-All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "Part 2" means open.
+All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3), except the journeys of section 12, which use the real API. "Part 2" means open.
 
 | Item | Evidence in the repository | Part 2 |
 | --- | --- | --- |
 | 1. Authentication and authorization proven | `shell.spec.ts`, `second-factor.spec.ts` (AC-05, AC-08, AC-09, D16), `session-transport.spec.ts` (AC-11, AC-12, D-8), `entry-rule.spec.ts`, the refused state of every page with a key of its own (`baseline.spec.ts`), `access.test.ts`; on the server `staff-routes.test.ts`, `authorization-matrix.integration.test.ts`, `ops-review-chain.integration.test.ts` | The FIX-SEC-005 live proof |
 | 2. Core navigation stable | `shell.spec.ts` (`/` reaches the gate, a reload restores the session), `access.test.ts` (navigation by permission), every page opened by its own address and an unknown address (`baseline.spec.ts`) | |
-| 3. Critical journeys end to end against Staging | The journeys on stubs: every screen spec | All of it: run against Staging |
+| 3. Critical journeys end to end against Staging | The journeys on stubs: every screen spec. Since 2026-12-31 also on the built app with the real E2E API and PostgreSQL (section 12) | All of it: run against Staging |
 | 4. Loading, error and empty states | `baseline.spec.ts`: each page loading, with each read it makes on opening refused on its own (the technician page makes seven further reads: it asks for the blocks and for the override history twice, for the technician and for the company), empty and offline, where it has the state; a page that cannot be drawn. The home's AI review count refused: `review-count.spec.ts` (section 9). The live streams and the reads made on request (search, audit trail, evidence) are in their own specs | |
 | 5. Audit-relevant actions reach backend audit | The server's tests of the audit rows: `audit-inventory.test.ts` and `case-commands.integration.test.ts` (operations), `reviewer-result.integration.test.ts` and `safety-close.integration.test.ts` (diagnosis); `audit-history.spec.ts` shows the trail | Seen in the Staging audit history |
 | 6. Correlation ids in client and server telemetry | `baseline.spec.ts`: each refused read of item 4 shows as its support reference the correlation id of its one report (D-6); `api-client.integration.test.ts` AC-02 (the server keeps the id the client sends) | Seen in Staging logs |
@@ -70,13 +70,13 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 | --- | --- |
 | Every screen passes the agreed accessibility gates | `baseline.spec.ts` (automated half); the recorded keyboard and screen-reader pass is Part 2 |
 | Section 22 items 1 to 10 are each evidenced | Section 3; items 1, 3, 5, 6 and 7 have a half in Part 2 |
-| The FIX-OPSW-001 axe waiver is closed | `baseline.spec.ts` runs axe on the shell, the gate states and every screen; closed for the automated run when this merges |
+| The FIX-OPSW-001 axe waiver is closed | `baseline.spec.ts` runs axe on the shell, the gate states, every screen and `global-error.tsx`; closed 2026-12-29 for the automated run (Chromium only) |
 
 ## 5. Open decisions and gaps
 
 - **G-OPSW-015-1 (tier).** The requirement names tier HIGH and `/security-review`. This part was reviewed at tier HIGH with a security pass by hand, and the `/security-review` command was not run. The change that completes the requirement runs it, and it should read this diff too.
 - **G-OPSW-015-2 (AC-18): fixed 2026-12-28 (section 9).** As raised: the not-approved refusals could not be reached over HTTP, because the API's test composition is the internal alpha one.
-- **G-OPSW-015-3 (page titles).** Every page has the title "Fixora operations" (WCAG 2.4.2 asks for a title that describes the page; axe accepts any title). A title for each page needs metadata on the server side of `src/app`, which the source rule of FIX-OPSW-001 (review M6) forbids today. Not changed here; the rule needs its own small decision.
+- **G-OPSW-015-3 (page titles): fixed 2026-12-29 (section 10).** As raised: every page has the title "Fixora operations" (WCAG 2.4.2 asks for a title that describes the page; axe accepts any title). A title for each page needs metadata on the server side of `src/app`, which the source rule of FIX-OPSW-001 (review M6) forbids today. Not changed here; the rule needs its own small decision.
 - **G-OPSW-015-4 (evidence reads).** A refused evidence read is shown with its reference and is not reported (F9). The rule that keeps the reporter out of the evidence components protects the signed links and stands.
 - **G-OPSW-015-5 (home count): fixed 2026-12-28 (section 9).** As raised: when the AI review count could not be read, the home reported `review_count_load_failed` and left the count out without saying so. No test covered that refusal.
 - **G-OPSW-015-6 (focus after a conflict): fixed 2026-12-24 (section 8).** As raised: when an action panel's command is refused and the record is read again, the focus was lost.
@@ -195,16 +195,15 @@ Second review of #775 (2026-12-24) corrected two points:
 | Left | Needs Staging |
 | --- | --- |
 | Item 1: the FIX-SEC-005 live proof | yes |
-| Item 3: the critical journeys end to end | yes |
+| Item 3: the critical journeys end to end (run on the real API in the repository, section 12) | yes |
 | Item 5: actions seen in the audit history | yes |
 | Item 6: correlation ids seen in the logs | yes |
 | The content security policy seen through the edge | yes |
-| Item 7: the recorded keyboard and screen-reader pass | yes, and a person |
+| Item 7: the recorded keyboard and screen-reader pass, with `docs/runbooks/staff-screen-reader-check.md` (seven parts of 20 to 30 minutes) | yes, and a person |
 | The dependencies: FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 are IN PROGRESS | theirs |
 | `/security-review` on the completing change (G-OPSW-015-1) | no |
-| A title for each page (G-OPSW-015-3): the source rule of FIX-OPSW-001 needs a small decision first | no |
 
-G-OPSW-015-2 and G-OPSW-015-5 are done (section 9). G-OPSW-015-4 stands as decided.
+G-OPSW-015-2 and G-OPSW-015-5 are done (section 9), and G-OPSW-015-3 (section 10). G-OPSW-015-4 stands as decided.
 
 ## 9. The home's AI review count, and the approved lists over HTTP (2026-12-28)
 
@@ -234,3 +233,52 @@ G-OPSW-015-2 and G-OPSW-015-5 are done (section 9). G-OPSW-015-4 stands as decid
 **FIX-OPSW-005 AC-18.** The independent reviewer (2026-12-28) kept the box open because "each refusal" was not covered: no API integration test named five of the codes. `ops-review-refusals.integration.test.ts` adds four of them (trade unknown, trades unreadable, a completed review, no file store) and three more that were missing (a state that has passed, a case and a review that do not exist). The fifth, `DIAGNOSIS_ANALYSIS_STALE`, is raised only by the worker's own command: no operation a reviewer can call raises it. With that, every other Diagnosis refusal the review screens name is proved over HTTP, as are the version conflict and a reused key. The box still stays open: the general refusals `DIAGNOSIS_WRITE_REJECTED` and `DIAGNOSIS_WRITE_CONFLICT` and the two sign-in refusals (second factor, recent sign-in) are not sent through these operations, and the criterion asks for one test where there are three files.
 
 **Review of 2026-12-28 at `071701d67` (changes required), settled:** the age of the count, the answer without the list, the alert and the search of the built modules, as described above.
+
+## 10. A title for each page (2026-12-29)
+
+**G-OPSW-015-3.** The source rule of FIX-OPSW-001 (review M6) stands: no page has metadata on the server. The title is drawn in the browser instead, beside the one `h1` of whatever is shown (`PageTitle` in `@fixora/staff-shell`), and leaves with it. The root layout sets none.
+
+- **It says what is shown, not what was asked for.** Signed out, refused, waiting or on an address that is no page, the title is that of the gate or of the message. The document a signed-out visitor gets does not name the page they asked for.
+- **It is kept in the browser's history.** So it holds the page's name and at most the short reference that its address already has. In Management a campaign's own name stays out of it: the title is "Campaign".
+- **It is said when the page changes.** Next.js reads the title to a screen reader after a move between pages. With one title for all pages it had nothing new to say.
+- **It is known at the move where it can be.** The announcement comes before the page's own read. A queue is named from what this tab has read of the queues (`known-queues.ts`), a metric from the key in its address, both only in the app's own words. Anything else keeps the neutral name ("Queue", "Metric") until the read answers.
+- **Checked** wherever the browser suites check accessibility: exactly one title, equal to the heading and the app's name (the two home pages are "Home"). A source test in each app holds every `h1` to a title beside it. The same holds for Management (FIX-MGMT-015).
+
+## 11. What a screen reader is given, gone through before the person's pass (2026-12-29)
+
+Every page of both staff apps was read as its accessibility tree: headings, landmarks, names and messages, with everything opened. No screen reader was used; that stays the person's part (item 7). Fixed in both apps where it applied:
+
+- **Buttons and links that say what they are for when heard alone.** "Review and confirm" also names its action, "Take" and "Send to review" the case, and a link that is only a short reference says what it opens. The visible words are unchanged and part of the name (WCAG 2.5.3); on buttons they come first, on a link that is only a reference they come after what it opens.
+- **Search said the wrong place.** Every result that was not a case said "Open the dispatch workbench", also a payment. Each link now says where it goes.
+- **An answer is heard, once.** The message of an accepted command came onto the page with its words already in it, which a screen reader may not say. The status now comes first and its words a moment later (`useAnnounced`), also when the next answer has the same words. Where the message takes the focus, the focus says it and the status does not. Not changed: the payment pages of Operations, whose message still arrives with its words in it.
+- **Nobody is left at the top of the page (Operations).** After an accepted command the focus goes back to its button; when the button is off, for example after a note, to the heading of that form, and the page does not move; when the form is gone, for example after the last step of a claim, to the message. A form that reads its own list again after the record, such as a technician's skills and times, gives the focus back when that read has ended, also when it failed, and the message waits for it. On a dispatch request the message takes the focus also from the button, as before.
+- **Nobody who moved on is moved (both apps).** A record that changed is a new set of forms. A person who was in a field of one of them meanwhile is put back in that field, with what they typed and at the same place in it; at a button, or at a question that has to be asked again, on the button of that form. The field also stays at the same height in the window while the page above it gets longer or shorter (`useFieldInPlace`, once in each app's frame), and an answer at the top of a page is not scrolled to while somebody is in a field. A scroll of the person is never taken back. Not kept: a date and time that is typed only in part, as the browser gives it to nobody.
+- **The same rule in Management.** One hook of the staff shell now does this for both apps (`useConfirmFocus`). Before, a form of Management gave the focus to its button while that was still off, so it was lost, and after a refusal took it from a person who had moved to another field. When the button stays off, the line that folds the form has the focus. A message there still never takes it: when a step takes its own form away, the focus starts at the top of the page.
+- **Headings without a gap** on the account and partner pages of Management. The Management browser suite now holds every screen to the structure check that Operations had.
+- **Smaller:** the chosen filter says so; two tables got a caption; a list no longer has the same name as the part around it; "Open by reference" says that a link follows; an empty cell says "None" once.
+
+Not changed: the payment pages write dates as "2026-12-21 10:00 UTC", the others as "21 Dec 2026, 10:00 UTC".
+
+## Dated note (2026-12-30): one way to write a time
+
+Owner's standing instruction of 2026-12-30 for the staff screens: every staff screen shows the time of the person's own computer, with the short name of its zone ("Dec 21, 2026, 4:00 AM CST"); the UTC time is the title of the element. One helper of the staff shell writes it for both apps (`packages/staff-shell/src/when.tsx`). What is sent to the server and what is stored stay UTC. The two forms named at the end of section 11 are gone, on the payment pages too. There a time inside a sentence has no title with the UTC time yet.
+
+## 12. The primary journeys on the real API (2026-12-31)
+
+The five primary journeys of the Operations specification (section 7) now each run in a browser on the built app, the real E2E API and PostgreSQL. No request is intercepted and no answer is stubbed; only the identity provider's backend is a stand-in, as in every spec of `tests/e2e`.
+
+| Journey | Test |
+| --- | --- |
+| 1. Review of an AI result | `mgmt-015-staff-journeys.spec.ts` (was there) |
+| 2. A dispatch exception | `opsw-015-staff-journeys.spec.ts`: a request is moved to a person, found in the list and assigned; the household and the technician read it |
+| 3. A credential | the same file: one with its document is verified, one without is refused; the company reads both answers |
+| 4. A payment exception | `vs-007-payment-payout.spec.ts` (was there) |
+| 5. A complaint and a claim | the same file as 2: a complaint is worked from open to closed; a claim on the same job gets its evidence, an outcome that is not on the list is refused, and a second person decides and closes it |
+
+Journeys 2, 3 and 5 end with their entries in the audit history: each step, in order, with who did it (item 5).
+
+- **The lists are test data.** The complaint categories and the claim outcomes are undecided (OD-W6-15, OD-W6-16). The test puts a list of its own in use through the real two-person routes and retires it at the end. It proposes nothing.
+- **Not shown here:** that the person who opened a claim may not decide it. That is a rule of Production only (founder round 25), and this stack is not Production. `claim-commands.test.ts`, `claim-commands.integration.test.ts` and `risk-claim-routes.integration.test.ts` hold it.
+- **Not shown here either:** the step "communications" of the complaint and claim journey (section 7): nothing in these tests looks at what the household or the technician is told.
+- **The payout hold is what the screen says.** The page works it out from the claim's state. The journey does not prove that the server holds a payout.
+- **What it does not settle.** It is not the run against Staging, so item 3 stays open and no box is ticked. One browser only (G-MGMT-001-3); the second follows in a change of its own.

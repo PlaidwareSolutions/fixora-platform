@@ -17,14 +17,13 @@ import { isReadRefusal } from '../lib/refusal';
 import { ROUTES, briefPath, findingsPath, visitTimePath } from '../lib/routes';
 import { type Zone, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
+import { clockHere } from '../lib/time';
 import { StateView } from './state-view';
 import { TimeRange } from './time-range';
 
-/** When this device read the jobs: its own clock, as on the other pages. */
-const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
-
 /**
- * A window in the zone the server stated for the job, always with its zone abbreviation; UTC with the label when no zone was stated.
+ * A window in the zone the server stated for the job, always with its zone abbreviation; the zone of
+ * this device when none was stated.
  */
 export function ZonedWindowText({
   window,
@@ -197,9 +196,9 @@ export function JobsBody({
         </section>
       )}
       <p className="footnote" data-testid="jobs-note">
-        Each job's times are shown in the time zone of its area, as Fixora states it (UTC when it
-        states none). This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while
-        it is open.
+        Each job's times are shown in the time zone of its area, as Fixora states it. Where it
+        states none, they are in the time zone of this device. This page checks again every{' '}
+        {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
       </p>
       {answer.more ? (
         <p className="notice" data-testid="jobs-more">
@@ -301,10 +300,10 @@ export function MyJobsScreen() {
       }
       freshness={
         <>
-          <p data-testid="jobs-last-updated">Last updated {CLOCK.format(updatedAt)}</p>
+          <p data-testid="jobs-last-updated">Last updated {clockHere(updatedAt)}</p>
           {failedAt === null ? null : (
             <p className="notice" data-testid="jobs-refresh-failed">
-              Could not refresh at {CLOCK.format(failedAt)}. Showing the last answer.
+              Could not refresh at {clockHere(failedAt)}. Showing the last answer.
             </p>
           )}
         </>

@@ -30,6 +30,8 @@ const port = (fields: Partial<ServicePolicyPort> = {}): ServicePolicyPort => ({
   valuesOf: () => Promise.resolve(good),
   ...fields,
 });
+const TRADE = '00000000-0000-4000-8000-0000000000aa';
+const EVERYWHERE = { levels: 0, trade: false };
 const AREA = { country: 'US', state: 'US-TX' };
 const tx = {} as Transaction;
 let alerts: string[] = [];
@@ -43,6 +45,7 @@ const judge = (
   total = money(4_321n, 'USD'),
   acceptPlaceholderValues = false,
   request: () => Promise<unknown> = () => Promise.resolve({ geography: AREA }),
+  tradeId: () => Promise<string | null> = () => Promise.resolve(TRADE),
 ) =>
   requireMinimumPrice(
     {
@@ -51,6 +54,7 @@ const judge = (
       newId: () => ID,
       clock: () => new Date('2026-12-26T10:00:00Z'),
       fulfillment: { request },
+      trades: { tradeId },
       minimumPriceAlert: {
         openVersions: () => Promise.resolve(openVersions),
         open: (_tx: unknown, alert: { workOrderId: string; version: number }) => {
@@ -84,14 +88,14 @@ describe('requireMinimumPrice', () => {
     expect(alerts).toEqual([]);
   });
 
-  test('the policy is asked with the geography of the job, never without it', async () => {
+  test('the policy is asked with the geography and the trade of the job, never without them', async () => {
     const scopes: unknown[] = [];
     const evaluate: ServicePolicyPort['evaluate'] = (request) => {
       scopes.push(request.scope);
       return Promise.resolve(decision);
     };
     await judge(port({ evaluate }));
-    expect(scopes).toEqual([{ geography: AREA }]);
+    expect(scopes).toEqual([{ geography: AREA, trade: TRADE }]);
   });
 
   const none = () => Promise.reject(noActiveVersionError());
@@ -99,7 +103,11 @@ describe('requireMinimumPrice', () => {
   const active = (...versions: ActivePolicyValues[]) => ({
     activeValues: () => Promise.resolve(versions),
   });
-  const SAMPLE = { policyVersion: 'v7', values: { ...good, placeholder: true } };
+  const SAMPLE = {
+    policyVersion: 'v7',
+    values: { ...good, placeholder: true },
+    scope: EVERYWHERE,
+  };
 
   test('an unknown area: a version without an area applies here too; a failed or empty read is the port error', async () => {
     expect(await refusal(judge(port(), money(4_320n, 'USD'), false, unknown))).toBe(
@@ -115,21 +123,21 @@ describe('requireMinimumPrice', () => {
   test('an unknown area with no version for everywhere: accepted unless a minimum is in force somewhere', async () => {
     const at = (fields: Partial<ServicePolicyPort>, accepts = false) =>
       refusal(judge(port({ evaluate: none, ...fields }), money(1n, 'USD'), accepts, unknown));
-    const waits = { policyVersion: 'v8', values: null };
+    const waits = { policyVersion: 'v8', values: null, scope: EVERYWHERE };
     expect(await at(active())).toBe('ACCEPTED');
     expect(await at(active(SAMPLE, waits))).toBe('ACCEPTED');
     // a sample is a minimum where samples are accepted
     expect(await at(active(SAMPLE), true)).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
     expect(await at(active(waits), true)).toBe('ACCEPTED');
-    expect(await at(active(SAMPLE, { policyVersion: 'v9', values: good }))).toBe(
+    expect(await at(active(SAMPLE, { policyVersion: 'v9', values: good, scope: EVERYWHERE }))).toBe(
       'SERVICE_MINIMUM_PRICE_NOT_USABLE',
     );
     // the same when the version for everywhere is a sample
     const sample = { evaluate: () => Promise.reject(undecidedVersionError('v7')) };
     expect(await at({ ...sample, ...active(waits) })).toBe('ACCEPTED');
-    expect(await at({ ...sample, ...active({ policyVersion: 'v9', values: good }) })).toBe(
-      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
-    );
+    expect(
+      await at({ ...sample, ...active({ policyVersion: 'v9', values: good, scope: EVERYWHERE }) }),
+    ).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
     // no answer is no proof
     expect(await at({})).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
     expect(await at({ activeValues: () => Promise.reject(new Error('down')) })).toBe(
@@ -202,8 +210,11 @@ describe('requireMinimumPrice', () => {
     const scopes: unknown[] = [];
     /** v9 waits in the market, v8 is a sample in the state, v3 is approved everywhere. */
     const evaluate: ServicePolicyPort['evaluate'] = (request) => {
-      const area = (request.scope as { geography: Record<string, string> }).geography;
-      scopes.push(Object.keys(area));
+      const { geography: area, trade } = request.scope as {
+        geography: Record<string, string>;
+        trade?: string;
+      };
+      if (trade !== undefined) scopes.push(Object.keys(area));
       if (area.market !== undefined) return Promise.reject(undecidedVersionError('v9'));
       return Promise.resolve(
         area.state === undefined ? decision : { ...decision, policyVersion: 'v8' },
@@ -236,6 +247,100 @@ describe('requireMinimumPrice', () => {
     ]);
     // each version is told once, however often it answered
     expect(alerts).toEqual([`open v9 ${ID}`, `open v8 ${ID}`]);
+  });
+
+  /**
+   * C-10: the versions in force by scope, answered as Trust & Risk does (the most specific by area and
+   * trade). A scope is written `area` or `area+trade`.
+   */
+  const RANK = ['', 'country', 'state', 'market'] as const;
+  const inForce = (versions: Record<string, readonly [number, number, boolean?]>) => {
+    const labels = Object.entries(versions).map(
+      ([scope, [version, minor, placeholder = false]]) => {
+        const [area = '', trade] = scope.split('+');
+        return {
+          policyVersion: `v${String(version)}`,
+          values: { minimumAmountMinor: minor, currency: 'USD', placeholder },
+          scope: {
+            levels: RANK.indexOf(area as (typeof RANK)[number]),
+            trade: trade !== undefined,
+          },
+        };
+      },
+    );
+    return port({
+      evaluate: (request) => {
+        const { geography, trade } = request.scope as { geography: object; trade?: string };
+        const applies = labels.filter(
+          ({ scope }) =>
+            scope.levels <= Object.keys(geography).length && (!scope.trade || trade !== undefined),
+        );
+        const winner = applies.find((one) =>
+          applies.every(
+            ({ scope }) => one.scope.levels >= scope.levels && (one.scope.trade || !scope.trade),
+          ),
+        );
+        if (applies.length === 0) return Promise.reject(noActiveVersionError());
+        return winner === undefined
+          ? Promise.reject(new AppError(POLICY_UNRESOLVED))
+          : Promise.resolve({ ...decision, policyVersion: winner.policyVersion });
+      },
+      valuesOf: ({ policyVersion }) =>
+        Promise.resolve(labels.find((one) => one.policyVersion === policyVersion)?.values ?? {}),
+      activeValues: () => Promise.resolve(labels),
+    });
+  };
+  const inMarket = () =>
+    Promise.resolve({ geography: { country: 'US', state: 'US-TX', market: 'm' } });
+  const versionFor = (versions: Parameters<typeof inForce>[0]) =>
+    judge(inForce(versions), money(99_999n, 'USD'), false, inMarket).then(
+      (applied) => applied.policy_version ?? applied.minimum_price,
+      (error: unknown) => (error as AppError).code,
+    );
+
+  test.each([
+    ['a version for the market alone', { market: [1, 10] }, 1],
+    ['the trade and the market before the market', { market: [1, 10], 'market+trade': [2, 20] }, 2],
+    ['the trade everywhere where nothing else is', { '+trade': [2, 20] }, 2],
+    [
+      'a placeholder for the trade and market: the market',
+      { market: [1, 10], 'market+trade': [2, 20, true] },
+      1,
+    ],
+    [
+      'a placeholder for the trade and market: the trade in the state before the state',
+      { state: [1, 10], 'state+trade': [3, 30], 'market+trade': [2, 20, true] },
+      3,
+    ],
+    [
+      'a placeholder over a market and a trade, neither more specific',
+      { market: [1, 10], '+trade': [3, 30], 'market+trade': [2, 20, true] },
+      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
+    ],
+  ] as const)('C-10: %s', async (_name, versions, expected) => {
+    expect(await versionFor(versions as unknown as Parameters<typeof inForce>[0])).toBe(expected);
+  });
+
+  test('C-10: a trade nobody can name: the versions for every trade apply, unless one is for a trade', async () => {
+    const unnamed = () => Promise.resolve(null);
+    const at = (versions: Parameters<typeof inForce>[0], minor: bigint, accepts = false) =>
+      refusal(judge(inForce(versions), money(minor, 'USD'), accepts, inMarket, unnamed));
+    expect(await at({}, 1n)).toBe('ACCEPTED');
+    expect(await at({ market: [1, 10] }, 10n)).toBe('ACCEPTED');
+    expect(await at({ market: [1, 10] }, 9n)).toBe('SERVICE_PRICE_BELOW_MINIMUM');
+    expect(await at({ market: [1, 10], '+trade': [2, 20] }, 99n)).toBe(
+      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
+    );
+    // a placeholder for a trade is no minimum, except where placeholders are accepted
+    expect(await at({ '+trade': [2, 20, true] }, 1n)).toBe('ACCEPTED');
+    expect(await at({ '+trade': [2, 20, true] }, 1n, true)).toBe(
+      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
+    );
+    // a trade source that cannot answer is the port error, never "no trade"
+    const down = () => Promise.reject(new Error('down'));
+    expect(await refusal(judge(port(), undefined, false, inMarket, down))).toBe(
+      'SERVICE_PORT_UNAVAILABLE',
+    );
   });
 
   test('an accepted price closes the record of a version that is no longer in force, and only that one', async () => {

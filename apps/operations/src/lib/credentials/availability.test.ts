@@ -7,7 +7,6 @@ import {
   planWindows,
   readWindowChanges,
   switchWindow,
-  utcMinute,
   windowOf,
 } from './availability';
 
@@ -19,18 +18,13 @@ const day = (n: number, seconds = '00'): Window => ({
 const none = readWindowChanges('');
 
 describe('a typed time', () => {
-  it('is read as UTC, and only when it is a real minute', () => {
-    expect(utcMinute('2026-12-28T15:00')).toBe('2026-12-28T15:00:00.000Z');
-    for (const bad of ['', '2026-12-28', '2026-02-30T10:00', '2026-12-28T25:00', 'x']) {
-      expect(utcMinute(bad), bad).toBeUndefined();
-    }
-  });
-
-  it('must end after it starts', () => {
-    expect(windowOf('2026-12-28T15:00', '2026-12-28T23:00')).toEqual(day(28));
+  it('is the time of the computer (US Central here), sent as an instant, and must end after it starts', () => {
+    expect(windowOf('2026-12-28T09:00', '2026-12-28T17:00')).toEqual(day(28));
     expect(windowOf('2026-12-28T15:00', '2026-12-28T15:00')).toBeUndefined();
     expect(windowOf('2026-12-28T15:00', '2026-12-27T23:00')).toBeUndefined();
     expect(windowOf('2026-12-28T15:00', '')).toBeUndefined();
+    // the hour the clocks jump over is no time
+    expect(windowOf('2027-03-14T02:30', '2027-03-14T05:00')).toBeUndefined();
   });
 });
 

@@ -82,6 +82,17 @@ export type OutsideEligibilityInputs = Pick<
   'requirements' | 'blockState' | 'serviceArea' | 'now'
 >;
 
+/** The technicians Supply can name for one trade and area (`techniciansForArea`). */
+export interface AreaTechnicians {
+  /** The one who has been with Fixora longest first. */
+  readonly technicians: readonly { readonly technicianId: string; readonly companyName: string }[];
+  /** There may be more: a limit was reached. */
+  readonly more: boolean;
+}
+
+/** The most technicians of a trade one `techniciansForArea` looks at (an engineering bound). */
+const AREA_SCAN_LIMIT = 1000;
+
 export interface MarketplaceSupplyFacade {
   /**
    * FIX-FUL-009 review M3: the technician's ids, skills, availability and Supply's coverage answer for
@@ -108,10 +119,31 @@ export interface MarketplaceSupplyFacade {
    */
   listTradeCodes(): Promise<readonly string[]>;
   /**
+   * C-10: the id of a trade by its code, a retired one included, because a booked job keeps its trade;
+   * `null` for a code Supply does not hold. A failed read rejects (ADR-0011 S6).
+   */
+  tradeIdOfCode(tradeCode: string): Promise<string | null>;
+  /** C-10: whether the id is a trade that may be chosen for something new: one that is not retired. */
+  activeTradeExists(tradeId: string): Promise<boolean>;
+  /**
    * The candidate list for a trade code: `null` for a trade Supply does not hold. A superset source.
    * A retired trade and its skills still match (FIX-SUP-007 D-7 d): a published result keeps its trade.
    */
   techniciansForTrade(tradeCode: string, limit: number): Promise<TradeCandidates | null>;
+  /**
+   * The `ACTIVE` technicians of a trade whose zones cover the area by Supply's own rule
+   * (`coverageOfArea`), with the legal name of their company, for Fulfillment's staff list: at most
+   * `limit`. It decides no eligibility and names no person. `null` for a trade Supply does not hold; a
+   * failed read rejects and is never read as "none" (ADR-0011 S6).
+   */
+  techniciansForArea(
+    area: {
+      readonly tradeCode: string;
+      readonly serviceRegionId: string | null;
+      readonly postalCode: string | null;
+    },
+    limit: number,
+  ): Promise<AreaTechnicians | null>;
   /** The eligibility facts of one technician; `null` for an unknown technician or a malformed id. */
   technicianEligibilityFacts(technicianId: string): Promise<TechnicianEligibilityFacts | null>;
   /** True when a contractor with this id exists; false for an id that is not a uuid. */
@@ -231,6 +263,18 @@ export function createMarketplaceSupplyFacade(options: {
         ),
       );
     },
+    async tradeIdOfCode(tradeCode: string) {
+      return database.transaction(
+        async (tx) =>
+          (await referenceRepository.listTrades(tx)).find((trade) => trade.tradeCode === tradeCode)
+            ?.id ?? null,
+      );
+    },
+    async activeTradeExists(tradeId: string) {
+      return database.transaction(async (tx) =>
+        (await referenceRepository.listActiveTrades(tx)).some((trade) => trade.id === tradeId),
+      );
+    },
     async techniciansForTrade(tradeCode: string, limit: number) {
       return database.transaction(async (tx) => {
         const trade = (await referenceRepository.listTrades(tx)).find(
@@ -249,6 +293,39 @@ export function createMarketplaceSupplyFacade(options: {
           tradeId: trade.id,
           skillIds: Object.freeze(skillIds),
           technicianIds,
+        });
+      });
+    },
+    async techniciansForArea(
+      area: Parameters<MarketplaceSupplyFacade['techniciansForArea']>[0],
+      limit: number,
+    ) {
+      return database.transaction(async (tx) => {
+        const trade = (await referenceRepository.listTrades(tx)).find(
+          (candidate) => candidate.tradeCode === area.tradeCode,
+        );
+        if (trade === undefined) return null;
+        const skills = await referenceRepository.listSkills(tx, trade.id);
+        const scanned = await technicianRepository.listActiveTechniciansWithZones(
+          tx,
+          skills.map((skill) => skill.id),
+          AREA_SCAN_LIMIT,
+        );
+        const inArea = scanned.filter(
+          (technician) =>
+            coverageOfArea(technician.zones, {
+              tradeId: trade.id,
+              serviceRegionId: area.serviceRegionId,
+              postalCode: area.postalCode,
+            }) !== 'NONE',
+        );
+        return Object.freeze({
+          technicians: Object.freeze(
+            inArea
+              .slice(0, limit)
+              .map(({ technicianId, companyName }) => Object.freeze({ technicianId, companyName })),
+          ),
+          more: inArea.length > limit || scanned.length === AREA_SCAN_LIMIT,
         });
       });
     },

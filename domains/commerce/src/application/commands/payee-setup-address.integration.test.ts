@@ -7,6 +7,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type MarketplacePayoutProvider,
+  type PayeeStatus,
   registerPaymentProviders,
 } from '@fixora/platform-payments';
 import {
@@ -137,7 +138,7 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
         reason: 'reason' in more ? more.reason : 'the address ran out',
       }),
     );
-  const statusIs = (...statuses: ('PENDING' | 'ACTIVE' | 'RESTRICTED')[]) => {
+  const statusIs = (...statuses: PayeeStatus[]) => {
     fake.scripts.getPayeeStatus.script(
       ...statuses.map((status) => succeed({ status, occurredAt: AT })),
     );
@@ -170,6 +171,16 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
     },
   );
 
+  test('an account the provider pays out by itself gets no address, and nothing is asked', async () => {
+    const { id } = await onboarded();
+    statusIs('AUTOMATIC_PAYOUTS');
+    expect(await appRejection(renew(id))).toMatchObject({
+      code: 'COMMERCE_PAYEE_PAYOUTS_NOT_HELD',
+      retryable: false,
+    });
+    await nothingAsked();
+  });
+
   test('the audit says who, for which company, why and whether an address came; nothing keeps the address', async () => {
     const { id, reference } = await onboarded();
     statusIs('PENDING');
@@ -200,6 +211,25 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
     ]);
     expect(kept).not.toContain('SECRET');
     expect(JSON.stringify(events)).not.toContain(reference);
+  });
+
+  test('whoever asks for another address is kept as a person who set the company up, also when none came (OD-COM-002-06)', async () => {
+    const { id } = await onboarded();
+    const other = randomUUID();
+    const kept = async () =>
+      (
+        await rows<{ user_id: string }>(
+          'SELECT user_id FROM commerce.payee_setup_people WHERE payee_organization_id = $1',
+          [id],
+        )
+      ).map((row) => row.user_id);
+    expect(await kept()).not.toContain(other);
+    statusIs('PENDING');
+    fake.scripts.createOnboardingAddress.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createOnboardingAddress'),
+    );
+    await appRejection(renew(id, { as: other }));
+    expect(await kept()).toContain(other);
   });
 
   test('each press asks anew: two presses, two addresses', async () => {

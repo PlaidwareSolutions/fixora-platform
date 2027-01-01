@@ -68,6 +68,42 @@ test('a wrong code shows an alert, keeps the code step, and never reaches the AP
   expect(stubs.apiRequests).toEqual([]);
 });
 
+test('a refused code: the form says that a code works once and emails a new one', async ({
+  page,
+}) => {
+  expectConsoleErrors(/Failed to load resource|\[Stytch\]/); // the provider's refusal
+  const stubs = await stub(page, STAFF_ME);
+  stubs.codeFails = true;
+  const again = page.getByRole('button', { name: 'Email me a new code' });
+  const code = page.getByLabel('The code we emailed you');
+  await page.goto('/ops');
+  await page.getByLabel('Work email').fill('staff@example.test');
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(code).toBeVisible();
+  await expect(again).toHaveCount(0);
+  await code.fill('123456');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'A code works only once' })).toBeVisible();
+  stubs.sendFails = true;
+  await again.click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'temporarily unavailable' }),
+  ).toBeVisible();
+  await expect(code).toHaveValue('123456');
+  // nothing was sent: the person goes on at the button they pressed
+  await expect(again).toBeFocused();
+  stubs.sendFails = false;
+  await again.click();
+  await expect(page.getByText('We emailed a new code to staff@example.test.')).toBeVisible();
+  await expect(again).toHaveCount(0);
+  await expect(code).toHaveValue('');
+  await expect(code).toBeFocused();
+  stubs.codeFails = false;
+  await code.fill('654321');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', HOME)).toBeVisible();
+});
+
 test('a failed send shows an alert and keeps the email form', async ({ page }) => {
   expectConsoleErrors(/Failed to load resource|\[Stytch\]/);
   const stubs = await stub(page, STAFF_ME);

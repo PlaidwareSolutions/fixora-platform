@@ -43,6 +43,24 @@ describe('clientSettingsFrom', () => {
     );
   });
 
+  it('offers the label photo only when told to, and never outside development (FIX-TECH-023 D-1)', () => {
+    expect(clientSettingsFrom(BASE).labelPhoto).toBe(false);
+    expect(clientSettingsFrom({ ...BASE, PUBLIC_LABEL_PHOTO: 'off' }).labelPhoto).toBe(false);
+    expect(clientSettingsFrom({ ...BASE, PUBLIC_LABEL_PHOTO: 'on' }).labelPhoto).toBe(true);
+    for (const environment of ['staging', 'production'] as const) {
+      const deployed: SettingsInput = {
+        ...BASE,
+        PUBLIC_APP_ENV: environment,
+        PUBLIC_API_BASE_URL: 'https://api.example.test',
+        PUBLIC_AUTH_PROVIDER: 'none',
+      };
+      expect(clientSettingsFrom(deployed).labelPhoto).toBe(false);
+      expect(() => clientSettingsFrom({ ...deployed, PUBLIC_LABEL_PHOTO: 'on' })).toThrow(
+        /PUBLIC_LABEL_PHOTO/,
+      );
+    }
+  });
+
   it.each([
     ['a wildcard host', 'https://*.r2.dev'],
     ['CSP punctuation in the host', 'https://a;b.example.test'],

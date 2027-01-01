@@ -284,16 +284,12 @@
       "why": "R-14, H-16, ADR-0015 rule R-1, OD-W8-13.",
       "code": [
         {
-          "file": "apps/management/src/components/common/not-for-real-data.tsx",
-          "text": "not done yet (rule R-1). Placeholder text, not for release."
-        },
-        {
           "file": "apps/management/src/components/management-home.tsx",
           "text": "<p>No management screens are available yet. (Placeholder text, not for release.)</p>"
         },
         {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "routes and the staff session transport is not decided (rule R-1). Placeholder text, not for"
+          "file": "packages/staff-shell/src/about-app.tsx",
+          "text": "<small>(Placeholder)</small>"
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
@@ -301,7 +297,7 @@
         },
         {
           "file": "packages/staff-shell/src/state-view.tsx",
-          "text": "<p className=\"notice\">Who to contact: a placeholder, not for release.</p>"
+          "text": "<p className=\"help\">Who to contact: a placeholder, not for release.</p>"
         }
       ],
       "settings": [
@@ -600,6 +596,25 @@
           "file": "domains/diagnosis-ai/src/domain/state-machines/safety-operations.ts",
           "text": "throw new AppError(DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED);",
           "support": true
+        },
+        {
+          "file": "domains/diagnosis-ai/src/domain/state-machines/settings.ts",
+          "text": "export const GOVERNED_SETTINGS_PLACEHOLDER: DiagnosisSettings = Object.freeze({"
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "const showScope = settings.appEnv !== 'production';",
+          "support": true
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "scopeSummary: showScope ? summary : '',",
+          "support": true
+        },
+        {
+          "file": "apps/operations/src/components/review/action-forms.tsx",
+          "text": "{showScope ? (",
+          "support": true
         }
       ]
     },
@@ -609,7 +624,7 @@
       "title": "The real AI provider is refused in Production",
       "who": "Engineering (reviewed change citing the accepted terms, after RG-34); owner (Production key, spending limit)",
       "stage": "unpaid beta and paid pilot",
-      "why": "R-2, H-14; OD-W2-09, OD-W2-12. Lifting it is not enough: RG-34 still refuses every model switch.",
+      "why": "R-2, H-14; OD-W2-09, OD-W2-12. Lifting it is not enough: RG-34 still refuses every model switch. Reading a label also needs its four day limits: nobody has decided them, and with a provider named the API does not start in Production without them (FIX-DIAG-013 D-47). Those \"required in Production\" lines are a lasting rule: when this gate is lifted they move to a protection.",
       "code": [
         {
           "file": "apps/ai-worker/src/analysis/real-provider/config.ts",
@@ -651,6 +666,19 @@
           "text": "message: 'is refused in production until the signed provider terms are recorded (OD-W2-09)',"
         },
         {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "'Nobody has decided it: a low placeholder outside production, required in production';",
+          "support": true
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "if (appEnv === 'production') {"
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "message: 'is required in production: its placeholder is for tests only',"
+        },
+        {
           "file": "apps/homeowner/src/lib/settings.ts",
           "text": "if (labelPhoto && input.PUBLIC_APP_ENV === 'production') {"
         },
@@ -662,6 +690,18 @@
           "file": "apps/homeowner/src/lib/public-config.ts",
           "text": "'Whether the equipment pages offer to read a label from a photo. On only where the API reads labels; refused in production. Off: the numbers are typed.',",
           "support": true
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "export const PLACEHOLDER_DAY_LIMITS: Readonly<Record<DayLimitKey, number>> = Object.freeze({"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (labelPhoto && !development) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused outside PUBLIC_APP_ENV=development');"
         }
       ],
       "settings": [
@@ -680,6 +720,10 @@
         {
           "file": "deploy/railway/production.json",
           "path": "services[homeowner-web].variables.PUBLIC_LABEL_PHOTO"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[technician-web].variables.PUBLIC_LABEL_PHOTO"
         },
         {
           "file": "deploy/railway/production.json",
@@ -928,20 +972,32 @@
         {
           "file": "apps/homeowner/src/components/label-photo/label-photo-view.tsx",
           "text": "back on the Privacy page. (Placeholder)"
+        },
+        {
+          "file": "apps/technician/src/components/label-photo/label-photo-view.tsx",
+          "text": "<p>{PHOTO_NOTE} (Placeholder)</p>"
+        },
+        {
+          "file": "apps/homeowner/src/lib/onboarding.ts",
+          "text": "export const TERMS_PLACEHOLDER = Object.freeze({"
         }
       ]
     },
     {
       "id": "RG-20",
       "class": "gate",
-      "title": "The homeowner support page has no contact",
+      "title": "The support pages have no contact",
       "who": "Owner",
       "stage": "unpaid beta and paid pilot",
       "why": "FD-15, OD-W11-09.",
       "code": [
         {
-          "file": "apps/homeowner/src/app/support/page.tsx",
+          "file": "apps/homeowner/src/components/support-contact.tsx",
           "text": "<Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/contractor/src/components/support-contact.tsx",
+          "text": "<small data-status=\"not-for-release\">(Placeholder)</small>"
         }
       ]
     },
@@ -951,7 +1007,7 @@
       "title": "No real payment is possible",
       "who": "Owner (live account, keys); CPA and counsel",
       "stage": "paid pilot",
-      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key.",
+      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key, and Production may select no provider. It stays open while one payment case is unproven (FIX-COM-006 box 4).",
       "code": [
         {
           "file": "apps/homeowner/src/lib/payment/entry.ts",
@@ -964,9 +1020,62 @@
         {
           "file": "platform/payments-stripe/src/config.ts",
           "text": "export const LIVE_KEY_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze([]);"
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export const PRODUCTION_PAYMENT_APPROVAL: ProductionPaymentApproval | null = null;"
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export interface ProductionPaymentApproval {",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export function productionProvider(",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "approval: ProductionPaymentApproval | null,",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "production: Object.freeze({",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "provider: productionProvider(PRODUCTION_PAYMENT_APPROVAL),",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export const PRODUCTION_HOLD_RAISES: PaymentEnvironment['holdRaises'] = 'withheld';",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "holdRaises: PRODUCTION_HOLD_RAISES,",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/adapter.ts",
+          "text": "if (raiseMode !== 'withheld' && raiseMode !== 'enabled') {",
+          "support": true
+        },
+        {
+          "file": "domains/commerce/src/application/commands/runtime.ts",
+          "text": "if (runtime.providers === undefined) throw new AppError(COMMERCE_PROVIDER_NOT_CONFIGURED);",
+          "support": true
         }
       ],
       "settings": [
+        {
+          "file": "platform/payments-stripe/src/unproven-cases.json",
+          "path": "cases[*]"
+        },
         {
           "file": "deploy/railway/production.json",
           "path": "services[*].variables.PAYMENT_PROVIDER"
@@ -986,12 +1095,22 @@
       "why": "R-15; OD-W6-07, OD-W6-11.",
       "code": [
         {
-          "file": "platform/payments-stripe/src/compose.ts",
-          "text": "export const DEPLOYED_PAYEE_ONBOARDING: StripePayeeOnboarding | null = null;"
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export const PRODUCTION_PAYEE_ONBOARDING: StripePayeeOnboarding | null = null;"
         },
         {
-          "file": "platform/payments-stripe/src/compose.ts",
-          "text": "export const DEPLOYED_PAYOUTS: 'withheld' | 'enabled' = 'withheld';"
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export const PRODUCTION_PAYOUTS: PaymentEnvironment['payouts'] = 'withheld';"
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "payeeOnboarding: PRODUCTION_PAYEE_ONBOARDING,",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "payouts: PRODUCTION_PAYOUTS,",
+          "support": true
         }
       ]
     },
@@ -1003,6 +1122,10 @@
       "stage": "paid pilot",
       "why": "OD-W6-12.",
       "code": [
+        {
+          "file": "apps/operations/src/components/payments/refund-outside.tsx",
+          "text": "export const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';"
+        },
         {
           "file": "apps/homeowner/src/lib/payment/status.ts",
           "text": "return appEnv === 'development' || appEnv === 'staging';"
@@ -1049,6 +1172,14 @@
           "text": "export const PRICE_NOT_FOR_RELEASE = 'Placeholder price wording, not for release (OD-W6-12).';"
         },
         {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "{text} <Placeholder status=\"not-for-release\" testId=\"payment-ask-not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "{NOT_THE_PAYER} <Placeholder status=\"not-for-release\" testId=\"payment-not-yours-draft\" />"
+        },
+        {
           "file": "apps/homeowner/src/components/payment/payment-view.tsx",
           "text": "{BEING_PREPARED} <Placeholder status=\"not-for-release\" testId=\"payment-not-for-release\" />"
         },
@@ -1059,6 +1190,14 @@
         {
           "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
           "text": "{DECISION_WORDS.explain} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/contractor/src/components/payment-setup.tsx",
+          "text": "{PAYMENT_SETUP_SAFETY} <small data-status=\"not-for-release\">(Placeholder)</small>"
+        },
+        {
+          "file": "apps/contractor/src/lib/to-do.ts",
+          "text": "'Your company can be paid only when it is finished. (Placeholder)',"
         }
       ]
     },
@@ -1106,7 +1245,7 @@
       "title": "Marketing messages are switched off",
       "who": "Counsel; owner",
       "stage": "neither by itself; the owner says whether the pilot needs it (OD-W11-13)",
-      "why": "OD-W9-03, OD-W9-22. No Wave 11 requirement waits for it.",
+      "why": "OD-W9-03, OD-W9-22. No Wave 11 requirement waits for it. Opening marketing does not settle two rules that nobody has decided: how a person's lifecycle state is worked out (GROWTH_LIFECYCLE_RULE_UNDECIDED), and when a result counts for a campaign (GROWTH_ATTRIBUTION_RULE_UNDECIDED).",
       "code": [
         {
           "file": "apps/worker/src/growth-composition.ts",
@@ -1135,6 +1274,22 @@
         {
           "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
           "text": "'Interim wording, not for production (OD-W9-22). To stop marketing messages, open this link:';"
+        },
+        {
+          "file": "domains/growth/src/application/commands/recipient-commands.ts",
+          "text": "return Promise.reject(new AppError(GROWTH_LIFECYCLE_RULE_UNDECIDED));",
+          "support": true
+        },
+        {
+          "file": "domains/growth/src/domain/state-machines/invariant-rules.ts",
+          "text": "throw new AppError(GROWTH_CAMPAIGN_TYPE_UNDECIDED);",
+          "count": 3,
+          "support": true
+        },
+        {
+          "file": "domains/growth/src/domain/state-machines/recipient-operations.ts",
+          "text": "if (policy === undefined) throw new AppError(GROWTH_ATTRIBUTION_RULE_UNDECIDED);",
+          "support": true
         }
       ]
     },
@@ -1219,12 +1374,36 @@
         {
           "file": "platform/retention/src/registry.ts",
           "text": "status: 'deferred',",
-          "count": 19
+          "count": 20
         },
         {
           "file": "platform/retention/src/registry.ts",
           "text": "status: 'deferred' as const,",
           "count": 7
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const SUPPLY_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_W7_14_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_W8_12_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_W9_21_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_W9_21_INTELLIGENCE_PLACEHOLDER ="
+        },
+        {
+          "file": "platform/retention/src/registry.ts",
+          "text": "const OD_FUL_RET_01_PLACEHOLDER ="
         }
       ]
     },
@@ -1253,6 +1432,24 @@
           "file": "domains/home-intelligence/src/application/commands/waitlist-commands.ts",
           "text": "export const REMOVE_USER_WAITLIST_ENTRIES_KEYS: readonly string[] = Object.freeze([]);",
           "support": true
+        },
+        {
+          "file": "apps/worker/src/account-erasure-config.ts",
+          "text": "if (enabled && environment === 'production') {"
+        },
+        {
+          "file": "apps/worker/src/account-erasure-config.ts",
+          "text": "'Whether the worker decides on account erasure requests, hold check and veto window (true), or composes neither the consumer nor the sweep (false, the default); it erases nothing; refused as true in production',"
+        },
+        {
+          "file": "apps/worker/src/account-erasure-config.ts",
+          "text": "'account erasure decisions are not switched on in production while no erasure pass is scheduled (FIX-PROD-005, OD-ENG-004-02); leave it unset or false',"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-worker].variables.ACCOUNT_ERASURE_DECISIONS_ENABLED"
         }
       ]
     },
@@ -1322,6 +1519,11 @@
           "file": "domains/service-execution/src/contracts/application.ts",
           "text": "export { PENDING_TRANSITION_SINK, UNCONFIGURED, UNCONFIGURED_CLOSE_REASONS };",
           "support": true
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/staff-commands.ts",
+          "text": "throw new AppError(SERVICE_OUTCOME_CODES_UNCONFIGURED, { details: { ops_review: true } });",
+          "support": true
         }
       ]
     },
@@ -1336,6 +1538,42 @@
         {
           "file": "domains/diagnosis-ai/src/application/commands/case-commands.ts",
           "text": "intakeAnswerCount: aggregate.intakeAnswers.length,"
+        }
+      ]
+    },
+    {
+      "id": "RG-37",
+      "class": "gate",
+      "title": "The assigned technician is not told the address of the job",
+      "who": "Counsel (OD-W4-09); then Engineering and the owner",
+      "stage": "unpaid beta and paid pilot",
+      "why": "OD-W4-09, checklist line Z-45. The recommended rule is built (the address from acceptance until completion) and off. It starts in Development and Staging only, on made-up homes. When counsel's answer is recorded, a reviewed change opens it for Production here and in the manifest check.",
+      "code": [
+        {
+          "file": "apps/api/src/config.ts",
+          "text": "const TEST_DATA_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze(['development', 'staging']);"
+        }
+      ]
+    },
+    {
+      "id": "RG-38",
+      "class": "gate",
+      "title": "The question to a waiting customer has no approved words",
+      "who": "Owner",
+      "stage": "paid pilot",
+      "why": "G-ID-009-4. Staff can ask a customer in the app if Fixora should keep looking. The words are placeholders, so the server refuses the question where no placeholder is accepted, as in Production (QUESTION_WORDING_NOT_SET). Until the owner approves them, staff reach the customer another way. The page also says “Your request stays open”; read that sentence again when the rule for customers who cannot be reached is approved, because staff can then close while the question waits.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{again} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "Your request stays open. <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{said.text} <Placeholder status=\"not-for-release\" />"
         }
       ]
     },
@@ -1492,8 +1730,8 @@
     {
       "id": "PR-06",
       "class": "protection",
-      "title": "Production refuses test values, self-approval and deciding a claim one opened",
-      "why": "Trust & Risk separation of duties; Development or Staging only relax it.",
+      "title": "Production refuses test values, self-approval, and deciding a claim one opened or a card hold charge one proposed",
+      "why": "Trust & Risk separation of duties; Development or Staging only relax it. The decision to charge a kept card hold uses the same rule (FIX-COM-005 box 4): in Production the person who proposed it cannot confirm it.",
       "code": [
         {
           "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
@@ -1532,6 +1770,42 @@
         {
           "file": "domains/trust-risk/src/domain/value-objects/deployment-environment.ts",
           "text": "return environment === 'development' || environment === 'staging';"
+        },
+        {
+          "file": "domains/trust-risk/src/contracts/public.ts",
+          "text": "export { relaxesProductionRules } from '../domain/value-objects/deployment-environment.js';"
+        },
+        {
+          "file": "apps/api/src/bootstrap.ts",
+          "text": "relaxesProductionRules,"
+        },
+        {
+          "file": "apps/api/src/bootstrap.ts",
+          "text": "onePersonMayDecide: relaxesProductionRules(config.runtime.APP_ENV),"
+        },
+        {
+          "file": "domains/trust-risk/src/domain/state-machines/lifecycle-metrics.ts",
+          "text": "export const POLICY_PLACEHOLDER_ACTIVE = defineGauge({"
+        },
+        {
+          "file": "domains/trust-risk/src/infrastructure/repositories/policy-version-read-repository.ts",
+          "text": "const ACTIVE_WITH_PLACEHOLDER_WHERE ="
+        },
+        {
+          "file": "domains/trust-risk/src/infrastructure/repositories/policy-version-read-repository.ts",
+          "text": "export const SELECT_ACTIVE_VERSIONS_WITH_PLACEHOLDERS_SQL = `${SELECT_VERSIONS} ${ACTIVE_WITH_PLACEHOLDER_WHERE} ORDER BY d.name COLLATE \"C\", v.version_number`;"
+        },
+        {
+          "file": "apps/management/src/components/policies/lifecycle-forms.tsx",
+          "text": "'A version is approved by an administrator other than its author. In Staging and Production the author is always refused; in Development an administrator who is the only one allowed to approve may approve their own version, and the reason is recorded.';"
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-forms.tsx",
+          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production Fixora refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-forms.tsx",
+          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; Fixora refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
         }
       ]
     },
@@ -1576,6 +1850,50 @@
         {
           "file": "platform/security/src/edge-access.ts",
           "text": "return context.appEnv === 'development' && !context.deployed"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "if (input.PUBLIC_AUTH_PROVIDER === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "if (input.PUBLIC_AUTH_PROVIDER === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "if (provider === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "if (provider === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (input.PUBLIC_AUTH_PROVIDER === 'fixture' && !development) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "platform/auth-stytch/src/staff-app.ts",
+          "text": "'STAFF_PROVIDER_API_ORIGIN is refused on a deployed service and outside APP_ENV=development',"
         }
       ]
     },
@@ -1588,6 +1906,10 @@
         {
           "file": "platform/notifications/src/resend/provider.ts",
           "text": "const simulatorOnly = appEnv !== 'production';"
+        },
+        {
+          "file": "platform/notifications/src/resend/provider.ts",
+          "text": "if (simulatorOnly && !(RESEND_SIMULATOR_ADDRESSES as readonly string[]).includes(message.to)) {"
         }
       ]
     },
@@ -1600,6 +1922,54 @@
         {
           "file": "apps/api/src/http/cors.ts",
           "text": "url.protocol === 'http:' && environment === 'development' && LOOPBACK_HOSTS.has(url.hostname);"
+        },
+        {
+          "file": "apps/api/src/http/cors.ts",
+          "text": "if (url.protocol !== 'https:' && !loopbackHttp) {"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "if (url.protocol !== 'https:' && !(development && local && url.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/contractor/src/lib/settings.ts",
+          "text": "if (storage.protocol !== 'https:' && !(development && storageLoopback)) {"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "if (storage.protocol !== 'https:' && !(development && storageLoopback)) {"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "if (url.protocol !== 'https:' && !(development && loopback && url.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/management/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "if (url.protocol !== 'https:' && !(development && loopback && url.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/operations/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (storage.protocol !== 'https:' && !(development && storageLoopback)) {"
         }
       ]
     },
@@ -1619,7 +1989,7 @@
       "id": "PR-11",
       "class": "protection",
       "title": "A sample minimum job price sets no minimum in Production",
-      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active it sets no minimum, hides no approved one of a wider area, and staff are told. With no active version no minimum applies (OUT-01).",
+      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active it sets no minimum, hides no approved one of a wider area, and staff are told. With no active version no minimum applies (OUT-01). Every price entered on the price page of the management app is saved and shown as an example (OD-W9-19), and that page says that the live service does not accept one.",
       "code": [
         {
           "file": "apps/api/src/composition/service-execution.ts",
@@ -1651,7 +2021,115 @@
         },
         {
           "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
-          "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or the area of the job is not known while a minimum is in force somewhere. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',"
+          "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or settles two minimums of which neither is the more specific (one narrower by area, one by trade); or the area of the job is not known while a minimum is in force somewhere, or its trade is not known while a minimum for a single trade is in force. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',"
+        },
+        {
+          "file": "apps/management/src/lib/pricing/price-list.ts",
+          "text": "export const PLACEHOLDER_MARK = '(Placeholder)';"
+        },
+        {
+          "file": "apps/management/src/lib/pricing/price-refusals.ts",
+          "text": "body: `${NOTHING} This price is marked (Placeholder), so it can be used for testing only. Next: open \"Throw this price away\" here, and try it in the test service. A real price has to be approved by the owners first.`,"
+        }
+      ]
+    },
+    {
+      "id": "PR-12",
+      "class": "protection",
+      "title": "A sample rule for a homeowner who cannot be reached closes no job in Production",
+      "why": "G-FUL-002-1, Q7a. How many tries, how far apart and how long after the first are not decided. A version marked as a placeholder is a sample: Production denies it, so staff cannot close a job for this reason. With no active version nobody can either (OUT-01).",
+      "code": [
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "text": "'How many recorded tries without an answer, how many minutes apart for each to count, and how many hours after the first of them, before staff may close a job whose homeowner cannot be reached (G-FUL-002-1, Q7a). A version marked placeholder is a sample, never a decided rule, and closes nothing in Production.',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "text": "'PLACEHOLDER_NOT_FOR_RELEASE',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "text": "return { outcome: 'deny', reasons: ['PLACEHOLDER_NOT_FOR_RELEASE'] };"
+        }
+      ]
+    },
+    {
+      "id": "PR-13",
+      "class": "protection",
+      "title": "A sample support contact is not used or shown in Production",
+      "why": "FIX-MGMT-008 Part 2 (ADR-0024, BS-6): a contact marked as a placeholder is neither approved, activated nor shown there. RG-20 stays open until a real contact is decided.",
+      "code": [
+        {
+          "file": "apps/api/src/composition/business-settings.ts",
+          "text": "import { relaxesProductionRules } from '@fixora/domain-trust-risk';"
+        },
+        {
+          "file": "apps/api/src/composition/business-settings.ts",
+          "text": "const placeholdersPermitted = relaxesProductionRules(options.environment);"
+        },
+        {
+          "file": "platform/business-settings/src/errors.ts",
+          "text": "'A value marked as a placeholder is approved and activated only in Development and Staging; an unknown environment counts as Production.',"
+        },
+        {
+          "file": "apps/management/src/lib/config/contact.ts",
+          "text": "export const PLACEHOLDER_MARK = '(Placeholder)';"
+        },
+        {
+          "file": "apps/management/src/lib/config/refusals.ts",
+          "text": "body: 'Nothing was changed. This contact is marked (Placeholder), so it can be used for testing only. Next: throw it away here, and try it in the test service. A real contact has to be approved by the owners first.',"
+        },
+        {
+          "file": "platform/business-settings/src/errors.ts",
+          "text": "export const BUSINESS_SETTING_PLACEHOLDER_NOT_PERMITTED = defineError({"
+        },
+        {
+          "file": "platform/business-settings/src/support-contact.ts",
+          "text": "const PLACEHOLDER_WORD = /placeholder/i;"
+        }
+      ]
+    },
+    {
+      "id": "PR-14",
+      "class": "protection",
+      "title": "The draft wording of the voice input consent can open nothing",
+      "why": "FIX-ID-010 D-4; OD-W12-06. The consent to voice input cannot be granted while no application names a current wording, and none does, in any environment. The draft is refused by name, so it cannot be opened by mistake. Counsel's wording opens it in a later reviewed change.",
+      "code": [
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "import { WORDING_NOT_FOR_RELEASE } from '../../domain/value-objects/voice-input-wording.draft.js';"
+        },
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "if (!isVersionIdentifier(value) || value.includes(WORDING_NOT_FOR_RELEASE)) {"
+        },
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "'voiceInputWordingVersion must be a version identifier of at most 64 characters, not marked not-for-release, when given',"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "export const WORDING_NOT_FOR_RELEASE = 'not-for-release';"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "version: `voice-input-${WORDING_NOT_FOR_RELEASE}-1`,"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "text: 'When you press the microphone and speak, your recording is sent to Fixora and turned into text for the field you are filling in. Fixora does not keep the recording. You can read and change the text before you save it. You can always type instead, and you can turn this off at any time. (Placeholder)',"
+        }
+      ]
+    },
+    {
+      "id": "PR-15",
+      "class": "protection",
+      "title": "A message to a customer cannot be made to fail on purpose in Production",
+      "why": "FIX-VS-010 plan section 12. The delivery drill exists for the made-up customer of a test environment. Its environments are a list of what is allowed, asked at the start of the API and again on every call, and the manifest check refuses its setting for Production. It is off everywhere until the owner names that customer.",
+      "code": [
+        {
+          "file": "domains/engagement/src/domain/value-objects/delivery-drill.ts",
+          "text": "const DRILL_ENVIRONMENTS: readonly string[] = Object.freeze(['development', 'staging']);"
         }
       ]
     },
@@ -1692,6 +2170,10 @@
         {
           "file": "domains/marketplace-fulfillment/src/policies/scheduling.ts",
           "text": "name: 'fulfillment.scheduling',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "text": "name: 'fulfillment.unreached-homeowner',"
         },
         {
           "file": "domains/marketplace-supply/src/policies/onboarding-approval.ts",
@@ -1740,6 +2222,18 @@
         {
           "file": "domains/trust-risk/src/policies/technician-compliance.ts",
           "text": "name: 'trust-risk.technician-compliance',"
+        },
+        {
+          "file": "domains/commerce/src/application/commands/payment-commands.ts",
+          "text": "new AppError(COMMERCE_POLICY_NOT_CONFIGURED, { details: { policy } });"
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/refused-completion.ts",
+          "text": "const error = new AppError(SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED, {"
+        },
+        {
+          "file": "domains/service-execution/src/domain/state-machines/completion.ts",
+          "text": "return new AppError(SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED, {"
         }
       ]
     },
@@ -1747,8 +2241,24 @@
       "id": "OUT-02",
       "class": "outside",
       "title": "Approved lists of claim outcomes, complaint categories and incident reasons",
-      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses.",
+      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses. The screens offer the two working lists of 2026-12-02 and say that any open claim holds the payout (OD-W6-16), each marked as a placeholder.",
       "code": [
+        {
+          "file": "apps/operations/src/components/claims/claim-list.tsx",
+          "text": "statement=\"This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, a payout of the work order that was not sent yet waits: any open claim holds it back. No block, suspension or notification follows. (Placeholder)\""
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-workbench.tsx",
+          "text": "credit or insurance can be started from it. <small>(Placeholder)</small>"
+        },
+        {
+          "file": "apps/operations/src/components/complaints/complaint-list.tsx",
+          "text": "<small>(Placeholder)</small>"
+        },
+        {
+          "file": "apps/operations/src/components/incidents/incident-list.tsx",
+          "text": "<small>(Placeholder)</small>"
+        },
         {
           "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
           "text": "const notApproved = (): AppError => new AppError(CLAIM_OUTCOMES_NOT_APPROVED);"
@@ -1760,6 +2270,23 @@
         {
           "file": "domains/trust-risk/src/application/commands/open-incident.ts",
           "text": "const notApproved = (): AppError => new AppError(INCIDENT_REASONS_NOT_APPROVED);"
+        }
+      ]
+    },
+    {
+      "id": "OUT-03",
+      "class": "outside",
+      "title": "Notice templates and trial variants that need approval in the Production database",
+      "why": "Both are records of a database. With no active template a notice is not sent, and a trial without approved variants does not start.",
+      "code": [
+        {
+          "file": "domains/engagement/src/application/commands/notification-commands.ts",
+          "text": "if (latest === undefined) throw new AppError(ENGAGEMENT_TEMPLATE_NOT_CONFIGURED);"
+        },
+        {
+          "file": "domains/intelligence/src/domain/state-machines/experiment-operations.ts",
+          "text": "throw new AppError(INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED, {",
+          "count": 2
         }
       ]
     },
@@ -1842,24 +2369,12 @@
       "why": "Names an environment; refuses nobody.",
       "code": [
         {
+          "file": "platform/events/src/actors.ts",
+          "text": "\"The Engagement delivery drill of FIX-VS-010 (plan section 12, ADR-0012 R4): the in-app channel's part when a named administrator makes one waiting in-app notice of the one named test customer fail in Development or Staging. The actor of the send and of the failed answer it records; the administrator has an audit row of their own in the same transaction. It is never on in Production and calls no provider.\","
+        },
+        {
           "file": "apps/ai-worker/src/analysis/real-provider/controlled-run.ts",
           "text": "NODE_ENV: 'production',"
-        },
-        {
-          "file": "apps/management/src/components/policies/lifecycle-forms.tsx",
-          "text": "'A version is approved by an administrator other than its author. In Staging and Production the author is always refused; in Development an administrator who is the only one allowed to approve may approve their own version, and the reason is recorded.';"
-        },
-        {
-          "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production the server refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
-        },
-        {
-          "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; the server refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
-        },
-        {
-          "file": "apps/operations/src/components/review/action-forms.tsx",
-          "text": "const showScope = settings.appEnv !== 'production';"
         },
         {
           "file": "domains/diagnosis-ai/src/contracts/application.ts",
@@ -1906,6 +2421,10 @@
           "text": "export const EMPTY_DRAFT: Draft = '';"
         },
         {
+          "file": "apps/technician/src/components/visit-time.tsx",
+          "text": "const NO_STARTS: readonly number[] = [];"
+        },
+        {
           "file": "apps/technician/src/lib/pwa/replay-gate.ts",
           "text": "const NOTHING: readonly ReplayResult[] = Object.freeze([]);"
         },
@@ -1920,6 +2439,30 @@
         {
           "file": "domains/marketplace-fulfillment/src/application/queries/queries.ts",
           "text": "const NO_ACTIONS: ReadonlySet<VisitAction> = new Set<VisitAction>();"
+        },
+        {
+          "file": "apps/management/src/components/policies/policy-screen.tsx",
+          "text": "const NO_VERSIONS: readonly VersionSummary[] = Object.freeze([]);"
+        },
+        {
+          "file": "apps/management/src/components/pricing/pricing-screen.tsx",
+          "text": "const NO_VERSIONS: readonly PricedVersion[] = Object.freeze([]);"
+        },
+        {
+          "file": "apps/ai-worker/src/media/toolkit/run.ts",
+          "text": "export const TOOL_ENVIRONMENT: Readonly<Record<string, string>> = Object.freeze({});"
+        },
+        {
+          "file": "apps/operations/src/components/dispatch/dispatch-forms.tsx",
+          "text": "export const NOTHING_TOLD: ToldHere = Object.freeze({});"
+        },
+        {
+          "file": "apps/technician/src/components/parts.tsx",
+          "text": "const NO_PROBLEMS: Problems = Object.freeze({});"
+        },
+        {
+          "file": "apps/technician/src/lib/location-eta.ts",
+          "text": "export const PROGRESS_BODY: Readonly<Record<string, never>> = Object.freeze({});"
         }
       ]
     },
@@ -2008,6 +2551,10 @@
         {
           "file": "domains/service-execution/src/contracts/application.ts",
           "text": "closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,"
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/ended-assignment-close.ts",
+          "text": "throw new AppError(SERVICE_CLOSE_REASONS_UNCONFIGURED, { details: { ops_review: true } });"
         }
       ]
     },

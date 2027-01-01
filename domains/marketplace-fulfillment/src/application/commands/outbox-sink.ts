@@ -6,12 +6,14 @@ import type {
   AppointmentRepository,
   AppointmentRescheduleRepository,
   AssignmentRepository,
+  DispatchAttemptRepository,
   FulfillmentDecisionRepository,
   JobOfferRepository,
   MatchCandidateRepository,
   ServiceRequestRepository,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { questionsOf } from '../../domain/value-objects/homeowner-contact.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 import {
   type EventContext,
@@ -25,6 +27,8 @@ import {
   manualDispatchRequiredEvent,
   matchCandidatesGeneratedEvent,
   matchingStartedEvent,
+  homeownerQuestionAskedEvent,
+  serviceRequestClosedBeforeWorkEvent,
   serviceRequestedEvent,
   technicianArrivedEvent,
   technicianAssignedEvent,
@@ -53,13 +57,17 @@ export interface SinkReaders {
     'loadActiveAssignment' | 'loadLastEndedAssignment'
   >;
   readonly appointments: Pick<AppointmentRepository, 'loadAppointment'>;
+  readonly attempts: Pick<DispatchAttemptRepository, 'listAttempts'>;
   readonly decisions: Pick<FulfillmentDecisionRepository, 'listDecisions'>;
   readonly reschedules: Pick<AppointmentRescheduleRepository, 'replacementOf'>;
 }
 
 const NO_EVENT = 'NO_EVENT';
 
-/** Every transition record the machines can produce, and the event it announces (or none). */
+/**
+ * Every transition record the machines can produce, and the event it announces (or none). The question to
+ * the homeowner is the one record that moves no state: the request waits for a person before and after.
+ */
 export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'ServiceRequest:createServiceRequest': 'SERVICE_REQUESTED',
   'ServiceRequest:startMatching': 'MATCHING_STARTED',
@@ -71,6 +79,10 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'ServiceRequest:markUnfulfilled': NO_EVENT,
   // FIX-FUL-008 (GAP-2): the takeover is a move into MANUAL_DISPATCH, announced like every other one
   'ServiceRequest:takeOverAssignment': 'MANUAL_DISPATCH_REQUIRED',
+  // G-FUL-002-1, Q7a: Engagement tells the homeowner
+  'ServiceRequest:closeRequestBeforeWork': 'REQUEST_CLOSED_BEFORE_WORK',
+  // G-ID-009-4, part 2: Engagement tells the homeowner that a question waits
+  'ServiceRequest:askHomeowner': 'HOMEOWNER_QUESTION_ASKED',
   'JobOffer:sendOffer': 'JOB_OFFERED',
   'JobOffer:acceptOffer': 'JOB_ACCEPTED',
   'JobOffer:declineOffer': 'JOB_DECLINED',
@@ -136,6 +148,19 @@ async function eventOf(
         const ended = await readers.assignments.loadLastEndedAssignment(tx, request.id);
         if (ended === undefined) throw missing(record, 'ended assignment');
         return manualDispatchRequiredEvent(context, request, reason, ended);
+      }
+      case 'REQUEST_CLOSED_BEFORE_WORK': {
+        const decision = (await readers.decisions.listDecisions(tx, request.id)).findLast(
+          (d) => d.decisionCode === 'REQUEST_CANCELLED',
+        );
+        const reason = decision?.reasonCodes[0];
+        if (reason === undefined) throw missing(record, 'closing decision');
+        return serviceRequestClosedBeforeWorkEvent(context, request, reason);
+      }
+      case 'HOMEOWNER_QUESTION_ASKED': {
+        const question = questionsOf(await readers.attempts.listAttempts(tx, request.id)).at(-1);
+        if (question?.open !== true) throw missing(record, 'question');
+        return homeownerQuestionAskedEvent(context, request, question.askedAt);
       }
       default:
         throw new TypeError(`${key}: no builder for ${announced}`);

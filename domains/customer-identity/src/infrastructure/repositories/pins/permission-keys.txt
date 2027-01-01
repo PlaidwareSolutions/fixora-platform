@@ -17,6 +17,9 @@ appointment.reschedule
 audit-event.read
 audit-event.reveal
 background-check.record
+business-setting.decide
+business-setting.draft
+business-setting.read
 campaign.approve
 campaign.draft
 campaign.read
@@ -80,6 +83,7 @@ job-failure.read
 job-offer.read
 job-offer.respond
 message-template.version.create
+notification.delivery-drill
 notification.delivery-status.read
 notification.mark-read
 notification.read
@@ -102,6 +106,7 @@ organization-member.remove
 organization-member.roles.change
 organization-membership.list
 payee.onboard
+payee.onboard-own
 payment.authorize
 payment.capture
 payment.create

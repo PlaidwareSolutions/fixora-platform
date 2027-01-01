@@ -14,6 +14,7 @@ import {
   type ServicePolicyPort,
   type ServicePropertyAccessPort,
   type ServiceTechnicianPort,
+  type ServiceTradePort,
   composeServiceApplication,
   createServiceFulfillmentPort,
 } from '@fixora/domain-service-execution/application';
@@ -69,15 +70,18 @@ export function createServiceTechnicianAdapter(
 /**
  * OD-SVC-003-04 option D (founder round 25; plan section 8, D-R2): the properties a user may access,
  * over Customer & Identity's facade `getPropertyAccess` (ADR-0011 R1; the bootstrap passes the facade
- * on the decision pool): the staff close refuses an owner or member of the request's household. Ids
- * only; a rejection propagates and the command reads it as `SERVICE_PORT_UNAVAILABLE`.
+ * on the decision pool): the staff close refuses an owner or member of the request's household. And
+ * the organizations a user is an active member of, over `getOrganizationMemberships` (note of
+ * 2026-12-30): a member of the technician's company is refused as well. Ids only; a rejection propagates and the command reads it as `SERVICE_PORT_UNAVAILABLE`.
  */
 export function createServicePropertyAccessAdapter(
-  identity: Pick<CustomerIdentityFacade, 'getPropertyAccess'>,
+  identity: Pick<CustomerIdentityFacade, 'getPropertyAccess' | 'getOrganizationMemberships'>,
 ): ServicePropertyAccessPort {
   return Object.freeze({
     propertyIdsOfUser: async (userId: string) =>
       (await identity.getPropertyAccess(userId)).propertyIds,
+    organizationIdsOfUser: async (userId: string) =>
+      (await identity.getOrganizationMemberships(userId)).organizationIds,
   });
 }
 
@@ -145,6 +149,13 @@ export const minimumPriceAlert: MinimumPriceAlertPort = Object.freeze<MinimumPri
   close: (tx, version) =>
     resolveJobFailure(tx, MINIMUM_PRICE_ALERT.jobType, minimumPriceAlertId(version)),
 });
+
+/** The trade of a job by its code, from Supply (C-10): retired ones included, so an old job keeps its trade. */
+export function createServiceTradeAdapter(
+  supply: Pick<MarketplaceSupplyFacade, 'tradeIdOfCode'>,
+): ServiceTradePort {
+  return Object.freeze({ tradeId: (tradeCode: string) => supply.tradeIdOfCode(tradeCode) });
+}
 
 /**
  * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the

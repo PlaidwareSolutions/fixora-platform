@@ -12,16 +12,20 @@ import { Loading } from '../blocks';
  * states what the action will change, and the server's last refusal. The fields are locked while the
  * statement is shown, so what is confirmed is what is sent. Actions are disabled while the server
  * cannot be reached (Operations App Specification section 11). A refusal is shown by the workbench,
- * not here, because the refusal may remove this panel (the list is read again).
+ * not here, because the refusal may remove this panel (the list is read again); a workbench that knows
+ * that this panel is still there can hand it in as `answer`, to stand by the button that was pressed.
  */
 export function ActionPanel({
   id,
   title,
   statement,
   valid,
+  review = `Review and confirm: ${title}`,
+  missing,
   action,
   onReview,
   onConfirm,
+  answer,
   children,
 }: {
   readonly id: string;
@@ -30,6 +34,13 @@ export function ActionPanel({
   readonly statement: string;
   /** The shape checks the contract already requires pass. */
   readonly valid: boolean;
+  /**
+   * The words of the button that shows the statement. They name the action, so that no two buttons of
+   * a page read the same: by default with the title, and a panel may give shorter words of its own.
+   */
+  readonly review?: string | undefined;
+  /** What must still be filled in while the button is off, shown beside it. */
+  readonly missing?: string | undefined;
   readonly action: Pick<
     ActionState<ActionRefusal>,
     'confirming' | 'busy' | 'refusal' | 'setConfirming' | 'clearRefusal'
@@ -37,12 +48,15 @@ export function ActionPanel({
   /** The statement is about to be shown: the moment to bring what it says up to date. */
   readonly onReview?: () => void;
   readonly onConfirm: () => void;
+  /** What the server answered to this action, shown just before its button. */
+  readonly answer?: ReactNode;
   readonly children?: ReactNode;
 }) {
   const { degraded, staleLists, readingAgain } = useShell();
-  const disabled =
-    degraded !== undefined || staleLists === true || readingAgain === true || action.busy;
-  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, disabled, {
+  // a wait that ends by itself; a list that could not be read is none, so nobody waits for the focus
+  const waiting = readingAgain === true || action.busy;
+  const disabled = degraded !== undefined || staleLists === true || waiting;
+  const { step, trigger } = useConfirmFocus<HTMLDivElement>(action.confirming, waiting, {
     id,
     refused: action.refusal !== undefined,
   });
@@ -60,6 +74,7 @@ export function ActionPanel({
           What you typed is kept.
         </p>
       ) : null}
+      {answer}
       {action.confirming ? (
         <div
           ref={step}
@@ -89,18 +104,26 @@ export function ActionPanel({
           </div>
         </div>
       ) : (
-        <button
-          ref={trigger}
-          type="button"
-          disabled={disabled || !valid}
-          onClick={() => {
-            onReview?.();
-            action.clearRefusal();
-            action.setConfirming(true);
-          }}
-        >
-          Review and confirm
-        </button>
+        <>
+          <button
+            ref={trigger}
+            type="button"
+            disabled={disabled || !valid}
+            aria-describedby={missing === undefined ? undefined : `${id}-missing`}
+            onClick={() => {
+              onReview?.();
+              action.clearRefusal();
+              action.setConfirming(true);
+            }}
+          >
+            {review}
+          </button>
+          {missing === undefined ? null : (
+            <p id={`${id}-missing`} className="hint" data-testid={`${id}-missing`}>
+              {missing}
+            </p>
+          )}
+        </>
       )}
       {action.busy ? <Loading>Sending.</Loading> : null}
     </section>

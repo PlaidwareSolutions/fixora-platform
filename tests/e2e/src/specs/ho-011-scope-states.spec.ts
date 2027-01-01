@@ -56,13 +56,13 @@ const STATES: readonly string[] = (() => {
   return [...block[1].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '');
 })();
 const TITLE: Record<string, string> = {
-  CREATED: 'The scope of work is not confirmed',
-  ACCEPTED: 'The scope of work is not confirmed',
-  TECH_REVIEW: 'The scope of work is not confirmed',
-  SCOPE_CONFIRMED: 'The scope of work is confirmed',
-  SCHEDULED: 'The scope of work is confirmed',
-  EN_ROUTE: 'The scope of work is confirmed',
-  ARRIVED: 'The scope of work is confirmed',
+  CREATED: 'Your technician has not confirmed the work yet',
+  ACCEPTED: 'Your technician has not confirmed the work yet',
+  TECH_REVIEW: 'Your technician has not confirmed the work yet',
+  SCOPE_CONFIRMED: 'Your technician confirmed the work',
+  SCHEDULED: 'Your technician confirmed the work',
+  EN_ROUTE: 'Your technician confirmed the work',
+  ARRIVED: 'Your technician confirmed the work',
   IN_PROGRESS: 'Work in progress',
   SCOPE_CHANGE_PENDING: 'A change to the scope of work is waiting for an answer',
   CUSTOMER_APPROVED: 'The change to the scope of work was approved',
@@ -168,6 +168,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: APPT,
       },
     }),
@@ -258,6 +260,13 @@ test('every work-order state: its plain words on both pages, and the arrived car
       'href',
       `/service/${REQUEST}/scope`,
     );
+    if (state === 'SCOPE_CHANGE_PENDING') {
+      // what waits for the household comes before the list of the usual steps
+      const steps = await page.getByTestId('request-steps').boundingBox();
+      const change = await page.getByTestId('service-work-change-link').boundingBox();
+      expect(change).not.toBeNull();
+      expect((change?.y ?? 0) + (change?.height ?? 0)).toBeLessThanOrEqual(steps?.y ?? 0);
+    }
     await openScope(page);
     await expect(page.getByTestId('service-work-title')).toHaveText(TITLE[state] ?? '');
     // no answer, approval or sign-off control in any state
@@ -300,7 +309,7 @@ test('a priced version and a pending change: the version and its words, the prop
     'separate from the preliminary result of your diagnosis',
   );
   await expect(page.getByTestId('scope-version-label')).toHaveText([
-    'Current scope',
+    'Current version',
     'Proposed change, not approved',
   ]);
   await expect(page.getByTestId('service-work-support')).toHaveAttribute('href', '/support');
@@ -334,7 +343,7 @@ test('no work order yet: the honest empty state; the request page is the Wave 4 
   await openScope(page);
   await expect(page.getByTestId('scope-no-work-order')).toBeVisible();
   await expect(page.getByTestId('scope-none')).toHaveText(
-    'No scope of work is confirmed for this visit.',
+    'Your technician has not confirmed the work for this visit yet.',
   );
   expect(stub.scopeReads).toEqual([]);
   await checkAccessibility();
@@ -359,7 +368,7 @@ test('a superseded work order is never the current one: only the newest is read 
   });
   await openRequest(page);
   await expect(page.getByTestId('service-work-title')).toHaveText(
-    'The scope of work is not confirmed',
+    'Your technician has not confirmed the work yet',
   );
   await expect(page.getByTestId('appointment')).toBeVisible();
   await openScope(page);
@@ -403,6 +412,8 @@ test('a failed work read on the request page: its own line, and the arrived card
     'Where the work stands could not be shown.',
   );
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
+  // the visit stays "arrived" after the work: without the work order no step is proven
+  await expect(page.getByTestId('request-steps')).toHaveCount(0);
 });
 
 test('a scope answer naming another work order is not shown at all', async ({ page, signInAs }) => {

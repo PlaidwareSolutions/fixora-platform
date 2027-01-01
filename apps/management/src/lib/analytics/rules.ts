@@ -5,7 +5,7 @@ import type {
   AnalyticsDisplayedValue,
 } from '@fixora/api-client';
 
-import { whenText } from '../when';
+import { dayText, whenText } from '../when';
 
 /**
  * The words and the small presentation rules of the analytics screens (FIX-MGMT-011 D-4 to D-8).
@@ -42,9 +42,12 @@ const codeWords = (code: string): string => {
   return `${lower.slice(0, 1).toUpperCase()}${lower.slice(1)}`;
 };
 
+/** A metric's name in this app's own words, if it has any for the key. */
+export const ownMetricWords = (metricKey: string): string | undefined =>
+  Object.hasOwn(METRIC_WORDS, metricKey) ? METRIC_WORDS[metricKey] : undefined;
+
 export const metricWords = (metricKey: string): string =>
-  (Object.hasOwn(METRIC_WORDS, metricKey) ? METRIC_WORDS[metricKey] : undefined) ??
-  codeWords(metricKey);
+  ownMetricWords(metricKey) ?? codeWords(metricKey);
 
 export const kindWords = (kind: string): string =>
   kind === 'COUNT'
@@ -55,9 +58,9 @@ export const kindWords = (kind: string): string =>
 
 export const sourceWords = (source: string): string =>
   source === 'INITIAL_DEPLOYMENT_SPECIFICATION_48'
-    ? 'Initial Deployment Specification, section 48'
+    ? 'the initial deployment specification'
     : source === 'MASTER_BUSINESS_PLAN'
-      ? 'Master business plan'
+      ? 'the master business plan'
       : codeWords(source);
 
 type ProjectionState = AnalyticsCatalogProjection['state'];
@@ -123,11 +126,17 @@ export function placeText(value: {
   return 'All markets';
 }
 
-/** A time as the server sent it, in UTC. */
 export const at = (value: string | null): string => whenText(value, 'not yet');
 
-export const periodText = (start: string, end: string): string =>
-  `${at(start).replace(/ UTC$/, '')} to ${at(end)}`;
+const DAY_MS = 86_400_000;
+
+/** A figure is of one closed day, and the server counts its days in UTC: the day is said, not two moments. */
+export const periodText = (start: string, end: string): string => {
+  const from = Date.parse(start);
+  return from % DAY_MS === 0 && Date.parse(end) - from === DAY_MS
+    ? `${dayText(start, 'UTC')} (UTC day)`
+    : `${at(start)} to ${at(end)}`;
+};
 
 /** The newest version of a metric that is recorded, if any. */
 export function recordedVersion(

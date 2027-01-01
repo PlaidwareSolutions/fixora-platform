@@ -160,7 +160,9 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
     const waiting = render(
       ready({ canConfirm: false, canStart: false, current: v1, history: [v1] }),
     );
-    expect(waiting).toContain('data-testid="scope-schedule-link"');
+    expect(waiting).toMatch(
+      /The visit is on <a class="in-text"[^>]*data-testid="scope-schedule-link"/,
+    );
     // the display word never offers a control: can_start_work alone does
     const offered = render(
       ready({ canConfirm: false, canStart: true, current: v1, workInProgress: true }),
@@ -353,8 +355,8 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
         },
       );
     const html = view(true);
-    expect(html).toContain('This price is too low for a job');
-    expect(html).toContain('The lowest total Fixora accepts for a job is $50.00.');
+    expect(html).toContain('This price is too low for this job');
+    expect(html).toContain('The lowest total Fixora accepts for this job is $50.00.');
     expect(html).toContain('change the price and send it again. (Placeholder)');
     expect(html).toContain('value="49.99"');
     // an approved amount carries no mark

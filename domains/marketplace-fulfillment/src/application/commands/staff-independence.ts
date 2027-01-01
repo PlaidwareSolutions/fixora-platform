@@ -18,47 +18,114 @@ const isParty = (value: unknown): value is Party =>
   value !== null &&
   typeof (value as Partial<Party>).contractorId === 'string';
 
+interface Source {
+  readonly parties: JobPartiesPort | undefined;
+  readonly logger: Logger;
+}
+type Job = Pick<ServiceRequest, 'requesterUserId' | 'propertyId'>;
+
+/** One tie is enough, also when another fact could not be read: an outage never hides a known tie. */
+const worst = (found: readonly Independence[]): Independence =>
+  found.includes('TIED') ? 'TIED' : found.includes('NOT_KNOWN') ? 'NOT_KNOWN' : 'INDEPENDENT';
+
 /**
- * One tie is enough for `TIED`, also when another fact could not be read: an outage never hides a tie
- * that is known. Without a tie, one missing fact is `NOT_KNOWN`.
+ * What ties one staff member to jobs. Their homes and companies are read at most once, however many
+ * technicians are asked about; make a new one for every command and every page, never keep it.
+ */
+export interface StaffTies {
+  /** Whether they requested the job, or belong to the household of its home. */
+  readonly household: (job: Job) => Promise<Independence>;
+  /**
+   * Whether they belong to the company of a technician: as that technician, as a member of the company,
+   * or as another technician of it. A technician nobody knows is `NOT_KNOWN`.
+   */
+  readonly company: (technicianId: string) => Promise<Independence>;
+}
+
+export function tiesOf({ parties, logger }: Source, userId: string): StaffTies {
+  let homes: Promise<readonly string[] | undefined> | undefined;
+  let companies: Promise<readonly string[] | undefined> | undefined;
+  return Object.freeze({
+    async household(job: Job): Promise<Independence> {
+      if (job.requesterUserId === userId) return 'TIED';
+      if (parties === undefined) return 'NOT_KNOWN';
+      homes ??= readFact(
+        logger,
+        'homes of the staff member',
+        () => parties.propertyIdsOfUser(userId),
+        isList,
+      );
+      const own = await homes;
+      if (own === undefined) return 'NOT_KNOWN';
+      return own.includes(job.propertyId) ? 'TIED' : 'INDEPENDENT';
+    },
+    async company(technicianId: string): Promise<Independence> {
+      if (parties === undefined) return 'NOT_KNOWN';
+      companies ??= readFact(
+        logger,
+        'companies of the staff member',
+        () => parties.organizationIdsOfUser(userId),
+        isList,
+      );
+      const [technician, own] = await Promise.all([
+        readFact(logger, 'technician of the job', () => parties.technician(technicianId), isParty),
+        companies,
+      ]);
+      if (technician === undefined) return 'NOT_KNOWN';
+      if (technician.userId === userId) return 'TIED';
+      const { contractorId } = technician;
+      if (own?.includes(contractorId) === true) return 'TIED';
+      const colleague = await readFact(
+        logger,
+        'technician row of the staff member in the company',
+        () => parties.isTechnicianOfContractor(contractorId, userId),
+        isYesOrNo,
+      );
+      if (colleague === true) return 'TIED';
+      return own === undefined || colleague === undefined ? 'NOT_KNOWN' : 'INDEPENDENT';
+    },
+  });
+}
+
+/**
+ * The people behind one staff command: who gives it, and who proposed and approved it when it came from an
+ * approved manual action (G-FUL-002-2). A tie of any of them counts.
+ */
+export function tiesOfAll(source: Source, userIds: readonly string[]): StaffTies {
+  const people = [...new Set(userIds)].map((userId) => tiesOf(source, userId));
+  // one after the other: a call holds at most three of the five decision connections
+  const each = async (ask: (ties: StaffTies) => Promise<Independence>): Promise<Independence> => {
+    const found: Independence[] = [];
+    for (const ties of people) {
+      found.push(await ask(ties));
+      if (found.includes('TIED')) break;
+    }
+    return worst(found);
+  };
+  return Object.freeze({
+    household: (job: Job) => each((ties) => ties.household(job)),
+    company: (technicianId: string) => each((ties) => ties.company(technicianId)),
+  });
+}
+
+/**
+ * Whether one staff member is independent of a job and of its technician.
  *
  * Three facts are read at the same time and the fourth after them, so an outage costs two waits for a
  * connection and not four; a call holds at most three of the five decision connections.
  */
 export async function independenceOf(
-  source: { readonly parties: JobPartiesPort | undefined; readonly logger: Logger },
+  source: Source,
   userId: string,
   job: {
-    readonly request: Pick<ServiceRequest, 'requesterUserId' | 'propertyId'>;
-    readonly technicianId: string;
+    readonly request: Job;
+    /** The technician of the job, or the last one it had; `null` when it never had one. */
+    readonly technicianId: string | null;
   },
 ): Promise<Independence> {
-  const { parties, logger } = source;
-  if (job.request.requesterUserId === userId) return 'TIED';
-  if (parties === undefined) return 'NOT_KNOWN';
-  const [homes, technician, companies] = await Promise.all([
-    readFact(logger, 'homes of the staff member', () => parties.propertyIdsOfUser(userId), isList),
-    readFact(logger, 'technician of the job', () => parties.technician(job.technicianId), isParty),
-    readFact(
-      logger,
-      'companies of the staff member',
-      () => parties.organizationIdsOfUser(userId),
-      isList,
-    ),
-  ]);
-  if (homes?.includes(job.request.propertyId) === true) return 'TIED';
-  if (technician === undefined) return 'NOT_KNOWN';
-  if (technician.userId === userId) return 'TIED';
-  const { contractorId } = technician;
-  if (companies?.includes(contractorId) === true) return 'TIED';
-  const colleague = await readFact(
-    logger,
-    'technician row of the staff member in the company',
-    () => parties.isTechnicianOfContractor(contractorId, userId),
-    isYesOrNo,
-  );
-  if (colleague === true) return 'TIED';
-  return homes === undefined || companies === undefined || colleague === undefined
-    ? 'NOT_KNOWN'
-    : 'INDEPENDENT';
+  const { request, technicianId } = job;
+  if (request.requesterUserId === userId) return 'TIED';
+  const ties = tiesOf(source, userId);
+  if (technicianId === null) return await ties.household(request);
+  return worst(await Promise.all([ties.household(request), ties.company(technicianId)]));
 }

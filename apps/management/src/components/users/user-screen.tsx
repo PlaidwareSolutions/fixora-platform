@@ -6,7 +6,7 @@ import type {
   StaffRoleListResponse,
   StaffUserResponse,
 } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -29,7 +29,6 @@ import {
 } from '../../lib/users/rules';
 import { readAssignments, readProposals, readRoles, readUser } from '../../lib/users/users-api';
 import { plainName } from '../../lib/plain';
-import { dayText, whenText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
@@ -207,7 +206,12 @@ export function UserScreen({ userId }: { readonly userId: string }) {
         lead="Its state, the roles it holds, and what can be changed on it."
         again={{ what: 'the account', onClick: refresh, disabled: reading }}
       />
-      {outcome === undefined ? null : <UserOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <UserOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the account.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
@@ -244,11 +248,15 @@ export function UserScreen({ userId }: { readonly userId: string }) {
             </div>
             <div>
               <dt>Status since</dt>
-              <dd>{whenText(user.status_changed_at)}</dd>
+              <dd>
+                <When iso={user.status_changed_at} />
+              </dd>
             </div>
             <div>
               <dt>Created</dt>
-              <dd>{dayText(user.created_at)}</dd>
+              <dd>
+                <When iso={user.created_at} day />
+              </dd>
             </div>
           </dl>
           {self ? (
@@ -272,7 +280,7 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                     <span className="row-title">{plainName(assignment.role_key)}</span>
                     <span className="row-note">
                       For {assignmentScopeText(assignment.scope, names)}, since{' '}
-                      {dayText(assignment.assigned_at)}.
+                      <When iso={assignment.assigned_at} day />.
                     </span>
                   </div>
                   <span className="chip">
@@ -304,7 +312,9 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                         {request.kind === 'assign' ? 'Give' : 'Take away'}{' '}
                         {plainName(request.role_key)}
                       </span>
-                      <span className="row-note">Proposed {dayText(request.proposed_at)}.</span>
+                      <span className="row-note">
+                        Proposed <When iso={request.proposed_at} day />.
+                      </span>
                     </div>
                     <span className="chip" data-tone="wait">
                       Waiting
@@ -413,9 +423,15 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                       <tr key={assignment.role_assignment_id}>
                         <th scope="row">{plainName(assignment.role_key)}</th>
                         <td data-label="Scope">{assignmentScopeText(assignment.scope, names)}</td>
-                        <td data-label="From">{dayText(assignment.assigned_at)}</td>
+                        <td data-label="From">
+                          <When iso={assignment.assigned_at} day />
+                        </td>
                         <td data-label="To">
-                          {assignment.revoked_at === null ? 'now' : dayText(assignment.revoked_at)}
+                          {assignment.revoked_at === null ? (
+                            'now'
+                          ) : (
+                            <When iso={assignment.revoked_at} day />
+                          )}
                         </td>
                       </tr>
                     ))}

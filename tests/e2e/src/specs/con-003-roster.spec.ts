@@ -64,6 +64,8 @@ const technician = (id: string, status: string, approved = false) => ({
   id,
   contractor_id: ORG,
   status,
+  created_at: '2026-10-28T18:00:00.000Z',
+  profile_started_at: status === 'INVITED' ? null : '2026-10-30T18:00:00.000Z',
   status_changed_at: '2026-11-02T10:00:00.000Z',
   version: 2,
   service_profile_approved: approved,
@@ -127,6 +129,9 @@ test('AC: an administrator sees the roster with server-reported status, and page
     seen,
   );
   await signIn(page);
+  // the dashboard reads the first technicians too: only what this page asks for is counted
+  await expect(page.getByTestId('to-do')).toHaveAttribute('data-phase', /^(complete|incomplete)$/);
+  seen.length = 0;
   await page
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Technicians' })
@@ -193,12 +198,13 @@ test('AC: the detail shows status, eligibility and credentials as reported; one 
   );
   await signIn(page);
   await page.goto('/technicians');
-  await page.getByRole('link', { name: 'Technician 0a1b2c3d' }).click();
-  await expect(page.getByRole('heading', { name: 'Technician 0a1b2c3d', level: 1 })).toBeVisible();
+  const name = 'Profile started Oct 30, 2026 0a1b2c3d';
+  await page.getByRole('link', { name }).click();
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
   await expect(page.getByTestId('technician-status').first()).toHaveText('In review');
-  await expect(page.getByTestId('eligibility')).toContainText('Not eligible');
+  await expect(page.getByTestId('eligibility')).toContainText('Cannot take jobs');
   await expect(page.getByTestId('eligibility')).toContainText('No active policy');
-  await expect(page.getByTestId('credential-row')).toContainText('Being verified');
+  await expect(page.getByTestId('credential-row')).toContainText('Being checked');
   await expect(
     page.locator('section[aria-label="Skills"] [data-state="unavailable"]'),
   ).toBeVisible();
@@ -252,10 +258,10 @@ test('AC: when the server refuses the roster the screen says so calmly and lists
 
 test('AC: a failed roster read offers a retry that works', async ({ page }) => {
   await mockContext(page, 'contractor_admin');
-  let calls = 0;
+  // the dashboard after the sign-in reads the roster too, so it fails until the page has said so
+  let down = true;
   await page.route(LIST, (route) => {
-    calls += 1;
-    return calls === 1
+    return down
       ? answer(route, 503, refusal('DATABASE_UNAVAILABLE'))
       : answer(route, 200, {
           data: { contractor_id: ORG, technicians: [technician(T1, 'INVITED')], next_after: null },
@@ -265,6 +271,7 @@ test('AC: a failed roster read offers a retry that works', async ({ page }) => {
   await signIn(page);
   await page.goto('/technicians');
   await expect(page.locator('main [data-state="unavailable"]')).toBeVisible();
+  down = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('technician-status')).toHaveText('Invited');
 });

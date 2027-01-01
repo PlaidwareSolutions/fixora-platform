@@ -1,12 +1,13 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   AttentionItemResponse,
   EntitlementV2Response,
   IntegrationStatusResponse,
   PartnerSummary,
 } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import { useCallback, useEffect, useState } from 'react';
 
 import {
@@ -73,8 +74,14 @@ interface Keys {
   readonly resolve: boolean;
 }
 
-export function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={ecosystemRefusalCopy} />;
+export function OutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome;
+  readonly reads: ScreenReads;
+}) {
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={ecosystemRefusalCopy} />;
 }
 
 function ReadNotice({
@@ -123,7 +130,7 @@ function Entitlements({
               <div className="row-text">
                 <span className="row-title">{plainName(e.entitlement_key)}</span>
                 <span className="row-note">
-                  Granted {dayText(e.granted_at)}, reason: {plainName(e.grant_reason_code)}.
+                  Granted <When iso={e.granted_at} day />, reason: {plainName(e.grant_reason_code)}.
                   {e.revoked_at === null
                     ? null
                     : ` Revoked ${dayText(e.revoked_at)}, reason: ${plainName(e.revoke_reason_code ?? 'none')}.`}
@@ -208,7 +215,9 @@ function IntegrationView({
       <dl className="pairs">
         <div>
           <dt>In this state since</dt>
-          <dd>{whenText(integration.state_changed_at)}</dd>
+          <dd>
+            <When iso={integration.state_changed_at} />
+          </dd>
         </div>
         <div>
           <dt>Last connection test</dt>
@@ -243,7 +252,7 @@ function IntegrationView({
               <div className="row-text">
                 <span className="row-title">{endpointOrigin(e.url)}</span>
                 <span className="row-note">
-                  Registered {dayText(e.created_at)}, tag <code>{shortTag(e.id)}</code>.
+                  Registered <When iso={e.created_at} day />, tag <code>{shortTag(e.id)}</code>.
                 </span>
               </div>
               <span className="chip">
@@ -270,7 +279,7 @@ function IntegrationView({
                   {r.webhook_endpoint_id === null
                     ? ''
                     : `For ${signedFor(integration, r.webhook_endpoint_id)}. `}
-                  Registered {dayText(r.registered_at)}, tag <code>{shortTag(r.id)}</code>.
+                  Registered <When iso={r.registered_at} day />, tag <code>{shortTag(r.id)}</code>.
                 </span>
               </div>
               <span className="chip">
@@ -446,7 +455,7 @@ function AttentionItems({
               <div className="row-text">
                 <span className="row-title">{plainName(item.kind)}</span>
                 <span className="row-note">
-                  {nameOf(item.partner_id)}, raised {whenText(item.raised_at)}. Reason:{' '}
+                  {nameOf(item.partner_id)}, raised <When iso={item.raised_at} />. Reason:{' '}
                   {plainName(item.reason_code)}.
                 </span>
                 <Codes
@@ -568,7 +577,12 @@ export function PartnersScreen() {
           </p>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <ReadNotice refusal={state.stale} what="The partners" />
       ) : null}

@@ -133,13 +133,14 @@ The command-key tables (`*.aggregate_operations`, `diagnosis.case_operations`) a
 
 Each was checked against the code that writes it and the role that may call it. **One was wrong:** `commerce.provider_call_intents.asked_by_user_id` holds the payer's own id for `AuthorizePayment` and `AdjustAuthorization` (`payment.authorize` belongs to `homeowner`). It is now planted and listed as open.
 
+**One left this list later:** `fulfillment.dispatch_attempts.actor_user_id` named only staff until a homeowner could answer a question of staff in the app (G-ID-009-4, 2026-12-29). That answer holds the homeowner's own id, so the column is now planted and listed as open under OD-FUL-RET-01. The rows of manual dispatch, takeover, escalation and withdrawing an offer still name staff, and the matching job names nobody.
+
 | Column | Written by | Who may |
 |---|---|---|
 | `commerce.payee_onboarding_intents.asked_by_user_id` | the payout set-up | `platform_admin` only; no contractor screen is decided (migration 0147) |
 | `commerce.payout_release_intents.asked_by_user_id`, `commerce.reconciliation_items.resolved_by_user_id` | paying out and retrying; closing an item | `platform_admin` |
 | `diagnosis.ai_rollouts` (`proposed_by`, `decided_by`), `diagnosis.human_reviews.reviewer_user_id` | AI rollout and review commands | `platform_admin` |
 | `ecosystem.attention_items.resolved_by`, `ecosystem.partner_entitlements` (granted, revoked) | partner commands | `platform_admin` |
-| `fulfillment.dispatch_attempts.actor_user_id` | manual dispatch, takeover, escalation, withdrawing an offer; empty when the matching job acts | the `dispatch.*` keys, staff only. A homeowner's or a technician's own step writes no attempt with an id |
 | `growth.audience_definitions`, `segments`, `campaign_versions`, `campaigns` (created, validated, approved) | campaign commands | `platform_admin` |
 | `home.service_region_coverage_versions.recorded_by_id` | `UpdateServiceRegionCoverage` | `platform_admin` |
 | `identity.role_change_requests` (`proposed_by`, `decided_by`) | role change commands | `platform_admin`. The person the change is about is in `user_id`, which is planted |
@@ -196,7 +197,7 @@ Part 2 adds three parts to the same drill. Test code and documents only: no migr
 | Criterion | Met | Can be built in the repository | Needs Staging or Production | Needs the owner or counsel |
 |---|---|---|---|---|
 | 1. The copy is complete against FD-14 and expires | It expires after 7 days, with its files (drill). What it holds is proven (P2-1) | The first missing sections are Part 3 (section 17); the other areas once G-PROD-005-3 is answered for them | One run with the real file store | What the copy must hold (G-PROD-005-3) |
-| 2. The erasure completes; a hold stops it | In the drill, for a hold on the person | The Trust & Risk half in the worker, switched off by default (section 15) | The run on Staging, after "Switching it on" | Holds on a job (OD-ENG-004-02); the switch itself |
+| 2. The erasure completes; a hold stops it | In the drill, for a hold on the person | Done, switched off by default (section 19) | The run on Staging, after "Switching it on" | Holds on a job (OD-ENG-004-02); the switch itself |
 | 3. An evidence line per store and processor | The lines below | Nothing more | The lines that say so | What counts as proof (OD-W11-14) |
 | 4. The after-restore result is recorded | The result is recorded (section 13) and marked blocking | Re-applying erasures and holds, once the rule is decided | A provider backup (FIX-PROD-001) | The rule (OD-DATA-006-05) |
 
@@ -218,7 +219,7 @@ The requirement stays IN PROGRESS.
 
 ## 15. Not in Part 2
 
-- **The Trust & Risk half in the worker.** The requirement's first precondition. `account-erasure.md` makes it a step of the owner's switch-on, and the erasure passes may not be scheduled before OD-ENG-004-02. It can be prepared switched off by default, as a change of its own.
+- **The Trust & Risk half in the worker.** The requirement's first precondition. `account-erasure.md` makes it a step of the owner's switch-on, and the erasure passes may not be scheduled before OD-ENG-004-02. It can be prepared switched off by default, as a change of its own. (Done: section 19.)
 - New sections of the copy (G-PROD-005-3), deletion at outside processors, any list that survives a restore.
 - The Staging run.
 
@@ -242,7 +243,7 @@ The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught
 | P3-7 | A new table must be placed | A test without a database compares the list of the copy with the tables of the migrations: every table that names a person, or leads to one, is "in the copy" or "left out" with a reason. The drill proves the lines of this area too, linked tables included, and that another person's rows never change the copy. A third answer, "decides what is in it", is for the access grants: they are not in the copy, but they decide whether a job is. The drill also refuses a table the register calls "no person" when one of its columns points to a table of the list, by a foreign key or by its name. **Limit:** an id kept under a general name (`aggregate_id`, `subject_id`) is not recognised |
 | P3-8 | Release | Customer & Identity expects the two files from the same change on. Before a deployment no copy may be in preparation (`docs/runbooks/account-erasure.md`, "Deploy check"); one that is fails after its deadline and can be asked for again |
 
-Not in the copy, and said so in the list: photos and files of a job, tasks, sign-offs, the choice after a refused change, the times a person offered when booking, and everything about offers, matching and dispatch. No migration, no route, no new event; two system actors. Their registry version is 52, after the 51 of #1042. No check notices when two open branches use the same number, so it is done by hand (noted, not built here): the branch that merges second takes `main` in, keeps the actors of both, and takes the next free number in `platform/events/src/actors.ts` and `contracts/schemas/system-actors.json`. If this part merged first after all, it would take 51, and #1042 would take 52.
+Not in the copy, and said so in the list: photos and files of a job, tasks, sign-offs, the choice after a refused change, the times a person offered when booking, and everything about offers, matching and dispatch. (Since G-ID-009-4, 2026-12-29: the questions Fixora asked the person in the app about their own request, when, and their answer. An answer is always in the copy, a question without one only while the home is open to them. Who asked is not told.) No migration, no route, no new event; two system actors. Their registry version is 52, after the 51 of #1042. No check notices when two open branches use the same number, so it is done by hand (noted, not built here): the branch that merges second takes `main` in, keeps the actors of both, and takes the next free number in `platform/events/src/actors.ts` and `contracts/schemas/system-actors.json`. If this part merged first after all, it would take 51, and #1042 would take 52.
 
 **To know:** what a technician writes about a job (the scope, a finding, a part, the outcome) is passed on word for word, as the app already shows it to the person who booked. Nothing looks for a name in those words.
 
@@ -256,7 +257,7 @@ Not in the copy, and said so in the list: photos and files of a job, tasks, sign
 
 ## 18. The log lines of the API program, a sign-in and the AI worker
 
-Tests only. (Section 17 is Part 3, which waits in a pull request of its own.) P2-2 searches the lines of the commands, consumers and jobs; these are the programs around them.
+Tests only. P2-2 searches the lines of the commands, consumers and jobs; these are the programs around them.
 
 | Program | How | Found |
 |---|---|---|
@@ -274,3 +275,61 @@ Tests only. (Section 17 is Part 3, which waits in a pull request of its own.) P2
 - The staff and customer web servers, the hosting provider and outside services are not searched.
 
 **Broken by hand, each caught:** the cause of a failed request in its line; the person's id at the sign-in provider in the line; the raw path of an unknown address in the line; an answer of the household in a line of the AI worker; the cause of a failed media step in its line. Rollback: revert; nothing but tests and this document changes.
+
+## 19. Part 4: the decision half of an erasure in the worker, switched off
+
+**What it adds.** An erasure has two halves. One decides: is there a legal hold, and has the waiting time ended? The other deletes. The first half existed in Trust & Risk and ran in tests only. `fixora-worker` can now run it, behind `ACCOUNT_ERASURE_DECISIONS_ENABLED`, which is off everywhere. **With the switch off the worker does what it did before. With it on, still nothing is deleted.**
+
+| Decision | Why |
+|---|---|
+| D-1. One switch for the consumer and the sweep | One without the other leaves requests waiting for ever |
+| D-2. Off by default, `false` in every manifest | Switching on is the owner's step (`docs/runbooks/account-erasure.md`, step 2) |
+| D-3. Production refuses to start with it on | No erasure pass is scheduled. A cleared request that nobody acts on leaves a growing time in which a new hold is not noticed. The change that schedules the passes lifts this |
+| D-4. The four erasure passes stay unscheduled | They wait for OD-ENG-004-02 and go in together. The worker test that refuses a job with such a name is unchanged and also runs with the switch on |
+| D-5. The sweep runs every five minutes, at most four, in batches of 50, each batch one transaction | Engineering constants. The waiting time (24 hours, decided) is a policy version and is not in the code |
+| D-6. A hold that cannot be read ends the run as failed and clears nothing of that batch | Fail closed; the next run reads again |
+| D-7. The consumers for diagnosis files and home waitlists stay out | They have their own switch-on guides |
+
+**Where it is proven.**
+
+| Rule | Test |
+|---|---|
+| Batches, a stop, a failed read, counts only in the log | `domains/trust-risk/src/application/commands/deletion-sweep-job.test.ts` |
+| The whole decision path with the scheduled sweep, and a hold placed after a failed late check | `apps/worker/src/identity-deletion.integration.test.ts` |
+| The real worker, off: the request is recorded and nobody decides; it stays undecided until engineering publishes it again. On: a hold vetoes, a released hold starts the check again. Nothing is erased in either | `apps/worker/src/account-erasure.integration.test.ts` |
+| The switch, and the refusal in Production before anything opens | `apps/worker/src/account-erasure-config.test.ts`, `bootstrap.test.ts` |
+| Off in every manifest; on or sealed in Production is refused | `scripts/railway/manifest.test.mjs` |
+
+**Also checked.** The two comments the requirement calls outdated (`apps/worker/src/retention-holds.ts`, `domains/customer-identity/src/application/ports/retention-holds.ts`) already say what is true; nothing to change.
+
+**Not in this part.** The passes, the policy version, the 14-day delay, any environment. No migration, no change to an API or an event.
+
+**Rollback.** The variable back to `false` in the order of the runbook; or revert, since nothing is composed while it is off.
+
+## 20. Ids of staff members (2026-12-30, G-PROD-005-3)
+
+The check for the person's copy asked about a table only when a column pointed to a listed table by a foreign key or by the usual name (`user_id`). It did not see `created_by_user_id` and the like. **Now every column that ends in `_user_id` counts as an account**, so a table that is not listed yet fails the drill when it gets such a column, until it has a line. A new column in a table that already has a line is not reported.
+
+It named twelve tables without a line. The ids of accounts in them are of staff members, never of a customer. They are listed as not decided yet; what the copy holds does not change.
+
+| Table | What it holds about staff |
+|---|---|
+| `commerce.payee_onboarding_intents` | Who asked for a company to be set up at the payment provider |
+| `ecosystem.partner_entitlements` | Who gave a partner access, and who took it away |
+| `growth.campaigns` | Who wrote, checked and approved a campaign |
+| `growth.campaign_versions`, `growth.segments`, `growth.audience_definitions` | Who wrote it |
+| `platform.event_redeliveries` | Who asked for an event to be sent again. The event it names can be about a customer |
+| `growth.campaign_runs`, `growth.campaign_triggers`, `growth.eligibility_rules`, `growth.suppression_rules` | Nothing themselves: they belong to a campaign or a version, which names who wrote it |
+| `ecosystem.webhook_deliveries` | Nothing itself: it was sent for a partner access, which names who gave it |
+
+**Not decided here:** whether a staff member's own copy holds any of it, how long it is kept, and what happens to it when a staff member's account is closed. That is for the owner and counsel.
+
+**Still not seen by this check:** an account id under a name without `_user_id`. Six tables that are not in the list of the copy have one. The register of the drill, whose own check does ask about those names, says that they are of staff members:
+
+| Table | Columns |
+|---|---|
+| `diagnosis.ai_rollouts`, `platform.feature_flag_rollouts` | `proposed_by`, `decided_by` |
+| `ecosystem.attention_items` | `resolved_by`. Its `subject_id` is a delivery, an integration or an external identifier, not an account |
+| `home.service_region_coverage_versions` | `recorded_by_id` |
+| `platform.business_setting_changes` | `drafted_by`, `validated_by`, `approved_by`, `closed_by` |
+| `risk.policy_versions` | `created_by_actor_id`, `approved_by_actor_id` |

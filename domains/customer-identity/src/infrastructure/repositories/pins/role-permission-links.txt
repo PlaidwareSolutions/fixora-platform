@@ -11,6 +11,7 @@ contractor_admin organization-invitation.revoke
 contractor_admin organization-member.list
 contractor_admin organization-member.remove
 contractor_admin organization-member.roles.change
+contractor_admin payee.onboard-own
 contractor_admin service-zone.set
 contractor_admin technician.availability.set
 contractor_admin technician.deactivate
@@ -83,6 +84,9 @@ platform_admin analytics.read
 platform_admin audit-event.read
 platform_admin audit-event.reveal
 platform_admin background-check.record
+platform_admin business-setting.decide
+platform_admin business-setting.draft
+platform_admin business-setting.read
 platform_admin campaign.approve
 platform_admin campaign.draft
 platform_admin campaign.read
@@ -122,6 +126,7 @@ platform_admin geography.manage
 platform_admin geography.read
 platform_admin job-failure.read
 platform_admin message-template.version.create
+platform_admin notification.delivery-drill
 platform_admin notification.delivery-status.read
 platform_admin ops-case.assign
 platform_admin ops-case.close

@@ -618,7 +618,24 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // G-COM-005-9 (migration 0153): the repeats of a payout release make 28
         // G-COM-005-5 (migration 0161): the staff checks of a payment's disputes make 29
         // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check make 30
-      ).toEqual([{ tables: '30', rows: '0' }]);
+        // FIX-COM-005 box 4 (migration 0169): the decisions about a kept hold, the charge one asks for, and
+        // the checks of a false report of a charge
+        // G-COM-005-13 (migration 0172): the staff checks of an earlier refund make 34; G-COM-002-16 (0173): 36
+        // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other make 37
+        // G-COM-005-16 (migration 0175): what a check of the disputes showed as given back by the bank make 38
+        // G-COM-002-7 (0179, provisional): the answers about a company's account and the company of an item make 40
+        // G-COM-006-3 (0182, provisional): the events nobody could read make 41
+        // G-COM-005-17 (migration 0183): what two people settled about a refund makes 42
+        // G-COM-005-37 (migration 0184): a refund's record that two people took back makes 43
+        // OD-COM-002-06 (migration 0185): who set up a company's account makes 44
+        // G-COM-005-15 (migration 0187): the holds that a read of every hold showed make 45
+        // FIX-COM-005 box 4 (migration 0190): a refund that Fixora never asked for, its record and later looks make 48
+        // G-COM-005-40 (migration 0191): money of a refund given back another way, and what became of each record, make 50
+        // G-COM-005-41 (migration 0192): Fixora's fee as the provider showed it beside such a check makes 51
+        // G-COM-005-42 (migration 0193): who took such a record back makes 52
+        // FIX-COM-005 box 4 (the item settlements): how two people ended an alert about money, and who confirmed a request, make 54
+        // FIX-COM-005 box 4 (the payout comparisons): the looks at the provider's lists of payouts, and what they found, make 56
+      ).toEqual([{ tables: '56', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -710,8 +727,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           'SELECT to_jsonb(t) AS row FROM identity.communication_preferences t WHERE user_id = $1',
           [ids.user],
         ),
+        // `beside_live` (migration 0175) is new to the row: its value is checked after the upgrade
         payments: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM commerce.payments t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'beside_live' AS row FROM commerce.payments t WHERE id = $1",
           [paymentId],
         ),
       });
@@ -731,6 +749,10 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           ids.workOrder,
         ]),
       ).toEqual([{ work_start: 'STARTED' }]);
+      // the stored payment stays the job's one live payment
+      expect(
+        await ta().rows('SELECT beside_live FROM commerce.payments WHERE id = $1', [paymentId]),
+      ).toEqual([{ beside_live: false }]);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
       // (nine tables since FIX-ENG-004's engagement.erasure_intents; ten since FIX-ENG-006's
       // engagement.email_send_claims; eleven since FIX-ENG-007's engagement.promotional_sends;

@@ -50,6 +50,10 @@ operations:
     # of a sign-up (a registered system actor only; no route)
     - MarkReferralShared
     - AttributeReferral
+    # Amendment 2026-12-31 (FIX-VS-010 plan section 12, accepted under the part-owner's standing
+    # instruction of 2026-12-31, recommended option taken): one notice of a test customer made
+    # to fail, in Development and Staging only; off unless its setting names that customer
+    - FailNotificationForDrill
   # Section 8
   queries:
     - GetNotifications
@@ -107,6 +111,12 @@ consumes:
   - CUSTOMER_SIGNED_OFF
   # Amendment 2026-12-02 (FIX-ENG-008 Part B, plan D-7): a sign-up may carry a referral reference
   - USER_REGISTERED
+  # Amendment 2026-12-28 (G-FUL-002-1, Q7a): staff closed the homeowner's job before its work
+  - REQUEST_CLOSED_BEFORE_WORK
+  # Amendment 2026-12-30 (G-ID-009-4, part 2): staff asked the homeowner a question in the app
+  - HOMEOWNER_QUESTION_ASKED
+  # Amendment 2026-12-30 (FIX-CON-013 Part 3): somebody asked for a company's payment setup
+  - PAYEE_SETUP_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:
@@ -131,6 +141,16 @@ ports:
   - port: ServiceRequestParties
     provider: marketplace-fulfillment
     operation: GetServiceRequest
+    kind: query
+  # G-ID-009-4 part 2: the notice of a question goes only to a requester who still has the home
+  - port: RequesterHomes
+    provider: customer-identity
+    operation: GetPropertyAccess
+    kind: query
+  # FIX-CON-013 Part 3: a notice about a company goes to each of its current administrators
+  - port: CompanyAdministrators
+    provider: customer-identity
+    operation: ListOrganizationAdministrators
     kind: query
   - port: WorkOrderRequest
     provider: service-execution

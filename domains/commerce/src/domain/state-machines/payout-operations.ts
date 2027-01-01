@@ -9,7 +9,10 @@ import type {
   PayoutChange,
   Refund,
 } from '../aggregates/model.js';
-import { COMMERCE_PAYOUT_NOT_ELIGIBLE } from '../errors/commerce-rule-errors.js';
+import {
+  COMMERCE_PAYOUT_NOT_ELIGIBLE,
+  COMMERCE_PROVIDER_FACT_REQUIRED,
+} from '../errors/commerce-rule-errors.js';
 import {
   assertThat,
   isDate,
@@ -39,7 +42,7 @@ import {
   sameAsRecorded,
 } from './common.js';
 import { mintChange } from './changes.js';
-import { disputeStands } from './dispute-result.js';
+import { disputeStands, isHeldByCheck } from './dispute-result.js';
 import { PAYOUT_MACHINE, type PayoutOperation } from './transitions.js';
 
 /**
@@ -201,7 +204,9 @@ export function evaluatePayoutEligibility(
       records.disputeCheck,
     );
     if (records.payment.state !== 'CAPTURED' && !stands) reasons.add('PAYMENT_NOT_CAPTURED');
-    if ((records.disputes.length > 0 || records.disputeReported) && !stands) {
+    // a dispute that the payment cannot show, and staff asked the provider about (G-COM-005-34)
+    const held = isHeldByCheck(records.payment, records.disputeReports, records.disputeCheck);
+    if (((records.disputes.length > 0 || records.disputeReported) && !stands) || held) {
       reasons.add('DISPUTE_RECORDED');
     }
   }
@@ -291,10 +296,10 @@ export interface PayoutResult {
 
 function move(payout: Payout, operation: PayoutOperation, fact?: EstablishedFact): PayoutResult {
   const to = moveTarget(PAYOUT_MACHINE, payout.state, operation);
+  // written once, but for an earlier request that two people found to be the paid one (migration 0174)
+  const writes = payout.providerPayoutReference === null || operation === 'confirmFailedPayoutPaid';
   const reference =
-    fact?.providerReference !== null &&
-    fact?.providerReference !== undefined &&
-    payout.providerPayoutReference === null
+    fact?.providerReference !== null && fact?.providerReference !== undefined && writes
       ? { providerPayoutReference: fact.providerReference }
       : {};
   return Object.freeze({
@@ -424,12 +429,19 @@ export function startPayoutAgain(
  * decline repeated once failed.
  */
 type ProviderOperation =
-  'confirmPayoutRelease' | 'failPayoutRelease' | 'confirmPayoutPaid' | 'failReleasedPayout';
+  | 'confirmPayoutRelease'
+  | 'failPayoutRelease'
+  | 'confirmPayoutPaid'
+  | 'failReleasedPayout'
+  | 'failPaidPayout'
+  | 'confirmFailedPayoutPaid';
 const APPLIED_IN: Readonly<Record<ProviderOperation, readonly string[]>> = Object.freeze({
   confirmPayoutRelease: Object.freeze(['RELEASED', 'PAID']),
   failPayoutRelease: Object.freeze(['FAILED']),
   confirmPayoutPaid: Object.freeze(['PAID']),
   failReleasedPayout: Object.freeze(['FAILED']),
+  failPaidPayout: Object.freeze(['FAILED']),
+  confirmFailedPayoutPaid: Object.freeze(['PAID']),
 });
 
 function providerMove(
@@ -437,10 +449,10 @@ function providerMove(
   operation: ProviderOperation,
   required: 'CONFIRMED' | 'DECLINED',
   input: ProviderMoveInput,
-  subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID' = operation === 'confirmPayoutPaid' ||
-  operation === 'failReleasedPayout'
-    ? 'PAYOUT_PAID'
-    : 'PAYOUT_RELEASE',
+  subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID' = operation === 'confirmPayoutRelease' ||
+  operation === 'failPayoutRelease'
+    ? 'PAYOUT_RELEASE'
+    : 'PAYOUT_PAID',
 ): PayoutResult | AlreadyApplied {
   assertPayout(payout, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
@@ -466,8 +478,10 @@ function providerMove(
     moveTarget(PAYOUT_MACHINE, payout.state, operation);
     // review M1: a confirmation must report the amount paid out, equal to the payout's
     if (required === 'CONFIRMED') requireFactAmount(fact, payout.amount);
-    // review m3: a fact about another payout object than the one recorded is not this payout's
+    // review m3: a fact about another payout object than the one recorded is not this payout's. Only two
+    // people's check of an earlier request replaces it
     if (
+      operation !== 'confirmFailedPayoutPaid' &&
       fact.providerReference !== null &&
       payout.providerPayoutReference !== null &&
       fact.providerReference !== payout.providerPayoutReference
@@ -534,9 +548,44 @@ export const failPendingPayout = (
 /**
  * The provider reports that a released payout failed (owner decision 2026-12-02, OD-COM-003-03):
  * `RELEASED -> FAILED`, from where a staff member may ask again. A payout already `PAID` is not
- * moved by it.
+ * moved by it (`failPaidPayout` is).
  */
 export const failReleasedPayout = (
   payout: Payout,
   input: ProviderMoveInput,
 ): PayoutResult | AlreadyApplied => providerMove(payout, 'failReleasedPayout', 'DECLINED', input);
+
+/**
+ * What only the provider's own record may do, read by one person and confirmed by another
+ * (FIX-COM-005 box 4). A report, or an answer that nobody confirms, never gets here.
+ */
+function requireConfirmedRead(input: ProviderMoveInput, operation: string): void {
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const fact = isRecord(input.fact) ? input.fact : {};
+  const evidence = isRecord(fact.evidence) ? fact.evidence : {};
+  const origin = isRecord(evidence.origin) ? evidence.origin : {};
+  if (origin.kind !== 'PROVIDER_READ' || input.confirmer === undefined) {
+    throw new AppError(COMMERCE_PROVIDER_FACT_REQUIRED);
+  }
+}
+
+/** The provider's record shows that a payout recorded as paid failed: `PAID -> FAILED`. */
+export const failPaidPayout = (
+  payout: Payout,
+  input: ProviderMoveInput,
+): PayoutResult | AlreadyApplied => {
+  requireConfirmedRead(input, 'failPaidPayout');
+  return providerMove(payout, 'failPaidPayout', 'DECLINED', input);
+};
+
+/**
+ * The provider's record shows that a payout recorded as failed was paid, with exactly the asked
+ * amount: `FAILED -> PAID`.
+ */
+export const confirmFailedPayoutPaid = (
+  payout: Payout,
+  input: ProviderMoveInput,
+): PayoutResult | AlreadyApplied => {
+  requireConfirmedRead(input, 'confirmFailedPayoutPaid');
+  return providerMove(payout, 'confirmFailedPayoutPaid', 'CONFIRMED', input);
+};

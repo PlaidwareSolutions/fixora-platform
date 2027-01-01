@@ -2,13 +2,13 @@
 
 import type {
   ApiResult,
-  CommandOutcome,
   ContractorCredentialsResponse,
   Intent,
   SubmitCredentialRequest,
   SupplyCredentialResponse,
   TechnicianCredentialsResponse,
 } from '@fixora/api-client';
+import { mayBeCarriedOut } from '@fixora/api-client';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
@@ -45,6 +45,7 @@ import type { FUNNEL_EVENTS } from '../lib/reporting';
 import { xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
 import { codeWords } from '../lib/words';
+import { CommandFailure } from './command-failure';
 import { OrganizationView } from './organization-view';
 import {
   AddPanel,
@@ -89,7 +90,7 @@ export function CredentialRows({
     return (
       <div className="empty">
         <span className="icon-chip" data-icon="badge" aria-hidden="true" />
-        <p>No credentials recorded.</p>
+        <p>No credentials yet. Use Add a credential below to add the first one.</p>
       </div>
     );
   }
@@ -203,7 +204,7 @@ export function AddCredentialForm({
       {hint}
     </div>
   );
-  const licence = form.kind === 'LICENSE';
+  const license = form.kind === 'LICENSE';
   const title = renewal === undefined ? 'Add a credential' : `Renew ${codeWords(renewal.code)}`;
   const Panel = renewal === undefined ? AddPanel : RenewPanel;
   // a renewal starts at its first empty field
@@ -256,20 +257,25 @@ export function AddCredentialForm({
               )}
             </>
           ) : null}
-          {licence
-            ? text('licenseNumber', 'Licence number', 'licenseNumber', { maxLength: 128, ...first })
+          {license
+            ? text('licenseNumber', 'License number', 'licenseNumber', { maxLength: 128, ...first })
             : null}
-          {licence
+          {license
             ? text('issuingAuthority', 'Issued by', 'issuingAuthority', { maxLength: 200 })
             : null}
-          {licence
-            ? text('jurisdiction', 'Jurisdiction (for example XX-YY)', 'jurisdiction', {
-                maxLength: 8,
-              })
+          {license
+            ? text(
+                'jurisdiction',
+                'Country and state, as letters (for example US-TX)',
+                'jurisdiction',
+                {
+                  maxLength: 8,
+                },
+              )
             : null}
           {text('issuedOn', 'Issued on (optional)', 'issuedOn', {
             type: 'date',
-            ...(licence ? {} : first),
+            ...(license ? {} : first),
           })}
           {text('expiresOn', 'Expires on (optional)', 'expiresOn', { type: 'date' })}
         </div>
@@ -301,6 +307,7 @@ function RenewCredential({
   route,
   headingLevel,
   onSending,
+  onUnclear,
   onRenewed,
   onCancel,
 }: {
@@ -311,6 +318,8 @@ function RenewCredential({
   readonly headingLevel: 2 | 3;
   /** True while the answer is awaited: no other row opens then. */
   readonly onSending: (sending: boolean) => void;
+  /** The answer leaves open whether it was added: the list is read again. */
+  readonly onUnclear: () => void;
   readonly onRenewed: () => void;
   readonly onCancel: () => void;
 }) {
@@ -319,7 +328,7 @@ function RenewCredential({
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   return (
     <>
-      <CommandFailure failed={failed} />
+      <CommandFailure failed={failed} adds />
       <AddCredentialForm
         headingLevel={headingLevel}
         renewal={renewal}
@@ -335,9 +344,10 @@ function RenewCredential({
           const body = toSubmission(form);
           onSending(true);
           void command
-            .submit((intent) => submitCredential(api, scope, body, intent))
+            .submit({ scope, body }, (intent) => submitCredential(api, scope, body, intent))
             .then((outcome) => {
               onSending(false);
+              if (mayBeCarriedOut(outcome)) onUnclear();
               if (!outcome.ok) return;
               reporter.report({ kind: 'funnel', name: 'credential_submitted', route });
               onRenewed();
@@ -406,7 +416,7 @@ export function UploadStatus({
         )}
         <p className="help">
           Support reference: <code data-testid="support-reference">{state.reference}</code>. Quote
-          it when you contact Fixora support.
+          it when you <Link href={ROUTES.support}>contact Fixora support</Link>.
         </p>
       </div>
     );
@@ -525,20 +535,6 @@ export function UploadControl({
           : {})}
       />
     </div>
-  );
-}
-
-type Failed = Extract<CommandOutcome<unknown>, { readonly ok: false }>;
-
-/** A failed submission, unless it is about what was typed (the form says that itself). */
-export function CommandFailure({ failed }: { readonly failed: Failed | undefined }) {
-  if (failed === undefined || failed.state === 'validation') return null;
-  return (
-    <StateView
-      state={failed.state}
-      reference={failed.failure.correlationId}
-      retryAfterMs={failed.retryAfterMs}
-    />
   );
 }
 
@@ -674,6 +670,7 @@ export function CredentialsPanel({
             setRenewing(undefined);
           }}
           onSending={setSending}
+          onUnclear={retry}
           onRenewed={() => {
             setRenewing(undefined);
             save(renewing.credential_code);
@@ -682,7 +679,7 @@ export function CredentialsPanel({
       )}
       {/* the add form keeps what was typed while a renewal is open */}
       <div hidden={renewal !== undefined}>
-        <CommandFailure failed={failed} />
+        <CommandFailure failed={failed} adds />
         <AddCredentialForm
           headingLevel={headingLevel}
           key={formKey}
@@ -694,8 +691,9 @@ export function CredentialsPanel({
             const body = toSubmission(form);
             setSaved(undefined);
             void command
-              .submit((intent) => submitCredential(api, scope, body, intent))
+              .submit({ scope, body }, (intent) => submitCredential(api, scope, body, intent))
               .then((outcome) => {
+                if (mayBeCarriedOut(outcome)) retry();
                 if (!outcome.ok) return;
                 reporter.report({
                   kind: 'funnel',
@@ -720,7 +718,7 @@ export function CredentialsScreen() {
     <>
       <PageHead
         title="Credentials"
-        lead="Your company's licences and certificates, and where each one stands."
+        lead="Your company's licenses and certificates, and where each one stands."
       />
       <CredentialsPanel
         key={view.organizationId}

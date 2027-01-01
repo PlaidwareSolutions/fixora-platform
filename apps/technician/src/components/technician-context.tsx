@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { deviceActionIntentStore } from '../lib/action-intents';
 import { useServices } from '../lib/app-context';
@@ -12,9 +12,10 @@ import {
 import { type ProfileAction, awaitsSubmit, dropFinishedSteps } from '../lib/profile-onboarding';
 import type { AccountRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
-import { ONBOARDING_PATH, copyFor, pathIndex } from '../lib/status-copy';
-import { useLoad } from '../lib/use-load';
-import { CredentialPanels } from './credentials';
+import { ONBOARDING_PATH, copyFor, pathIndex, stepName } from '../lib/status-copy';
+import { useKeepFocus } from '../lib/use-keep-focus';
+import { type Since, useLoad, useReturn } from '../lib/use-load';
+import { CredentialStatusPanel } from './credentials';
 import { ProfileOnboarding } from './profile-onboarding';
 import { type SendNoticeKind, useSendNotice } from './send-notice';
 import { StateView } from './state-view';
@@ -25,18 +26,37 @@ export function shortReference(id: string): string {
   return id.slice(0, 8);
 }
 
-/** One technician profile as the server reports it (FIX-TECH-001 D5, D6). Pure and static. */
-export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }) {
+/**
+ * One technician profile as the server reports it (FIX-TECH-001 D5, D6): the one card of a company,
+ * with what the person does next. `work` is the answer to "can you take new work?" (FIX-TECH-014).
+ */
+export function ProfileCard({
+  profile,
+  work,
+}: {
+  readonly profile: TechnicianProfile;
+  readonly work?: ReactNode;
+}) {
   const { technician, contractorName } = profile;
   const copy = copyFor(technician.status);
   const index = pathIndex(technician.status);
   const last = ONBOARDING_PATH.length - 1;
   return (
-    <article className="profile" aria-labelledby={`profile-${technician.id}`}>
+    <article
+      className="profile"
+      aria-labelledby={`profile-${technician.id}`}
+      data-card={technician.id}
+      tabIndex={-1}
+    >
       <div className="card-head">
         <span className="icon-chip" data-icon="building" aria-hidden="true" />
         <h2 id={`profile-${technician.id}`}>{contractorName ?? 'Your contractor company'}</h2>
-        <span className="badge" data-tone={copy.tone} data-testid="technician-status">
+        <span
+          className="badge"
+          data-tone={copy.tone}
+          data-status={technician.status}
+          data-testid="technician-status"
+        >
           {copy.heading}
         </span>
       </div>
@@ -44,14 +64,15 @@ export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }
         <p className="notice">The company name is not available right now.</p>
       ) : null}
       <p data-testid="technician-status-meaning">{copy.meaning}</p>
-      <dl className="facts">
-        <div className="fact" data-icon="tools">
-          <dt>Service profile</dt>
-          <dd data-testid="service-profile">
-            {technician.service_profile_approved ? 'Approved' : 'Not approved yet'}
-          </dd>
-        </div>
-      </dl>
+      {copy.next === undefined ? null : (
+        <dl className="facts">
+          <div className="fact" data-icon="flag">
+            <dt>What you do next</dt>
+            <dd data-testid="technician-status-next">{copy.next}</dd>
+          </div>
+        </dl>
+      )}
+      {work}
       {index >= 0 ? (
         <>
           {index === last ? null : (
@@ -63,37 +84,47 @@ export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }
           )}
           <details className="more" open={index < last}>
             <summary>
-              Onboarding: step {index + 1} of {last + 1}
+              <span id={`steps-${technician.id}`}>Your steps with Fixora</span>: step {index + 1} of{' '}
+              {last + 1}
             </summary>
-            <ol className="steps" aria-label="Onboarding progress">
+            <ol className="steps" aria-labelledby={`steps-${technician.id}`}>
               {ONBOARDING_PATH.map((step, position) => (
                 <li
                   key={step}
                   aria-current={position === index ? 'step' : undefined}
                   data-done={position < index ? 'true' : 'false'}
                 >
-                  {copyFor(step).heading}
-                  {position < index ? ' (done)' : position === index ? ' (current)' : ''}
+                  {stepName(step)}
+                  {position < index ? ' (done)' : position === index ? ' (now)' : ''}
                 </li>
               ))}
             </ol>
           </details>
         </>
       ) : null}
-      {/* a status this app has no words for: its code is needed when asking for help, so it is open */}
-      <details className="more" open={index < 0 && copy === copyFor('')}>
-        <summary>Details for support</summary>
-        <dl>
-          <dt>Reference</dt>
+      <dl className="facts">
+        <div className="fact" data-icon="tools">
+          <dt>Service profile</dt>
+          <dd data-testid="service-profile">
+            {technician.service_profile_approved ? 'Approved' : 'Not approved yet'}
+          </dd>
+        </div>
+        <div className="fact" data-icon="badge">
+          <dt>Reference for support</dt>
           <dd>
             <code data-testid="technician-reference">{shortReference(technician.id)}</code>
           </dd>
-          <dt>Status code</dt>
-          <dd>
-            <code data-testid="technician-status-code">{technician.status}</code>
-          </dd>
-        </dl>
-      </details>
+        </div>
+        {/* only a status this app has no words for: its code is needed when asking for help */}
+        {copy === copyFor('') ? (
+          <div className="fact" data-icon="alert">
+            <dt>Status code</dt>
+            <dd>
+              <code data-testid="technician-status-code">{technician.status}</code>
+            </dd>
+          </div>
+        ) : null}
+      </dl>
     </article>
   );
 }
@@ -220,6 +251,56 @@ export function refusalNotice(refusal: Refusal, context: TechnicianContext): Ref
   };
 }
 
+/** What a read on the way back changed, in a sentence for the live region; empty when nothing did. */
+export function newsOf(
+  now: TechnicianContext,
+  since: Since<TechnicianContext> | undefined,
+): string {
+  const before = since?.data;
+  if (since === undefined || (before !== undefined && before.userId !== now.userId)) return '';
+  const profilesOf = (context: TechnicianContext | undefined) =>
+    context?.kind === 'profiles' ? context.profiles : [];
+  const news =
+    before === undefined
+      ? []
+      : profilesOf(now).flatMap(({ technician, contractorName }) => {
+          const earlier = profilesOf(before).find((p) => p.technician.id === technician.id);
+          if (earlier?.technician.status === technician.status) return [];
+          const copy = copyFor(technician.status);
+          return `${contractorName ?? 'Your company'}: your status is now “${copy.heading}”. ${copy.meaning}`;
+        });
+  if (news.length > 0) return news.join(' ');
+  return since.failed ? 'Your profile is shown again.' : '';
+}
+
+/**
+ * The company's name comes from a read of its own. Where only that one fails, the name the page knew
+ * stays. `known` holds the names by company, for as long as the page is open.
+ */
+export function withKnownNames(
+  context: TechnicianContext,
+  known: Map<string, string>,
+): TechnicianContext {
+  const named = (contractorId: string, name: string | undefined): string | undefined => {
+    if (name !== undefined) known.set(contractorId, name);
+    return name ?? known.get(contractorId);
+  };
+  const claimable = context.claimable?.map((entry) => ({
+    ...entry,
+    contractorName: named(entry.contractorId, entry.contractorName),
+  }));
+  const rest = claimable === undefined ? {} : { claimable };
+  if (context.kind === 'none') return { ...context, ...rest };
+  return {
+    ...context,
+    ...rest,
+    profiles: context.profiles.map((profile) => ({
+      ...profile,
+      contractorName: named(profile.technician.contractor_id, profile.contractorName),
+    })),
+  };
+}
+
 const NO_PROFILE = (
   <section
     className="state"
@@ -235,15 +316,28 @@ const NO_PROFILE = (
   </section>
 );
 
+/** The card of a record the person's own read returned: credential state before travel included. */
 const cardOf =
-  (contractorName: string | undefined) => (technician: TechnicianProfile['technician']) => (
-    <ProfileCard profile={{ technician, contractorName }} />
+  (contractorName: string | undefined, onRefused?: (refusal: AccountRefusal) => void) =>
+  (technician: TechnicianProfile['technician']) => (
+    <ProfileCard
+      profile={{ technician, contractorName }}
+      work={
+        <CredentialStatusPanel
+          technicianId={technician.id}
+          contractorName={contractorName}
+          full={false}
+          onRefused={onRefused}
+        />
+      }
+    />
   );
 
 export function ContextView({
   context,
   onRefused = () => undefined,
   onSend,
+  onBusy,
   onOwnerChanged,
   onSentElsewhere,
   onAccountRefused,
@@ -252,6 +346,7 @@ export function ContextView({
   /** A start or submit the server refused as a conflict: the screen reads the state again once. */
   readonly onRefused?: (refusal: Refusal) => void;
   readonly onSend?: () => void;
+  readonly onBusy?: (busy: boolean) => void;
   /** Review MINOR-1: the server names another person at a send: the context is read again. */
   readonly onOwnerChanged?: () => void;
   /** Another tab answered or forgot a step this tab was about to send. */
@@ -266,6 +361,7 @@ export function ContextView({
       onRefused({ action, contractorId });
     },
     ...(onSend === undefined ? {} : { onSend }),
+    ...(onBusy === undefined ? {} : { onBusy }),
     ...(onOwnerChanged === undefined ? {} : { onOwnerChanged }),
     ...(onSentElsewhere === undefined ? {} : { onSentElsewhere }),
     ...(onAccountRefused === undefined ? {} : { onAccountRefused }),
@@ -276,7 +372,7 @@ export function ContextView({
       initial={{ kind: 'start', slot: entry.slot }}
       contractorName={entry.contractorName}
       {...flowProps(entry.contractorId)}
-      cardFor={cardOf(entry.contractorName)}
+      cardFor={cardOf(entry.contractorName, onAccountRefused)}
     />
   ));
   if (context.kind === 'none') return claimable.length === 0 ? NO_PROFILE : <>{claimable}</>;
@@ -285,14 +381,17 @@ export function ContextView({
       {context.profiles.map((profile) =>
         awaitsSubmit(profile.technician) ? (
           <ProfileOnboarding
-            key={profile.technician.id}
+            // a newer version is a newer record: the flow starts again from it
+            key={`${profile.technician.id}:${String(profile.technician.version)}`}
             initial={{ kind: 'started', technician: profile.technician }}
             contractorName={profile.contractorName}
             {...flowProps(profile.technician.contractor_id)}
-            cardFor={cardOf(profile.contractorName)}
+            cardFor={cardOf(profile.contractorName, onAccountRefused)}
           />
         ) : (
-          <ProfileCard key={profile.technician.id} profile={profile} />
+          <Fragment key={profile.technician.id}>
+            {cardOf(profile.contractorName, onAccountRefused)(profile.technician)}
+          </Fragment>
         ),
       )}
       {claimable}
@@ -300,16 +399,46 @@ export function ContextView({
   );
 }
 
+const BEHIND_TEXT = 'We could not check for news just now. This is what Fixora said last.';
+
+const VISUALLY_HIDDEN = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
 /**
  * The technician's own context, read from the server through the self-scoped operations, with the
  * start and submit of the profile where the server offers them (FIX-VS-003 section 7.5).
  */
 export function TechnicianContextScreen() {
   const { api, reporter } = useServices();
-  const { result, retry } = useLoad(
-    (correlationId) => loadTechnicianContext(api, correlationId, { claimable: true }),
+  // a step sent while the page is read again wins over what that read says
+  const steps = useRef({ begun: 0, busy: false });
+  const names = useRef(new Map<string, string>());
+  const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box);
+  const { result, retry, refresh, behind, since } = useLoad(
+    async (correlationId) => {
+      const answer = await loadTechnicianContext(api, correlationId, { claimable: true });
+      return answer.ok ? { ...answer, data: withKnownNames(answer.data, names.current) } : answer;
+    },
     'technician-context',
+    {
+      keepOnNoAnswer: true,
+      guard: () => {
+        const { begun } = steps.current;
+        return () => !steps.current.busy && steps.current.begun === begun;
+      },
+    },
   );
+  useReturn(refresh);
+  const onBusy = useCallback((busy: boolean) => {
+    steps.current = { begun: steps.current.begun + (busy ? 1 : 0), busy };
+  }, []);
   const [refused, setRefused] = useState<Refusal | undefined>(undefined);
   /** A panel heard that the account is refused: no company of the person is shown any more. */
   const [accountRefused, setAccountRefused] = useState<AccountRefusal>();
@@ -348,9 +477,78 @@ export function TechnicianContextScreen() {
   useEffect(() => {
     if (viewed && refused !== undefined) noticeRef.current?.focus();
   }, [viewed, refused]);
-  if (accountRefused !== undefined) {
+  const notice =
+    refused === undefined || result.phase !== 'success'
+      ? undefined
+      : refusalNotice(refused, result.data);
+  const said =
+    accountRefused !== undefined
+      ? ''
+      : behind
+        ? BEHIND_TEXT
+        : result.phase === 'success' && notice === undefined
+          ? newsOf(result.data, since)
+          : '';
+  const body = (): ReactNode => {
+    if (result.phase === 'loading') return <StateView state="loading" />;
+    if (result.phase === 'error') {
+      return (
+        <StateView
+          state={result.state}
+          reference={result.failure.correlationId}
+          onRetry={retry}
+          alwaysRetry
+        />
+      );
+    }
     return (
       <>
+        {notice === undefined ? null : (
+          <section
+            className="notice"
+            data-state="profile_refused"
+            data-notice={notice.kind}
+            data-testid="profile-refused"
+            role="alert"
+            tabIndex={-1}
+            ref={noticeRef}
+          >
+            <p>{notice.text}</p>
+          </section>
+        )}
+        {behind ? (
+          <p className="notice" data-testid="profile-behind">
+            {BEHIND_TEXT}
+          </p>
+        ) : null}
+        <ContextView
+          context={result.data}
+          onRefused={onRefused}
+          onSend={onSend}
+          onBusy={onBusy}
+          onOwnerChanged={retry}
+          onSentElsewhere={say}
+          onAccountRefused={setAccountRefused}
+        />
+      </>
+    );
+  };
+  return (
+    <div ref={box} tabIndex={-1}>
+      {sendNotice}
+      {/* always present, so that what a return to the page brings is said; an error is an alert itself */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="profile-news"
+        style={VISUALLY_HIDDEN}
+      >
+        {said}
+      </div>
+      {accountRefused === undefined ? (
+        body()
+      ) : (
         <StateView
           state={accountRefused.state}
           reference={accountRefused.reference}
@@ -360,66 +558,9 @@ export function TechnicianContextScreen() {
           }}
           alwaysRetry
         />
-        <Shortcuts />
-      </>
-    );
-  }
-  // on a phone these rows are the only way to four sections, so no state of the read hides them
-  if (result.phase === 'loading') {
-    return (
-      <>
-        <StateView state="loading" />
-        <Shortcuts />
-      </>
-    );
-  }
-  if (result.phase === 'error') {
-    return (
-      <>
-        <StateView
-          state={result.state}
-          reference={result.failure.correlationId}
-          onRetry={retry}
-          alwaysRetry
-        />
-        <Shortcuts />
-      </>
-    );
-  }
-  const notice = refused === undefined ? undefined : refusalNotice(refused, result.data);
-  return (
-    <>
-      {sendNotice}
-      {notice === undefined ? null : (
-        <section
-          className="notice"
-          data-state="profile_refused"
-          data-notice={notice.kind}
-          data-testid="profile-refused"
-          role="alert"
-          tabIndex={-1}
-          ref={noticeRef}
-        >
-          <p>{notice.text}</p>
-        </section>
       )}
-      <div className="split">
-        <div>
-          {/* FIX-TECH-014: credential and eligibility state before travel, from the server */}
-          <CredentialPanels context={result.data} full={false} onRefused={setAccountRefused} />
-        </div>
-        <div>
-          <ContextView
-            context={result.data}
-            onRefused={onRefused}
-            onSend={onSend}
-            onOwnerChanged={retry}
-            onSentElsewhere={say}
-            onAccountRefused={setAccountRefused}
-          />
-        </div>
-      </div>
+      {/* on a phone these rows are the only way to four sections, so no state of the read hides them */}
       <Shortcuts />
-    </>
+    </div>
   );
 }

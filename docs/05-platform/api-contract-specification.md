@@ -747,3 +747,17 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 18, new route `POST /api/v1/manage/event-restarts`.** `restartParkedEvent`: permission `event.redeliver` (`platform_admin` only), a staff power action, `Idempotency-Key` required, body `{ event_id, reason }`, answered 200 with the event id and the time. It makes one event that the outbox dispatcher parked due again, for every consumer, with one audit row.
 - **Error codes.** `EVENT_RESTART_REQUEST_INVALID` (400), `EVENT_RESTART_EVENT_NOT_FOUND` (404), `EVENT_RESTART_NOT_PARKED` (409), `EVENT_RESTART_EXPIRED` (409).
+
+# Amendment 2026-12-29: FIX-MGMT-008 Part 2 (business settings and the support contact)
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/FIX-MGMT-008-part-2-plan.md`; ADR-0024).
+
+- **Public read.** `GET /api/v1/support-contact` (`getSupportContact`, anonymous) answers `{ support_contact }`: phone, email, hours and `placeholder`, or `null` when none is in use. Each process keeps the answer for 30 seconds; the HTTP answer stays `no-store` like every other. Its rate limit is the edge class of the other public reads (`api-general`), whose numbers are open (OD-SEC-002-01).
+- **Staff API surface.** `GET /api/v1/manage/business-settings` (`listBusinessSettings`), `POST /api/v1/manage/business-settings/{settingKey}/changes` (`draftBusinessSettingChange`) and, under `.../changes/{changeId}/`, `validate`, `approve`, `activate` and `decline`. Every mutation needs an `Idempotency-Key` and a reason; a draft names the version it is based on, a step the version of the change the person saw. Approval and activation are staff power actions.
+
+# Amendment 2026-12-29: the payout report without the homeowner's amounts (OD-W6-20 option A)
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (Commerce amendment of the same date).
+
+- **Section 16, new route `GET /api/v1/contractors/{contractorId}/payouts/v2`** (`listContractorPayoutsV2`, `contractor.payout-report.read`). Like `listContractorPayouts`, but an entry of `unfinished_jobs` is `work_order_id`, `outcome` and `decided_at`, without an amount.
+- **Section 31.** Removing a response field is breaking, so the old operation is retired in place: `deprecated`, with path, id and schemas unchanged. For privacy it stops telling of unfinished jobs at once: its `unfinished_jobs` is always the empty list, which its contract allows. The rest of its answer is as before.

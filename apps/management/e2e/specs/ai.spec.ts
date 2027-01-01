@@ -24,6 +24,7 @@ import {
   type Stubs,
   axe,
   expectConsoleErrors,
+  holdReads,
   signInWithEmailCode,
   signOut,
   stub,
@@ -315,6 +316,41 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     expect(ai.rollouts.at(-1)?.status).toBe('DECLINED');
     await expect(panel(page, 'propose-rollout')).toBeVisible();
     expect(ai.violations).toEqual([]);
+  });
+
+  test('a set that moved on a slow connection, then with a failed read: read again is said only of a newer read', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ai = new AiStub();
+    const answer = ai.handler;
+    const stubs = await enter(page, ai);
+    await ready(page);
+    const id = 'propose-rollout';
+    await page.locator(`#${id}-prompt`).selectOption(PROMPT_2);
+    await page.locator(`#${id}-evidence`).fill('EVAL-42');
+    await review(page, id, 'Clearer wording');
+    ai.applyBehind(PROMPT_1, RULE_2);
+    const letGo = await holdReads(page, '/manage/ai-rollouts');
+    await press(page, id);
+    const said = page.locator('[data-refusal="stale"]');
+    await expect(said).toContainText('The rollouts are being read again.');
+    await expect(said).not.toContainText(/read again just now|runs now/);
+    stubs.handler = (request) =>
+      request.method === 'GET' && request.path.endsWith('/manage/ai-rollouts')
+        ? {
+            status: 503,
+            body: {
+              error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+            },
+          }
+        : answer(request);
+    letGo();
+    await expect(said).toContainText('The rollouts could not be read again just now. ');
+    await expect(said).toContainText('Refresh before you act.');
+    stubs.handler = answer;
+    await page.getByRole('button', { name: 'Refresh the versions' }).click();
+    await expect(said).toContainText(/were read again\. Nothing was changed: propose again/);
   });
 
   test('a set that moved since it was read is refused and read again; a proposal made against the old set can only be declined', async ({
@@ -687,7 +723,7 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     await ready(page);
     const cost = page.getByTestId('cost');
     await expect(cost.locator('caption')).toHaveText(
-      'Recorded in this environment for Dec 2026: from 1 Dec 2026 up to, not including, 1 Jan 2027 (UTC)',
+      'Recorded in this environment for Dec 2026: from Dec 1, 2026 up to, not including, Jan 1, 2027 (UTC)',
     );
     await expect(cost.locator('tbody th')).toHaveText([
       'Recorded cost',

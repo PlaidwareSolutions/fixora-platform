@@ -3,11 +3,14 @@ import {
   COMMERCE_DECIDED_VALUE_POLICIES,
   type CommercePolicyPort,
   type OrganizationMembershipPort,
+  PAYMENT_RECONCILE,
+  type StaffStandingPort,
   type PayeeCompanyPort,
   type PaymentPartiesPort,
   type PayoutRiskPort,
   type WorkOrderClaimsPort,
   type TechnicianWorkPort,
+  type WorkRecordsPort,
   assignmentStandingOf,
   composeCommerceApplication,
   isPayable,
@@ -22,6 +25,7 @@ import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import type {
   ServiceExecutionCompletedWork,
+  ServiceExecutionJobRecords,
   ServiceExecutionFacade,
 } from '@fixora/domain-service-execution';
 import type {
@@ -30,6 +34,9 @@ import type {
   OpenClaimStateReader,
   TrustRiskFacade,
 } from '@fixora/domain-trust-risk';
+import type { Transaction } from '@fixora/platform-database';
+
+import type { StaffGrantChecks } from './feature-flags.js';
 
 /**
  * The Commerce composition of `fixora-api` (FIX-COM-002 Part 1, plan D-7, D-8, D-21; ADR-0011 S2,
@@ -40,6 +47,17 @@ import type {
  * Customer & Identity, and Trust & Risk's policy evaluation. Ids, instants, states and `Money` only;
  * nothing here writes another domain. **No payment provider is composed** (OD-W6-17, OD-W6-09).
  */
+
+/**
+ * FIX-COM-005 box 4: whether a colleague may still settle alerts about money. Customer & Identity answers in the
+ * command's own transaction and holds the grant until it ends, as for flags and role changes (FIX-PLAT-010 D-16).
+ */
+export function createStaffStandingAdapter(staffGrants: StaffGrantChecks): StaffStandingPort {
+  return Object.freeze({
+    maySettleAlerts: (tx: Transaction, userId: string) =>
+      staffGrants.lockActiveStaffGrant(tx, userId, PAYMENT_RECONCILE.permission),
+  });
+}
 
 /** Service Execution's approved scope, the price `Money` passed through as returned (never re-parsed). */
 export function createApprovedScopeAdapter(
@@ -212,6 +230,36 @@ export function createTechnicianWorkAdapter(sources: {
       return sources.completedWork.completedWorkOfTechnicians(active, limit);
     },
   });
+}
+
+/**
+ * FIX-COM-005 box 4: the records of one job a staff charge of a kept hold may name: Service Execution's
+ * photos and parts and Fulfillment's visits at which the technician arrived. Both on the decision pool, each
+ * in its own transaction; a rejection propagates (Commerce reads it as unavailable, S6).
+ */
+export function createWorkRecordsAdapter(sources: {
+  readonly jobRecords: ServiceExecutionJobRecords;
+  readonly arrivedVisits: (
+    assignmentId: string,
+  ) => Promise<readonly { readonly appointmentId: string; readonly arrivedAt: Date }[]>;
+}): WorkRecordsPort {
+  return Object.freeze({
+    recordsOf: async ({ workOrderId, assignmentId }) => {
+      const records = await sources.jobRecords.recordsOfWorkOrder(workOrderId);
+      const visits = await sources.arrivedVisits(assignmentId);
+      return Object.freeze([
+        ...records,
+        ...visits.map((visit) =>
+          Object.freeze({
+            kind: 'VISIT' as const,
+            id: visit.appointmentId,
+            recordedAt: visit.arrivedAt,
+            label: null,
+          }),
+        ),
+      ]);
+    },
+  } satisfies WorkRecordsPort);
 }
 
 /** The Commerce policies this deployable hands to Trust & Risk (declaring opens nothing). */

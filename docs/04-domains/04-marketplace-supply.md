@@ -497,3 +497,29 @@ Owner decision 2026-12-25, statement 3 (`docs/01-business/founder-decisions/owne
 
 - **The staff reason.** `SetAvailability` (section 7) by staff needs a reason code from a fixed list, `TECHNICIAN_AVAILABILITY_REASONS`. The codes are an engineering proposal. The technician's own change asks for none and refuses one.
 - **Section 15, audit.** The audit row of `SetAvailability` holds the times before and after, at most 200 in each summary beside the true count, and the staff reason. This replaces "counts and versions only" of the FIX-SUP-006 build. The event still carries a count only. Who may read the row, and how long it is kept, are unchanged.
+
+# Amendment 2026-12-28: C-10 (two trade reads for other domains)
+
+The text above is unchanged and reads together with this note. The public facade gains `tradeIdOfCode` (a retired trade included: a booked job keeps its trade) and `activeTradeExists` (for something new). Both answer ids only and write nothing.
+
+# Amendment 2026-12-29: the technicians of a trade and area, for Fulfillment's staff list
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds no command, event, table, route or permission.
+
+- **In-process read, no route.** `techniciansForArea`, a second form of `ListEligibleTechnicians` for Marketplace Fulfillment: the `ACTIVE` technicians of a trade whose zones cover an area by Supply's own coverage rule, oldest record first, up to the limit asked for, each with the legal name of the company. It says when there may be more. It decides no eligibility and carries no user, person's name, contact, credential or zone. A failed read rejects and is never read as "none".
+
+# Amendment 2026-12-29: independence behind a credential decision (G-OPS-006-4)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. No command, state, event, error code, permission or migration is added.**
+
+- **Independence.** `VerifyCredential` and `RejectCredential`: when the decision is an approved manual action, invariant 4 is asked about the person who proposed it and the one who authorized it too, as about the one who executes it. Operations hands over their ids; Supply decides. The refusals are the ones that exist: `SUPPLY_SELF_APPROVAL_REFUSED`, and `SUPPLY_DECIDER_SCOPE_UNKNOWN` when a scope cannot be read.
+
+# Amendment 2026-12-30: two days in the technician answers
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03). No command, state, event, error code, permission, table or migration is added.**
+
+- **What is added.** The technician record (`TechnicianResponse`) and the rows of the credential review queue (`TechnicianActivationReviewResponse`) also carry `created_at` and `profile_started_at`. Both were already stored: the day of the technician row, and the day of its service profile, which `startProfile` writes. The people who may read these answers are unchanged.
+- **What they mean.** `created_at` is when the company made the place by inviting. `profile_started_at` is when a person started the profile, and null while nobody has. An invitation is not tied to a place: who starts first takes the oldest open place, so `created_at` is never the day a certain person was invited, and no screen may say it of a person.
+- **On the screens.** Fixora stores no person's name (register OD-CON-004-02, still open). The contractor app and the Operations app say "Profile started" with its day, or "Open place, made" while nobody has started, with the short code behind it. The contractor app asks the company to check the code with the person, who sees it on their profile, under Reference for support.
+- **What is not added.** No name, email or phone number of a technician, a member of a company or a homeowner.
+- **The company's legal name.** The review queue still answers with the company's id only. The Operations app reads the name with the company's own read, for staff who hold `contractor.read`; others see the code.

@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 52,
+  version: 57,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1342,6 +1342,56 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 52,
       description:
         "The Service Execution consumer of PRIVACY_EXPORT_REQUESTED (FIX-PROD-005 plan section 17, FIX-ID-006 Part C): writes the jobs of the requester's own requests and their own problem reports as a private export object; reads only service rows and the answers of Fulfillment and Customer & Identity; writes its audit row.",
+    }),
+    // G-COM-004-1 step 3: version 53
+    Object.freeze({
+      key: 'commerce.release-hold',
+      actor_id: '70914ce7-3608-4893-b29f-0692b604d889',
+      kind: 'job',
+      owner: 'FIX-COM-004',
+      since: 53,
+      description:
+        'The Commerce consumer of WORK_ORDER_CANCELLED and the regular check of the holds of ended jobs in fixora-worker (G-COM-004-1 step 3, ADR-0023; test money): asks for the release of the whole card hold of a job that ended before a charge, sends that release once, and hands a hold it cannot free to a person. It never charges a card and records no fee. The actor of the audit rows, Commerce events and reconciliation items it writes.',
+    }),
+    // G-FUL-002-1, Q7a: the homeowner is told that staff closed the job (version 54)
+    Object.freeze({
+      key: 'engagement.request-closed-before-work',
+      actor_id: 'cfe4c215-e946-41fe-b9dd-df4cfb47bc0f',
+      kind: 'consumer',
+      owner: 'engagement',
+      since: 54,
+      description:
+        "The Engagement consumer of REQUEST_CLOSED_BEFORE_WORK (G-FUL-002-1, Q7a; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one REQUEST_CLOSED_BEFORE_WORK in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.",
+    }),
+    // G-ID-009-4, part 2: the homeowner is told that a question waits (version 55)
+    Object.freeze({
+      key: 'engagement.homeowner-question-asked',
+      actor_id: 'a07198f1-dbf7-4995-b9f7-b63bc15c0aee',
+      kind: 'consumer',
+      owner: 'engagement',
+      since: 55,
+      description:
+        "The Engagement consumer of HOMEOWNER_QUESTION_ASKED (G-ID-009-4, part 2; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one HOMEOWNER_QUESTION_ASKED in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.",
+    }),
+    // FIX-CON-013 Part 3: a company's administrators are told that its payment setup was asked for
+    Object.freeze({
+      key: 'engagement.payee-setup-requested',
+      actor_id: '6288b9f8-f8dd-46ef-9e44-d7dccca8e210',
+      kind: 'consumer',
+      owner: 'engagement',
+      since: 56,
+      description:
+        'The Engagement consumer of PAYEE_SETUP_REQUESTED (FIX-CON-013 Part 3; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one PAYEE_SETUP_REQUESTED in-app notice for each current administrator of the company, as Customer & Identity names them, only when that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.',
+    }),
+    // FIX-VS-010 plan section 12: one notice of a test customer made to fail, in a test environment
+    Object.freeze({
+      key: 'engagement.delivery-drill',
+      actor_id: 'b9866191-dff0-4da7-895b-9aa3858df5f8',
+      kind: 'automation',
+      owner: 'FIX-VS-010',
+      since: 57,
+      description:
+        "The Engagement delivery drill of FIX-VS-010 (plan section 12, ADR-0012 R4): the in-app channel's part when a named administrator makes one waiting in-app notice of the one named test customer fail in Development or Staging. The actor of the send and of the failed answer it records; the administrator has an audit row of their own in the same transaction. It is never on in Production and calls no provider.",
     }),
   ]),
 });

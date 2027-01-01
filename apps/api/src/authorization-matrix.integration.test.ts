@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { homeRoutes } from './routes/home.js';
 import { identityRoutes } from './routes/identity.js';
+import { BUSINESS_SETTING_PERMISSIONS } from './routes/business-settings.js';
 import { FEATURE_FLAG_PERMISSIONS } from './routes/feature-flags.js';
 import { EVENT_REDELIVERY_PERMISSIONS } from './routes/event-redeliveries.js';
 import { PLATFORM_RECORD_PERMISSIONS } from './routes/platform-records.js';
@@ -110,6 +111,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'contractor.job-report.read',
     // FIX-CON-010 (0126): the company's own payout report, contractor_admin only (staff do not hold it)
     'contractor.payout-report.read',
+    // FIX-CON-013 Part 2: the company's own payment setup, contractor_admin only (staff hold payee.onboard)
+    'payee.onboard-own',
   ],
   // FIX-SUP-002 (0032): the technician reads its company and itself and starts and submits its own
   // profile; it holds no decision key
@@ -283,6 +286,11 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'feature-flag.read',
     'feature-flag.propose',
     'feature-flag.decide',
+    // FIX-MGMT-008 Part 2 (the identity-business-setting-permissions migration): the settings list, the
+    // draft and the second person's decision, platform_admin only
+    'business-setting.read',
+    'business-setting.draft',
+    'business-setting.decide',
     // FIX-INT-002 (the identity-intelligence-permissions migration): the analytics reads, the
     // evaluation read, the metric definition and the projection rebuild, platform_admin only
     'analytics.read',
@@ -297,6 +305,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'message-template.version.create',
     'suppression.create',
     'notification.delivery-status.read',
+    // FIX-VS-010 (the identity-delivery-drill-permission migration): the delivery drill of a test
+    // environment, platform_admin only
+    'notification.delivery-drill',
     // FIX-COM-002 (0072): the audited money fallback (OD-W6-08 option A), platform_admin only
     'payment.capture',
     'payment.refund',
@@ -457,6 +468,7 @@ const DECLARED = new Map<string, string | null>(
     ...COMMERCE_PERMISSIONS,
     ...PLATFORM_RECORD_PERMISSIONS,
     ...FEATURE_FLAG_PERMISSIONS,
+    ...BUSINESS_SETTING_PERMISSIONS,
     ...EVENT_REDELIVERY_PERMISSIONS,
     ...OPERATIONS_PERMISSIONS,
     ...INTELLIGENCE_PERMISSIONS,

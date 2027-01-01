@@ -131,6 +131,11 @@ export function SafetyAnswersPanel({
         state: result.refusal.id,
         correlationId: result.refusal.reference,
       });
+      // the page says it once for all its parts
+      if (result.refusal.id === 'not_under_review') {
+        onBlock(result.refusal);
+        return;
+      }
       if (result.refusal.effect === 'second_factor') onBlock(result.refusal);
       setState({ phase: 'refused', refusal: result.refusal });
     });
@@ -155,7 +160,7 @@ export function SafetyAnswersPanel({
       {state.phase === 'loading' ? <Loading>Reading the answers.</Loading> : null}
       {state.phase === 'refused' ? (
         <>
-          <ReviewNotice refusal={state.refusal} />
+          <ReviewNotice refusal={state.refusal} reads="unsaid" />
           <p>
             The answers to the safety questions are not shown. Do not take that as a sign that all
             is well.

@@ -2,6 +2,7 @@ import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-c
 
 import { type PressOutcome, answersEarlierPress } from '../onboarding-property/press';
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import { type ChangeAnswer, parseChangeAnswer } from './read';
 
 /**
@@ -70,7 +71,7 @@ export function settleChange(outcome: CommandOutcome<unknown>, change: Change): 
   if (outcome.failure.kind === 'api' && outcome.failure.code === MARKETING_CONSENT_REQUIRED) {
     return { kind: 'refused' };
   }
-  return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+  return { kind: 'failed', state: stateToSay(outcome), reference: outcome.failure.correlationId };
 }
 
 /**

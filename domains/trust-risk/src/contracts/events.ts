@@ -152,6 +152,8 @@ export interface PolicyVersionScopePayload {
   readonly state: string | null;
   readonly market: string | null;
   readonly service_region: string | null;
+  /** C-10: present only when the version is for one trade; absent: every trade. */
+  readonly trade?: string;
 }
 
 /** The version at the same exact scope whose open window the activation closed. */

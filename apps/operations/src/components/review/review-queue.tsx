@@ -15,8 +15,9 @@ import { ConfirmButton } from './confirm-button';
 import { holdLabels, shortRef, startedBy } from './labels';
 import { ReviewNotice } from './review-notice';
 import { SafetyAnswerMark } from './safety-answers';
-import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The AI review queue (FIX-OPSW-005): the open reviews and the held cases waiting to be routed. Read
@@ -95,6 +96,7 @@ function HeldRow({
         {ROUTABLE.has(item.status) ? (
           <ConfirmButton
             label="Send to review"
+            about={`case ${shortRef(item.diagnostic_case_id)}`}
             busy={action.busy || deps === undefined}
             statement="This puts the case in the review queue. It does not clear a refusal and does not start AI analysis."
             onConfirm={() => {
@@ -139,15 +141,14 @@ export function ReviewQueue() {
 
   const [rowRefusal, setRowRefusal] = useState<Refusal | undefined>(undefined);
   const shell = useShell();
+  const code = useSecondFactor(refresh, setRowRefusal);
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/ai-review' });
   }, [reporter]);
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const blocking = rowRefusal?.effect === 'second_factor' ? rowRefusal : listRefusal;
-  if (blocking?.effect === 'second_factor') {
-    return <SecondFactorNeeded reference={blocking.reference} />;
-  }
+  const codeNeeded = code.needed(rowRefusal, listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
   return (
     <>
       <PageHead
@@ -162,7 +163,12 @@ export function ReviewQueue() {
           online.
         </OfflineNotice>
       ) : null}
-      {rowRefusal === undefined ? null : <ReviewNotice refusal={rowRefusal} />}
+      {rowRefusal === undefined ? null : (
+        <ReviewNotice
+          refusal={rowRefusal}
+          reads={{ failed: listRefusal !== undefined, running: busy }}
+        />
+      )}
       {routed === undefined ? null : (
         <p className="done" role="status" data-testid="routed">
           Case {shortRef(routed.caseId)} is in the queue.{' '}
@@ -171,10 +177,10 @@ export function ReviewQueue() {
         </p>
       )}
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
-      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <>
-          {state.stale === undefined ? null : <ReviewNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ReviewNotice refusal={state.stale} reads="unsaid" />}
           <section aria-labelledby="queue-title" data-section="queue">
             <h2 id="queue-title">Reviews waiting for a person</h2>
             {state.lists.reviews.length === 0 ? (

@@ -38,6 +38,7 @@ interface VersionRow extends QueryRow {
   readonly scope_state: string | null;
   readonly scope_market_id: string | null;
   readonly scope_service_region_id: string | null;
+  readonly scope_trade_id: string | null;
   readonly state: string;
   readonly effective_from: Date | null;
   readonly effective_to: Date | null;
@@ -69,6 +70,7 @@ const VERSION_COLUMNS = [
   'scope_state',
   'scope_market_id',
   'scope_service_region_id',
+  'scope_trade_id',
   'state',
   'effective_from',
   'effective_to',
@@ -144,6 +146,7 @@ function toVersion(row: VersionRow, conditions: PolicyConditions): PolicyVersion
         market: row.scope_market_id,
         serviceRegion: row.scope_service_region_id,
       },
+      trade: row.scope_trade_id,
     }),
     state: row.state,
     effectiveFrom: row.effective_from,

@@ -9,10 +9,12 @@ import { isUuid } from '../../lib/claims/claim-api';
 import { useIncident } from '../../lib/complaints/use-complaint-data';
 import { useShell } from '../../lib/shell-context';
 import { ClaimNotice } from '../claims/claim-notice';
+import { incidentReason } from '../../lib/risk-lists';
 import { shortRef } from '../review/labels';
-import { Coded, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { Coded, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * One incident (FIX-OPSW-009 Part 2 D-13): the Trust & Risk record. An incident has one state and no
@@ -21,6 +23,7 @@ import { PageHead, RefreshButton } from '../page-head';
 export function IncidentView({ incidentId }: { readonly incidentId: string }) {
   const valid = isUuid(incidentId);
   const { state, refresh, busy, offline } = useIncident(valid ? incidentId : undefined);
+  const code = useSecondFactor(refresh);
   const shell = useShell();
   const { reporter } = useServices();
 
@@ -30,9 +33,8 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  if (readRefusal?.effect === 'second_factor') {
-    return <SecondFactorNeeded reference={readRefusal.reference} />;
-  }
+  const codeNeeded = code.needed(readRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
   return (
     <>
       <PageHead
@@ -58,17 +60,19 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the incident.</Loading> : null}
-      {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {valid && state.phase === 'ready' ? (
         <section className="card" aria-labelledby="incident-title" data-section="incident">
-          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} reads="unsaid" />}
           <h2 id="incident-title">The incident</h2>
           <dl className="facts">
             <Fact label="State" testId="incident-status">
               Open
             </Fact>
             <Fact label="Reason">
-              <Coded code={state.data.reason_code} />
+              <Coded code={state.data.reason_code} words={incidentReason(state.data.reason_code)} />
               <span className="row-note">reason list {state.data.policy_version}</span>
             </Fact>
             <Fact label="Occurred">
@@ -89,7 +93,11 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
             {holdsAny(shell.permissions ?? [], CLAIM_READ_PERMISSION) ? (
               <>
                 {' '}
-                A claim on its work order may name it: <Link href="/ops/claims">the claims</Link>.
+                A claim on its work order may name it:{' '}
+                <Link className="in-text" href="/ops/claims">
+                  the claims
+                </Link>
+                .
               </>
             ) : null}
           </p>

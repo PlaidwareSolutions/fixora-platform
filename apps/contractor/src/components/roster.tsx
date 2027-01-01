@@ -17,11 +17,12 @@ import { ROUTES } from '../lib/routes';
 import {
   CREDENTIAL_KIND_LABEL,
   CREDENTIAL_STATUS_LABEL,
+  ELIGIBILITY_REASON_WORDS,
   TECHNICIAN_STATUS_LABEL,
+  TECHNICIAN_STATUS_NOTE,
   dateOf,
   happenedOn,
   labelOf,
-  shortId,
   toneOf,
 } from '../lib/technician-status';
 import { type LoadState, useLoad } from '../lib/use-server';
@@ -30,6 +31,7 @@ import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
 import { BackLink, Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
+import { TechnicianCodeNote, TechnicianName } from './technician-name';
 
 /**
  * The technician roster and detail (FIX-CON-003). Everything shown is what the server answered for
@@ -65,11 +67,10 @@ export function RosterList({
           <span className="icon-chip" data-icon="account" aria-hidden="true" />
           <div className="row-text">
             <Link className="row-title" href={`${ROUTES.technicians}/${technician.id}`}>
-              Technician {shortId(technician.id)}
+              <TechnicianName technician={technician} />
             </Link>
             <span className="row-note">
-              since {happenedOn(technician.status_changed_at)}
-              {technician.service_profile_approved ? ', service profile approved' : ''}
+              This status since {happenedOn(technician.status_changed_at)}
             </span>
           </div>
           <Status status={technician.status} />
@@ -110,7 +111,10 @@ function RosterPage({
   if (technicians.length === 0 && first) {
     return (
       <Empty icon="team" title="No technicians yet">
-        <p>Technicians your company adds will appear here with their onboarding status.</p>
+        <p>Invite the people who do your company&apos;s jobs. They will appear here.</p>
+        <p>
+          <Link href={ROUTES.technicianInvite}>Invite your first technician</Link>
+        </p>
       </Empty>
     );
   }
@@ -155,16 +159,14 @@ export function RosterScreen() {
     <>
       <PageHead
         title="Technicians"
-        lead="The people who do your company's work. Open one to see their credentials and whether they are eligible."
+        lead="The people who do your company's jobs. Open one to see whether they can take jobs, and what is missing."
       >
-        <Link href={ROUTES.members} className="button secondary">
-          Company members
-        </Link>
         <Link href={ROUTES.technicianInvite} className="button">
           Invite a technician
         </Link>
       </PageHead>
       <RosterPage contractorId={view.organizationId} first />
+      <TechnicianCodeNote />
     </>
   );
 }
@@ -174,7 +176,7 @@ export function CredentialList({
 }: {
   readonly credentials: readonly SupplyCredentialResponse[];
 }) {
-  if (credentials.length === 0) return <p>No credentials recorded.</p>;
+  if (credentials.length === 0) return <p>No credentials yet.</p>;
   return (
     <ul aria-label="Credentials">
       {credentials.map((credential) => (
@@ -197,7 +199,7 @@ export function EligibilityBlock({
     <div data-testid="eligibility" data-eligible={String(eligibility.eligible)}>
       <p>
         <strong className="chip" data-tone={eligibility.eligible ? 'good' : 'wait'}>
-          {eligibility.eligible ? 'Eligible' : 'Not eligible'}
+          {eligibility.eligible ? 'Can take jobs' : 'Cannot take jobs'}
         </strong>{' '}
         <span className="row-note">right now.</span>
       </p>
@@ -205,18 +207,12 @@ export function EligibilityBlock({
         <ul className="codes" aria-label="Reasons">
           {eligibility.reason_codes.map((code) => (
             <li key={code} data-code={code}>
-              {codeWords(code)}
+              {Object.hasOwn(ELIGIBILITY_REASON_WORDS, code)
+                ? ELIGIBILITY_REASON_WORDS[code]
+                : codeWords(code)}
             </li>
           ))}
         </ul>
-      )}
-      {eligibility.policy_name === null ? null : (
-        <p className="help">
-          Checked against: {codeWords(eligibility.policy_name)}
-          {eligibility.policy_version === null
-            ? ''
-            : `, version ${String(eligibility.policy_version)}`}
-        </p>
       )}
     </div>
   );
@@ -247,7 +243,9 @@ function SectionFrame({
 }
 
 const skillsLine = (count: number): string =>
-  count === 0 ? 'No skills assigned.' : `${String(count)} skill${count === 1 ? '' : 's'} assigned.`;
+  count === 0
+    ? 'No skills on their profile yet.'
+    : `${String(count)} skill${count === 1 ? '' : 's'} on their profile.`;
 
 function Detail({ technicianId }: { readonly technicianId: string }) {
   const { api, reporter } = useServices();
@@ -293,17 +291,24 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
     <>
       <PageHead
         back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
-        title={<>Technician {shortId(technician.id)}</>}
+        title={<TechnicianName technician={technician} />}
         lead={
           <>
-            Status: <Status status={technician.status} />, since{' '}
-            {happenedOn(technician.status_changed_at)}. Service profile{' '}
-            {technician.service_profile_approved ? 'approved' : 'not approved'}.
+            Status: <Status status={technician.status} /> since{' '}
+            {happenedOn(technician.status_changed_at)}.{' '}
+            {Object.hasOwn(TECHNICIAN_STATUS_NOTE, technician.status)
+              ? TECHNICIAN_STATUS_NOTE[technician.status]
+              : null}
           </>
         }
       />
+      <TechnicianCodeNote />
       <div className="pair">
-        <SectionFrame title="Eligibility" result={eligibility.result} retry={eligibility.retry}>
+        <SectionFrame
+          title="Can they take jobs?"
+          result={eligibility.result}
+          retry={eligibility.retry}
+        >
           {eligibility.result.phase === 'success' ? (
             <EligibilityBlock eligibility={eligibility.result.data} />
           ) : null}

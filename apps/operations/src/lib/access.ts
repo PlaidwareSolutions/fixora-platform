@@ -74,6 +74,8 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
  * the entry; every call is authorised by its route. A contract test ties it to the seed.
  */
 export const DISPATCH_EXCEPTION_PERMISSION = 'dispatch.exception.read';
+/** The server gate of assigning a technician and of the list to choose from (`listTechniciansForRequest`). */
+export const DISPATCH_ASSIGN_PERMISSION = 'dispatch.assign';
 
 /**
  * The keys of the service-exception lists (FIX-OPSW-011 Part 2, D-9): Service Execution's staff read

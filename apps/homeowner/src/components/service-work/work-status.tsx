@@ -1,9 +1,11 @@
 'use client';
 
+import { useId } from 'react';
 import Link from 'next/link';
 
 import { ROUTES } from '../../lib/routes';
 import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
+import { TryAgain } from '../try-again';
 
 /**
  * The plain-words work status (FIX-HO-011 section 3; OD-W5-10 option A). Copy is presentation only:
@@ -16,18 +18,18 @@ export const WORK_COPY: Readonly<
   Record<WorkOutcome, { readonly title: string; readonly text: string; readonly support: boolean }>
 > = Object.freeze({
   reviewing: {
-    title: 'The scope of work is not confirmed',
-    text: 'Your technician confirms the scope of work before any work starts. Fixora holds no confirmed scope for this visit.',
+    title: 'Your technician has not confirmed the work yet',
+    text: 'Your technician confirms the work before it starts.',
     support: false,
   },
   confirmed: {
-    title: 'The scope of work is confirmed',
-    text: 'Your technician confirmed the scope of work. Work has not started.',
+    title: 'Your technician confirmed the work',
+    text: 'The work has not started.',
     support: false,
   },
   in_progress: {
     title: 'Work in progress',
-    text: "Fixora's record shows your technician has started the work.",
+    text: 'Your technician marked the work as started.',
     support: false,
   },
   change_waiting: {
@@ -38,7 +40,7 @@ export const WORK_COPY: Readonly<
   },
   change_approved: {
     title: 'The change to the scope of work was approved',
-    text: "Fixora's record shows the change approved. Your technician has not resumed the work.",
+    text: 'Your technician has not gone back to work yet.',
     support: false,
   },
   change_declined: {
@@ -48,22 +50,22 @@ export const WORK_COPY: Readonly<
   },
   completed: {
     title: 'The work is recorded as complete',
-    text: "Fixora's record shows your technician has completed the work. Sign-off is not offered on this page.",
+    text: "Fixora's record shows your technician has completed the work.",
     support: true,
   },
   closed: {
     title: 'This work is closed',
-    text: "Fixora's record shows this work order closed.",
+    text: "Fixora's record shows this work as closed.",
     support: false,
   },
   cancelled: {
     title: 'This work was cancelled',
-    text: "Fixora's record shows this work order cancelled.",
+    text: "Fixora's record shows this work as cancelled.",
     support: true,
   },
   neutral: {
     title: 'We could not show where the work stands',
-    text: 'This app could not read the state Fixora holds for the work on this visit.',
+    text: 'Something went wrong while reading it.',
     support: true,
   },
 });
@@ -71,6 +73,7 @@ export const WORK_COPY: Readonly<
 export function WorkStatusCard({
   outcome,
   stale,
+  overtaken = false,
   onRetry,
   scopeHref,
   changeHref,
@@ -78,6 +81,11 @@ export function WorkStatusCard({
 }: {
   readonly outcome: WorkOutcome;
   readonly stale: boolean;
+  /**
+   * The person just did what this state waits for, and the newest state is not read yet: its words are
+   * not said. The region that announces stays on the page, so the new state is announced when it comes.
+   */
+  readonly overtaken?: boolean;
   readonly onRetry: () => void;
   /** The scope screen, offered from the request page; absent on the scope screen itself. */
   readonly scopeHref?: string;
@@ -87,28 +95,37 @@ export function WorkStatusCard({
   readonly completeHref?: string;
 }) {
   const copy = WORK_COPY[outcome];
-  const change = outcome === 'change_waiting' ? changeHref : undefined;
-  const complete = workCompleted(outcome) ? completeHref : undefined;
+  const support = copy.support && !overtaken;
+  const scope = overtaken ? undefined : scopeHref;
+  const change = !overtaken && outcome === 'change_waiting' ? changeHref : undefined;
+  const complete = !overtaken && workCompleted(outcome) ? completeHref : undefined;
   return (
     <section
-      data-testid="service-work"
-      data-outcome={outcome}
-      aria-labelledby="service-work-heading"
+      // with nothing to show it is no card
+      {...(overtaken && !stale
+        ? {}
+        : {
+            'data-testid': 'service-work',
+            'data-outcome': overtaken ? undefined : outcome,
+            'aria-labelledby': overtaken ? 'service-work-stale-text' : 'service-work-heading',
+          })}
     >
-      <span aria-hidden="true" className="icon-chip" data-icon="tools" />
+      {overtaken ? null : <span aria-hidden="true" className="icon-chip" data-icon="tools" />}
       {/* its own polite region (never the app-wide status selectors): a polled change is announced */}
-      <div aria-live="polite">
-        <h2 id="service-work-heading" data-testid="service-work-title">
-          {copy.title}
-        </h2>
-        <p data-testid="service-work-text">{copy.text}</p>
+      <div aria-live="polite" data-testid="service-work-region">
+        {overtaken ? null : (
+          <>
+            <h2 id="service-work-heading" data-testid="service-work-title">
+              {copy.title}
+            </h2>
+            <p data-testid="service-work-text">{copy.text}</p>
+          </>
+        )}
       </div>
       {stale ? (
         <p className="notice stale" data-testid="service-work-stale">
-          This may be out of date.{' '}
-          <button className="secondary" type="button" onClick={onRetry}>
-            Try again
-          </button>
+          <span id="service-work-stale-text">This may be out of date.</span>{' '}
+          <TryAgain onRetry={onRetry} about="service-work-stale-text" />
         </p>
       ) : null}
       {change === undefined ? null : (
@@ -125,15 +142,15 @@ export function WorkStatusCard({
           </Link>
         </p>
       )}
-      {copy.support || scopeHref !== undefined ? (
-        <p>
-          {scopeHref === undefined ? null : (
-            <Link href={scopeHref} data-testid="service-work-scope-link">
-              See the scope of work
+      {support || scope !== undefined ? (
+        <p className="foot-links">
+          {scope === undefined ? null : (
+            <Link href={scope} data-testid="service-work-scope-link">
+              See the work
             </Link>
           )}
-          {copy.support && scopeHref !== undefined ? ' · ' : null}
-          {copy.support ? (
+          {support && scope !== undefined ? ' · ' : null}
+          {support ? (
             <Link href={ROUTES.support} data-testid="service-work-support">
               Fixora support can help
             </Link>
@@ -146,14 +163,13 @@ export function WorkStatusCard({
 
 /** A failed read of the work on the request page: its own line, never the shared state view (D-8). */
 export function WorkUnavailable({ onRetry }: { readonly onRetry: () => void }) {
+  const about = useId();
   return (
     <section data-testid="service-work-failed" aria-labelledby="service-work-failed-heading">
       <h2 id="service-work-failed-heading">The work on this visit</h2>
-      <p>Where the work stands could not be shown.</p>
+      <p id={about}>Where the work stands could not be shown.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
+        <TryAgain onRetry={onRetry} about={about} />{' '}
         <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </section>

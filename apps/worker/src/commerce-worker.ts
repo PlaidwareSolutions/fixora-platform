@@ -8,6 +8,7 @@ import {
   type CheckRunEnd,
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  RELEASE_HOLDS_SETTINGS,
   composeCommerceApplication,
 } from '@fixora/domain-commerce/application';
 import {
@@ -26,14 +27,15 @@ import type { EventJob, EventJobWorkerSettings } from '@fixora/platform-queues';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 
+import type { JobEndPorts } from './composition/job-ends.js';
+
 /**
  * The Commerce part of `fixora-worker` (FIX-COM-004 Part 1, plan D-7, D-8, D-13). Commerce is
- * composed over the worker's request pool and its one outbox, with **no payment provider** and no
- * port (OD-W6-17, OD-W6-09): the consumers read nothing of another domain and the sweep calls no
- * provider. Kept in a module of its own because a module imports at most one domain's application
+ * composed over the worker's request pool and its one outbox: the consumers read nothing of another
+ * domain and the record-only sweep calls no provider. Kept in a module of its own because a module imports at most one domain's application
  * entry (`ARCH_ROUTE_SINGLE_APPLICATION`).
  *
- * - The seven consumers of specification section 10, each wrapped by `defineEventConsumer`, so the
+ * - The eight consumers of specification section 10, each wrapped by `defineEventConsumer`, so the
  *   runner validates the envelope (ADR-0011 E1) and runs it under `consumeOnce`.
  * - G-COM-DEL-1 (reporting half): `commerce.erasure-held-report`, the held report of the ADR-0017
  *   account-deletion run, bound here to the retention registry and to `consumeOnce` for its intent
@@ -51,12 +53,18 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  * - G-COM-002-6 (FIX-COM-002 Part 4): the same job then runs `CreateCapturePayouts`, which reads the
  *   provider's fee of each confirmed capture and creates its payout `NOT_ELIGIBLE`. With no provider
  *   composed it reads nothing and reports so.
+ * - G-COM-004-1 step 3 (ADR-0023): the same job first runs the regular check of the card holds, within a
+ *   bound of its own. It frees the hold of a job that ended before a charge: the one call the worker
+ *   sends. It needs a provider and `jobEnds`; when it fails, the rest of the job still runs.
  * - FIX-COM-002 Part 9 (`EvaluatePayouts`): the scheduled `commerce-reconcile-payments` job then
  *   evaluates the payouts still `NOT_ELIGIBLE` and holds the eligible ones for a person's release.
  *   It reads Trust & Risk's release rule and the payee's block state on the DECISION pool
  *   (ADR-0011 P1), through the provider's public entry, as `fixora-api` composes them. Without the
  *   decision pool and the declared policies (the tests' plain composition) nothing is eligible. It
  *   never releases and calls no provider.
+ * - FIX-COM-005 box 4: the same job then compares the provider's whole list of payouts of each company with
+ *   what Fixora knows (`ComparePayouts`), once a day per company. It moves nothing; a payout that nobody
+ *   reported is told to staff.
  * - G-COM-002-31: a check that keeps failing opens one record on the list of failed jobs
  *   (`platform.job_failures`, which staff read in the Operations app) and closes it when it works again.
  */
@@ -76,7 +84,7 @@ const TRIGGER_RUN_BOUND_MS = 30_000;
 
 /**
  * The payments runner (P3-D11; engineering constants): one job at a time, one attempt (the next slot
- * is the retry), the sweep's bound plus one minute as the job timeout, a day of retained jobs (the
+ * is the retry), the bounds of the hold check and the sweep plus one minute as the job timeout, a day of retained jobs (the
  * slot ids a repeated trigger finds).
  */
 export const PAYMENTS_RUNNER_SETTINGS: EventJobWorkerSettings = Object.freeze({
@@ -84,7 +92,8 @@ export const PAYMENTS_RUNNER_SETTINGS: EventJobWorkerSettings = Object.freeze({
   maxAttempts: 1,
   backoffBaseMs: 1_000,
   backoffMaxMs: 1_000,
-  jobTimeoutMs: RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs + 60_000,
+  jobTimeoutMs:
+    RELEASE_HOLDS_SETTINGS.runBoundMs + RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs + 60_000,
   jobRetentionMs: 24 * 60 * 60 * 1000,
 });
 
@@ -99,6 +108,7 @@ export const CHECK_ALERT_JOB_TYPES: Readonly<Record<AlertedCheck, string>> = Obj
   PAYMENT_REQUESTS: 'commerce-check-payment-requests',
   PROVIDER_REPORTS: 'commerce-check-provider-reports',
   PROVIDER_ANSWERS: 'commerce-check-provider-answers',
+  PAYOUT_LISTS: 'commerce-check-payout-lists',
 });
 
 /**
@@ -156,6 +166,8 @@ export function createCommerceWorker(deps: {
    * absent, every provider call refuses with COMMERCE_PROVIDER_NOT_CONFIGURED.
    */
   readonly providers?: RegisteredPaymentProviders;
+  /** G-COM-004-1 step 3: how Commerce learns that a job ended. Absent: no hold is freed. */
+  readonly jobEnds?: JobEndPorts;
   /**
    * FIX-COM-002 Part 9: what the payout evaluation reads of Trust & Risk, on the decision pool.
    * Absent: no release rule and no risk hold can be read, so no payout becomes eligible.
@@ -265,6 +277,7 @@ export function createCommerceWorker(deps: {
           }),
         }),
     ...(deps.providers === undefined ? {} : { providers: deps.providers }),
+    ...(deps.jobEnds ?? {}),
     ...(deps.clock === undefined ? {} : { clock: deps.clock }),
   });
   const heldReport = commerce.erasureHeldReportConsumer({
@@ -319,6 +332,8 @@ export function createCommerceWorker(deps: {
         // bound; the eligible ones are held for a person's release and nothing is released. A run
         // told to stop reads and evaluates nothing there, and its summary says so
         const evaluated = await commerce.jobs.evaluatePayouts({ shouldStop });
+        // FIX-COM-005 box 4: and staff are told of the pay that only an owner's rule can move
+        const undecided = await commerce.jobs.tellOfUndecidedPay({ shouldStop });
         // every step of the run that failed, and every item for a person that could not be written
         const failed = [
           summary.outcomes.failed,
@@ -329,10 +344,11 @@ export function createCommerceWorker(deps: {
           summary.outcomes.payout_handoff_failed,
           evaluated.outcomes.evaluation_failed,
           evaluated.outcomes.evaluation_handoff_failed,
+          undecided.outcomes.undecided_pay_failed,
         ].reduce<number>((sum, counted) => sum + (counted ?? 0), 0);
-        const interrupted = summary.interrupted || evaluated.interrupted;
+        const interrupted = summary.interrupted || evaluated.interrupted || undecided.interrupted;
         await note('PAYMENT_REQUESTS', {
-          outcomes: { ...summary.outcomes, ...evaluated.outcomes },
+          outcomes: { ...summary.outcomes, ...evaluated.outcomes, ...undecided.outcomes },
           // one page of payouts without a fault does not show that the others can be told of
           ended:
             interrupted || evaluated.walkedClean
@@ -346,6 +362,8 @@ export function createCommerceWorker(deps: {
             ...summary.outcomes,
             evaluation_examined: evaluated.examined,
             ...evaluated.outcomes,
+            undecided_pay_examined: undecided.examined,
+            ...undecided.outcomes,
           },
         });
       } catch (error) {
@@ -377,11 +395,34 @@ export function createCommerceWorker(deps: {
         }
       },
     });
+  /** Never rejects: a failed check must not keep the sweeps after it from running. */
+  const releaseHolds = async (): Promise<void> => {
+    const started = Date.now();
+    try {
+      const summary = await commerce.jobs.releaseHolds({
+        shouldStop: () =>
+          deps.signal?.aborted === true ||
+          Date.now() - started >= RELEASE_HOLDS_SETTINGS.runBoundMs,
+      });
+      // counts only, never an id
+      deps.logger.info('commerce release-holds run', {
+        examined: summary.examined,
+        provider_composed: summary.providerComposed,
+        interrupted: summary.interrupted,
+        ...summary.outcomes,
+      });
+    } catch (error) {
+      deps.logger.error('commerce release-holds failed; the next slot runs again', {
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    }
+  };
   const paymentsRunner = Object.freeze({
     async process(job: EventJob): Promise<void> {
       if (job.name !== RECONCILE_PROVIDER_FACTS_JOB) {
         throw new TypeError('payments runner: not a job this worker runs');
       }
+      await releaseHolds();
       const started = Date.now();
       const summary = await commerce.jobs.reconcileProviderFacts({
         shouldStop: () =>
@@ -409,12 +450,52 @@ export function createCommerceWorker(deps: {
         interrupted: payouts.interrupted,
         ...payouts.outcomes,
       });
+      // G-COM-002-7: then, within the same bound, the provider is asked about the companies whose waiting
+      // payouts lack only that answer; a payout that lacked only that is then held for a person
+      try {
+        const statuses = await commerce.jobs.readPayeeStatuses({
+          shouldStop: () =>
+            deps.signal?.aborted === true ||
+            Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+        });
+        deps.logger.info('commerce read-payee-statuses run', {
+          examined: statuses.examined,
+          interrupted: statuses.interrupted,
+          ...statuses.outcomes,
+        });
+      } catch (error) {
+        // the evaluation then finds no answer, counts it and tells a person
+        deps.logger.warn('commerce read-payee-statuses failed; the next slot runs again', {
+          error_code: isAppError(error) ? error.code : 'INTERNAL',
+        });
+      }
+      // noted before the comparison: one slow list may use up the time of the job
       const run = {
         outcomes: { ...summary.outcomes, ...payouts.outcomes },
         ended: endOf(summary.interrupted || payouts.interrupted, deps.signal?.aborted === true),
       };
       await note('PROVIDER_REPORTS', run);
       await note('PROVIDER_ANSWERS', run);
+      // FIX-COM-005 box 4: last, and within the same bound, the provider's lists of payouts are compared with
+      // what Fixora knows; a payout that nobody reported is told to staff
+      try {
+        const compared = await commerce.jobs.comparePayouts({
+          shouldStop: () =>
+            deps.signal?.aborted === true ||
+            Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+        });
+        deps.logger.info('commerce compare-payouts run', {
+          examined: compared.examined,
+          interrupted: compared.interrupted,
+          ...compared.outcomes,
+        });
+        await note('PAYOUT_LISTS', {
+          outcomes: compared.outcomes,
+          ended: compared.interrupted ? 'INCONCLUSIVE' : 'COMPLETE',
+        });
+      } catch (error) {
+        await note('PAYOUT_LISTS', { error });
+      }
     },
     async onExhausted(job: EventJob, error: unknown): Promise<void> {
       deps.logger.error('commerce payments job failed; the next slot runs again', {

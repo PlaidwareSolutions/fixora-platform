@@ -94,6 +94,7 @@ export {
   seedOffers,
   seedVisit,
   staffAssign,
+  visitDayHasCome,
 } from './fulfillment-fixtures.js';
 export type {
   FulfillmentJob,
@@ -120,4 +121,16 @@ export {
   takeContractViolations,
 } from './contract-mocks.js';
 export { partnerState, setPartnerLane, setPartnerMode } from './partner-fixtures.js';
-export { answerNextPayment, holdsAsked, raisesAsked } from './payment-fixtures.js';
+export {
+  activateCommerceFixtures,
+  answerNextPayment,
+  holdsAsked,
+  moneySent,
+  newHoldsAsked,
+  raisesAsked,
+  reportPayoutPaid,
+  retireCommerceFixtures,
+  runPayoutJob,
+  setCommerceConsumers,
+} from './payment-fixtures.js';
+export { cardFields } from './card-fields.js';

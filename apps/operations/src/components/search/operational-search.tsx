@@ -137,11 +137,18 @@ export function OperationalSearch() {
       {offline ? (
         <OfflineNotice>Search is switched off until you are back online.</OfflineNotice>
       ) : null}
-      {refusal === undefined ? null : <CaseNotice refusal={refusal} />}
+      {refusal === undefined ? null : <CaseNotice refusal={refusal} reads="unsaid" />}
       {answer === undefined ? null : <SearchResults answer={answer} />}
     </>
   );
 }
+
+/** Where each record's link goes (`resultLink`). */
+const OPENS: Readonly<Record<string, string>> = Object.freeze({
+  OPS_CASE: 'Open the case',
+  WORK_ORDER: 'Open its request in dispatch',
+  PAYMENT: 'Open the payment',
+});
 
 export function SearchResults({ answer }: { readonly answer: Answer }) {
   if (answer.results.length === 0) {
@@ -160,7 +167,11 @@ export function SearchResults({ answer }: { readonly answer: Answer }) {
           ? '1 record found.'
           : `${String(answer.results.length)} records found.`}
       </p>
-      <Records label="Records found" columns={['Record', 'Reference', 'Status', 'Open']}>
+      <Records
+        label="Records found (list)"
+        caption="Records that match"
+        columns={['Record', 'Reference', 'Status', 'Open']}
+      >
         {answer.results.map((result) => {
           const link = resultLink(result);
           return (
@@ -176,9 +187,7 @@ export function SearchResults({ answer }: { readonly answer: Answer }) {
                 {link === null ? (
                   'No Operations screen'
                 ) : (
-                  <Link href={link}>
-                    {result.kind === 'OPS_CASE' ? 'Open the case' : 'Open the dispatch workbench'}
-                  </Link>
+                  <Link href={link}>{OPENS[result.kind] ?? 'Open it'}</Link>
                 )}
               </Cell>
             </tr>

@@ -42,7 +42,13 @@ export default defineConfig({
   retries: 0,
   reporter: process.env.CI === undefined ? 'list' : [['list'], ['github']],
   timeout: 30_000,
-  use: { baseURL: WEB_ORIGIN, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  use: {
+    // US Central time, as in vitest.config.ts
+    timezoneId: 'America/Indiana/Knox',
+    baseURL: WEB_ORIGIN,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: `node ${nextBin} start --port ${String(PORT)} --hostname 127.0.0.1`,

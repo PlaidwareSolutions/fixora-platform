@@ -9,8 +9,10 @@ import {
   mayRebuild,
   metricKeyOf,
   metricWords,
+  ownMetricWords,
   minimumText,
   nextVersion,
+  periodText,
   placeText,
   projectionStateWords,
   reasonProblem,
@@ -83,6 +85,16 @@ describe('the analytics words and rules (FIX-MGMT-011 D-4 to D-8)', () => {
     expect(minimumText(10)).not.toMatch(/cannot|never|guarantee/);
   });
 
+  it('the period of a figure is its day as the server counts it, in every zone', () => {
+    // the suite runs west of UTC, where the first moment of the day is still the evening before
+    expect(periodText('2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z')).toBe(
+      'Dec 1, 2026 (UTC day)',
+    );
+    expect(periodText('2026-12-01T06:00:00.000Z', '2026-12-02T06:00:00.000Z')).toBe(
+      'Dec 1, 2026, 12:00 AM CST to Dec 2, 2026, 12:00 AM CST',
+    );
+  });
+
   it('a place is a service region, a market or all markets, and never finer', () => {
     const region = 'aaaaaaaa-0000-4000-8000-000000000001';
     const market = 'bbbbbbbb-0000-4000-8000-000000000001';
@@ -123,8 +135,12 @@ describe('the analytics words and rules (FIX-MGMT-011 D-4 to D-8)', () => {
     expect(metricWords('HUMAN_REVIEW_RATE')).toBe('Human review rate');
     expect(metricWords('SOME_NEW_METRIC')).toBe('Some new metric');
     expect(metricWords('constructor')).toBe('Constructor');
+    // before the read answers, a key of the address is named only in words of this app's own
+    expect(ownMetricWords('HUMAN_REVIEW_RATE')).toBe('Human review rate');
+    expect(ownMetricWords('SOME_NEW_METRIC')).toBeUndefined();
+    expect(ownMetricWords('constructor')).toBeUndefined();
     expect(kindWords('COUNT')).not.toBe(kindWords('RATIO'));
-    expect(at('2026-12-02T07:15:00.000Z')).toBe('2 Dec 2026, 07:15 UTC');
+    expect(at('2026-12-02T07:15:00.000Z')).toBe('Dec 2, 2026, 1:15 AM CST');
     expect(at(null)).toBe('not yet');
   });
 

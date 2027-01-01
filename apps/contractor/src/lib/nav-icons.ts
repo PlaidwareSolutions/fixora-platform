@@ -10,6 +10,8 @@ export const NAV_ICON: Readonly<Record<string, string>> = Object.freeze({
   '/team': 'key',
   '/jobs': 'briefcase',
   '/payouts': 'wallet',
+  '/notifications': 'bell',
+  '/support': 'message',
 });
 
 /** Which menu entry the open page belongs to: the page itself, or the section it lies in. */

@@ -27,12 +27,13 @@ import {
 const RETIRED_BY: readonly string[] = ['command', 'effective_window_closed'];
 
 function scopePayload(version: PolicyVersionAggregate): PolicyVersionScopePayload {
-  const { geography } = version.scope;
+  const { geography, trade } = version.scope;
   return {
     country: geography.country ?? null,
     state: geography.state ?? null,
     market: geography.market ?? null,
     service_region: geography.serviceRegion ?? null,
+    ...(trade === undefined ? {} : { trade }),
   };
 }
 

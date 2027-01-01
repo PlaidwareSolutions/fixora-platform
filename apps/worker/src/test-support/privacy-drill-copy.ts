@@ -18,6 +18,8 @@ const out = (leftOut: string): CopyLine => ({ leftOut });
 
 /** Nobody has decided whether these belong in the copy. */
 const OPEN = 'G-PROD-005-3 (open)';
+/** The same question, for a table that names or leads to staff only; `what` it holds about them. */
+const staff = (what: string): CopyLine => out(`${OPEN}; staff only: ${what}`);
 /** The household's records, not one member's: the reading of round 15 that awaits the owner's word. */
 const HOUSEHOLD = 'FIX-ID-006 plan C10 (shared records; the owner is still to confirm)';
 const HOME_ENTRIES = 'G-HOME-009-3 (open)';
@@ -31,14 +33,26 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.check_failures': out(OPEN),
   'commerce.customer_payment_profile_references': out(OPEN),
   'commerce.customer_reference_intents': out(OPEN),
+  'commerce.dispute_check_returns': out(OPEN),
   'commerce.dispute_checks': out(OPEN),
   'commerce.disputes': out(OPEN),
+  'commerce.false_charge_reviews': out(OPEN),
+  'commerce.found_payouts': out(OPEN),
+  'commerce.item_settlements': out(OPEN),
+  'commerce.request_confirmers': out(OPEN),
+  'commerce.kept_hold_charges': out(OPEN),
+  'commerce.kept_hold_decisions': out(OPEN),
   'commerce.payee_amounts': out(OPEN),
+  'commerce.payee_onboarding_intents': out(OPEN),
+  'commerce.payee_setup_people': out(OPEN),
+  'commerce.payee_status_items': out(OPEN),
   'commerce.payment_authorizations': out(OPEN),
   'commerce.payment_captures': out(OPEN),
   'commerce.payments': out(OPEN),
   'commerce.payout_adjustments': out(OPEN),
   'commerce.payout_claim_holds': out(OPEN),
+  'commerce.payout_list_checks': out(OPEN),
+  'commerce.payout_outcome_reviews': out(OPEN),
   'commerce.payout_release_intents': out(OPEN),
   'commerce.payout_release_repeats': out(OPEN),
   'commerce.payouts': out(OPEN),
@@ -53,7 +67,21 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.provider_events': out(OPEN),
   'commerce.reconciliation_item_operations': out(OPEN),
   'commerce.reconciliation_items': out(OPEN),
+  'commerce.refund_checks': out(OPEN),
+  'commerce.not_taken_reads': out(OPEN),
+  'commerce.not_taken_read_holds': out(OPEN),
+  'commerce.not_taken_confirmations': out(OPEN),
+  'commerce.refund_confirmations': out(OPEN),
+  'commerce.refund_fee_readings': out(OPEN),
+  'commerce.refund_outside_decisions': out(OPEN),
+  'commerce.refund_outside_records': out(OPEN),
+  'commerce.refund_take_backs': out(OPEN),
+  'commerce.found_refunds': out(OPEN),
+  'commerce.found_refund_records': out(OPEN),
+  'commerce.found_refund_looks': out(OPEN),
+  'commerce.found_refund_take_backs': out(OPEN),
   'commerce.refunds': out(OPEN),
+  'commerce.unreadable_provider_events': out(OPEN),
   'commerce.work_order_service_facts': out(OPEN),
 
   // the cases and a list of the files; not the answers, the transcripts or the estimates
@@ -75,6 +103,9 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'diagnosis.safety_findings': out(OPEN),
   'diagnosis.transcripts': out(OPEN),
 
+  'ecosystem.partner_entitlements': staff('who gave a partner access, and who took it away'),
+  'ecosystem.webhook_deliveries': staff('sent for a partner access, which names who gave it'),
+
   // names nobody itself: it belongs to a notification, and the copy shows it there
   'engagement.delivery_attempts': IN,
   'engagement.erasure_intents': out(PROTOCOL),
@@ -87,11 +118,12 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'engagement.reviews': IN,
   'engagement.suppressions': IN,
 
-  // the requests the person made and their appointments; nothing about offers, matching or dispatch
+  // the requests the person made and their appointments; of dispatch only the questions to the person
   'fulfillment.appointment_reschedules': out(OPEN),
   'fulfillment.appointments': IN,
   'fulfillment.assignments': out(OPEN),
-  'fulfillment.dispatch_attempts': out(OPEN),
+  // G-ID-009-4: only the questions asked in the app and the person's own answers
+  'fulfillment.dispatch_attempts': IN,
   'fulfillment.eta_records': out(OPEN),
   'fulfillment.fulfillment_decisions': out(OPEN),
   'fulfillment.job_offers': out(OPEN),
@@ -101,9 +133,17 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'fulfillment.technician_operational_locations': out('nothing writes it (OD-W4-05 A)'),
 
   'growth.attributions': out(OPEN),
+  'growth.audience_definitions': staff('who wrote an audience'),
   'growth.campaign_recipients': out(OPEN),
+  'growth.campaign_runs': staff('a run of a campaign, which names who wrote it'),
+  'growth.campaign_triggers': staff('a rule of a campaign version, which names who wrote it'),
+  'growth.campaign_versions': staff('who wrote a version of a campaign'),
+  'growth.campaigns': staff('who wrote, checked and approved a campaign'),
+  'growth.eligibility_rules': staff('a rule of a campaign version, which names who wrote it'),
   'growth.erasure_intents': out(PROTOCOL),
   'growth.lifecycle_states': out(OPEN),
+  'growth.segments': staff('who wrote a segment'),
+  'growth.suppression_rules': staff('a rule of a campaign version, which names who wrote it'),
 
   'home.equipment': out(HOUSEHOLD),
   'home.equipment_identifiers': out(HOUSEHOLD),
@@ -157,11 +197,16 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'operations.timeline_entries': out(OPEN),
 
   'platform.audit_events': out(OPEN),
+  'platform.event_redeliveries': out(
+    `${OPEN}; which staff member asked for an event to be sent again, and that event, which can be about a customer`,
+  ),
   'platform.idempotency_records': out(TECHNICAL),
   'platform.job_failures': out(TECHNICAL),
   'platform.outbox_events': out(TECHNICAL),
   'platform.payment_call_answer_amounts': out(OPEN),
   'platform.payment_call_answers': out(OPEN),
+  'platform.payment_closed_call_charges': out(OPEN),
+  'platform.payment_closed_call_fees': out(OPEN),
   'platform.payment_closed_call_reads': out(OPEN),
   'platform.payment_payout_reads': out(OPEN),
   'platform.payment_provider_call_amounts': out(OPEN),
@@ -232,10 +277,13 @@ interface LeadingColumn {
 const idNameOf = (table: string): string =>
   `${(table.split('.')[1] ?? '').replace(/ies$/, 'y').replace(/s$/, '')}_id`;
 
+const ACCOUNTS = 'identity.users';
+
 /**
  * Tables that lead to a person although nobody said what the copy does with them: the register calls them
- * "no person", and a column points to a table of the list, by a foreign key or by its name. An id kept
- * under a general name (`aggregate_id`, `subject_id`) is not recognised.
+ * "no person", and a column points to a table of the list, by a foreign key or by its name. Every
+ * `..._user_id` is an account, whoever it names. An id kept under a general name (`aggregate_id`,
+ * `subject_id`, `approved_by`) is not recognised.
  */
 export function leadsUnsaid(
   columns: ReadonlyMap<string, readonly LeadingColumn[]>,
@@ -247,7 +295,9 @@ export function leadsUnsaid(
     .flatMap(([table, named]) =>
       named.flatMap(({ name, references }) => {
         const to =
-          references !== null && copy[references] !== undefined ? references : names.get(name);
+          references !== null && copy[references] !== undefined
+            ? references
+            : (names.get(name) ?? (name.endsWith('_user_id') ? ACCOUNTS : undefined));
         return to === undefined
           ? []
           : [`${table}.${name}: leads to ${to}, and the copy's list does not name it`];

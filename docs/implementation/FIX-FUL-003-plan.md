@@ -52,8 +52,9 @@ The code table is `transitions.ts`; `plan-table.test.ts` reads these rows and th
 | `MANUAL_DISPATCH` | `markUnfulfilled`          | `UNFULFILLED`     |
 | `ASSIGNED`        | `takeOverAssignment`       | `MANUAL_DISPATCH` |
 | `SCHEDULED`       | `takeOverAssignment`       | `MANUAL_DISPATCH` |
+| `MANUAL_DISPATCH` | `closeRequestBeforeWork`   | `CANCELLED`       |
 
-The two `takeOverAssignment` rows were added by FIX-FUL-008 (founder round 17, GAP-2: the staff takeover; `docs/implementation/FIX-FUL-008-plan.md` D-8), reachable only through `TakeOverServiceRequest`.
+The two `takeOverAssignment` rows were added by FIX-FUL-008 (founder round 17, GAP-2: the staff takeover; `docs/implementation/FIX-FUL-008-plan.md` D-8), reachable only through `TakeOverServiceRequest`. The `closeRequestBeforeWork` row was added by G-FUL-002-1 (Q7a, `docs/implementation/G-FUL-002-1-close-before-work-plan.md`), reachable only through `CloseServiceRequestBeforeWork`.
 
 `assignRequest` and `scheduleRequest` are not exported operations: they run only inside `assignTechnician`, `dispatchTechnicianManually` and `scheduleAppointment`, after those check what the move depends on (`sources.test.ts` holds this).
 

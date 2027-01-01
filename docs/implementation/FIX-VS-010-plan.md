@@ -83,6 +83,8 @@ A first, cruder B2 (the consumer keyed every notice by a fresh id) turned all si
 
 ## 8. Part 2 checklist (not built here)
 
+**The run sheet is `docs/runbooks/vs-010-staging-run.md` (2026-12-31).** It replaces the list below where they differ: the failure is made with the drill of section 12, two wordings are needed instead of six, and no second administrator.
+
 **Proposed Part 2a, the local browser run in CI (as FIX-VS-004 Part 2a; not built here).** No browser spec is built in Part 1: the requirement's browsers are Part 2's, and the E2E composition (`apps/api/src/test-support/e2e-server.ts`) runs no Engagement consumer and no send job today (FIX-HO-017's live inbox spec delivers through a control route, not from a producer). Part 2a needs test-support only, no product change: the Engagement consumers composed as `fixora-worker` composes them (contact facts and recipients on the decision pool) behind a control switch, as the Fulfillment consumers are (`POST /fulfillment/consumers`), and a control route that runs `SendNotification` once. Its spec: the homeowner switches service notices on in the preferences screen, a reviewer concludes a case (or a technician accepts an offer in the technician app), the dispatcher hands the event to the consumer, the send runs, and the homeowner sees the notice in the inbox; then switches the topic off in the screen and the next notice does not appear.
 
 1. Staging identities (a homeowner, a technician, an `ops_agent` with the second factor), the Staging technician of FIX-VS-003 Part 2b and the policy versions of FIX-VS-004 Part 2.
@@ -211,7 +213,7 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 
 - **Staging:** criterion 2, and the Staging half of criterion 3 (section 8 item 4). Criterion 3 stays open for it.
 - **Payment notices:** the catalogue holds none. Commerce now publishes `PAYMENT_CAPTURED` and `PAYOUT_FAILED` (FIX-COM-004), and Engagement records both as not consumed because no notice exists (`ENGAGEMENT_CONSUMERS_NOT_BUILT`; OD-W7-18 option A). Adding one is an owner decision with customer wording; when it is added, test 0 fails until it is proved.
-- **Wording:** no template is part of the product; staff write each one. Until a template exists for a notice, its event is recorded for a person and the homeowner is not told (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`). The six wordings are needed on Staging before the run.
+- **Wording:** no template is part of the product; staff write each one. Until a template exists for a notice, its event is recorded for a person and the homeowner is not told (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`). The six wordings are needed on Staging before the run (since 2026-12-31 the run needs two of them; see the run sheet).
 - **An unknown answer** still reaches a person through the audit row and the gauge only (section 7), and a resolution is recorded on the Operations case, not on the notice (G-ENG-005-1).
 - **Transient failures to the end of their retries** are proved in the domain (`failures.integration.test.ts`), not through the worker process: the wait is minutes.
 
@@ -220,3 +222,56 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 - The suite: 7 of 7, about 65 seconds, on the restored code and again after joining the latest `main`.
 - `@fixora/api` unit tests 1836 of 1836; its types and lint clean.
 - Not run: the full API integration suite (CI runs it), the browser suites (no file of theirs changed), Staging.
+
+## 12. Design: the audited failure script for Staging (2026-12-29; built 2026-12-31, section 12.1)
+
+**Now built (2026-12-31); section 12.1. Accepted under the part-owner's standing instruction of 2026-12-31, recommended option taken; not a separate answer of a part-owner.**
+
+**Why.** Section 8 item 4 needs one notice that fails for good on Staging. An in-app notice never fails by itself, and no route or script can make one fail today. This is a proposal for the lead and the owner. It is a deployable change and its own HIGH row.
+
+**What it does.** A named engineer makes **one** notice of **one** synthetic homeowner fail. Everything after that is the product as deployed: the worker's `RetryDelivery` ends the notice `FAILED_FINAL`, `NOTIFICATION_FAILED` is published, the Operations case opens, and an `ops_agent` resolves it.
+
+| Part | Proposal |
+| --- | --- |
+| Entry | One staff route, called with `scripts/staff/staff-call.mjs`: `failNotificationForDrill`, body `recipient_user_id`, `notification_type`, `related_record_id`, `reason`. No database access from a laptop |
+| Effect | In one transaction, through Engagement's own commands only: `SendMessage` on the `QUEUED` notice, then `RecordDeliveryStatus` with `FAILED_PERMANENT`. No table edit, no new state |
+| Audit | The two commands write their usual rows under a new registered system actor. A third row in the same transaction names the staff user, the reason and the notice. The script's own audit file has its two lines |
+| Who | A new permission held by `platform_admin`; two factors and a sign-in from the last 15 minutes |
+| Where | Off by default. A setting switches it on and holds the allowed recipients' ids. The API **refuses to start** when it is set with `APP_ENV=production`. While it is off the route answers 404 |
+| Limits | One notice for each call. In-app only. The recipient must be on the allowed list. Never a promotional notice |
+
+**The race.** The worker sends every `QUEUED` notice within a minute. So the engineer starts the script **before** the technician acts. Until the notice exists the route answers "not there yet" and changes nothing; the script asks again every second, for two minutes at most. If the worker sends the notice first, the state machine or the version check refuses the call, nothing changes, and the next notice is used.
+
+**What it does not prove.** A real channel that fails: the answer is a stand-in, as D-7 in CI. The run record says so.
+
+**Proof when built.** The setting refused in Production; off means 404; a recipient not on the list, an `ops_agent`, a homeowner and an old sign-in refused; the worker winning the race changes nothing; both commands or neither; one audit row that names the person; the business record unchanged. Each rule is broken by hand once.
+
+**Considered and not chosen.** A failure switch inside the send job: it puts a test path into the worker's normal delivery. A program that holds the database credentials: no staff authorization and more access than needed.
+
+**The two approvals this needs.** (1) A route that makes a notice fail, on Staging only. (2) The new permission (ADR-0012 amendment). Both are accepted under the part-owner's standing instruction of 2026-12-31, recommended option taken. The Staging half of criterion 3 stays open until the run.
+
+### 12.1 Built (2026-12-31)
+
+HIGH tier. Nothing is switched on: no manifest holds the setting, and switching the drill on at Staging is a separate, later step. Where the build differs from the design:
+
+| Point | Design | Built | Why |
+| --- | --- | --- | --- |
+| Reason | `reason`, words | `reason_code`, a code (letters, digits, underscore) | Audit rows hold closed values only, so no personal detail can be typed into one |
+| Setting | A list of recipients | `ENGAGEMENT_DELIVERY_DRILL_RECIPIENT`: one user id; a list or a wildcard does not start | One run needs one customer |
+| Production | The API refuses to start | Also refused on every call by the command, and by the manifest check. The environments are a list of what is allowed | Code and setting each refuse alone |
+| "Not there yet" | No notice yet | `ENGAGEMENT_DELIVERY_DRILL_NOT_READY` (409) also when the notice was sent already, never queued, or withheld | Only a `QUEUED` notice is looked for. The answer does not say which |
+| Withheld | Not described | Refused, and the withheld mark is rolled back with the rest | The worker's own next run decides it, as without the drill |
+| More than one match | Not described | Refused | One call, one notice |
+| Own notices | Not described | Refused | Nobody makes their own message fail |
+
+**The script.** `staff-call.mjs` has `--repeat-on ENGAGEMENT_DELIVERY_DRILL_NOT_READY --repeat-for <seconds>`: the same call, once a second, under one idempotency key, for at most 120 seconds. It is refused for every other call and code, because another change could then go through later on a state the operator never saw (`docs/runbooks/staff-script.md`).
+
+**Permission rows.** `notification.delivery-drill` and its link to `platform_admin` are reference rows, so the Production database gets them as well. The route cannot act there.
+
+**Migration number.** 0201, the next free one. Versions follow each other without a gap.
+
+**Not checked.** Whether the named customer also holds a staff role: no cheap read of another domain answers it. The single named id is the limit.
+
+**Not covered.** A real email or text provider that fails; and the Staging run itself. Criterion 3 stays open, and the requirement stays in progress.
+
+**Broken by hand.** One rule at a time, then restored. Each turned a test red: the environment asked on every call (D1) and at the start (D2); the named customer only (D3); not one's own (D4); not promotional (D5); one match only (D6); withheld (D7); the version (D8); the person's audit row (D9); the record bound in the search (D10); withheld notices not looked for (D11); the Production manifest (D12); the setting's form (D13); the script repeats for one code only (D14) and stops when a pass is not recorded (D15); a recent sign-in (D16); `platform_admin` only (D17); the option for this one call only (D18).

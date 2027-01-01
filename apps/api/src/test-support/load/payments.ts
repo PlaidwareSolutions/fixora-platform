@@ -115,6 +115,7 @@ export function createLoadPayments(recorder: LoadRecorder, journey: string): Loa
             verifier: createTestWebhookVerifier({ secret: SECRET }),
             database: api.database,
             recorder: commerce.providerWebhooks.recorder,
+            payeeChanged: commerce.payeeStatus.askAfterReport,
           }),
         ),
         logger,

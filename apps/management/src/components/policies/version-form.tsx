@@ -1,6 +1,6 @@
 'use client';
 
-import type { DraftStore } from '@fixora/staff-shell';
+import { type DraftStore, TwiceNote, ownZone, twiceText } from '@fixora/staff-shell';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useDraft } from '../../lib/commands/use-draft';
@@ -11,7 +11,7 @@ import {
   type PolicyRefusal,
   SCOPE_REASON_TEXT,
 } from '../../lib/policies/refusals';
-import { type ScopeKind, scopeOf, scopeText } from '../../lib/policies/scope';
+import { type ScopeKind, TRADE_TO_CHOOSE, scopeOf, scopeText } from '../../lib/policies/scope';
 import type { VersionSeed } from '../../lib/policies/seed';
 import {
   EMPTY_FIELD,
@@ -54,6 +54,7 @@ interface SeedSource {
   readonly notCopied: readonly string[];
   readonly dropped: readonly string[];
   readonly scopeToChoose: boolean;
+  readonly tradeToChoose: boolean;
 }
 
 /**
@@ -71,6 +72,7 @@ export function seedVersionDraft(
   drafts.set(key('country'), seed.scope.country);
   drafts.set(key('state'), seed.scope.state);
   drafts.set(key('node'), seed.scope.node);
+  drafts.set(key('trade'), seed.scope.trade);
   drafts.set(key('from'), '');
   drafts.set(key('to'), '');
   drafts.set(key('values'), JSON.stringify(seed.fields));
@@ -79,6 +81,7 @@ export function seedVersionDraft(
     notCopied: seed.notCopied,
     dropped: seed.dropped,
     scopeToChoose: seed.scopeToChoose,
+    tradeToChoose: seed.tradeToChoose,
   };
   drafts.set(key('source'), JSON.stringify(source));
 }
@@ -95,6 +98,7 @@ function sourceOf(json: string): SeedSource | undefined {
           notCopied: names(parsed.notCopied),
           dropped: names(parsed.dropped),
           scopeToChoose: parsed.scopeToChoose === true,
+          tradeToChoose: parsed.tradeToChoose === true,
         }
       : undefined;
   } catch {
@@ -154,6 +158,12 @@ function SourceNotice({
           or you cannot read them): choose the scope again.
         </p>
       ) : null}
+      {source.tradeToChoose ? (
+        <p data-testid={`${id}-source-trade`}>
+          It is for one trade that is not among those offered here (it may be retired, still being
+          read, or you cannot read the trades): choose a trade, or every trade.
+        </p>
+      ) : null}
       <button type="button" className="secondary" onClick={onClear}>
         Start from empty instead
       </button>
@@ -181,7 +191,16 @@ export interface ScopeOptions {
   readonly names: ReadonlyMap<string, string>;
   /** Why markets and regions are absent: not permitted, still reading, or the read failed. */
   readonly markets_state: 'not_permitted' | 'reading' | 'failed' | 'ready';
+  /** The active trades (C-10), or `undefined` when they were not read; `names` holds the retired too. */
+  readonly trades: readonly RegionOption[] | undefined;
+  readonly trades_state: ScopeOptions['markets_state'];
 }
+
+const TRADES_NOTICE = Object.freeze({
+  not_permitted: 'Single trades are offered only to a person who manages the trades.',
+  reading: 'Reading the trades.',
+  failed: 'The trades could not be read just now, so they are not offered. Refresh to try again.',
+});
 
 const MARKETS_NOTICE = Object.freeze({
   not_permitted: 'Markets and regions are offered only to a person who can read them.',
@@ -371,6 +390,7 @@ export function VersionForm({
   policyName,
   parameters,
   options,
+  tradeScopes = false,
   focusSource = false,
   onSourceFocused,
 }: {
@@ -378,6 +398,8 @@ export function VersionForm({
   readonly policyName: string;
   readonly parameters: Readonly<Record<string, ParameterKind>>;
   readonly options: ScopeOptions;
+  /** The service takes a version of this policy for one trade (C-10). */
+  readonly tradeScopes?: boolean;
   /** The form was just filled from an earlier version: its notice takes focus. */
   readonly focusSource?: boolean;
   readonly onSourceFocused?: () => void;
@@ -390,6 +412,7 @@ export function VersionForm({
   const [country, setCountry, resetCountry] = useDraft(`${base}:country`);
   const [state, setState, resetState] = useDraft(`${base}:state`);
   const [node, setNode, resetNode] = useDraft(`${base}:node`);
+  const [trade, setTrade, resetTrade] = useDraft(`${base}:trade`);
   const [from, setFrom, resetFrom] = useDraft(`${base}:from`);
   const [to, setTo, resetTo] = useDraft(`${base}:to`);
   const [fieldsJson, setFieldsJson, resetFields] = useDraft(`${base}:values`, '{}');
@@ -400,6 +423,7 @@ export function VersionForm({
     resetCountry,
     resetState,
     resetNode,
+    resetTrade,
     resetFrom,
     resetTo,
     resetFields,
@@ -423,7 +447,7 @@ export function VersionForm({
   const scopeKind =
     (['global', 'country', 'state', 'market', 'service_region'] as const).find((k) => k === kind) ??
     'global';
-  const scope = scopeOf({ kind: scopeKind, country, state, node });
+  const scope = scopeOf({ kind: scopeKind, country, state, node, trade });
   const window = windowOf({ from, to });
   const values = valuesOf(parameters, fields);
   const valid = scope.ok && window.ok && values !== undefined;
@@ -448,7 +472,8 @@ export function VersionForm({
   };
 
   const scopeId = `${id}-scope`;
-  const scopeProblem = !scope.ok && (country !== '' || state !== '' || node !== '');
+  const scopeProblem =
+    !scope.ok && (country !== '' || state !== '' || node !== '' || trade === TRADE_TO_CHOOSE);
   const describedBy = (...ids: readonly (string | false)[]): string | undefined => {
     const kept = ids.filter((one): one is string => one !== false);
     return kept.length === 0 ? undefined : kept.join(' ');
@@ -456,10 +481,12 @@ export function VersionForm({
   const fromProblem = !window.ok && window.field === 'effective_from';
   const toProblem = !window.ok && window.field === 'effective_to';
   const fromDescribedBy = describedBy(
+    twiceText(from) !== undefined && `${id}-from-twice`,
     fromProblem && `${id}-from-problem`,
     marked('effective_from') && `${id}-from-server`,
   );
   const toDescribedBy = describedBy(
+    twiceText(to) !== undefined && `${id}-to-twice`,
     toProblem && `${id}-to-problem`,
     marked('effective_to') && `${id}-to-server`,
   );
@@ -629,6 +656,48 @@ export function VersionForm({
             </select>
           </>
         ) : null}
+        {tradeScopes || trade !== '' ? (
+          <>
+            <label htmlFor={`${scopeId}-trade`}>Which trade it is for</label>
+            <select
+              id={`${scopeId}-trade`}
+              value={trade}
+              aria-invalid={trade === TRADE_TO_CHOOSE || undefined}
+              aria-describedby={describedBy(
+                scopeProblem && `${scopeId}-problem`,
+                options.trades_state !== 'ready' && `${scopeId}-trades-notice`,
+              )}
+              onChange={(event) => {
+                setTrade(event.target.value);
+                clearScopeMark();
+              }}
+            >
+              {trade === TRADE_TO_CHOOSE ? (
+                <option value={TRADE_TO_CHOOSE}>Choose one</option>
+              ) : null}
+              <option value="">Every trade</option>
+              {trade === '' ||
+              trade === TRADE_TO_CHOOSE ||
+              options.trades?.some((choice) => choice.id === trade) === true ? null : (
+                <option value={trade}>{options.names.get(trade) ?? trade}</option>
+              )}
+              {(options.trades ?? []).map((choice) => (
+                <option key={choice.id} value={choice.id}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+            {options.trades_state === 'ready' ? null : (
+              <p className="notice" id={`${scopeId}-trades-notice`} data-testid="trades-notice">
+                {TRADES_NOTICE[options.trades_state]}
+              </p>
+            )}
+            <p className="help">
+              Where both apply, the version for one trade is used before the one for every trade of
+              the same place.
+            </p>
+          </>
+        ) : null}
         {scopeProblem ? (
           <p className="field-error" id={`${scopeId}-problem`}>
             {scope.problem}
@@ -669,8 +738,8 @@ export function VersionForm({
       <fieldset>
         <legend>When it is in force (optional)</legend>
         <p className="help">
-          Times are in your browser&apos;s time zone and sent in UTC. Leave both empty to take
-          effect when it is activated.
+          Both are times of your computer ({ownZone()}). Leave both empty to take effect when it is
+          activated.
         </p>
         <div className="fields">
           <div>
@@ -679,12 +748,13 @@ export function VersionForm({
               id={`${id}-from`}
               type="datetime-local"
               value={from}
-              aria-invalid={fromDescribedBy === undefined ? undefined : true}
+              aria-invalid={fromProblem || marked('effective_from') ? true : undefined}
               aria-describedby={fromDescribedBy}
               onChange={(event) => {
                 setFrom(event.target.value);
               }}
             />
+            <TwiceNote value={from} id={`${id}-from-twice`} />
             {!window.ok && window.field === 'effective_from' ? (
               <p className="field-error" id={`${id}-from-problem`}>
                 {window.problem}
@@ -700,12 +770,13 @@ export function VersionForm({
               id={`${id}-to`}
               type="datetime-local"
               value={to}
-              aria-invalid={toDescribedBy === undefined ? undefined : true}
+              aria-invalid={toProblem || marked('effective_to') ? true : undefined}
               aria-describedby={toDescribedBy}
               onChange={(event) => {
                 setTo(event.target.value);
               }}
             />
+            <TwiceNote value={to} id={`${id}-to-twice`} />
             {!window.ok && window.field === 'effective_to' ? (
               <p className="field-error" id={`${id}-to-problem`}>
                 {window.problem}

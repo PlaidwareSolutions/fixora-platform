@@ -271,6 +271,38 @@ describe('saveAnswers is bound once per save (diagnose)', () => {
   });
 });
 
+describe('an answer belongs to its case (diagnose)', () => {
+  it('the same answer in another case is not sent with the key of one that got no answer', async () => {
+    const p = await people();
+    const sent: { of: string; key: string }[] = [];
+    const api = {
+      call: (
+        _operation: string,
+        input: { params: { diagnosticId: string }; idempotencyKey: string },
+      ) => {
+        sent.push({ of: input.params.diagnosticId, key: input.idempotencyKey });
+        return Promise.resolve({ ok: false, failure: { kind: 'network', correlationId: 'c' } });
+      },
+    };
+    const flow = createIntakeFlow(
+      {
+        api: api as never,
+        session: p.session,
+        reporter: createReporter(() => undefined),
+        sleep: () => Promise.resolve(),
+      },
+      () => '/diagnose',
+    );
+    const changes = [{ question: { question_key: 'q1' }, wire: 'yes' }] as unknown as Change[];
+    const OTHER = '99999999-9999-4999-8999-999999999999';
+    for (const of of [CASE, CASE, OTHER]) await flow.saveAnswers(of, 1, changes);
+    const keys = (of: string) => new Set(sent.filter((one) => one.of === of).map((one) => one.key));
+    expect(keys(CASE).size).toBe(1);
+    expect(keys(OTHER).size).toBe(1);
+    expect([...keys(OTHER)]).not.toEqual([...keys(CASE)]);
+  });
+});
+
 describe('an intent book never keeps the intent of an aborted run', () => {
   it('a later run of the same step and payload gets a new key', async () => {
     const p = await people();

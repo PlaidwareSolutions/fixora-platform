@@ -873,6 +873,8 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
               id: 'abcdef12-3333-4333-8333-333333333333',
               contractor_id: '33333333-3333-4333-8333-333333333333',
               status: 'ACTIVE',
+              created_at: '2026-10-28T18:00:00.000Z',
+              profile_started_at: '2026-10-30T18:00:00.000Z',
               status_changed_at: '2026-11-02T00:00:00Z',
               version: 3,
               service_profile_approved: true,

@@ -13,6 +13,7 @@ import { EARNINGS_OPERATIONS } from './earnings';
 import { EVIDENCE_OPERATIONS } from './evidence';
 import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
+import { LABEL_PHOTO_OPERATIONS } from './label-photo/read';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { PARTS_OPERATIONS } from './parts';
 import { TASKS_OPERATIONS } from './tasks';
@@ -53,6 +54,74 @@ const PRICE_FILES: readonly string[] = [
 ];
 /** FIX-TECH-013: the earnings screen's files, which may name the earnings read (never an amount). */
 const EARNINGS_FILES: readonly string[] = ['lib/earnings.ts', 'components/earnings.tsx'];
+/**
+ * Every place the app makes a date or reads a text as one, by file: from now, from milliseconds, or from
+ * an instant the server or this device wrote. None is a typed text: that is read by `instantOfLocal`.
+ */
+const DATES_OF: Readonly<Record<string, readonly string[]>> = {
+  'components/appointment-detail.tsx': ['new Date(at).toISOString()'],
+  'components/findings.tsx': ['new Date().toISOString()'],
+  'components/parts.tsx': ['new Date().toISOString()'],
+  'components/sync-center.tsx': ['new Date(ms).toISOString()'],
+  'components/tasks.tsx': ['new Date().toISOString()'],
+  'components/time-choices.tsx': [
+    'new Date(list[0] ?? 0).toISOString()',
+    'new Date(at).toISOString()',
+  ],
+  // two instants, the second one made by the shared rule
+  'components/typed-time-note.tsx': ['Date.parse(iso)', "Date.parse(instantOfLocal(text) ?? '')"],
+  'components/visit-time.tsx': [
+    'new Date(at).toISOString()',
+    'new Date(starts[0] ?? 0).toISOString()',
+  ],
+  // both made by the shared rule just before
+  'lib/appointment-actions.ts': ['Date.parse(end)', 'Date.parse(start)'],
+  'lib/availability.ts': ['Date.parse(end)', 'Date.parse(start)'],
+  'lib/brief.ts': ['Date.parse(expires)'],
+  'lib/calendar-file.ts': [
+    'new Date(ms)',
+    'Date.parse(entry.startsAt)',
+    'Date.parse(entry.endsAt)',
+  ],
+  'lib/evidence.ts': ['new Date(expires)', 'Date.parse(value)'],
+  'lib/findings.ts': ['Date.parse(value)'],
+  'lib/offers.ts': ['Date.parse(offer.expiresAt)', 'Date.parse(expiresAt)'],
+  'lib/offline-queue.ts': [
+    'new Date(now()).toISOString()',
+    'Date.parse(value)',
+    'Date.parse(op.created_at)',
+  ],
+  'lib/offline-replay.ts': ['Date.parse(operation.created_at)'],
+  'lib/parts.ts': ['Date.parse(value)'],
+  'lib/scope.ts': ['Date.parse(value)'],
+  'lib/scope-change.ts': ['Date.parse(value)'],
+  'lib/tasks.ts': ['Date.parse(value)'],
+  'lib/time.ts': ['new Date(ms).toISOString()', 'Date.parse(iso)'],
+  'lib/visit-time.ts': [
+    'new Date(start).toISOString()',
+    'new Date(end).toISOString()',
+    'new Date(startMs).toISOString()',
+    'new Date(startMs + arrivalMinutes * 60_000).toISOString()',
+    'Date.parse(iso)',
+    'Date.parse(appointment.startsAt)',
+    'Date.parse(String(payload.ends_at))',
+    'Date.parse(String(payload.starts_at))',
+  ],
+  'lib/visits.ts': [
+    'Date.parse(startsAt)',
+    'Date.parse(endsAt)',
+    'Date.parse(a.startsAt)',
+    'Date.parse(b.startsAt)',
+  ],
+  // the days of the calendar grid, each held as its midnight in UTC
+  'lib/week.ts': [
+    'Date.parse(midnight(key))',
+    'new Date(ms).toISOString()',
+    'new Date(at(key))',
+    'new Date(Date.UTC(year, month + months, 0))',
+  ],
+};
+
 const code = (file: string): string =>
   readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -146,6 +215,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...SCOPE_CHANGE_OPERATIONS,
           // FIX-TECH-011: the job's installed parts and recording one
           ...PARTS_OPERATIONS,
+          // FIX-TECH-023: reading a label from a photo, for the part form
+          ...LABEL_PHOTO_OPERATIONS,
           // FIX-TECH-022: the job's work tasks and recording one
           ...TASKS_OPERATIONS,
           // FIX-TECH-010: the job's evidence, requesting an upload slot and attaching the photo
@@ -407,15 +478,37 @@ describe('FIX-TECH-001 source scans', () => {
     }
   });
 
-  it('FIX-TECH-020: the only zone used is the one the server states; never the device zone, never a literal zone', () => {
-    // every zone-aware format lives in the one module, which takes the zone from a server field
+  it('FIX-TECH-020: a zone is the one the server states or, named, that of the device; one module formats, never a literal zone', () => {
+    // dated note 2026-12-30: the device's zone is read by the shared `ownZone` and in the one module only
+    const importsOwnZone = files
+      .map((f) => relative(SRC, f).split(sep).join('/'))
+      .filter((name) => /\bownZone\b/.test(code(join(SRC, name))));
+    expect(importsOwnZone).toEqual(['lib/zoned-time.ts']);
+    // every zone-aware format lives in that module, and a typed time is read by the shared rule alone
     for (const name of files.map((f) => relative(SRC, f).split(sep).join('/'))) {
       const text = code(join(SRC, name));
       expect(text, name).not.toMatch(/resolvedOptions\(\)\.timeZone|getTimezoneOffset|toLocale/);
       expect(text, name).not.toMatch(/['"](America|Europe|Asia|Pacific|US)\/[A-Za-z_]+['"]/);
+      if (name !== 'lib/zoned-time.ts') {
+        expect(text, name).not.toMatch(
+          /Intl\.DateTimeFormat|\.get(Hours|Minutes|Date|Day|Month|FullYear)\(|to(Time|Date)String/,
+        );
+        // the shared texts would leave out whose zone it is; a day is read in a named zone
+        expect(text, name).not.toMatch(/\b(whenText|clockText|utcText)\b/);
+        for (const use of text.matchAll(/\bdayText\(([^)]*)\)/g)) {
+          expect(use[1], use[0]).toMatch(/, 'UTC'$/);
+        }
+        // a date is made, or a text read as one, only where the list above says so, and every entry is used
+        const own = DATES_OF[name] ?? [];
+        for (const use of own) expect(text, name).toContain(use);
+        expect(
+          own.reduce((left, use) => left.replaceAll(use, ''), text),
+          name,
+        ).not.toMatch(/new Date\b|\bDate\.parse\b/);
+      }
     }
     const zoned = code(join(SRC, 'lib/zoned-time.ts'));
-    // `timeZone:` is only ever set to the server-stated zone id (or UTC)
+    // `timeZone:` is only ever set to the id of a named zone
     for (const use of zoned.matchAll(/timeZone:\s*([^,}\n]+)/g)) {
       expect(use[1]?.trim(), use[0]).toMatch(/^(zone\.id|stated|zoneId|id)$/);
     }
@@ -1425,6 +1518,8 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
     for (const file of files) {
       if (file.endsWith(join('lib', 'offline-replay.ts'))) continue;
       if (file.endsWith(join('lib', 'earnings.ts'))) continue;
+      // FIX-TECH-023: tells a screen to show the hint again, and sends nothing (held below)
+      if (file.endsWith(join('lib', 'connectivity.ts'))) continue;
       expect(code(file), file).not.toMatch(/addEventListener\(\s*'online'/);
     }
   });
@@ -1639,8 +1734,15 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
   });
 
   it('every gate asks whether the device still keeps the send it is about to make', () => {
+    // FIX-TECH-023: reading a label stores no send ("one press is one read" below), so it has none to ask for
+    const readsOnly = join(SRC, 'lib/label-photo/read.ts');
+    expect(code(readsOnly)).toContain('{ still: () => true, gone: () => undefined }');
+    expect(code(readsOnly)).not.toMatch(/IntentStore|localStorage|sessionStorage/);
     const gated = files.filter(
-      (file) => file !== join(SRC, 'lib/owner.ts') && /\bownerAllows\(/.test(code(file)),
+      (file) =>
+        file !== join(SRC, 'lib/owner.ts') &&
+        file !== readsOnly &&
+        /\bownerAllows\(/.test(code(file)),
     );
     expect(gated).toHaveLength(10);
     for (const file of gated) {
@@ -2005,5 +2107,54 @@ describe('FIX-TECH-013 earnings source scans', () => {
         '',
       ),
     ).toBe('onOnline:()=>{},');
+  });
+});
+
+describe('FIX-TECH-023 label photo source scans', () => {
+  const lib = code(join(SRC, 'lib/label-photo/read.ts'));
+  const panel = code(join(SRC, 'components/label-photo/label-photo.tsx'));
+  const own = files.filter((file) => file.includes(`${sep}label-photo${sep}`));
+
+  it('the photo stays in memory: no storage, queue, evidence, report or log', () => {
+    expect(own.map((file) => file.slice(SRC.length + 1)).sort()).toEqual([
+      'components/label-photo/label-photo-view.tsx',
+      'components/label-photo/label-photo.tsx',
+      'lib/label-photo/picture.ts',
+      'lib/label-photo/read.ts',
+    ]);
+    for (const file of own) {
+      expect(code(file), file).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|\.enqueue\(|\/evidence|telemetry|report\w*\(|createObjectURL/,
+      );
+    }
+  });
+
+  it('one press is one read: one send, one attempt, no timer and no listener in the panel', () => {
+    expect(lib.match(/\bapi\.call\(/g)).toHaveLength(1);
+    expect(lib.match(/\{ attempts: 1 \}/g)).toHaveLength(1);
+    expect(lib).not.toMatch(/setTimeout\(|setInterval\(|addEventListener\(/);
+    expect(panel).not.toMatch(/setTimeout\(|setInterval\(|addEventListener\(/);
+    expect(panel.match(/await read\(/g)).toHaveLength(1);
+  });
+
+  it('the person is read again before the photo goes, and an answer for another person is dropped', () => {
+    const run = /export async function readLabelFor[\s\S]*?\n\}\n/.exec(lib)?.[0] ?? '';
+    const gate = run.indexOf('await ownerAllows(');
+    const send = run.indexOf('sendLabelRead(api, gate.session,');
+    const stopped = run.indexOf('if (gate.stopped()) return refused;');
+    expect(gate).toBeGreaterThan(-1);
+    expect(send).toBeGreaterThan(gate);
+    expect(stopped).toBeGreaterThan(send);
+    expect(files.filter((file) => code(file).includes('sendLabelRead('))).toHaveLength(1);
+  });
+
+  it('a change of the connection only shows the hint again', () => {
+    expect(code(join(SRC, 'lib/connectivity.ts'))).not.toMatch(/import |api\b|fetch|replay|send/);
+    const users = files.filter((file) => code(file).includes('watchConnection'));
+    expect(users.map((file) => file.slice(SRC.length + 1)).sort()).toEqual([
+      'components/label-photo/label-photo.tsx',
+      'lib/connectivity.ts',
+    ]);
+    expect(panel).toMatch(/useSyncExternalStore\(watchConnection, isOnline, \(\) => true\)/);
   });
 });

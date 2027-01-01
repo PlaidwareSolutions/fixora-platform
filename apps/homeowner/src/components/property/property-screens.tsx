@@ -211,7 +211,7 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
       <div className="page-head">
         <div>
           <h1>Your home</h1>
-          <p className="lead">What Fixora knows about this home, and where it comes from.</p>
+          <p className="lead">The address, the equipment and what Fixora knows about this home.</p>
         </div>
         <p className="actions">
           <Link href={ROUTES.diagnoseFor(property.property_id)} className="button">
@@ -257,7 +257,7 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
           </section>
           <section aria-labelledby="facts" className="plain">
             <div className="section-title">
-              <h2 id="facts">What we know, and how</h2>
+              <h2 id="facts">What Fixora knows, and where it comes from</h2>
             </div>
             <div className="grid fact-groups">
               {groups.map((group) => (
@@ -465,7 +465,7 @@ function EquipmentItemScreen({
   const { api } = useServices();
   // the property's time zone is read in the same load as the item, so one answer carries both, under
   // one correlation id, and a 403 or 404 on either drops both
-  const { state, retry, waiting, revision, fail } = useGatedRead<ItemWithZone>(
+  const { state, retry, reread, waiting, revision, fail } = useGatedRead<ItemWithZone>(
     propertyId,
     `item:${propertyId}:${equipmentId}`,
     async (cid) => {
@@ -501,7 +501,7 @@ function EquipmentItemScreen({
                 propertyId={propertyId}
                 equipment={data.equipment}
                 version={version}
-                onSaved={retry}
+                onReread={reread}
               />
               {data.equipment.identifiers.model === null &&
               data.equipment.identifiers.serial === null ? null : (

@@ -87,7 +87,7 @@ const ABILITY: Readonly<Record<PartnerRole, string>> = Object.freeze({
 /**
  * The sentences that name what a change does, shown before it is confirmed. They are derived by
  * looking each gained and each lost role up in the tables above; no role is compared with a literal.
- * Access changes on the person's next request, which the first sentence says.
+ * Access changes on the person's next request, which the last sentence says.
  */
 export function consequences(
   before: readonly PartnerRole[],
@@ -108,7 +108,7 @@ export function consequences(
   ];
   return Object.freeze([
     ...lines,
-    'The change applies on their next request. The company always keeps at least one administrator.',
+    'The change takes effect the next time the app is used. The company always keeps at least one administrator.',
   ]);
 }
 
@@ -141,8 +141,14 @@ export const REFUSAL_COPY: Readonly<Record<Exclude<ChangeRefusal, undefined>, st
     already_gone: 'This member is no longer in the company.',
     sign_in_again:
       'An administrator runs the company, so we need to know it is you. Nothing was changed yet. Sign in again at the top of this page, then confirm the change here.',
-    role_unavailable: 'One of those roles is not available. Reload the page and try again.',
+    role_unavailable: 'One of those roles is not available just now. Press Back and choose again.',
   });
+
+/** `sign_in_again` after a try whose answer was lost: whether anything was changed is not known. */
+export const SIGN_IN_AGAIN_UNCLEAR = REFUSAL_COPY.sign_in_again.replace(
+  ' Nothing was changed yet.',
+  '',
+);
 
 /** Whether a finished change reloads the list: after a change or when the member is already gone. */
 export function reloadsAfter(

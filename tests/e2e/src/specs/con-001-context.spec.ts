@@ -6,6 +6,7 @@ import {
   expect,
   mintPrincipal,
   registerFor,
+  TECHNICIAN_WEB_ORIGIN,
   test,
 } from '../harness/index.js';
 
@@ -97,10 +98,16 @@ test('AC: a person with no Fixora account sees the no-organization state, not an
 }) => {
   const principal = await mintPrincipal('homeowner'); // minted, never registered
   await signInThroughScreen(page, principal.token);
-  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toBeVisible();
   await expect(page.locator('main [role="alert"]')).toHaveCount(0);
   await expect(page.getByTestId('organization-name')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
+  // the support link belongs to its sentence: words that flow with it, not a button in the middle
+  const support = page.getByRole('main').getByRole('link', { name: 'contact Fixora support' });
+  await expect(support).toHaveCSS('display', 'inline');
+  await expect(support).toHaveCSS('border-top-width', '0px');
   await checkAccessibility();
 });
 
@@ -110,7 +117,9 @@ test('AC: a registered person with no membership sees the no-organization state 
   const principal = await mintPrincipal('homeowner');
   await registerFor(principal);
   await signInThroughScreen(page, principal.token);
-  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toBeVisible();
   await expect(page.getByTestId('organization-name')).toHaveCount(0);
 });
 
@@ -127,15 +136,17 @@ test('AC: a contractor administrator lands in their organization, with the role 
   await expect(page.getByTestId('organization-role')).toHaveText('Administrator');
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([
     'Dashboard',
-    'Technicians', // FIX-CON-003
-    'Availability', // FIX-CON-008
-    'Company profile', // FIX-CON-002: the administrator's third entry
-    'Service areas', // FIX-CON-007: the administrator's fourth entry
-    'Credentials', // FIX-CON-005
-    'Insurance', // FIX-CON-006
-    'Team and roles', // FIX-CON-011: the administrator's fifth entry
+    'Notifications',
     'Jobs', // FIX-CON-009
     'Payouts', // FIX-CON-010
+    'Availability', // FIX-CON-008
+    'Technicians', // FIX-CON-003
+    'Team and roles', // FIX-CON-011
+    'Company profile', // FIX-CON-002
+    'Service areas', // FIX-CON-007
+    'Credentials', // FIX-CON-005
+    'Insurance', // FIX-CON-006
+    'Support',
   ]);
   await checkAccessibility();
 });
@@ -149,6 +160,96 @@ test('AC: a technician member sees the role and is pointed to the technician app
   await signInThroughScreen(page, principal.token);
   await expect(page.getByTestId('organization-role')).toHaveText('Technician');
   await expect(page.getByText('Technician work is in the Fixora technician app.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the technician app' })).toHaveAttribute(
+    'href',
+    TECHNICIAN_WEB_ORIGIN,
+  );
+  // the to-do list reads the company's records, so it is the administrator's only
+  await expect(page.getByTestId('to-do')).toHaveCount(0);
+});
+
+test('the to-do list never says that nothing is waiting while a read failed, and "Try again" reads it', async ({
+  page,
+  checkAccessibility,
+}) => {
+  await mockMemberships(page, [membership(ORG, 'contractor_admin')]);
+  await mockCompany(page, 'Acme Plumbing LLC');
+  const credential = (id: string, kind: string) => ({
+    id,
+    contractor_id: ORG,
+    technician_id: null,
+    kind,
+    credential_code: `FIXTURE_${kind}`,
+    status: 'VERIFIED',
+    expires_at: null,
+    decision_reason_code: null,
+    version: 1,
+  });
+  const reads: Record<string, unknown> = {
+    agreement: {
+      contractor_id: ORG,
+      status: 'ACCEPTED',
+      active_version_label: 'v1',
+      acceptance: { version_label: 'v1', accepted_at: '2026-11-09T15:30:00.000Z' },
+    },
+    credentials: {
+      contractor_id: ORG,
+      credentials: [credential(USER, 'LICENSE'), credential(OTHER_ORG, 'INSURANCE')],
+    },
+    'service-zones': {
+      contractor_id: ORG,
+      zones: [{ trade_id: null, service_region_id: USER, postal_code: null }],
+    },
+    technicians: {
+      contractor_id: ORG,
+      technicians: [
+        {
+          id: USER,
+          contractor_id: ORG,
+          status: 'ACTIVE',
+          created_at: '2026-10-28T18:00:00.000Z',
+          profile_started_at: '2026-10-30T18:00:00.000Z',
+          status_changed_at: '2026-11-02T10:00:00.000Z',
+          version: 2,
+          service_profile_approved: true,
+        },
+      ],
+      next_after: null,
+    },
+    'payment-setup': {
+      contractor_id: ORG,
+      state: 'READY',
+      provider_answered_at: '2026-11-09T15:30:00.000Z',
+      next_step: null,
+    },
+  };
+  let failing = true;
+  await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/*`, (route) => {
+    const name = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    if (name === 'credentials' && failing) {
+      return answer(route, 503, {
+        error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+        meta,
+      });
+    }
+    return answer(route, 200, { data: reads[name], meta });
+  });
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  const list = page.getByTestId('to-do');
+  await expect(list).toHaveAttribute('data-phase', 'incomplete');
+  await expect(list).toContainText('We could not check everything just now.');
+  await expect(list).not.toContainText('Nothing is waiting');
+  await expect(page.getByTestId('to-do-item')).toHaveCount(0);
+  failing = false;
+  await list.getByRole('button', { name: 'Try again' }).click();
+  await expect(list).toHaveAttribute('data-phase', 'complete');
+  await expect(list).toContainText('Nothing is waiting for your company');
+  await expect(list.getByRole('link', { name: 'See your technicians' })).toHaveAttribute(
+    'href',
+    '/technicians',
+  );
+  await checkAccessibility();
 });
 
 test('AC: a technician at one company and an administrator at another lands in the administrator company', async ({
@@ -167,7 +268,11 @@ test('AC: a technician at one company and an administrator at another lands in t
   await signInThroughScreen(page, principal.token);
   await expect(page.getByTestId('organization-name')).toHaveText('Beta Heating LLC');
   await expect(page.getByTestId('organization-role')).toHaveText('Administrator');
-  expect(companyReads.every((url) => url.endsWith(`/contractors/${ORG}`))).toBe(true);
+  // the dashboard also reads the pages of the company it chose, and never anything of the other one
+  expect(companyReads.length).toBeGreaterThan(0);
+  expect(
+    companyReads.filter((url) => !new RegExp(`/api/v1/contractors/${ORG}(/|\\?|$)`).test(url)),
+  ).toEqual([]);
 });
 
 test('AC: a membership without a contractor role shows no organization, whatever the organization', async ({
@@ -180,8 +285,21 @@ test('AC: a membership without a contractor role shows no organization, whatever
     if (request.url().includes('/api/v1/contractors/')) companyReads.push(request.url());
   });
   await signInThroughScreen(page, principal.token);
-  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toBeVisible();
   expect(companyReads).toEqual([]);
+  // asked again with the same answer: the page says so, and the button keeps the focus
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByTestId('no-org-still')).toContainText('still not part of a company');
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeFocused();
+  // invited in the meantime: the page can be asked again, without a reload
+  await page.unroute(`${API_ORIGIN}/api/v1/me/organization-memberships`);
+  await mockMemberships(page, [membership(ORG, 'contractor_admin')]);
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toHaveCount(0);
 });
 
 test('AC: the server refusing the company (not a member of it) shows no organization data', async ({
@@ -200,6 +318,23 @@ test('AC: the server refusing the company (not a member of it) shows no organiza
   await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
   await expect(page.getByTestId('organization-name')).toHaveCount(0);
   await expect(page.getByTestId('shell-role')).toHaveCount(0);
+});
+
+test('a page that could not be read leads to support, also for a technician', async ({ page }) => {
+  await mockMemberships(page, [membership(ORG, 'technician')]);
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*`, (route) =>
+    answer(route, 503, {
+      error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+    }),
+  );
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  await page.getByRole('link', { name: 'contact Fixora support' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible();
+  await expect(page.getByText('The support line is not open yet.')).toBeVisible();
+  // a technician is not offered pages they may not open, nor a list their dashboard does not have
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'What you can do now' })).toHaveCount(0);
 });
 
 test('AC: sign-out ends the session here, and the next person on the tab does not inherit the organization', async ({
@@ -223,6 +358,8 @@ test('AC: sign-out ends the session here, and the next person on the tab does no
   const second = await mintPrincipal('homeowner');
   await page.getByLabel('Test sign-in token (development only)').fill(second.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toBeVisible();
   await expect(page.getByText('Acme Plumbing LLC')).toHaveCount(0);
 });

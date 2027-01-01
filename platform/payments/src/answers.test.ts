@@ -240,6 +240,38 @@ describe('the other answers', () => {
     expect(readPayeeStatusAnswer({ status: 'ACTIVE', occurredAt: AT }).status).toBe('ACTIVE');
     invalid(() => readPayeeStatusAnswer({ status: 'VERIFIED', occurredAt: AT }));
     expect(readStatusAnswer({ found: false })).toEqual({ found: false });
+    // the hold still stands: only when the provider says exactly that (FIX-COM-005 box 4)
+    expect(readStatusAnswer({ found: false, holdStands: true })).toEqual({
+      found: false,
+      holdStands: true,
+    });
+    expect(readStatusAnswer({ found: false, holdStands: 'yes' })).toEqual({ found: false });
+    // how much it keeps is only said of a hold that stands (G-COM-002-16)
+    expect(readStatusAnswer({ found: false, holdStands: true, heldAmount: USD(5n) })).toEqual({
+      found: false,
+      holdStands: true,
+      heldAmount: USD(5n),
+    });
+    expect(readStatusAnswer({ found: false, heldAmount: USD(5n) })).toEqual({ found: false });
+    // which raise it names, too, and only a request of Fixora (G-HO-013-H5-2)
+    // G-COM-005-46: a hold that is gone is named, or nothing is said
+    expect(readStatusAnswer({ found: false, holdGone: 'pi_1' })).toEqual({
+      found: false,
+      holdGone: 'pi_1',
+    });
+    expect(readStatusAnswer({ found: false, holdGone: true })).toEqual({ found: false });
+    const raisedBy = '018f3f5a-7c1e-7d2b-9a3c-5e6f708192a3';
+    expect(readStatusAnswer({ found: false, holdStands: true, raisedBy })).toEqual({
+      found: false,
+      holdStands: true,
+      raisedBy,
+    });
+    expect(readStatusAnswer({ found: false, raisedBy })).toEqual({ found: false });
+    expect(readStatusAnswer({ found: false, holdStands: true, raisedBy: 'x' })).toEqual({
+      found: false,
+      holdStands: true,
+    });
+    invalid(() => readStatusAnswer({ found: false, holdStands: true, heldAmount: '5.00' }));
     expect(
       readStatusAnswer({
         found: true,
@@ -304,6 +336,20 @@ describe('the other answers', () => {
     );
     invalid(() =>
       readStatusAnswer({ ...capture, subject: 'AUTHORIZATION', processingFee: USD(59n) }),
+    );
+    // G-COM-005-21: the same rules for the platform fee, which is absent when the provider names none
+    expect(readStatusAnswer({ ...capture, platformFee: null })).not.toHaveProperty('platformFee');
+    for (const fee of [USD(0n), USD(100n)]) {
+      expect(readStatusAnswer({ ...capture, platformFee: fee })).toMatchObject({
+        platformFee: fee,
+      });
+    }
+    invalid(() => readStatusAnswer({ ...capture, platformFee: USD(1_001n) }));
+    invalid(() =>
+      readStatusAnswer({ ...capture, status: 'PENDING', amount: null, platformFee: USD(59n) }),
+    );
+    invalid(() =>
+      readStatusAnswer({ ...capture, subject: 'AUTHORIZATION', platformFee: USD(59n) }),
     );
   });
 });

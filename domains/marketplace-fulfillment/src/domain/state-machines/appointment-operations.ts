@@ -11,6 +11,7 @@ import type {
 import { FULFILLMENT_ACTOR_NOT_PERMITTED } from '../errors/fulfillment-rule-errors.js';
 import { assertThat, isDate, isRecord, isUuid } from '../value-objects/checks.js';
 import type { AppointmentState } from '../value-objects/vocabulary.js';
+import { localDateOf } from './booking-blocks.js';
 import {
   type TransitionRecord,
   assertAggregate,
@@ -217,7 +218,27 @@ function requireAssignedTechnician(
   }
 }
 
-/** `CONFIRMED -> EN_ROUTE`: only the assigned technician. Location is not involved (OD-W4-05). */
+/** The longest local calendar day (the clock goes back): from here on an earlier day is certain in any zone. */
+const LONGEST_DAY_MS = 25 * 60 * 60 * 1000;
+
+/**
+ * G-FUL-007-1: whether the visit's own calendar day, in the zone of its area, is still ahead. Without a
+ * zone (none known, or it could not be read) only what is true in every zone counts, so a failed read
+ * never stops a technician on the right day.
+ */
+export function visitDayAhead(windowStartsAt: Date, now: Date, zone: string | null): boolean {
+  const ahead = windowStartsAt.getTime() - now.getTime();
+  if (ahead <= 0) return false;
+  if (ahead >= LONGEST_DAY_MS) return true;
+  if (zone === null) return false;
+  const [day, today] = [localDateOf(windowStartsAt, zone), localDateOf(now, zone)];
+  return day.year !== today.year || day.month !== today.month || day.day !== today.day;
+}
+
+/**
+ * `CONFIRMED -> EN_ROUTE`: only the assigned technician, and not before the visit's own day: from here on
+ * the homeowner cannot cancel any more. Location is not involved (OD-W4-05).
+ */
 export function markTechnicianEnRoute(
   appointment: Appointment,
   input: {
@@ -225,6 +246,8 @@ export function markTechnicianEnRoute(
     readonly actor: AssignedTechnicianActor;
     readonly assignment: Assignment;
     readonly now: Date;
+    /** The IANA zone of the request's area; `null` when it is not known. */
+    readonly zone: string | null;
   },
 ): AppointmentResult {
   assertAggregate(appointment, 'markTechnicianEnRoute', 'appointment');
@@ -232,6 +255,10 @@ export function markTechnicianEnRoute(
   requireOwnRequest(appointment, input.request, 'markTechnicianEnRoute');
   requireAssignedTechnician(appointment, input.actor, input.assignment, 'markTechnicianEnRoute');
   assertThat(isDate(input.now), 'markTechnicianEnRoute', 'now', 'a valid date');
+  const start = appointment.windowStartsAt;
+  if (start !== null && visitDayAhead(start, input.now, input.zone)) {
+    throw precondition('VISIT_DAY_NOT_REACHED');
+  }
   return appointmentChange(appointment, 'markTechnicianEnRoute', to, { enRouteAt: input.now });
 }
 
