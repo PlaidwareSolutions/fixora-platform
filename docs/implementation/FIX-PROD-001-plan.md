@@ -67,13 +67,18 @@ measured times.
 ## 4. Part 2, before the first live run
 
 1. The Railway calls for Production, in their own reviewed pull request (tier HIGH). They have to:
-   reach the copy by its service, and take the name on each connection from the service the call goes to;
+   reach the copy by its service, and take the name on each connection from the service the call goes to
+   (the name and the `railway ssh` target keep coming from one variable);
    ask the **running application** who it is connected to, over the connection it uses, never a setting that
    somebody typed or copied; connect to PostgreSQL directly, inside the container, never through a
    pooler: one that hands out a connection for each transaction could send the check to one server and
    the write to another; and in
    step 5 point `DATABASE_MIGRATION_URL` as well as `DATABASE_URL` at the scratch database: Production
    has both (`deploy/railway/production.json`), and until then the step stops there (R-11).
+   They also check first, before anything is created, that `pg_dump`, `pg_restore` and `psql` in the
+   container are at least 16.10, 17.6 or 18.0, and refuse otherwise. The dump passes through `psql`, and
+   older ones do not write or know `\restrict`, which keeps text in a dump from being run as a `psql`
+   command (PostgreSQL release notes of 16.10 and 17.6, CVE-2025-8714).
 2. The owner's decisions: Production exists (OD-W11-03), backups and point-in-time recovery
    (OD-W11-05), who may touch Production (OD-W11-15), and the approval of each step (OD-W11-16).
 3. The run before the first real person's data is in Production, or with the owner's approval of each

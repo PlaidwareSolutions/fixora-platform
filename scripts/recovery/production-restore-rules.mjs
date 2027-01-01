@@ -59,7 +59,8 @@ export function checkProductionRequest({ service, confirm, cleanupOf } = {}) {
 /**
  * Throws `RESTORE_DRILL_LIVE` unless each connection is there and carries the name of the service it is
  * used for: the target the confirmed restored copy, `live` the live service, `application` the running
- * application. A transport takes that name from what it connects to, never from the caller's role for it.
+ * application. Only the Railway transport takes that name from what it connects to; on the local one the
+ * test states it.
  */
 export function checkProductionConnections({ service, target, live, application }) {
   const reaches = (connection, name) =>
