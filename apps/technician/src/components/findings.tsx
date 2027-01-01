@@ -961,6 +961,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
+  /** The next read follows a tap that was stopped: it shows what is kept and starts no round itself. */
+  const stoppedRef = useRef(false);
+
   /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
   const showStored = useCallback(
     (why: SendNoticeKind = 'elsewhere') => {
@@ -970,6 +973,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       else
         announce(now === undefined ? undefined : { kind: 'pending', intent: now, initial: true });
       say(why);
+      stoppedRef.current = true;
       reread();
     },
     [announce, held, queuedOp, reread, say],
@@ -1189,8 +1193,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
             ? current
             : { kind: 'queued', operation: kept, initial: true },
         );
-        if (isOnline()) void offline.replayer.replay();
+        if (isOnline() && !stoppedRef.current) void offline.replayer.replay();
       }
+      stoppedRef.current = false;
       if (found.data.kind === 'absent') {
         apply({ phase: 'absent', ended: viewRef.current !== undefined });
         return;

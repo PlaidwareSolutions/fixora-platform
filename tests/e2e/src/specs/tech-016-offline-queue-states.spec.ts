@@ -11,9 +11,16 @@ import {
   test,
 } from '../harness/index.js';
 import {
+  anotherTab,
   deviceAcceptsWrites,
+  deviceReadable,
   deviceRefusesWrites,
+  deviceUnreadable,
+  expectSaidElsewhere,
   expectSaidStillKept,
+  expectSaidUnchecked,
+  keptKeys,
+  keptText,
 } from '../harness/other-tab.js';
 import {
   pageErrors,
@@ -180,17 +187,21 @@ function findingPosts(page: Page): Posted[] {
 
 const QUEUE_KEY = 'fixora.technician.offline-queue.v1';
 
-async function queuedOffline(page: Page, words = WORDS): Promise<void> {
+type Connection = (offline: boolean) => Promise<void>;
+async function queuedOffline(
+  page: Page,
+  words = WORDS,
+  setOffline: Connection = (offline) => page.context().setOffline(offline),
+): Promise<void> {
   await page.goto(`/jobs/${REQUEST}/findings`);
   await expect(page.getByTestId('finding-form')).toBeVisible();
-  await page.context().setOffline(true);
+  await setOffline(true);
   await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
   await page.getByTestId('finding-input').fill(words);
   await page.getByTestId('save-finding').click();
   await expect(page.getByTestId('finding-result')).toHaveAttribute('data-finding-state', 'queued');
 }
-const storedQueue = (page: Page): Promise<string | null> =>
-  page.evaluate((key) => localStorage.getItem(key), QUEUE_KEY);
+const storedQueue = (page: Page): Promise<string | null> => keptText(page, QUEUE_KEY);
 
 test('a replay that gets no answer stays queued ("may or may not"); Send now sends the SAME key and body, and Fixora confirms it', async ({
   page,
@@ -226,7 +237,7 @@ test('a replay that gets no answer stays queued ("may or may not"); Send now sen
     expected_version: 3,
     description: WORDS,
   });
-  expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
+  expect(await storedQueue(page)).toBeNull();
 });
 
 test('a refused replay (403) says nothing was saved, returns the words to the form, leaves nothing on the device and is never sent again', async ({
@@ -244,7 +255,7 @@ test('a refused replay (403) says nothing was saved, returns the words to the fo
   await expect(page.getByTestId('finding-queued-text')).toHaveText(WORDS);
   expect(posts).toHaveLength(1);
   // review MAJOR-1: a refused (neutral 403) finding leaves nothing on the device; words in the form only
-  expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
+  expect(await storedQueue(page)).toBeNull();
   await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
   await page.context().setOffline(true);
   await page.context().setOffline(false);
@@ -317,7 +328,7 @@ test('the account refused by a replay, the finding forgotten, the next reading f
   await expect(page.locator('[data-state="account_restricted"]')).toHaveCount(0);
   await expect(brief.getByTestId('ai-failed')).toBeVisible();
   await expect(brief.getByTestId('ai-not-ready')).toHaveCount(0);
-  expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
+  expect(await storedQueue(page)).toBeNull();
 });
 
 test('another tab forgot the queued finding and kept another one: "Forget it" on the old page removes nothing and shows that one', async ({
@@ -329,24 +340,14 @@ test('another tab forgot the queued finding and kept another one: "Forget it" on
   await mock(page);
   await queuedOffline(page);
   const other = 'abababab-0000-4000-8000-000000000001';
-  await page.evaluate(
-    ([key, id]) => {
-      const kept = JSON.parse(localStorage.getItem(key) ?? '{}') as {
-        operations: { payload: object }[];
-      };
-      const [first] = kept.operations;
-      if (first === undefined) throw new Error('expected a queued finding');
-      const operations = [
-        {
-          ...first,
-          operation_id: id,
-          payload: { ...first.payload, description: 'Written in the other tab.' },
-        },
-      ];
-      localStorage.setItem(key, JSON.stringify({ version: 1, operations }));
-    },
-    [QUEUE_KEY, other] as const,
-  );
+  const [first] = (
+    JSON.parse((await storedQueue(page)) ?? '{}') as { operations: { payload: object }[] }
+  ).operations;
+  if (first === undefined) throw new Error('expected a queued finding');
+  await anotherTab(page, QUEUE_KEY, {
+    key: other,
+    changes: { payload: { ...first.payload, description: 'Written in the other tab.' } },
+  });
   await page.getByTestId('finding-forget').click();
   await expect(page.locator('main')).toContainText('Written in the other tab.');
   expect(await storedQueue(page)).toContain(other);
@@ -370,7 +371,7 @@ test('"Forget it" on a queued finding when the device refuses the removal: the p
   await page.getByTestId('finding-forget').click();
   await expect(page.getByTestId('finding-queued-text')).toHaveCount(0);
   await expect(page.getByTestId('send-notice')).toHaveCount(0);
-  expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
+  expect(await storedQueue(page)).toBeNull();
 });
 
 test('a queued finding is forgotten in another tab while its replay waits to try again: it does not go out again', async ({
@@ -381,9 +382,7 @@ test('a queued finding is forgotten in another tab while its replay waits to try
   const posts = findingPosts(page);
   await mock(page, {
     record: async (route) => {
-      await page.evaluate((key) => {
-        localStorage.setItem(key, JSON.stringify({ version: 1, operations: [] }));
-      }, QUEUE_KEY);
+      await anotherTab(page, QUEUE_KEY, 'forgot');
       return answer(route, 503, error('SERVICE_UNAVAILABLE'));
     },
   });
@@ -457,5 +456,241 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     expect(posts).toHaveLength(1);
     expect(errors).toEqual([]);
     expect(await storedQueue(page)).toBeNull();
+  });
+});
+
+/** FIX-TECH-017 section 10: two real tabs of one browser over the storage they share. */
+test.describe('two tabs, and a device that cannot be read', () => {
+  const PERSON_B = '45555555-4444-4444-8444-444444444444';
+
+  /** A second tab, signed in the same way, on a page that is open before the connection goes. */
+  async function secondTab(page: Page, path: string, mocks: Mocks = {}): Promise<Page> {
+    const token = await page.evaluate((key) => sessionStorage.getItem(key), FIXTURE_SESSION_KEY);
+    const second = await page.context().newPage();
+    await second.goto('/health');
+    await second.evaluate(
+      ([key, value]) => {
+        sessionStorage.setItem(key, value);
+      },
+      [FIXTURE_SESSION_KEY, token ?? ''] as const,
+    );
+    await mock(second, mocks);
+    await second.goto(path);
+    return second;
+  }
+  /** The connection of one tab alone: the other one stays online, where a person can remove a finding. */
+  async function connectionOf(page: Page): Promise<Connection> {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    return async (offline) => {
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
+      });
+    };
+  }
+  /** The person opens the job in the other tab, whose own try gets no answer, and forgets the finding. */
+  async function forgetIn(second: Page): Promise<void> {
+    await second.goto(`/jobs/${REQUEST}/findings`);
+    await expect(second.getByTestId('finding-queued-last-try')).toBeVisible();
+    await second.getByTestId('finding-forget').click();
+    await expect(second.getByTestId('finding-queued-text')).toHaveCount(0);
+    expect(await storedQueue(second)).toBeNull();
+  }
+  /** As `deviceUnreadable`, from the first line of the next page on. */
+  const nextPageCannot = (
+    page: Page,
+    names: readonly ('getItem' | 'setItem' | 'removeItem' | 'key')[],
+  ) =>
+    page.addInitScript((calls) => {
+      for (const name of calls) {
+        const method = Object.getOwnPropertyDescriptor(Storage.prototype, name)?.value as (
+          ...args: unknown[]
+        ) => unknown;
+        Object.defineProperty(Storage.prototype, name, {
+          configurable: true,
+          value(this: Storage, ...args: unknown[]) {
+            if (this === window.localStorage && !('allowed' in window))
+              throw new DOMException('refused', 'SecurityError');
+            return method.apply(this, args);
+          },
+        });
+      }
+    }, names);
+
+  test('forgotten in the other tab, and this one cannot read the device: nothing goes out, not by itself and not by "Send now"', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page);
+    const second = await secondTab(page, '/health', {
+      record: (route) => answer(route, 503, error('SERVICE_UNAVAILABLE')),
+    });
+    const setOffline = await connectionOf(page);
+    await queuedOffline(page, WORDS, setOffline);
+    await deviceUnreadable(page);
+    await forgetIn(second);
+    await setOffline(false);
+    await page.waitForTimeout(2_500); // the app's own round and its retries would have gone out by now
+    expect(posts).toEqual([]);
+    await page.getByTestId('finding-send-now').click();
+    await expectSaidUnchecked(page);
+    await deviceReadable(page);
+    await page.getByTestId('finding-send-now').click();
+    await expectSaidElsewhere(page);
+    await expect(page.getByTestId('finding-queued-text')).toHaveCount(0);
+    expect(posts).toEqual([]);
+  });
+
+  test('replaced in the other tab while "Send now" asks who is signed in: the replacement does not go out with that tap', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let works = false;
+    await mock(page, {
+      record: (route) =>
+        works ? answer(route, 200, recorded) : answer(route, 503, error('SERVICE_UNAVAILABLE')),
+    });
+    const second = await secondTab(page, '/sync');
+    await expect(second.getByTestId('sync-check-again')).toBeVisible();
+    const setOffline = await connectionOf(page);
+    await queuedOffline(page, WORDS, setOffline);
+    await setOffline(false);
+    await expect.poll(() => posts.length).toBe(3);
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'An earlier try may have been saved',
+    );
+    works = true;
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let asked = 0;
+    await page.route('**/me/organization-memberships', async (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fallback();
+      asked += 1;
+      await held;
+      return route.fallback();
+    });
+    await page.getByTestId('finding-send-now').click();
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    const [first] = (
+      JSON.parse((await storedQueue(second)) ?? '{}') as { operations: { payload: object }[] }
+    ).operations;
+    const other = 'abababab-0000-4000-8000-000000000004';
+    await anotherTab(second, QUEUE_KEY, {
+      key: other,
+      changes: { payload: { ...first?.payload, description: 'Written in the other tab.' } },
+    });
+    release();
+    await expect(page.locator('main')).toContainText('Written in the other tab.');
+    await page.waitForTimeout(700);
+    expect(posts).toHaveLength(3);
+    expect(await keptKeys(page, QUEUE_KEY)).toEqual([other]);
+  });
+
+  test('"Forget it" is refused by the device while it is online: the finding stays, and the page does not send it after that tap', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, {
+      record: (route) => answer(route, 503, error('SERVICE_UNAVAILABLE')),
+    });
+    await queuedOffline(page);
+    await page.context().setOffline(false);
+    await expect.poll(() => posts.length).toBe(3);
+    await expect(page.getByTestId('finding-queued-last-try')).toBeVisible();
+    await deviceRefusesWrites(page);
+    await page.getByTestId('finding-forget').click();
+    await expectSaidStillKept(page);
+    await page.waitForTimeout(2_500);
+    expect(posts).toHaveLength(3);
+    await expect(page.getByTestId('finding-queued-text')).toHaveText(WORDS);
+  });
+
+  test('two people, a tab each: one forgets a finding, and the other person’s stays', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    const second = await secondTab(page, `/jobs/${REQUEST}/findings`, { userId: PERSON_B });
+    await expect(second.getByTestId('finding-form')).toBeVisible();
+    await queuedOffline(page);
+    await second.getByTestId('finding-input').fill('The other person’s words.');
+    await second.getByTestId('save-finding').click();
+    await expect(second.getByTestId('finding-result')).toHaveAttribute(
+      'data-finding-state',
+      'queued',
+    );
+    expect(await keptKeys(page, QUEUE_KEY)).toHaveLength(2);
+    await page.getByTestId('finding-forget').click();
+    await expect(page.getByTestId('finding-queued-text')).toHaveCount(0);
+    expect(await keptKeys(page, QUEUE_KEY)).toHaveLength(1);
+    expect(await storedQueue(page)).toContain('The other person’s words.');
+    await expect(second.getByTestId('finding-queued-text')).toHaveText('The other person’s words.');
+  });
+
+  test('a page that opens while the device cannot be read begins nothing new; once it can, the kept finding is there under its one key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page);
+    await queuedOffline(page);
+    const kept = await keptKeys(page, QUEUE_KEY);
+    expect(kept).toHaveLength(1);
+    await deviceUnreadable(page);
+    await nextPageCannot(page, ['getItem', 'key']);
+    await page.context().setOffline(false);
+    await page.reload();
+    await page.getByTestId('finding-input').fill('Something else.');
+    await page.getByTestId('save-finding').click();
+    await expectSaidUnchecked(page);
+    await expect(page.getByTestId('finding-input')).toHaveValue('Something else.');
+    expect(posts).toEqual([]);
+    await page.goto('/sync');
+    await expect(page.getByTestId('sync-unread')).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('Nothing on this device is waiting');
+    await page.evaluate(() => {
+      (window as unknown as { allowed: boolean }).allowed = true;
+    });
+    expect(await keptKeys(page, QUEUE_KEY)).toEqual(kept);
+    await page.getByTestId('sync-check-again').click();
+    await expect(page.getByTestId('sync-unread')).toHaveCount(0);
+    await expect(page.getByTestId('sync-waiting-text')).toHaveText(WORDS);
+  });
+
+  test('a device that never allows storage: a finding is sent, tried again under the same key, and the work goes on', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let works = false;
+    await mock(page, {
+      record: (route) =>
+        works ? answer(route, 200, recorded) : answer(route, 503, error('SERVICE_UNAVAILABLE')),
+    });
+    await nextPageCannot(page, ['getItem', 'key', 'setItem', 'removeItem']);
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await page.getByTestId('finding-input').fill(WORDS);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-check')).toBeVisible();
+    works = true;
+    await page.getByTestId('finding-check').click();
+    await expect(page.getByTestId('finding-result')).toContainText('Finding saved');
+    expect(posts.length).toBeGreaterThan(1);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    await expect(page.getByTestId('finding-check')).toHaveCount(0);
   });
 });

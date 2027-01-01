@@ -18,6 +18,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-022 against the REAL E2E composition (plan section 5, AC-1 to AC-5): no `page.route` and
@@ -226,9 +227,7 @@ test.describe.serial('FIX-TECH-022 Recording a work task on the real server', ()
     await expect(page.getByTestId('task-text')).toHaveText(words);
     // the form is empty again; nothing stays on the device once the server answered
     await expect(page.getByTestId('task-description')).toHaveValue('');
-    expect(await page.evaluate((key) => localStorage.getItem(key), TASK_INTENTS)).toBe(
-      JSON.stringify({ version: 1, intents: [] }),
-    );
+    expect(await keptText(page, TASK_INTENTS)).toBeNull();
     // no money word anywhere on the screen (OD-W5-04)
     await expect(page.locator('main')).not.toContainText(/price|amount|cost|\$|USD/i);
     await checkAccessibility();

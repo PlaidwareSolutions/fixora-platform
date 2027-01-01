@@ -13,7 +13,7 @@ import {
   seedOffers,
   test,
 } from '../harness/index.js';
-import { anotherTab, expectOldScreenHarmless } from '../harness/other-tab.js';
+import { anotherTab, expectOldScreenHarmless, keptText } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -143,10 +143,8 @@ async function mockDetail(page: Page, mocks: Mocks): Promise<void> {
 const accepted = () => ({ data: { offer: offer('ACCEPTED'), assignment: assignment() } });
 
 async function storedIntents(page: Page): Promise<unknown> {
-  return page.evaluate((key) => {
-    const raw = localStorage.getItem(key);
-    return raw === null ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
-  }, INTENTS_KEY);
+  const raw = await keptText(page, INTENTS_KEY);
+  return raw === null ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
 }
 
 test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and the wire shape', () => {

@@ -16,6 +16,7 @@ import {
   signOutThenSignInB,
   unavailableWithWait,
 } from '../harness/person-change.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-005 in the browser: en route and arrival on the appointment detail. FIX-TECH-016 Part 2
@@ -245,10 +246,8 @@ const ALLOW_EN_ROUTE = { allowed_actions: ['MARK_EN_ROUTE'] };
 const ALLOW_ARRIVED = { allowed_actions: ['MARK_ARRIVED'] };
 
 async function storedIntents(page: Page): Promise<Record<string, unknown>[]> {
-  return page.evaluate((key) => {
-    const raw = localStorage.getItem(key);
-    return raw === null ? [] : (JSON.parse(raw) as { intents: Record<string, unknown>[] }).intents;
-  }, INTENTS_KEY);
+  const raw = await keptText(page, INTENTS_KEY);
+  return raw === null ? [] : (JSON.parse(raw) as { intents: Record<string, unknown>[] }).intents;
 }
 
 /** Counts every use of the geolocation API in the page; the app must make none (OD-W4-05). */

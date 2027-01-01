@@ -17,6 +17,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-007 against the REAL E2E composition (plan section 4, AC-1 to AC-3): no `page.route` and
@@ -201,9 +202,7 @@ test.describe.serial('FIX-TECH-007 Record findings on the real server', () => {
     await expect(page.getByTestId('findings')).not.toContainText('AI hypothesis');
     // the form is empty again and the device keeps nothing once the server confirmed it
     await expect(page.getByTestId('finding-input')).toHaveValue('');
-    expect(
-      await page.evaluate(() => localStorage.getItem('fixora.technician.finding-intents.v1')),
-    ).toBe(JSON.stringify({ version: 1, intents: [] }));
+    expect(await keptText(page, 'fixora.technician.finding-intents.v1')).toBeNull();
     await checkAccessibility();
 
     // correct it: the server lists it as correctable, the correction supersedes it

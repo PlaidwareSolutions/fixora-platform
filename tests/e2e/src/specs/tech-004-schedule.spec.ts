@@ -10,7 +10,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectOldScreenHarmless } from '../harness/other-tab.js';
+import { expectOldScreenHarmless, keptText } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -280,10 +280,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
 const ALLOW_BOTH = { allowed_actions: ['RESCHEDULE', 'CANCEL'] };
 
 async function storedIntents(page: Page): Promise<unknown> {
-  return page.evaluate((key) => {
-    const raw = localStorage.getItem(key);
-    return raw === null ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
-  }, INTENTS_KEY);
+  const raw = await keptText(page, INTENTS_KEY);
+  return raw === null ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
 }
 
 test('signed-out access redirects to sign-in and calls no API', async ({ page }) => {

@@ -199,3 +199,84 @@ This branch does not merge `req/FIX-TECH-015-pwa-install-update`. That branch ad
 
 The final review of `26994dc0` (no blocker or major) left four minors, fixed on the stacked branch `req/FIX-TECH-015-pwa-install-update` (commit `7125ca2a`; details and break-by-hand in `FIX-TECH-015-plan.md` section 9.5): the two documentation corrections; `sentOutcome` `some_done` for a round that answered part of what waited; the round's owner counts what still waits, with limits (a) and (b) of the empty-round wording accepted (narrow races, a less precise sentence, no loss, nothing sent wrongly); and the record reads restart and clear on Check again and on every return (`readRecords`, `restartRecords`), so a reapply is never offered on a read from before the person left.
 
+
+## 10. Kept sends: one shared way to keep them (amendment, 2027-01-01)
+
+This amends S-4, D-5 of the intent stores and the offline queue of FIX-TECH-016. It holds for every send the technician app keeps on a device: an answer to an offer, a visit action and a profile step, a finding, a scope, a scope change, a part, a task, and the findings queued offline.
+
+### 10.1 The rules
+
+1. A send that was forgotten or replaced never goes out again and never comes back.
+2. A button acts only on the send it shows.
+3. A send without a definite answer is never lost or written over, this person's or another's, and no second key is given while its state is uncertain.
+4. A device that cannot be read is not an empty one. Nothing is removed, written back or called forgotten after a read that failed.
+5. Every send can be cleared in the end, and a technician can go on working on a device that never allows storage. The screen says when something is kept, or cannot be checked now.
+
+### 10.2 The design
+
+- All stores use `lib/kept-sends.ts`. Until now each had its own copy of the same read, change and write of one record.
+- **One entry for each send.** Its name holds the store, the person and the key of the send: `fixora-technician-send.v1/<store>/<person>/<key>`. Keeping a send is one write and removing it is one removal, so a change of one send cannot touch another one. Two people's sends never share a name, even with the same key.
+- **A page remembers what it was told** (`PageSends`): the sends it knows of, whether the device had taken each, and those that were answered. All stores and screens of a page share it.
+- **Every step reads the device again**, and a read either works as a whole or says that it did not.
+- **Beginning a send** is: read, write its entry, read again. When another send for the same thing has appeared, or the second read fails, the new one is taken back. It has not been sent, and the words are still on the page.
+- **"Forget it"** reports success only when a later read that worked no longer finds the send.
+- **A definite answer** ends the send on this page at once. If the device refuses the removal, every later read asks for it again.
+- **Before every attempt**, retries included, a send asks for its standing (`keptSend`, `Replayer`).
+- **"Send now"** carries the ids of the findings that the page shows (`Replayer.replay(ids)`), through the update gate too. The app's own round (the connection is back, a sign-in, a screen is opened) still sends everything that waits. The read that follows a stopped tap starts no such round.
+
+### 10.3 The states of a send
+
+| State | Meaning | Shown | Sent | Forgotten | New send for the same thing |
+| --- | --- | --- | --- | --- | --- |
+| `memory` | The device never took it; it lives on this page only | yes | yes | yes | no |
+| `stored` | The device took it, and a read just now found it | yes | yes | yes, once a read confirms it | no |
+| `unsure` | The device took it, or may hold it, and cannot be read now | yes, as last known | no | no, the page says so | no |
+| `gone` | Answered, forgotten or replaced | no | no | nothing to forget | yes |
+
+"The device never allows storage" means: there is no storage, or this page has never read or written it and a trial write is refused too. The page then works from memory. One accepted read or write rules that out for the rest of the page.
+
+### 10.4 The earlier builds
+
+- Earlier builds keep all sends of a store in one record. Its sends are read and sent under their own key, and stay in the record until they are answered or forgotten, so a tab that still runs the earlier build sees them too. Nothing new goes into it.
+- A send removed from that record leaves a mark (`fixora-technician-gone.v1/...`, the ids and the time, no words). A tab of the earlier build that writes back a list it read before cannot revive it. A mark goes after 30 days.
+- The names do not begin with `fixora.technician.`, because the earlier build removes every name of that kind that it does not know when it loads.
+
+### 10.5 The orders of events considered
+
+R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begin with the row number. B: `tech-016-offline-queue-states.spec.ts`, in the browser.
+
+| Row | Order of events | What holds | Tests |
+| --- | --- | --- | --- |
+| a | Forgotten in another tab, then this tab cannot read | Nothing goes out; the page says it cannot check | R 1, B |
+| b | Replaced in another tab while "Send now" asks who is signed in | The replacement does not go out with that tap | R 2, B |
+| c | The first reads of a screen fail | Nothing is removed, no second key | R 3, B |
+| d | The queue cannot be read after a reload, then can | The finding is there again, one for the job | R 4, B |
+| e | Another send is kept in the moment of a removal or a write | Both stay | R 5, B |
+| f | "Forget it" is refused and the check fails | It is not called forgotten | R 6 |
+| g | Two people's sends carry the same key | Only one's own goes | R, `sync-center.test.ts` |
+| 1 | Reload, then the device cannot be read | Nothing new, and not called empty | K, B |
+| 2, 3 | Another screen of the same page, device unreadable or never allowed | The same send, the same key | K |
+| 4 | Answered while the removal is refused | Never again on this page; removed later | K |
+| 5 | Removed, and the device cannot say so | Kept as `unsure`, then gone | K |
+| 6 | A name goes while the names are counted | No other one is missed | K |
+| 7 | A profile step cannot be checked | Neither dropped nor replaced | K |
+| 8 | No storage at all | Sends can be answered and forgotten | K, B |
+| 9 | Reads refused, writes allowed | Not taken for "no storage" | K |
+| 10, 11 | The device is full, then has room | The send is kept after all; a full device still lets one go | K |
+| 12, 13 | Two tabs begin for the same thing at once | One is kept and sent | K |
+| 14 | A page loads while somebody else begins a send | Theirs stays | K |
+| 15 to 19 | The earlier build's record, a tab of that build, its load, the age of marks | As in 10.4 | K |
+| 20, 21 | A record or an entry that this build cannot read | It alone is removed, and the person is told | K |
+| 22 | Sign-out | Everything of the store goes | K |
+| 23 | The device becomes unreadable between two tries | No further try; kept | K |
+| 24 to 26 | A tap on one finding, a tap during the app's round, and the reverse | Each sends what it means, one round at a time | K |
+| 27 | Answered while nothing can be read or written | Not sent again by this page | K |
+| 28 | A finding is saved while nothing can be read | Not taken, the words stay; taken afterwards | K |
+| 29 | "Forget it" is refused while the device is online | The finding stays, and that tap does not lead to a send | B |
+
+### 10.6 Limits
+
+- **A new page on a device that refuses both reads and writes** cannot know of a send kept earlier. Rules 3 and 5 meet here: it works from memory and may give a second key. When the device answers again, both sends are kept and shown, the older first.
+- **A tab of the earlier build** does not see sends of this build. It may begin its own for the same thing; both are kept. Going back to the earlier build would leave newer sends unseen until this build returns.
+- **The browser's storage has no shared lock.** Removing from the earlier builds' record is still a read and a write with almost nothing between them, and two browser processes may see each other's write a moment late.
+- **A sign-out while the device refuses removals** leaves entries behind. They are shown to nobody else, and the next load by another person or the next sign-out removes them.

@@ -18,6 +18,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-011 against the REAL E2E composition (plan section 3, AC-1 to AC-3): no `page.route` and
@@ -239,9 +240,7 @@ test.describe.serial('FIX-TECH-011 Parts recording on the real server', () => {
     await expect(page.getByTestId('part-item-quantity')).toHaveText('Quantity 2');
     // the form is empty again; nothing stays on the device once the server answered
     await expect(page.getByTestId('part-description')).toHaveValue('');
-    expect(await page.evaluate((key) => localStorage.getItem(key), PART_INTENTS)).toBe(
-      JSON.stringify({ version: 1, intents: [] }),
-    );
+    expect(await keptText(page, PART_INTENTS)).toBeNull();
 
     // AC-2: a correction is a new entry; the first is kept and marked from the server link only
     await page.getByTestId('correct-part').click();

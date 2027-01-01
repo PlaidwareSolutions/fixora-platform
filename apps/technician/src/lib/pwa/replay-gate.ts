@@ -53,7 +53,8 @@ export function createReplayGate(options: {
   };
   const NOTHING: readonly ReplayResult[] = Object.freeze([]);
 
-  const replay = (): Promise<readonly ReplayResult[]> => {
+  // what a tap asked for goes through as asked: the gate only says whether a round may run
+  const replay: Replayer['replay'] = (...asked) => {
     if (options.isStale()) {
       if (!reported) {
         reported = true;
@@ -67,7 +68,7 @@ export function createReplayGate(options: {
     }
     running += 1;
     notify();
-    return inner.replay().finally(() => {
+    return inner.replay(...asked).finally(() => {
       running -= 1;
       notify();
     });

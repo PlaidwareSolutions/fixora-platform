@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-015 D8 (AC-2, "incompatible pending state is rejected visibly"): pending local state kept
@@ -175,8 +176,7 @@ async function seed(page: Page, items: Record<string, string>): Promise<void> {
   }, items);
 }
 
-const stored = (page: Page, key: string): Promise<string | null> =>
-  page.evaluate((k) => localStorage.getItem(k), key);
+const stored = (page: Page, key: string): Promise<string | null> => keptText(page, key);
 const notice = (page: Page) => page.locator('[data-pwa="local-state"]');
 
 test('incompatible pending state is removed and shown, never sent; the compatible queued finding is kept and replayed once with its own key (AC-2, D8)', async ({
@@ -218,7 +218,7 @@ test('incompatible pending state is removed and shown, never sent; the compatibl
   // nothing incompatible is left on the device
   expect(await stored(page, FINDING_INTENTS_KEY)).toBeNull();
   expect(await stored(page, 'fixora.technician.evidence-photos.v1')).toBeNull();
-  expect(await stored(page, QUEUE_KEY)).toBe(JSON.stringify({ version: 1, operations: [] }));
+  expect(await stored(page, QUEUE_KEY)).toBeNull();
   await checkAccessibility();
 
   await page.getByRole('button', { name: 'Got it' }).click();

@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-SVC-008 Part B: the states of "Fitted to" on the parts screen that the real server cannot be
@@ -189,7 +190,7 @@ async function openAndWrite(page: Page): Promise<void> {
   await page.getByTestId('part-description').fill(WORDS);
   await page.getByTestId('part-quantity').fill('1');
 }
-const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+const stored = (page: Page) => keptText(page, INTENTS_KEY);
 const group = (page: Page) => page.getByTestId('part-equipment-choice');
 
 test.describe('"Fitted to" (mocked states)', () => {

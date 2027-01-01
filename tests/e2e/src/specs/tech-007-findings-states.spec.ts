@@ -17,6 +17,7 @@ import {
   expectOldScreenHarmless,
   expectSaidElsewhere,
   expectSaidStillKept,
+  keptText,
 } from '../harness/other-tab.js';
 import {
   pageErrors,
@@ -426,7 +427,7 @@ test.describe('Findings (mocked states)', () => {
       description: WORDS,
       supersedes_finding_id: null,
     });
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
@@ -538,7 +539,7 @@ test.describe('Findings (mocked states)', () => {
     await expect(page.getByTestId('finding-form')).toBeVisible();
     await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
     const sent = posts.length;
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
     expect(posts.length).toBe(sent);
   });
@@ -601,7 +602,7 @@ test.describe('Findings (mocked states)', () => {
         await expect(result).not.toContainText(/suspend|ended|assign|status/i);
       }
       await checkAccessibility();
-      const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+      const stored = await keptText(page, INTENTS_KEY);
       expect(stored?.includes(REQUEST) ?? false).toBe(false);
     });
   }
@@ -875,7 +876,7 @@ test.describe('Findings (mocked states)', () => {
     await openAndWrite(page);
     await page.getByTestId('save-finding').click();
     await expect(page.getByTestId('finding-result')).toContainText('may or may not');
-    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toContain(WORDS);
+    expect(await keptText(page, INTENTS_KEY)).toContain(WORDS);
     const sentByA = posts.length;
     // person B signs in on the same tab (the session is replaced without the Sign out button)
     const b = await mintPrincipal('homeowner');
@@ -895,9 +896,7 @@ test.describe('Findings (mocked states)', () => {
     await expect(page.locator('main')).not.toContainText(WORDS);
     expect(posts.length).toBe(sentByA);
     // and A's text is gone from the device, not only hidden
-    expect(
-      (await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)) ?? '',
-    ).not.toContain(WORDS);
+    expect((await keptText(page, INTENTS_KEY)) ?? '').not.toContain(WORDS);
   });
 
   test('review M2: while the job is read again after an accept, no second accept can be pressed', async ({
@@ -966,10 +965,10 @@ test.describe('Findings (mocked states)', () => {
     await openAndWrite(page);
     await page.getByTestId('save-finding').click();
     await expect(page.getByTestId('finding-result')).toContainText('may or may not');
-    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toContain(WORDS);
+    expect(await keptText(page, INTENTS_KEY)).toContain(WORDS);
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).not.toHaveURL(/findings/);
-    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toBeNull();
+    expect(await keptText(page, INTENTS_KEY)).toBeNull();
   });
 });
 
@@ -996,8 +995,7 @@ const membershipsOf =
   };
 const PERSON_A = '44444444-4444-4444-8444-444444444444';
 const PERSON_B = '45555555-4444-4444-8444-444444444444';
-const storedText = async (page: Page): Promise<string> =>
-  (await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)) ?? '';
+const storedText = async (page: Page): Promise<string> => (await keptText(page, INTENTS_KEY)) ?? '';
 
 test.describe('G-OWNER-BIND-2: the person is read again right before a stored finding is sent', () => {
   test('another person at the FIRST save: nothing is sent, the screen reads again as them, nothing of the first person kept', async ({
@@ -1162,7 +1160,7 @@ test.describe('G-OWNER-BIND-2: the person is read again right before a stored fi
     await expect(page.getByTestId('finding-result')).toHaveCount(0);
     await expect(page.getByTestId('accept-sent')).toHaveCount(0);
     // and B's stored accept is gone from the device after A's read
-    expect(JSON.parse(await storedText(page))).toEqual({ version: 1, intents: [] });
+    expect(await storedText(page)).toBe('');
   });
 });
 

@@ -9,7 +9,11 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectForgetTellsTheTruth, expectOldScreenHarmless } from '../harness/other-tab.js';
+import {
+  expectForgetTellsTheTruth,
+  expectOldScreenHarmless,
+  keptText,
+} from '../harness/other-tab.js';
 import { sentTo } from '../harness/sent-keys.js';
 
 /**
@@ -177,7 +181,7 @@ async function openAndWrite(page: Page, words = WORDS, quantity = '2'): Promise<
   await page.getByTestId('part-description').fill(words);
   await page.getByTestId('part-quantity').fill(quantity);
 }
-const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+const stored = (page: Page) => keptText(page, INTENTS_KEY);
 
 test('signed-out access to the parts screen redirects to sign-in and calls no API', async ({
   page,

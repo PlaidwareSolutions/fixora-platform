@@ -10,7 +10,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { anotherTab, expectSaidElsewhere } from '../harness/other-tab.js';
+import { anotherTab, expectSaidElsewhere, keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-001 in the browser. The sign-in, the signed-out redirect, the unregistered state and the
@@ -619,9 +619,7 @@ test('G-OWNER-BIND-1: the profile start answers 401 and the renewal lands on ano
   await expect(page.locator('[data-state="profile_started"]')).toHaveCount(0);
   await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
   // A's start is never sent, and B's own read of the home screen has deleted it
-  const stored = await page.evaluate(() =>
-    localStorage.getItem('fixora.technician.action-intents.v1'),
-  );
+  const stored = await keptText(page, 'fixora.technician.action-intents.v1');
   const kept = (JSON.parse(stored ?? '{"intents":[]}') as { intents: { ownerId: string }[] })
     .intents;
   expect(kept.map((k) => k.ownerId)).toEqual([]);
@@ -660,8 +658,7 @@ test('profile submit: the answer is lost, the retry finds the account refused, t
     submit: (route) =>
       lost ? route.abort('failed') : answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
   });
-  const stored = () =>
-    page.evaluate(() => localStorage.getItem('fixora.technician.action-intents.v1') ?? '');
+  const stored = async () => (await keptText(page, 'fixora.technician.action-intents.v1')) ?? '';
   await page.goto('/home');
   await page.getByTestId('profile-submit').click();
   await expect(page.locator('[data-state="profile_unconfirmed"]')).toBeVisible();

@@ -14,6 +14,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { SeededVisit, TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-016 Part 2 (G-TECH-016-3 option A; plan section 10) against the REAL E2E composition: no
@@ -52,7 +53,7 @@ function posts(page: Page): { path: string; key: string | undefined }[] {
 }
 
 async function stored(page: Page, key: string): Promise<string | null> {
-  return page.evaluate((k) => localStorage.getItem(k), key);
+  return keptText(page, key);
 }
 
 /** The action intents kept on the device (none when the store was never written). */

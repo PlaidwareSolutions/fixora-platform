@@ -14,6 +14,7 @@ import {
   expectForgetTellsTheTruth,
   expectOldScreenHarmless,
   expectSaidElsewhere,
+  keptText,
 } from '../harness/other-tab.js';
 import { sentTo } from '../harness/sent-keys.js';
 
@@ -223,7 +224,7 @@ const SENT_PRICE = {
   ],
   total: { amount_minor: 12550, currency: 'USD' },
 };
-const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+const stored = (page: Page) => keptText(page, INTENTS_KEY);
 
 test('signed-out access to the scope redirects to sign-in and calls no API', async ({ page }) => {
   const calls: string[] = [];

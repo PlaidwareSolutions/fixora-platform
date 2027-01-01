@@ -13,6 +13,7 @@ import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createReplayer } from './offline-replay';
 import { beginStep, subjectOf } from './profile-onboarding';
 import { createPageSends } from './shown-send';
+import { createReplayGate } from './pwa/replay-gate';
 import { checkLocalState } from './pwa/local-state';
 
 /**
@@ -201,15 +202,14 @@ describe('the device cannot be read for a moment', () => {
   it('row 6: a name that goes while the names are counted hides no other one', () => {
     const storage = testDevice({ a: '1', b: '2', c: '3' });
     const key = (index: number) => storage.key(index);
-    let once = true;
+    let calls = 0;
     const moving = Object.defineProperties(Object.create(storage) as TestDevice, {
       key: {
         value: (index: number) => {
           const name = key(index);
-          if (once) {
-            once = false;
-            storage.removeItem('a');
-          }
+          calls += 1;
+          // in the second count, which would otherwise settle it
+          if (calls === 4) storage.removeItem('a');
           return name;
         },
       },
@@ -253,6 +253,32 @@ describe('the device never allows storage, or refuses a write', () => {
     storage.state.unreadable = true;
     const store = open(storage);
     expect(store.begin(REQUEST, A, WORK_ORDER, 'record', BODY).kind).toBe('unreadable');
+  });
+
+  it('row 9: a device that took one write is not one that never allows storage', () => {
+    const storage = blockedDevice();
+    const under = storage.tab();
+    storage.setItem = (name, value) => {
+      if (!name.startsWith('fixora-technician-send')) throw new Error('refused');
+      under.setItem(name, value);
+    };
+    const store = open(storage);
+    expect(store.canRead()).toBe(true);
+    // taken, and nobody can look: it does not go out
+    expect(store.begin(REQUEST, A, WORK_ORDER, 'record', BODY).kind).toBe('unreadable');
+    expect(store.canRead()).toBe(false);
+  });
+
+  it('a key that is kept already is never given to another send', () => {
+    const storage = testDevice();
+    const first = begin(open(storage));
+    const given = [first.idempotencyKey, ids(), ids(), ids(), ids(), ids()];
+    const store = open(storage, { generateId: () => given.shift() ?? ids() });
+    const second = begin(store, A, BODY, OTHER_REQUEST);
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(keys(open(storage)).sort()).toEqual(
+      [first.idempotencyKey, second.idempotencyKey].sort(),
+    );
   });
 
   it('row 10: a full device that takes writes again keeps the send after all, so a reload finds it', () => {
@@ -534,6 +560,26 @@ describe('the offline replay', () => {
     await one.replayer.replay([second]);
     expect(one.sent).toEqual(['Second']);
     await one.replayer.replay();
+    expect(one.sent).toEqual(['Second', 'First']);
+  });
+
+  it('row 24: the same through the gate the app puts around the replayer', async () => {
+    const one = app(testDevice());
+    one.saves();
+    one.keep('First');
+    clock = T0 + 1;
+    const second = one.keep('Second', OTHER_REQUEST);
+    clock = T0;
+    const { replayer } = createReplayGate({
+      replayer: one.replayer,
+      isStale: () => false,
+      report: () => undefined,
+    });
+    await replayer.replay([second]);
+    expect(one.sent).toEqual(['Second']);
+    await replayer.replay([]);
+    expect(one.sent).toEqual(['Second']);
+    await replayer.replay();
     expect(one.sent).toEqual(['Second', 'First']);
   });
 

@@ -5,9 +5,37 @@ const OTHER_KEYS = [
   'abababab-0000-4000-8000-000000000002',
 ] as const;
 
+/** Every kept send has an entry of its own: this, the store's name, the person, the key of the send. */
+const ENTRY = 'fixora-technician-send.v1/';
+
+interface KeptRecord {
+  readonly version: number;
+  readonly intents?: Record<string, unknown>[];
+  readonly operations?: Record<string, unknown>[];
+}
+
 /**
- * What another tab of this browser did to the device's kept sends of one store: every one forgotten,
- * or forgotten and something else sent for the same thing (another key, not confirmed either). The
+ * What the device keeps of one store, as the text of one record: the sends in the record of the
+ * earlier builds, then those kept one by one. Null when it keeps nothing of it at all.
+ */
+export const keptText = (page: Page, storageKey: string): Promise<string | null> =>
+  page.evaluate(
+    ([key, prefix]) => {
+      const record = localStorage.getItem(key);
+      const own = Object.entries(localStorage as unknown as Record<string, string>)
+        .filter(([name]) => name.startsWith(`${prefix}${key}/`))
+        .map(([, value]) => JSON.parse(value) as Record<string, unknown>);
+      if (own.length === 0) return record;
+      const list = key.includes('queue') ? 'operations' : 'intents';
+      const before = (JSON.parse(record ?? '{}') as KeptRecord)[list] ?? [];
+      return JSON.stringify({ version: 1, [list]: [...before, ...own] });
+    },
+    [storageKey, ENTRY] as const,
+  );
+
+/**
+ * What another tab of this browser did to the device's one kept send of a store: it was forgotten, or
+ * forgotten and something else sent for the same thing (another key, not confirmed either). The
  * storage is the same for every tab, so it is written from this one.
  */
 export async function anotherTab(
@@ -16,30 +44,44 @@ export async function anotherTab(
   sent: { readonly key: string; readonly changes?: Record<string, unknown> } | 'forgot',
 ): Promise<void> {
   await page.evaluate(
-    ([key, other]) => {
-      const kept = (JSON.parse(localStorage.getItem(key) ?? '{}') as { intents?: object[] })
-        .intents;
-      if (kept?.length !== 1) throw new Error('expected one kept send');
-      const intents =
-        other === 'forgot'
-          ? []
-          : [{ ...kept[0], ...other.changes, idempotencyKey: other.key, createdAt: Date.now() }];
-      localStorage.setItem(key, JSON.stringify({ version: 1, intents }));
+    ([store, other, prefix]) => {
+      const names = Object.keys(localStorage).filter((name) =>
+        name.startsWith(`${prefix}${store}/`),
+      );
+      const record = JSON.parse(localStorage.getItem(store) ?? '{}') as KeptRecord;
+      const kept = [
+        ...(record.intents ?? record.operations ?? []),
+        ...names.map((name) => JSON.parse(localStorage.getItem(name) ?? '') as object),
+      ] as Record<string, unknown>[];
+      const [first] = kept;
+      if (kept.length !== 1 || first === undefined) throw new Error('expected one kept send');
+      for (const name of [store, ...names]) localStorage.removeItem(name);
+      if (other === 'forgot') return;
+      const queued = typeof first.operation_id === 'string';
+      const next = {
+        ...first,
+        ...other.changes,
+        ...(queued
+          ? { operation_id: other.key }
+          : { idempotencyKey: other.key, createdAt: Date.now() }),
+      } as Record<string, unknown>;
+      const owner = String(queued ? next.owner_id : next.ownerId);
+      localStorage.setItem(
+        `${prefix}${store}/${encodeURIComponent(owner)}/${other.key}`,
+        JSON.stringify(next),
+      );
     },
-    [storageKey, sent] as const,
+    [storageKey, sent, ENTRY] as const,
   );
 }
 
-const keptKeys = (page: Page, storageKey: string): Promise<string[]> =>
-  page.evaluate(
-    (key) =>
-      (
-        JSON.parse(localStorage.getItem(key) ?? '{"intents":[]}') as {
-          intents: { idempotencyKey: string }[];
-        }
-      ).intents.map((i) => i.idempotencyKey),
-    storageKey,
+/** The keys of the sends the device keeps of one store. */
+export async function keptKeys(page: Page, storageKey: string): Promise<string[]> {
+  const record = JSON.parse((await keptText(page, storageKey)) ?? '{}') as KeptRecord;
+  return (record.intents ?? record.operations ?? []).map((send) =>
+    String(send.idempotencyKey ?? send.operation_id),
   );
+}
 
 /** The page says that the send was answered or forgotten in another tab, and the focus is there. */
 export async function expectSaidElsewhere(page: Page): Promise<void> {
@@ -48,23 +90,62 @@ export async function expectSaidElsewhere(page: Page): Promise<void> {
   await expect(notice).toBeFocused();
 }
 
-/** From now on this device lets the app read what it keeps, and change nothing of it. */
-export async function deviceRefusesWrites(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    (window as unknown as { wrote?: PropertyDescriptor | undefined }).wrote =
-      Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
-    Storage.prototype.setItem = () => {
-      throw new DOMException('full', 'QuotaExceededError');
-    };
-  });
+type Stubbed = 'setItem' | 'removeItem' | 'getItem' | 'key';
+interface Saved {
+  stubbed?: Partial<Record<Stubbed, PropertyDescriptor | undefined>>;
 }
 
+/** From now on these calls to the device's storage are refused, in this tab. */
+async function deviceRefuses(page: Page, calls: readonly Stubbed[]): Promise<void> {
+  await page.evaluate((names) => {
+    const saved = ((window as unknown as Saved).stubbed ??= {});
+    for (const name of names) {
+      const own = Object.getOwnPropertyDescriptor(Storage.prototype, name);
+      const method = own?.value as ((...args: unknown[]) => unknown) | undefined;
+      if (own === undefined || method === undefined) throw new Error(`no ${name}`);
+      saved[name] ??= own;
+      Object.defineProperty(Storage.prototype, name, {
+        ...own,
+        value(this: Storage, ...args: unknown[]) {
+          // the session of the sign-in is in the other storage and is not the matter here
+          if (this === localStorage) throw new DOMException('refused', 'QuotaExceededError');
+          return method.apply(this, args);
+        },
+      });
+    }
+  }, calls);
+}
+
+async function deviceAllows(page: Page, calls: readonly Stubbed[]): Promise<void> {
+  await page.evaluate((names) => {
+    const saved = (window as unknown as Saved).stubbed ?? {};
+    for (const name of names) {
+      const own = saved[name];
+      if (own !== undefined) Object.defineProperty(Storage.prototype, name, own);
+      saved[name] = undefined;
+    }
+  }, calls);
+}
+
+/** From now on this device lets the app read what it keeps, and change nothing of it. */
+export const deviceRefusesWrites = (page: Page): Promise<void> =>
+  deviceRefuses(page, ['setItem', 'removeItem']);
+
 /** The person made room on the device: it stores again. */
-export async function deviceAcceptsWrites(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const { wrote } = window as unknown as { wrote?: PropertyDescriptor };
-    if (wrote !== undefined) Object.defineProperty(Storage.prototype, 'setItem', wrote);
-  });
+export const deviceAcceptsWrites = (page: Page): Promise<void> =>
+  deviceAllows(page, ['setItem', 'removeItem']);
+
+/** From now on this tab cannot read what the device keeps; another tab still can. */
+export const deviceUnreadable = (page: Page): Promise<void> =>
+  deviceRefuses(page, ['getItem', 'key']);
+
+export const deviceReadable = (page: Page): Promise<void> => deviceAllows(page, ['getItem', 'key']);
+
+/** The page says that the device cannot be read now, so nothing was sent or removed. */
+export async function expectSaidUnchecked(page: Page): Promise<void> {
+  const notice = page.getByTestId('send-notice');
+  await expect(notice).toContainText('cannot read what it keeps right now');
+  await expect(notice).toBeFocused();
 }
 
 /** "Forget it" was refused by the device: the page says the send is still kept, and it is. */

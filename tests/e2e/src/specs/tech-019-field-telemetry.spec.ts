@@ -17,6 +17,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-019 AC-2 and AC-3 against the REAL E2E composition: no `page.route` and no stub of the
@@ -228,9 +229,7 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
     });
     await expect.poll(() => reports.some((r) => r.name === 'offline_entered')).toBe(true);
     // the stored envelope holds the same id (the replay will send it)
-    const stored = await page.evaluate(() =>
-      localStorage.getItem('fixora.technician.offline-queue.v1'),
-    );
+    const stored = await keptText(page, 'fixora.technician.offline-queue.v1');
     expect(stored).toContain(id);
 
     // online: the app replays the kept finding on the browser's own `online` event

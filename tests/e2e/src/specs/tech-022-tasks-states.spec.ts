@@ -8,7 +8,11 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectForgetTellsTheTruth, expectOldScreenHarmless } from '../harness/other-tab.js';
+import {
+  expectForgetTellsTheTruth,
+  expectOldScreenHarmless,
+  keptText,
+} from '../harness/other-tab.js';
 import { sentTo } from '../harness/sent-keys.js';
 
 /**
@@ -164,7 +168,7 @@ async function openAndWrite(page: Page, words = WORDS): Promise<void> {
   await expect(page.getByTestId('task-form')).toBeVisible();
   await page.getByTestId('task-description').fill(words);
 }
-const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+const stored = (page: Page) => keptText(page, INTENTS_KEY);
 
 test('signed-out access to the task screen redirects to sign-in and calls no API', async ({
   page,

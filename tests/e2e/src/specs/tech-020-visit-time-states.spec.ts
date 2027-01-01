@@ -8,7 +8,11 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectForgetTellsTheTruth, expectOldScreenHarmless } from '../harness/other-tab.js';
+import {
+  expectForgetTellsTheTruth,
+  expectOldScreenHarmless,
+  keptText,
+} from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -362,7 +366,7 @@ test.describe('Set the visit time (mocked states)', () => {
     expect(posts.length).toBeGreaterThanOrEqual(2);
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(new Set(posts.map((p) => p.body))).toEqual(new Set([SENT_BODY]));
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(!stored?.includes(REQUEST)).toBe(true);
   });
 
@@ -381,7 +385,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await page.waitForTimeout(1_000);
     expect(posts).toEqual([]);
     await expect(page.locator('[data-state="visit_scheduled"]')).toHaveCount(0);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
@@ -406,7 +410,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
     await page.waitForTimeout(1_000);
     expect(posts.slice(before)).toEqual([]);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
@@ -432,7 +436,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
     await expect(page.locator('[data-state="visit_scheduled"]')).toHaveCount(0);
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
@@ -450,7 +454,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.getByTestId('support-reference')).toBeVisible();
     await page.waitForTimeout(1_000);
     expect(posts).toEqual([]);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored).toContain(REQUEST);
   });
 
@@ -813,7 +817,7 @@ test.describe('Set the visit time (mocked states)', () => {
       forget: page.getByTestId('visit-forget'),
     });
     await expect(page.locator('[data-state="visit_absent"]')).toBeVisible();
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(!stored?.includes(REQUEST)).toBe(true);
   });
 });
@@ -835,7 +839,7 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     await pastTheWait(page, startedAt);
     expect(posts).toHaveLength(1);
     expect(errors).toEqual([]);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
   });

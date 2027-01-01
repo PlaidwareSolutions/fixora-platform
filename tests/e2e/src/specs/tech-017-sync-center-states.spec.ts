@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-017: the Sync Center states the real server cannot be driven to on demand (a replay with
@@ -519,8 +520,7 @@ test('second review MINOR-1, MINOR-2: only another person’s finding send on th
     ],
   };
   await seed(page, { 'fixora.technician.finding-intents.v1': theirs });
-  const stored = () =>
-    page.evaluate(() => localStorage.getItem('fixora.technician.finding-intents.v1'));
+  const stored = () => keptText(page, 'fixora.technician.finding-intents.v1');
   const before = await stored();
   await page.goto('/sync');
   await expect(page.getByTestId('sync-others')).toBeVisible();

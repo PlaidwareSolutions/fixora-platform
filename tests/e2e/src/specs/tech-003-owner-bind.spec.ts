@@ -15,6 +15,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-OWNER-BIND against the REAL E2E composition: a send person A left unresolved on a shared
@@ -61,7 +62,7 @@ function posts(page: Page): { path: string; key: string | undefined }[] {
 
 /** The stored entries of a key, read strictly (a document of the app's origin must be open). */
 async function storedNow(page: Page, key: string): Promise<unknown[] | null> {
-  const raw = await page.evaluate((k) => localStorage.getItem(k), key);
+  const raw = await keptText(page, key);
   return raw === null || raw === '' ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
 }
 

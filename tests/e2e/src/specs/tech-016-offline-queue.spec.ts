@@ -17,6 +17,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-016 Part 1 against the REAL E2E composition (plan section 4, AC-1 to AC-4): no
@@ -86,7 +87,7 @@ function posts(page: Page): { path: string; key: string | undefined }[] {
 const UNREADABLE = '\u0000unreadable';
 async function stored(page: Page, key = QUEUE_KEY): Promise<string | null> {
   try {
-    return await page.evaluate((k) => localStorage.getItem(k), key);
+    return await keptText(page, key);
   } catch {
     // The page may stay on a document whose storage is never readable: a sign-out made offline
     // navigates to a page the browser cannot load, so it rests on its own error document. The
@@ -95,8 +96,13 @@ async function stored(page: Page, key = QUEUE_KEY): Promise<string | null> {
     try {
       const state = await page.context().storageState();
       for (const origin of state.origins) {
-        const item = origin.localStorage.find((entry) => entry.name === key);
-        if (item !== undefined) return item.value;
+        const item = origin.localStorage.find(
+          (entry) => entry.name === key || entry.name.includes(`/${key}/`),
+        );
+        if (item === undefined) continue;
+        return item.name === key
+          ? item.value
+          : JSON.stringify({ version: 1, operations: [JSON.parse(item.value)] });
       }
       return null;
     } catch {
