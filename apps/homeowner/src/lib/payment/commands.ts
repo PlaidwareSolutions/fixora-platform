@@ -1,4 +1,10 @@
-import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
+import {
+  type ApiClient,
+  type ApiResult,
+  type CommandOutcome,
+  type Intent,
+  mayBeCarriedOut,
+} from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
 import type { ServicePayment } from './load';
@@ -104,7 +110,7 @@ export type CommandResult =
   | { readonly kind: 'conflict' }
   /** A recent sign-in is needed (ADR-0014) or the session ended: sign in, then send again. */
   | { readonly kind: 'step_up' }
-  /** 403: the server refused this person (the non-participant answer, no reason). */
+  /** 403 and no earlier try is open: the server refused this person (the non-participant answer, no reason). */
   | { readonly kind: 'refused' }
   /** No payment can be taken now (no provider, no entry, no price or no payee): a person can help. */
   | { readonly kind: 'not_available'; readonly about?: 'company' }
@@ -138,11 +144,14 @@ export function settleCommand(outcome: CommandOutcome<unknown>): CommandResult {
     case 'conflict':
       return { kind: 'conflict' };
     case 'forbidden':
-      return { kind: 'refused' };
+      // a refusal of a later try says nothing of an earlier one without an answer
+      if (!mayBeCarriedOut(outcome)) return { kind: 'refused' };
+      break;
     default:
-      // `offline` here is a network error AFTER the send (the pre-check is `attempt*`'s): unsettled
-      return { kind: 'unsettled', state: outcome.state, reference: outcome.failure.correlationId };
+      break;
   }
+  // `offline` here is a network error AFTER the send (the pre-check is `attempt*`'s): unsettled
+  return { kind: 'unsettled', state: outcome.state, reference: outcome.failure.correlationId };
 }
 
 export interface CommandDeps {

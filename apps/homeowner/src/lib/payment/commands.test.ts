@@ -58,6 +58,8 @@ async function signedIn() {
 async function book(answers: ApiResult<unknown>[]) {
   const session = await signedIn();
   const intents = createIntentBook();
+  // as `useCommandBook`: with the same key, what was unclear stays so
+  const last = new Map<string, Awaited<ReturnType<CommandDeps['run']>>>();
   const sent: { operation: string; input: Record<string, unknown> }[] = [];
   const api = {
     call: (operation: string, input: Record<string, unknown>) => {
@@ -85,9 +87,11 @@ async function book(answers: ApiResult<unknown>[]) {
         send,
         refetch: reread,
         sleep: noSleep,
+        earlier: last.get(step),
         ...(known === undefined ? {} : { intent: known }),
       });
       intents.record(step, payload, outcome);
+      last.set(step, outcome);
       return outcome;
     },
   } satisfies CommandDeps & { readonly reread: () => Promise<void> };
@@ -257,6 +261,27 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
       expect(sent.length).toBeGreaterThanOrEqual(1);
       const creating = await book([answer, answer, answer]);
       expect((await attemptCreate(creating.deps, WO, null)).kind).toBe('unsettled');
+    }
+  });
+
+  it('a refusal after a try without an answer is "unsettled", in the same press and in a later one', async () => {
+    const refused = failure(403, 'AUTH_FORBIDDEN');
+    for (const unclear of [lost('network'), lost('timeout')]) {
+      const samePress = await book([unclear, refused]);
+      const result = await attemptAuthorize(samePress.deps, target, V1, REF);
+      expect(result).toMatchObject({ kind: 'unsettled' });
+      expect(samePress.sent).toHaveLength(2);
+      const creating = await book([unclear, refused]);
+      expect((await attemptCreate(creating.deps, WO, null)).kind).toBe('unsettled');
+      const later = await book([unclear, unclear, unclear, refused]);
+      expect((await attemptAuthorize(later.deps, target, V1, REF)).kind).toBe('unsettled');
+      expect((await attemptAuthorize(later.deps, target, V1, REF)).kind).toBe('unsettled');
+      expect(later.sent).toHaveLength(4);
+    }
+    // refused at once, or after an answer that says it was not taken: nothing was sent, and it is said
+    for (const answers of [[refused], [failure(429, 'RATE_LIMITED'), refused]]) {
+      const { deps } = await book(answers);
+      expect((await attemptAuthorize(deps, target, V1, REF)).kind).toBe('refused');
     }
   });
 
