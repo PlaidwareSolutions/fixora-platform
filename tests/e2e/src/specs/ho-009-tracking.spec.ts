@@ -78,6 +78,8 @@ interface Stub {
   current: string | null;
   /** The request's work order, by its state; without one the server lists none. */
   workState?: string;
+  /** More than one work order, oldest first; then `workState` is not read. */
+  workStates?: readonly string[];
   /** Set: reading the work orders fails with this status while it stays so. */
   workDown?: 403 | 503;
   /** While set, the read of the work orders waits for it. */
@@ -282,18 +284,15 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         );
       return answer(route, 200, {
         data: {
-          work_orders:
-            stub.workState === undefined
-              ? []
-              : [
-                  {
-                    id: WORK_ORDER,
-                    service_request_id: REQUEST,
-                    state: stub.workState,
-                    state_changed_at: '2030-01-01T00:00:00.000Z',
-                    version: 1,
-                  },
-                ],
+          work_orders: (
+            stub.workStates ?? (stub.workState === undefined ? [] : [stub.workState])
+          ).map((state, i) => ({
+            id: i === 0 ? WORK_ORDER : `99999999-9999-4999-8999-99999999999${String(i)}`,
+            service_request_id: REQUEST,
+            state,
+            state_changed_at: '2030-01-01T00:00:00.000Z',
+            version: 1,
+          })),
         },
       });
     },
@@ -593,6 +592,39 @@ test('the times of a request that waits for a person are over: the note waits fo
   await expect(page.getByTestId('cancel-request-open')).toBeVisible();
   await checkAccessibility();
 });
+
+for (const visit of ['none', 'cancelled'] as const) {
+  for (const [name, work] of [
+    ['was cancelled for a second technician', { workStates: ['CANCELLED', 'CREATED'] }],
+    ['is in progress', { workState: 'IN_PROGRESS' }],
+    ['cannot be read', { workDown: 503 }],
+  ] as const) {
+    if (visit === 'cancelled' && name === 'is in progress') continue;
+    test(`the times of a job are over, visit ${visit}, and its work ${name}: no charge is ruled out and nobody is told to start again`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const stub = await install(page, {
+        requestState: visit === 'none' ? 'ASSIGNED' : 'SCHEDULED',
+        current: visit === 'none' ? null : APPT,
+        appointments: { [APPT]: appointment({ state: 'CANCELLED' }) },
+        requestCancel: ['OTHER'],
+        timesPassed: true,
+        ...work,
+      });
+      await open(page);
+      await expect.poll(() => stub.workReads).toBe(1);
+      await page.waitForLoadState('networkidle');
+      const passed = page.getByTestId('request-times-passed');
+      await expect(passed).toContainText('have passed, and no visit is booked.');
+      await expect(passed).toContainText('Your request is still open.');
+      await expect(passed).not.toContainText(/charged|send a new one/);
+      await expect(passed.getByRole('link', { name: 'Open your result' })).toHaveCount(0);
+      await expect(page.getByTestId('cancel-request-open')).toBeVisible();
+    });
+  }
+}
 
 test('times that are over, for a member who cannot cancel: who can is named, and no charge is spoken of', async ({
   page,
