@@ -3978,6 +3978,33 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(await listed(of)).toBe(true);
     });
 
+    test('several reports about one payment: the oldest items first, and 50 at most', async () => {
+      const of = await held();
+      for (let n = 0; n < 51; n += 1) await disputeReported(of);
+      const events = await rows<{ id: string }>(
+        `SELECT provider_event_id AS id FROM commerce.provider_event_facts
+          WHERE disputed_reference = $1 ORDER BY provider_event_id`,
+        [of.hold],
+      );
+      expect(events).toHaveLength(51);
+      // the newest is made first, so neither the order they are stored in nor that of the ids is the right one
+      const made: string[] = [];
+      for (const [n, { id }] of events.entries()) {
+        const item = await inTx((tx) =>
+          reconciliationRepository.createReconciliationItem(tx, {
+            kind: 'UNMATCHED_DISPUTE',
+            providerEventId: id,
+            difference: usd(0n),
+            detectedAt: new Date(AT.getTime() - n * 60_000),
+          }),
+        );
+        made.unshift(item.id);
+      }
+      expect(made).not.toEqual([...made].sort());
+      const shown = await app.queries.getPaymentAsStaff(of.paymentId);
+      expect(shown.unmatched_report_item_ids).toEqual(made.slice(0, 50));
+    });
+
     test('a report about another hold, or of another provider, is not of this payment', async () => {
       const of = await declined(() => held());
       await report({
