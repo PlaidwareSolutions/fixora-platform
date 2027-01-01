@@ -8,7 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { keptText } from '../harness/other-tab.js';
+import { deviceRefusesWrites, keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-017: the Sync Center states the real server cannot be driven to on demand (a replay with
@@ -129,11 +129,11 @@ function writes(page: Page): { path: string; key: string | undefined }[] {
 }
 
 /** A queued finding as `offline-queue.ts` writes it. */
-const envelope = (owner = OWNER) => ({
+const envelope = (owner = OWNER, operationId = OP) => ({
   version: 1,
   operations: [
     {
-      operation_id: OP,
+      operation_id: operationId,
       operation_type: 'service.record_finding',
       operation_version: 1,
       entity_type: 'WorkOrder',
@@ -481,10 +481,13 @@ test('MINOR-3, MINOR-5: Send now that sends nothing says so and takes focus; a r
   await expect(page.getByTestId('sync-result')).toHaveText('Removed from this list.');
   await expect(page.getByTestId('sync-result')).toBeFocused();
 
-  // a second queued entry; the owner read now fails, so Send now can send nothing
-  await page.evaluate((value) => {
-    localStorage.setItem('fixora.technician.offline-queue.v1', JSON.stringify(value));
-  }, envelope());
+  // a second queued entry, a send of its own (the first one was answered and never comes back); the owner read now fails, so Send now can send nothing
+  await page.evaluate(
+    (value) => {
+      localStorage.setItem('fixora.technician.offline-queue.v1', JSON.stringify(value));
+    },
+    envelope(OWNER, 'aaaaaaaa-aaaa-4aaa-8aaa-0000000000f2'),
+  );
   await page.getByTestId('sync-check-again').click();
   await expect(page.getByTestId('sync-waiting-item')).toHaveCount(1);
   membershipsFail = true;
@@ -609,11 +612,7 @@ test('a device that refuses to remove a kept send: the page says it is still kep
   await page.goto('/sync');
   const items = page.getByTestId('sync-unconfirmed-item');
   await expect(items).toHaveCount(1);
-  await page.evaluate(() => {
-    Storage.prototype.setItem = () => {
-      throw new DOMException('full', 'QuotaExceededError');
-    };
-  });
+  await deviceRefusesWrites(page);
   await items.getByTestId('sync-forget').click();
   await page.getByTestId('sync-forget-yes').click();
   const result = page.getByTestId('sync-result');

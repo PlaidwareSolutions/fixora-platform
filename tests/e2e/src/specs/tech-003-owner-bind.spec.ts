@@ -213,7 +213,7 @@ test.describe
     await page.waitForTimeout(1_000);
     expect(sent).toEqual([]);
     // A's entry is gone from the device
-    expect(await storedNow(page, OFFER_INTENTS_KEY)).toEqual([]);
+    expect(await storedNow(page, OFFER_INTENTS_KEY)).toBeNull();
     // B's own acceptance is ONE request with a NEW key, never A's
     await page.getByTestId('accept').click();
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
@@ -303,7 +303,7 @@ test.describe
     await expect(page.getByRole('button', { name: 'Check with Fixora' })).toHaveCount(0);
     await page.waitForTimeout(1_500);
     expect(sent.slice(before)).toEqual([]);
-    expect(await storedNow(page, ACTION_INTENTS_KEY)).toEqual([]);
+    expect(await storedNow(page, ACTION_INTENTS_KEY)).toBeNull();
     const stateOf = async (principal: TestPrincipal, id: string): Promise<string> =>
       data<{ state: string }>(
         await api(principal, 'GET', `/technician/appointments/${id}`),

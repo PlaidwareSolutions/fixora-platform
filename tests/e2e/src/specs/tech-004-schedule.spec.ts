@@ -719,7 +719,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await expect(page.getByTestId('appointment-window')).toContainText(
       'Feb 1, 10:00 AM to 12:00 PM CST',
     );
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     expect(posts).toHaveLength(1);
     expect(posts[0]?.path).toBe(`/technician/appointments/${APPT}/reschedule`);
     expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
@@ -767,7 +767,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     for (const p of posts)
       expect(JSON.parse(p.body ?? '{}')).toEqual({ reason_code: 'SCHEDULING_CONFLICT' });
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 
   test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
@@ -857,7 +857,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       const result = page.locator(`[data-state="${kind}"]`);
       await expect(result).toContainText(words);
       expect(await result.innerText()).not.toMatch(/TOO_SOON|secret/i);
-      expect(await storedIntents(page)).toEqual([]);
+      expect(await storedIntents(page)).toBeNull();
     }
     await checkAccessibility();
   });
@@ -885,7 +885,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await expect(changed).toContainText('Fixora did not accept that request');
     await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
     expect(await changed.innerText()).not.toMatch(/because|homeowner|you cancelled/i);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 });
 
@@ -936,7 +936,7 @@ test.describe('a visit the server does not show any more after a step', () => {
         await expect(result).toContainText('Fixora is not showing you this visit any more');
         await expect(page.getByTestId('live-region')).toContainText('Cancelled. Fixora confirmed');
       }
-      expect(await storedIntents(page)).toEqual([]);
+      expect(await storedIntents(page)).toBeNull();
       await checkAccessibility();
     });
   }
@@ -1025,7 +1025,7 @@ test.describe('a visit the server does not show any more after a step', () => {
         await expect(page.locator('[data-state="done_not_shown"]')).toContainText(
           'Cancelled. Fixora confirmed it.',
         );
-        expect(await storedIntents(page)).toEqual([]);
+        expect(await storedIntents(page)).toBeNull();
       } else {
         await page.waitForTimeout(3_000);
         await expect(refused).toBeVisible();
@@ -1113,7 +1113,8 @@ test.describe('a visit the server does not show any more after a step', () => {
       await page.waitForTimeout(500);
       expect(await page.locator('main').innerText()).not.toMatch(CARD);
       // only the step the account refusal answered is still open
-      expect(await storedIntents(page)).toHaveLength(command === 403 ? 1 : 0);
+      if (command === 403) expect(await storedIntents(page)).toHaveLength(1);
+      else expect(await storedIntents(page)).toBeNull();
     });
   }
 
@@ -1230,7 +1231,7 @@ test.describe('G-OWNER-BIND-1: reschedule and cancel are not retried under anoth
       expect(posts[0]?.path).toBe(`/technician/appointments/${APPT}/${action}`);
       await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
       await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
-      expect(await storedIntents(page)).toEqual([]);
+      expect(await storedIntents(page)).toBeNull();
     });
   }
 });
@@ -1350,7 +1351,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await expect(page.getByTestId('save-notice')).toContainText('Fixora confirmed it');
     await expect(page.getByTestId('held-window')).toHaveCount(2);
     await expect(page.getByTestId('save')).toBeDisabled();
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     expect(posts).toHaveLength(1);
     expect(posts[0]?.path).toBe(`/technicians/${TECHNICIAN}/my-availability`);
     expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
@@ -1626,7 +1627,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await expect(page.getByTestId('save-notice')).toContainText('changed somewhere else');
     await expect(page.getByTestId('held-window')).toHaveCount(1);
     await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T09:00');
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 
   test('G-OWNER-BIND-1: the save answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
@@ -1669,7 +1670,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await expect(page.getByTestId('save-notice')).toHaveCount(0);
     // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 
   test('an outage reading the availability is a retryable error, never an empty list', async ({

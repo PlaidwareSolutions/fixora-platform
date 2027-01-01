@@ -196,10 +196,7 @@ test.describe
     );
     await expect(page.getByTestId('en-route')).toBeVisible();
     expect(sent).toEqual([]);
-    expect(JSON.parse((await stored(page, INTENTS_KEY)) ?? '{"intents":[]}')).toEqual({
-      version: 1,
-      intents: [],
-    });
+    expect(await stored(page, INTENTS_KEY)).toBeNull();
     expect(await serverState(visit)).toBe('CONFIRMED');
     // and the online event, which the Wave 4 build also sent on: nothing
     await goOffline(context, page);

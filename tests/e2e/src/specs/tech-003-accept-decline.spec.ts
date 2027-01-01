@@ -210,7 +210,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(page.getByTestId('assignment-area')).toHaveText('77406');
     await expect(page.getByTestId('assignment-note')).toContainText('not shown here');
     expect(await page.locator('main').innerText()).not.toMatch(/Hostile|aaaaaaaa|99999999/);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     expect(posts).toHaveLength(1);
     expect(posts[0]?.path).toBe(`/technician/job-offers/${OFFER}/accept`);
     expect(posts[0]?.body).toBe('{}');
@@ -312,7 +312,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
     expect(posts).toEqual([]);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     // still offered: the check sends the SAME key, once
     state = 'OFFERED';
     await seed();
@@ -453,7 +453,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await page.waitForTimeout(1_000);
     expect(posts).toEqual([]);
     expect(named).toContain(person);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 
   test('G-OWNER-BIND-1: the accept answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
@@ -479,7 +479,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(page.locator('[data-state="accepted"]')).toHaveCount(0);
     // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 
   test('FIX-TECH-OWNER-BIND review MINOR-2: the self read fails (500): the ordinary error state, and no stored response is shown or sent', async ({
@@ -539,7 +539,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(lost).toContainText('Another technician accepted first');
     await expect(page.locator('[data-state="accepted"]')).toHaveCount(0);
     await expect(page.getByTestId('accept')).toHaveCount(0);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     await checkAccessibility();
     await page.getByTestId('back-to-offers').click();
     await expect(page).toHaveURL(/\/offers$/);
@@ -624,7 +624,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     const refused = page.locator('[data-state="refused"]');
     await expect(refused).toContainText('Nothing was accepted');
     await expect(refused.getByTestId('support-reference')).not.toBeEmpty();
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     await checkAccessibility();
   });
 
@@ -670,7 +670,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(posts[0]?.path).toBe(`/technician/job-offers/${OFFER}/decline`);
     expect(posts[0]?.body).toBe('{}');
     expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     await checkAccessibility();
   });
 
@@ -777,7 +777,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="accepted"]')).toBeVisible();
     expect(new Set(posts.map((p) => p.key)).size).toBe(1); // still that one key
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 
   test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
@@ -1034,7 +1034,7 @@ test.describe
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
     expect(posts.slice(before).map((p) => p.key)).toEqual([stored[0]?.idempotencyKey]);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     rows = await fulfillmentRows(world.requestId);
     expect(rows.assignments).toBe(1);
     await context.close();
@@ -1065,7 +1065,7 @@ test.describe
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
     await expect(page.getByTestId('assignment-area')).toHaveText('99701');
     expect(posts.slice(before)).toEqual([]);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     expect((await fulfillmentRows(world.requestId)).assignments).toBe(1);
     await context.close();
   });
@@ -1102,7 +1102,7 @@ test.describe
     expect(rows.request_state).toBe('ASSIGNED');
     // the loser keeps no pending intent and is never shown as accepted
     const loserPage = winners[0] === 1 ? pageB : pageA;
-    expect(await storedIntents(loserPage)).toEqual([]);
+    expect(await storedIntents(loserPage)).toBeNull();
     await expect(loserPage.getByText('Accepted. Fixora confirmed it.')).toHaveCount(0);
     if ((await lost(loserPage).count()) === 1) {
       await expect(lost(loserPage)).toContainText('Another technician accepted first');
@@ -1167,7 +1167,7 @@ test.describe
     }
     const rows = await fulfillmentRows(world.requestId);
     expect(rows.assignments).toBe(0);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     await context.close();
   });
 
