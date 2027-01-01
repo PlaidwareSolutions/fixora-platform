@@ -2054,9 +2054,15 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
     expect(run).not.toMatch(/epoch/);
     // each attempt first asks the queue whether the finding is still kept, then goes through `guarded`
     expect(run).toMatch(/sendFinding\(\s*kept,\s*round,/);
+    // the question is the first thing of the attempt; between it and the guarded call stands only the
+    // note that a request goes out, so nothing there can wait or send
     expect(run).toMatch(
-      /const kept: Caller = \{[\s\S]*?const stands = queue\.standing\(ownerId, id\);\s*if \(maySend\(stands\)\)\s*return \(guarded\.call/,
+      /const kept: Caller = \{\s*call: \(\(name: string, input: \{ readonly correlationId\?: string \}\) => \{\s*const stands = queue\.standing\(ownerId, id\);\s*if \(maySend\(stands\)\) \{\s*if \(same\(\)\) untold\.add\(id\);\s*return \(guarded\.call as \(o: string, i: unknown\) => Promise<unknown>\)\(name, input\);\s*\}\s*sent\.stopped = stands;\s*return Promise\.resolve\(\{\s*ok: false,/,
     );
+    // that note is a plain set in the page's memory, and only the guarded caller reaches the API
+    expect(replay).toMatch(/const untold = new Set<string>\(\);/);
+    expect(run.match(/\bapi\./g)).toHaveLength(1);
+    expect(run.match(/guarded\.call\b/g)).toHaveLength(1);
     expect(replay).toMatch(
       /if \(!round\.current\(\)\) return undefined;\s*const answer = await round\.withRenewal\(/,
     );
