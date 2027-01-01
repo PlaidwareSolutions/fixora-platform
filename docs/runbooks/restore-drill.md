@@ -43,7 +43,8 @@ section 4). The standing approval above does not cover Production.
 A Production drill works on a **restored copy**, a service named `postgres-restored-<YYYYMMDDHHMM>`, and
 never on the live service. It asks the live service, the application's own connection and the copy who
 they are, and goes on only when the copy is certainly another server than the live one, holds a copy of
-its data and has no other user. It needs a typed confirmation that names the copy. It drops only the
+its data and has no other user, and when neither server follows the other: what is written to a server is
+written to every server that follows it. It needs a typed confirmation that names the copy. It drops only the
 scratch database that carries its own run id; the copy itself is the owner's to remove.
 
 A drill that passes shows that the backup can be restored and read. It never says the restore is
@@ -75,7 +76,7 @@ and environment. Exit codes: 0 passed (or nothing left),
 | 2    | `postgres`                | `CREATE DATABASE restore_drill_<YYYYMMDDHHMM> TEMPLATE template0` (UTC) and the marker comment. If this step fails or its answer is lost, the drill lists the server for that name and reports it (`RESTORE_DRILL_STALE` if marked, `RESTORE_DRILL_TARGET` if not); it never drops it                                                                                                                                                            |
 | 3    | `postgres`                | Exact row count of every table in the fourteen approved schemas and the source's `platform.schema_versions` rows; `pg_dump --format=custom --no-owner` piped to `pg_restore --no-owner --exit-on-error`, timed; both again                                                                             |
 | 4    | `postgres`                | The copy's `platform.schema_versions` (versions and checksums, exact) and every table's count, against the source as step 3 read it; the live source is not read again                                                                                                                                     |
-| 5    | `fixora-api`              | `migrate --plan` against the copy (its `DATABASE_URL` rewritten inside the container, never printed): `up-to-date`, ledger present, nothing pending. The script prints `DRILL migrate_started=yes` just before `migrate --plan`; a failure before that line is inconclusive                                                                                                       |
+| 5    | `fixora-api`              | `migrate --plan` against the copy (its `DATABASE_URL` rewritten inside the container, never printed): `up-to-date`, ledger present, nothing pending. The script prints `DRILL migrate_started=yes` just before `migrate --plan`; a failure before that line is inconclusive, and so is a container with `DATABASE_MIGRATION_URL`: `migrate` would read the database that names, not the copy                                                                                                       |
 | 6    | `postgres`                | `DROP DATABASE ... WITH (FORCE)`, only if the name matches the pattern and the server confirms the marker in the same statement; always run once step 2 succeeded                                                                                        |
 | 7    | operator                  | One evidence record                                                                                                                                                                                                                                        |
 
@@ -125,9 +126,9 @@ first test prints the `tooling` line (server and client majors, `direct`, `docke
 `refused`) as a test diagnostic. The other codes (`RESTORE_DRILL_ENVIRONMENT`, `RESTORE_DRILL_TOOLING`,
 `RESTORE_DRILL_DEPLOYING`, `RESTORE_DRILL_INCONCLUSIVE`, the link guard's refusal) and the Railway
 transport are proven only by `scripts/recovery/restore-drill.test.mjs`, against an in-memory server
-and CLI (`pnpm workspace:test`). The same command also runs `production-restore.integration.mjs`: two
-PostgreSQL containers of its own, one playing the live service and one its physical copy, for
-`RESTORE_DRILL_LIVE`.
+and CLI (`pnpm workspace:test`). The same command also runs `production-restore.integration.mjs`: PostgreSQL
+containers of its own, one playing the live service with its two logins, one its physical copy and one
+that follows the copy, for `RESTORE_DRILL_LIVE`.
 
 ## Drill log
 

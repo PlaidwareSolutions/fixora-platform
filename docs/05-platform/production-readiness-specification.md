@@ -36,13 +36,22 @@ Redis is in no tier: it is rebuilt empty, never restored (`docs/runbooks/postgre
 
 ## 3. People erased after the backup was taken
 
-A restore brings back what was erased after the backup. Nothing in Fixora erases it again today.
+A restore brings back what was erased after the backup. A person whose request is in the backup is erased
+again by the normal steps. A person whose request is newer is back, and nothing erases them until they
+ask again; a hold placed after the backup is gone with it (shown with made-up data, FIX-PROD-005 plan
+section 13).
 
 | Item | Value | Waits for |
 | --- | --- | --- |
 | How long a backup may still hold an erased person's data | Not set | OD-DATA-006-05, counsel (OD-W11-14) |
 | What must happen to erased people after a restore, and before the restored database is used | Not set | OD-DATA-006-05, counsel (OD-W11-14); built and tested by FIX-PROD-005 |
+| Who was erased and what was put on hold since the backup: where those two lists are kept, and for how long | Not set | OD-DATA-006-05, counsel (OD-W11-14) |
 | What a hold on a job keeps while its person is erased, so that erasing again keeps the same | Not set | OD-ENG-004-02, owner with counsel |
+
+What left Fixora after the backup is forgotten as well: an email that was sent, a payment that was
+requested. No procedure exists that finds these and compares them with the restored database
+(`docs/runbooks/postgresql-restore.md`, "Customers"). It has to exist before a database with real payments
+is restored.
 
 **Rule until these are decided: no restore is called finished.** A drill may show that a backup can be
 restored and read. It does not show that the restored database may serve people, and the tool says so

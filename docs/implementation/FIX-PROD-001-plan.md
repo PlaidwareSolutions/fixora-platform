@@ -7,6 +7,7 @@ platform (recovery)).
 **Start (lead):** the lead allowed Part 1 before the dependencies are DONE (FIX-DEP-003, FIX-DEP-008,
 OD-W11-05), as for FIX-PROD-002, because it is preparation only. **The requirement is IN PROGRESS after
 Part 1 merges, not DONE.**
+**Brought up to date:** 2027-01-01, on main of that day (section 9).
 **Contact with hosted systems in Part 1:** none. Everything ran on throwaway containers on one machine.
 **Delivery in parts.** Part 1: the rules of a Production drill in the existing tool, proven locally; the
 recovery section with every number "Not set"; the runbooks. Part 2, after the owner created Production and
@@ -19,7 +20,7 @@ measured times.
 | --- | --- | --- | --- |
 | R-1 | Tool | The existing drill is extended (`scripts/recovery/restore-drill.mjs`), with the Production rules in `production-restore-rules.mjs` | A second tool |
 | R-2 | Where the scratch database is made | On the **restored copy**, a service of its own named `postgres-restored-<YYYYMMDDHHMM>`. Never on the live service. This is stricter than the requirement's "Data Changes", which allows it inside the live PostgreSQL service | A scratch database on the live server: a slip there reaches real data |
-| R-3 | How the copy is told apart from the live database | Four reads that change nothing: the live service, the application's own connection, the copy, the live service again. The copy must have the live server's system identifier (it is a copy of it) and another server start. The application must be connected to the live service. The copy must have stopped recovering and have no other user | By the service's name (after a cutover the copy is the live one); by the system identifier alone (a copy has the same one) |
+| R-3 | How the copy is told apart from the live database | Four reads that change nothing: the live service, the application's own connection, the copy, the live service again. The copy must have the live server's system identifier (it is a copy of it) and another server start. The application must be connected to the live service. The copy must have stopped recovering and have no other user. Neither server may follow the other: no server follows the copy, and the live one follows none (added 2027-01-01) | By the service's name (after a cutover the copy is the live one); by the system identifier alone (a copy has the same one) |
 | R-4 | Doubt | Whatever cannot be read, is read twice differently or does not fit is refused with `RESTORE_DRILL_LIVE`, before anything is created | A warning |
 | R-5 | A name that leads elsewhere after the proof | Every script that writes checks the server again, in the same database session, before its first write | One check at the start |
 | R-6 | Confirmation | A typed sentence that names the copy; for a cleanup also the run. One sentence fits one step (`RESTORE_DRILL_CONFIRMATION`). It guards against a slip; the owner's approval of each step (OD-W11-16) is separate and still needed | A yes or a flag |
@@ -27,6 +28,7 @@ measured times.
 | R-8 | Production over Railway | Refused. The command line refuses `production` before any call, as before; only the local transport accepts it, and only from the tests | Building the live calls now, with no Production to try them on |
 | R-9 | Erased people | A Production drill can pass, and its record then says `restore_finished: false` and names OD-DATA-006-05, OD-ENG-004-02 and FIX-PROD-005. The requirement lists this gap and does not close it here; the tool must not hide it | Failing every drill until the rule exists (the restore could then never be measured); saying nothing |
 | R-10 | Numbers | `docs/05-platform/production-readiness-specification.md`, each "Not set" with the decision it waits for | Proposed values |
+| R-11 | `migrate --plan` in step 5 | On `fixora-api` the step stops (inconclusive) when the container has `DATABASE_MIGRATION_URL`, for every environment | Going on: `migrate` prefers that address (FIX-DEP-008 D-2), so it would read the live database, find it up to date and pass that off as the copy's answer |
 
 ## 2. What the owner has to know before deciding OD-W11-05
 
@@ -45,6 +47,10 @@ measured times.
   closed, and R-3 is looked at again in Part 2.
 - Reading the identifier and the sessions needs the rights the drill has today (the database's
   administrator, inside the container). With fewer rights it refuses.
+- Only the services named as live and the application are asked. That the workers use the same database is
+  not asked; a worker that is connected to the copy at that moment is seen as another user.
+- Whether the copy still sends its log files to the store the live server's point-in-time recovery reads
+  from cannot be seen here. Any write on such a copy, also the scratch database, would reach that store.
 - Between a check and the write after it, in one session, the server cannot change. A dump and restore
   is a program of its own in the same script: it starts right after the check, and by the same address.
 - Row counts and the migration ledger are compared, not every value of every row.
@@ -55,29 +61,41 @@ measured times.
 
 1. The Railway calls for Production, in their own reviewed pull request (tier HIGH). They have to:
    reach the copy by its service; ask the application's **own** connection who it is connected to; and in
-   step 5 point `DATABASE_MIGRATION_URL` as well as `DATABASE_URL` at the scratch database, because
-   `migrate --plan` prefers the first and would otherwise read the live database.
+   step 5 point `DATABASE_MIGRATION_URL` as well as `DATABASE_URL` at the scratch database: Production
+   has both (`deploy/railway/production.json`), and until then the step stops there (R-11).
 2. The owner's decisions: Production exists (OD-W11-03), backups and point-in-time recovery
    (OD-W11-05), who may touch Production (OD-W11-15), and the approval of each step (OD-W11-16).
 3. The run before the first real person's data is in Production, or with the owner's approval of each
    step.
 4. The measured times go to section 4 of the specification; the owner then sets the numbers.
 5. The owner removes the restored copy.
+6. How a restored database is migrated while `fixora-api` and the workers stay stopped. Only the release step
+   of `fixora-api` has the migration login, and a release that migrates also starts the API. The runbook
+   names this for FIX-PROD-001 (`docs/runbooks/postgresql-restore.md`, "In Production"). It is not solved
+   here.
+7. Before the copy is written to: the provider's answer on whether the copy keeps sending its log files to
+   the live server's recovery store (section 3).
+8. The record calls a restore finished once the rule for erased people is decided. What was sent or charged
+   after the backup (specification section 3) has to be added to that condition before the rule is set.
 
 ## 5. Standing approval of the test environments (AC-4)
 
 Reviewed on 2026-12-28 for its scope: it stays as it is, Development and Staging only, while they hold
-synthetic data only. Part 1 changes nothing in what the drill does there. It does not cover Production,
+synthetic data only. Part 1 changes one thing there: step 5 stops when `fixora-api` has a migration login
+(R-11), which neither environment declares today. It does not cover Production,
 and nothing here extends it. The owner has not been asked to renew it, so AC-4 stays open.
 
 ## 6. Proof
 
-Local, 2026-12-28. "Containers" are two PostgreSQL 16 servers: a live one and its physical copy.
+Local, 2027-01-01, on main of that day (201 migrations up to `0201`). "Containers" are PostgreSQL 16
+servers: a live one with the two Production logins (the application is asked over its own, which owns
+nothing), its physical copy, and for one test a third that follows the copy. The container suite also
+passed once with PostgreSQL 18, which Railway runs; CI runs 16.
 
 | Suite | Result |
 | --- | --- |
-| `restore-drill.test.mjs` (no database) | 119 of 119, of which 25 are the Production rules |
-| `production-restore.integration.mjs` (containers) | 7 of 7 |
+| `restore-drill.test.mjs` (no database) | 124 of 124 |
+| `production-restore.integration.mjs` (containers) | 8 of 8 |
 | `restore-drill.integration.mjs` (existing drill, one server) | 9 of 9 |
 
 Each guard was removed by hand once, and tests failed each time:
@@ -91,15 +109,18 @@ Each guard was removed by hand once, and tests failed each time:
 | The target is a copy of the live server | 1 |
 | The target is the copy's own database | 1 |
 | The copy has stopped recovering | 1 |
+| The live server follows no other | 2 |
+| No server follows the copy | 2, and 1 with containers |
 | Nothing else uses the copy | 1, and 1 with containers |
 | The service has the name of a restored copy | 3 |
 | The confirmation (removed) | 4 |
 | The confirmation (any text accepted) | 3 |
 | The server is checked again in each script that writes | 2, and 2 with containers |
-| The marker carries the run | 1 |
+| The marker carries the run (the same for every run) | 1 with containers |
 | The proof before a cleanup | 1 |
 | Production on the local transport only | 1 |
 | The open rule for erased people | 2 |
+| Step 5 stops at a migration login | 1 |
 
 ## 7. Changed expectations in existing tests
 
@@ -113,5 +134,16 @@ line is as it was, and so are its tests.
 | --- | --- |
 | 1 A Production backup is restored and checked | Open (Part 2) |
 | 2 The time is recorded; the recovery section exists | The section exists with "Not set"; the time is open (Part 2) |
-| 3 The drill refuses an in-place restore and any target not marked scratch (tested) | Met for the tool as it is; read again in Part 2, when the Railway calls exist |
+| 3 The drill refuses an in-place restore and any target not marked scratch (tested) | Met for the tool as it is, and ticked; read again in Part 2, when the Railway calls exist |
 | 4 The standing approval is reviewed and its outcome recorded | Open (section 5) |
+
+## 9. Brought up to date on 2027-01-01
+
+- **The proof asks about replication:** neither server may follow the other (R-3).
+- **Step 5** no longer reads another database without saying so (R-11).
+- **The stand-in for the live server** has the two logins main gained with FIX-DEP-008. The application's
+  own login may read who the server is; no right has to be added for that.
+- **Main wrote the steps of a restore in the meantime** (`docs/runbooks/postgresql-restore.md`, FIX-PROD-006)
+  and measured what a restore does to an erasure (FIX-PROD-005, plan section 13). The specification's
+  section 3 and section 4 above say so. Nothing on main does what this branch does: the recovery
+  scripts there had not changed.

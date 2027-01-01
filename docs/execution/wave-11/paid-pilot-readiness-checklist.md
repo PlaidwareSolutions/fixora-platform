@@ -130,7 +130,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | H-25 | The Redis key naming rule | Engineering | blocking | Implemented nowhere (`deploy/railway/README.md`, "Deliberately not here", DEP2-1); no owner is named |
 | G-1 | Dependencies of the Wave 11 rows | Engineering | met | Filled in `master-requirements-catalog.yaml` |
 | G-2 | FIX-DEP-003 also covers Cloudflare, storage and sign-in | Engineering | met | Stated in `docs/requirements/wave-11/FIX-DEP-003.md`; the catalog title still names Railway only |
-| G-3 | A production-readiness specification with recovery targets | Engineering; owner | blocking | No such document in `docs/`; it follows FIX-PROD-001 |
+| G-3 | A production-readiness specification with recovery targets | Engineering; owner | blocking | `docs/05-platform/production-readiness-specification.md` is a draft with every target "Not set" (OD-W11-05) |
 | G-4 | A requirement that lifts the refusals | Engineering | met | FIX-PROD-008 exists (READY); the refusals themselves are section 3 |
 | G-5 | Named requirements for the first staff screens | Engineering | met | Founder round 23, OD-W8-16 A; their state is H-17 |
 | G-6 | What counts as pilot evidence | Owner | blocking | OD-W11-12 open |
@@ -316,7 +316,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | --- | --- | --- | --- | --- |
 | FIX-DEP-003 | Production environment | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-DEP-008 | Release and rollback | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
-| FIX-PROD-001 | Restore from a real backup | Engineering; owner | blocking | READY |
+| FIX-PROD-001 | Restore from a real backup | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3; Part 2 written except payments |
 | FIX-PROD-003 | Load test | Engineering | blocking | IN PROGRESS, Parts 1 and 1b |
 | FIX-PROD-004 | Failure drills | Engineering | blocking | READY |
@@ -343,7 +343,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | --- | --- | --- | --- | --- |
 | X-1 | Production exists, matches the repository, no secret in the repository, no public data store | Owner; engineering | blocking | RG-01 |
 | X-2 | A release approved by the owner, with its own database login and a rehearsed rollback | Owner; engineering | blocking | RG-08 |
-| X-3 | A timed restore from a real Production backup; recovery targets recorded | Owner; engineering | blocking | FIX-PROD-001 not started |
+| X-3 | A timed restore from a real Production backup; recovery targets recorded | Owner; engineering | blocking | The rules of the drill are written and tested (FIX-PROD-001 Part 1); no real backup exists |
 | X-4 | Threat model written; every Critical and High finding fixed or accepted | Engineering; owner | blocking | 8 High findings in `security-threat-model.md`: 1 mitigated, 7 await an owner decision |
 | X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | not run: FIX-PROD-003 has the scenarios, and no volume is stated (OD-W11-10) |
 | X-6 | Each outside service made to fail on purpose | Engineering | blocking | FIX-PROD-004 not started |
