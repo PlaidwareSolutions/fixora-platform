@@ -59,6 +59,14 @@ describe('formProblems and toSubmission', () => {
       license: { license_number: 'N-1', issuing_authority: 'Fixture board', jurisdiction: 'XX-YY' },
     });
   });
+  it('takes the country and state in small letters and sends them as capitals', () => {
+    const typed = { ...license, jurisdiction: ' us-tx ' };
+    expect(formProblems(typed)).toEqual({});
+    expect(toSubmission(typed)).toMatchObject({ license: { jurisdiction: 'US-TX' } });
+    for (const jurisdiction of ['', 'texas', 'us tx', 'u-tx', 'us-texas']) {
+      expect(formProblems({ ...license, jurisdiction }).jurisdiction, jurisdiction).toBeDefined();
+    }
+  });
   it('asks for the license detail only for a license', () => {
     expect(Object.keys(formProblems({ ...EMPTY_FORM, code: 'FIXTURE_X' })).sort()).toEqual([
       'issuingAuthority',
