@@ -11,6 +11,7 @@ import {
 } from '../access';
 import {
   ACTION_STATE_TEXT,
+  actionStateText,
   MANUAL_ACTION_KINDS,
   actionOffer,
   isRecordId,
@@ -243,6 +244,24 @@ describe('what is offered (D-2, D-3)', () => {
       const offer = actionOffer(actionIn(state), all, 'ASSIGNED');
       expect([offer.authorize, offer.execute], state).toEqual([false, false]);
     }
+  });
+});
+
+describe('an action left unfinished on a case that ended', () => {
+  it.each(['RESOLVED', 'CLOSED'] as const)('is not said to wait on a %s case', (state) => {
+    for (const unfinished of ['PROPOSED', 'AUTHORIZED'] as const) {
+      const text = actionStateText(unfinished, state);
+      expect(text).not.toContain('waiting');
+      expect(text).toContain(`the case is ${state.toLowerCase()}, so it can no longer go on`);
+    }
+    for (const other of ['EXECUTING', 'SUCCEEDED', 'REJECTED', 'FAILED'] as const) {
+      expect(actionStateText(other, state)).toBe(ACTION_STATE_TEXT[other]);
+    }
+  });
+
+  it('waits while the case works', () => {
+    expect(actionStateText('PROPOSED', 'ESCALATED')).toBe(ACTION_STATE_TEXT.PROPOSED);
+    expect(actionStateText('AUTHORIZED', 'ASSIGNED')).toBe(ACTION_STATE_TEXT.AUTHORIZED);
   });
 });
 

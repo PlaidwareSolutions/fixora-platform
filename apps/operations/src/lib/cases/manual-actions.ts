@@ -244,6 +244,18 @@ export const ACTION_STATE_TEXT: Readonly<Record<OpsManualActionView['state'], st
       'Failed: the call to the owning domain did not complete. Check the record before proposing it again.',
   });
 
+/**
+ * The same, on a case that no longer works: an action nobody finished there can never go on (the
+ * machine's `requireCaseOpen`), so it is not said to wait. An EXECUTING one still gets its answer.
+ */
+export function actionStateText(state: OpsManualActionView['state'], caseState: CaseState): string {
+  if (WORKING_STATES.includes(caseState)) return ACTION_STATE_TEXT[state];
+  const over = `the case is ${caseState === 'CLOSED' ? 'closed' : 'resolved'}, so it can no longer go on. It changed nothing.`;
+  if (state === 'PROPOSED') return `Proposed, never authorized: ${over}`;
+  if (state === 'AUTHORIZED') return `Authorized, never executed: ${over}`;
+  return ACTION_STATE_TEXT[state];
+}
+
 /** What the owning domains answer when somebody behind the action has a tie to the record. */
 const NOT_INDEPENDENT: ReadonlySet<string> = new Set([
   'FULFILLMENT_ACTOR_NOT_PERMITTED',

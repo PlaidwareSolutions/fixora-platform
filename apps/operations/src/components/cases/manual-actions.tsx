@@ -15,9 +15,9 @@ import {
   proposeAction,
 } from '../../lib/cases/case-api';
 import {
-  ACTION_STATE_TEXT,
   type KindEntry,
   actionOffer,
+  actionStateText,
   isRecordId,
   kindEntry,
   outcomeNextStep,
@@ -394,7 +394,7 @@ export function ManualActionsSection({
                       Recorded with the proposal: {recordedInputText(a).join('; ')}
                     </p>
                   )}
-                  <p data-testid="action-state">{ACTION_STATE_TEXT[a.state]}</p>
+                  <p data-testid="action-state">{actionStateText(a.state, view.case.state)}</p>
                   {a.outcome_code === null ? null : (
                     <p>
                       Outcome: <Coded code={a.outcome_code} />{' '}
