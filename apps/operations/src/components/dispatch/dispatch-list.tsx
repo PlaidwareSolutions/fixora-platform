@@ -114,10 +114,7 @@ export function DispatchList() {
 
   return (
     <>
-      <PageHead
-        title="Dispatch exceptions"
-        lead="Requests that need a person to assign a technician or take them over."
-      >
+      <PageHead title="Dispatch exceptions" lead="Requests that need a person.">
         <RefreshButton busy={busy} onRefresh={refresh} />
       </PageHead>
       {offline ? (

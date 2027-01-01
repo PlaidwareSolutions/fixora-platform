@@ -629,6 +629,15 @@ function CloseAskedDecision({
 /** The id of an action's panel. */
 export const panelId = (action: DispatchAction): string => action.replaceAll('_', '-');
 
+/** A takeover of a job whose times are over: assigning again would lead straight back to it. */
+const TIMES_PASSED = {
+  /** Said before the takeover, in place of "the request is assigned again". */
+  before:
+    'the customer’s times have passed, so no other technician can set a visit on this request either.',
+  after:
+    'The customer’s times have passed, so no technician can set a visit: do not assign another one. The customer can cancel the request and send a new one. If they ask Fixora to close it, record that below, then close it on this page.',
+} as const;
+
 /** G-OPSW-006-6: said before a takeover by an account that may not see the work orders. */
 const VISIT_HIDDEN =
   ' Your account may not see the work orders here, so this screen cannot say whether a visit is under way. Fixora decides.';
@@ -642,6 +651,7 @@ export function DispatchDecision({
   wish: wishSent,
   question,
   workOrdersHidden = false,
+  timesPassed = false,
 }: {
   readonly context: DispatchContext;
   readonly action: DispatchAction;
@@ -654,6 +664,8 @@ export function DispatchDecision({
   readonly wish?: string | undefined;
   readonly question?: CustomerQuestion | undefined;
   readonly workOrdersHidden?: boolean;
+  /** The server's reason for the request, as shown: the customer's times are over. */
+  readonly timesPassed?: boolean;
 }) {
   const { deps, scope, requestId } = context;
   const [reason, setReason] = useDraft(`${scope}:${action}-reason`);
@@ -744,11 +756,11 @@ export function DispatchDecision({
           id="take-over"
           reportAs="take_over"
           title="Take over the request"
-          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and Fixora refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.${workOrdersHidden ? VISIT_HIDDEN : ''}`}
+          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and Fixora refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; ${timesPassed ? TIMES_PASSED.before : 'the request is assigned again, not restored.'}${workOrdersHidden ? VISIT_HIDDEN : ''}`}
           valid={isListed(TAKEOVER_REASONS, reason)}
           send={() => takeOver(deps, scope, requestId, version, reason)}
           done={(data) =>
-            `The request was taken over from its technician${data.cancelled_appointment_ids.length === 0 ? '' : `, and ${count(data.cancelled_appointment_ids.length, 'visit')} cancelled`}. Assign another technician below.`
+            `The request was taken over from its technician${data.cancelled_appointment_ids.length === 0 ? '' : `, and ${count(data.cancelled_appointment_ids.length, 'visit')} cancelled`}. ${timesPassed ? TIMES_PASSED.after : 'Assign another technician below.'}`
           }
           learned={() => {
             // the technician just taken off is not kept as the next choice, neither picked nor typed
