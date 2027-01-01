@@ -1,5 +1,5 @@
 import { serverHeldText } from '../text-bound';
-import { type WorkOutcome, beforeStart, workOutcomeOf } from './work-status';
+import { type WorkOutcome, beforeStart, workOutcomeOf, workStarted } from './work-status';
 
 /**
  * What the homeowner's service screens read of Service Execution (FIX-HO-011 D-1, D-5, D-6): field
@@ -33,6 +33,12 @@ const sameId = (a: unknown, b: string): boolean =>
 const isInstant = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= 40 && !Number.isNaN(Date.parse(value));
 
+/**
+ * Whether work on the request was ever started, over every work order the server lists: one that began
+ * settles it, and `never` needs the word of each of them (`startOf`).
+ */
+export type WorkStart = 'never' | 'begun' | 'not_known';
+
 export type CurrentWorkOrder =
   /** The server lists no work order for the request. */
   | { readonly kind: 'none' }
@@ -44,8 +50,7 @@ export type CurrentWorkOrder =
       readonly outcome: WorkOutcome;
       /** The request's work orders before this one, oldest first: each was ended before it was replaced. */
       readonly earlierIds: readonly string[];
-      /** The server says of every work order listed that no work on it was ever started (`neverStartedOf`). */
-      readonly neverStarted: boolean;
+      readonly start: WorkStart;
     };
 
 /**
@@ -59,7 +64,7 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
   if (!Array.isArray(list) || list.length >= MAX_WORK_ORDERS) return { kind: 'unreadable' };
   let newest: { id: string; state: string } | undefined;
   const earlierIds: string[] = [];
-  let neverStarted = true;
+  let start: WorkStart = 'never';
   for (const item of list as unknown[]) {
     if (!isRecord(item)) return { kind: 'unreadable' };
     const id = own(item, 'id');
@@ -68,7 +73,8 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
     if (!sameId(own(item, 'service_request_id'), requestId)) return { kind: 'unreadable' };
     if (newest !== undefined) earlierIds.push(newest.id);
     newest = { id, state };
-    if (!neverStartedOf(item, workOutcomeOf(state))) neverStarted = false;
+    const its = startOf(item, workOutcomeOf(state));
+    if (its === 'begun' || (its === 'not_known' && start === 'never')) start = its;
   }
   if (newest === undefined) return { kind: 'none' };
   return Object.freeze({
@@ -76,23 +82,27 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
     id: newest.id,
     outcome: workOutcomeOf(newest.state),
     earlierIds: Object.freeze(earlierIds),
-    neverStarted,
+    start,
   });
 }
 
 /**
- * Whether the server says that work on this work order was never started. `work_start` says it, also of a
- * cancelled one; a word that does not fit the state is not believed. An older server sends none: then only a
- * state before the start says it, and a cancelled one may have been started.
+ * Whether work on this work order was ever started. `work_start` says it, also of a cancelled one; a
+ * "never" that does not fit the state is not believed. An older server sends none: then only the state says
+ * it, and a cancelled one may have been started.
  */
-function neverStartedOf(item: Record<string, unknown>, outcome: WorkOutcome): boolean {
-  if (!Object.hasOwn(item, 'work_start')) return beforeStart(outcome);
-  return item.work_start === 'NOT_STARTED' && (beforeStart(outcome) || outcome === 'cancelled');
+function startOf(item: Record<string, unknown>, outcome: WorkOutcome): WorkStart {
+  const cancelled = outcome === 'cancelled';
+  if (item.work_start === 'STARTED' || (workStarted(outcome) && !cancelled)) return 'begun';
+  const never = Object.hasOwn(item, 'work_start')
+    ? item.work_start === 'NOT_STARTED' && (beforeStart(outcome) || cancelled)
+    : beforeStart(outcome);
+  return never ? 'never' : 'not_known';
 }
 
-/** The server positively says that no work on the request was ever started; nothing read is no answer. */
-export const noWorkStarted = (work: CurrentWorkOrder | undefined): boolean =>
-  work?.kind === 'none' || (work?.kind === 'work' && work.neverStarted);
+/** Without a work order no work can have started; an answer that cannot be read whole tells nothing. */
+export const workStartOf = (work: CurrentWorkOrder): WorkStart =>
+  work.kind === 'work' ? work.start : work.kind === 'none' ? 'never' : 'not_known';
 
 /** One immutable scope version as the screen shows it. Nothing else of the row is copied. */
 export interface ScopeVersionView {

@@ -29784,7 +29784,7 @@
       "post": {
         "operationId": "cancelServiceRequest",
         "summary": "Cancel a service request",
-        "description": "CancelServiceRequest by the person who made it, until the technician is on the way (G-FUL-002-1, OD-W4-10). Open offers are withdrawn, a visit that has not started is cancelled and no consequence is applied. Once a visit of the request is EN_ROUTE or ARRIVED, also after the work, it answers 409 FULFILLMENT_PRECONDITION_NOT_MET with details.precondition VISIT_UNDER_WAY and details.next_step CONTACT_FIXORA, and nothing is written: from then on only staff end the visit (endVisitUnderWay). Permission service-request.cancel.",
+        "description": "CancelServiceRequest by the person who made it, until the technician is on the way (G-FUL-002-1, OD-W4-10). Open offers are withdrawn, a visit that has not started is cancelled and no consequence is applied. Once a visit of the request is EN_ROUTE or ARRIVED, also after the work, it answers 409 FULFILLMENT_PRECONDITION_NOT_MET with details.precondition VISIT_UNDER_WAY and details.next_step CONTACT_FIXORA, and nothing is written: from then on only staff end the visit (endVisitUnderWay). The same answer, with WORK_STARTED or WORK_COMPLETED, once work was started or done for any technician the request ever had; 503 FULFILLMENT_PORT_UNAVAILABLE when that cannot be known. Permission service-request.cancel.",
         "security": [
           {
             "bearerAuth": []
@@ -29889,6 +29889,7 @@
           "FULFILLMENT_IDEMPOTENCY_MISMATCH",
           "FULFILLMENT_INVALID_STATE_TRANSITION",
           "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
@@ -60645,7 +60646,7 @@
             "format": "uuid"
           },
           "allowed_actions": {
-            "description": "What the caller may do now, always sent. An empty list of reasons means that cancelling is not offered: the caller did not make the request, it is closed, or a visit is on the way or has arrived. The reasons are the provisional closed list (OD-W4-10).",
+            "description": "What the caller may do now, always sent. An empty list of reasons means that cancelling is not offered: the caller did not make the request, it is closed, a visit is on the way or has arrived, or work on it was started (or it cannot be known that none was). The reasons are the provisional closed list (OD-W4-10).",
             "type": "object",
             "required": [
               "cancel"

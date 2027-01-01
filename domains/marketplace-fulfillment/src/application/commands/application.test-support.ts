@@ -24,6 +24,7 @@ import type {
   PolicyValues,
 } from '../ports/policy.js';
 import type { JobPartiesPort } from '../ports/job-parties.js';
+import type { AssignmentWork } from '../../domain/value-objects/visit-work.js';
 
 /**
  * Test-only fixtures shared by the Fulfillment application suites (Parts A and B): the policy port
@@ -258,3 +259,6 @@ export const strangersOnly: JobPartiesPort = {
   propertyIdsOfUser: () => Promise.resolve([]),
   activeTechniciansAmong: () => Promise.resolve([]),
 };
+
+/** What the route hands over for a request without a work order. */
+export const NO_WORK = (): Promise<readonly AssignmentWork[]> => Promise.resolve([]);

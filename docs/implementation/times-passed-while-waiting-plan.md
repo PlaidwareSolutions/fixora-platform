@@ -36,7 +36,7 @@ It is the recorded reason when the automation hands a request to a person becaus
 - Where work had started or was completed before the request came back to a person, the server refuses the close although the homeowner asked, as before. The staff page and the runbook say so.
 - The staff fact does not tell whether work was started; the staff page shows the work orders, to an account that may see them.
 - Since `docs/implementation/homeowner-work-start-plan.md` a cancelled work order counts as "may have started" (D-7, D-9) only when the server does not say that its work was never started. That stays so for an old one of which it was not recorded. Its homeowner gets no note while the request waits for a person, and the shorter note with a second technician.
-- The cancel form of a request with a technician still says that cancelling is free, as before this work, also when work on it was started for an earlier technician. It is a sentence about money and is left for its own decision.
+- The cancel form of a request with a technician still says that cancelling is free, as before this work, also when work on it was started for an earlier technician. It is a sentence about money and is left for its own decision. Settled since: `docs/implementation/G-FUL-002-1-cancel-after-ended-visit-plan.md`.
 - Where the note gives way to D-7, a homeowner who answers an open question is still thanked with "We keep your request open and go on looking".
 - The staff list holds 50 requests, oldest first. Old ones in MANUAL_DISPATCH whose homeowner never answers stay in it, and enough of them hide newer ones. No rule closes them: when a request may be closed because the homeowner cannot be reached is not decided.
 

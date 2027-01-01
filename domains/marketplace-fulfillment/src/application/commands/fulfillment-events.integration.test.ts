@@ -13,6 +13,7 @@ import { composeFulfillmentApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import {
+  NO_WORK,
   NOW,
   SCOPE,
   at,
@@ -400,6 +401,7 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
         operationId: randomUUID(),
         requestId: seeded.requestId,
         reasonCode: 'NO_LONGER_NEEDED',
+        readWork: NO_WORK,
       }),
     );
     const rows = await eventsOf(seeded.requestId);

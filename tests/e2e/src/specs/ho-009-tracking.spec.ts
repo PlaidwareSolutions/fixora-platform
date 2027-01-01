@@ -530,11 +530,18 @@ const EARLIER_TEXT =
   'It is waiting for a person at Fixora. No technician is booked yet and no appointment time is confirmed.';
 
 for (const [name, over] of [
-  ['has started', { workState: 'IN_PROGRESS' }],
-  ['is completed', { workState: 'COMPLETED' }],
+  // the server offers no cancelling then
+  ['has started', { workState: 'IN_PROGRESS', requestCancel: [] }],
+  ['is completed', { workState: 'COMPLETED', requestCancel: [] }],
   ['was cancelled, so it may have started', { workState: 'CANCELLED' }],
-  ['was cancelled after its start', { workState: 'CANCELLED', workStarts: ['STARTED'] }],
-  ['was cancelled long ago', { workState: 'CANCELLED', workStarts: ['NOT_KNOWN'] }],
+  [
+    'was cancelled after its start',
+    { workState: 'CANCELLED', workStarts: ['STARTED'], requestCancel: [] },
+  ],
+  [
+    'was cancelled long ago',
+    { workState: 'CANCELLED', workStarts: ['NOT_KNOWN'], requestCancel: [] },
+  ],
   ['cannot be read', { workDown: 503 }],
   ['may not be read', { workDown: 403 }],
 ] as const) {
@@ -603,9 +610,13 @@ for (const visit of ['none', 'cancelled'] as const) {
     ['was cancelled for a second technician', { workStates: ['CANCELLED', 'CREATED'] }],
     [
       'was started by the first technician',
-      { workStates: ['CANCELLED', 'CREATED'], workStarts: ['STARTED', 'NOT_STARTED'] },
+      {
+        workStates: ['CANCELLED', 'CREATED'],
+        workStarts: ['STARTED', 'NOT_STARTED'],
+        requestCancel: [],
+      },
     ],
-    ['is in progress', { workState: 'IN_PROGRESS' }],
+    ['is in progress', { workState: 'IN_PROGRESS', requestCancel: [] }],
     ['cannot be read', { workDown: 503 }],
   ] as const) {
     if (visit === 'cancelled' && name === 'is in progress') continue;
@@ -630,7 +641,10 @@ for (const visit of ['none', 'cancelled'] as const) {
       await expect(passed).toContainText('Your request is still open.');
       await expect(passed).not.toContainText(/charged|send a new one/);
       await expect(passed.getByRole('link', { name: 'Open your result' })).toHaveCount(0);
-      await expect(page.getByTestId('cancel-request-open')).toBeVisible();
+      if ('requestCancel' in work) {
+        await expect(page.getByTestId('cancel-none')).toHaveAttribute('data-kind', 'work_began');
+        await expect(page.getByTestId('cancel-request-open')).toHaveCount(0);
+      } else await expect(page.getByTestId('cancel-request-open')).toBeVisible();
     });
   }
 }
@@ -1231,8 +1245,10 @@ test('nothing to cancel here: the page says what to do instead, and nothing once
   await expect(page.getByTestId('cancel-open')).toHaveText('Cancel this appointment');
   await expect(none).toHaveCount(0);
   stub.workState = 'IN_PROGRESS';
+  stub.appointments[APPT] = appointment({ state: 'ARRIVED' });
   await page.reload();
   await expect(none).toHaveAttribute('data-kind', 'work_started');
+  await expect(none).toContainText('so only a person at Fixora can stop it now');
   await expect(none).not.toContainText(/on the way|has arrived/);
   stub.workState = 'COMPLETED';
   await page.reload();
@@ -1242,6 +1258,176 @@ test('nothing to cancel here: the page says what to do instead, and nothing once
   await page.reload();
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
   await expect(none).toHaveCount(0);
+});
+
+const STARTED =
+  'Work on this request was started, so you cannot cancel it here. A person at Fixora can help.';
+const CAN_STOP = 'so only a person at Fixora can stop it now';
+for (const [name, over] of [
+  ['IN_PROGRESS', { workState: 'IN_PROGRESS' }],
+  ['COMPLETED', { workState: 'COMPLETED' }],
+  ['CANCELLED', { workStates: ['CANCELLED'], workStarts: ['STARTED'] as const }],
+] as const)
+  test(`work that was started, its work order ${name}: the page says why nothing can be cancelled here, in every state of the request`, async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, {
+      requestState: 'MANUAL_DISPATCH',
+      current: null,
+      requestCancel: [],
+      ...over,
+    });
+    await open(page);
+    const none = page.getByTestId('cancel-none');
+    const noCancel = async () => {
+      await expect(none).toHaveAttribute('data-kind', 'work_began');
+      await expect(none).toContainText(STARTED);
+      await expect(none.getByRole('link', { name: 'Contact support' })).toBeVisible();
+      await expect(page.getByRole('button', { name: /cancel/i })).toHaveCount(0);
+      expect(await text(page)).not.toMatch(/charge|Your technician marked/);
+    };
+    await noCancel();
+    await expect(page.getByTestId('work-began')).toHaveText(
+      'Work on this request began on an earlier visit. A person at Fixora is looking at it.',
+    );
+    await checkAccessibility();
+
+    stub.requestState = 'ASSIGNED';
+    await page.reload();
+    await noCancel();
+    await expect(page.getByTestId('work-began')).toHaveCount(0);
+
+    // a visit that is still to come: there is nothing to stop yet
+    if (name !== 'IN_PROGRESS') return;
+    stub.requestState = 'SCHEDULED';
+    stub.current = APPT;
+    stub.appointments[APPT] = appointment();
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await noCancel();
+    await expect(none).not.toContainText(CAN_STOP);
+    // the technician starts there: now there is
+    stub.appointments[APPT] = appointment({ state: 'ARRIVED' });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(none).toHaveAttribute('data-kind', 'work_started');
+  });
+
+test('a planned visit can be cancelled where the whole request cannot, and the page says so', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestCancel: [],
+    workStates: ['CANCELLED', 'CREATED'],
+    workStarts: ['STARTED', 'NOT_STARTED'],
+  });
+  await open(page);
+  const none = page.getByTestId('cancel-none');
+  await expect(page.getByTestId('cancel-open')).toHaveText('Cancel this appointment');
+  await expect(none).toHaveAttribute('data-kind', 'work_began_visit');
+  await expect(none).toContainText('you cannot cancel the whole request here');
+  await expect(page.getByTestId('cancel-request-open')).toHaveCount(0);
+  await checkAccessibility();
+  stub.workStarts = ['NOT_KNOWN', 'NOT_STARTED'];
+  await page.reload();
+  await expect(page.getByTestId('cancel-open')).toHaveText('Cancel this appointment');
+  await expect(none).toHaveAttribute('data-kind', 'start_not_known_visit');
+  await expect(none).toContainText('but not the whole request here');
+});
+
+for (const [name, over] of [
+  ['is not recorded', { workState: 'CANCELLED', workStarts: ['NOT_KNOWN'] as const }],
+  ['cannot be read', { workDown: 503 as const }],
+] as const)
+  test(`whether work began ${name}: the page says it cannot be cancelled here, never that it has started`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, {
+      requestState: 'MANUAL_DISPATCH',
+      current: null,
+      requestCancel: [],
+      ...over,
+    });
+    await open(page);
+    const none = page.getByTestId('cancel-none');
+    await expect(none).toHaveAttribute('data-kind', 'start_not_known');
+    await expect(none).toContainText(
+      'Either we cannot see whether work on it has started, or somebody else asked for the visit.',
+    );
+    await expect(none.getByRole('link', { name: 'Contact support' })).toBeVisible();
+    await expect(page.getByTestId('work-began')).toHaveCount(0);
+    // known after all: the page says so without a reload
+    delete stub.workDown;
+    stub.workState = 'IN_PROGRESS';
+    delete stub.workStarts;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(none).toHaveAttribute('data-kind', 'work_began');
+    await expect(page.getByTestId('work-began')).toBeVisible();
+  });
+
+test('"never started" is not believed once the work can no longer be read', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { ...WAITS_OVER, workState: 'ARRIVED' });
+  await open(page);
+  const passed = page.getByTestId('request-times-passed');
+  await expect(passed).toContainText('cancel this request and send a new one');
+  stub.workDown = 503;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(passed).toHaveCount(0);
+  await expect(page.getByTestId('request-text')).toHaveText(EARLIER_TEXT);
+  delete stub.workDown;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(passed).toBeVisible();
+});
+
+test('a cancellation refused because work was started says so, and the page follows', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'MANUAL_DISPATCH',
+    current: null,
+    requestCancel: ['OTHER'],
+    workState: 'ARRIVED',
+    posts: [
+      {
+        status: 409,
+        body: {
+          error: {
+            ...error('FULFILLMENT_PRECONDITION_NOT_MET').error,
+            details: { precondition: 'WORK_STARTED', next_step: 'CONTACT_FIXORA' },
+          },
+        },
+        meanwhile: { requestCancel: [] },
+      },
+    ],
+  });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  stub.workState = 'IN_PROGRESS';
+  await page.getByTestId('cancel-send').click();
+  const refused = page.getByTestId('cancel-request-refused');
+  await expect(refused).toHaveAttribute('data-kind', 'work_started');
+  await expect(refused).toContainText('Nothing was changed.');
+  await expect(refused.getByRole('link', { name: 'Contact support' })).toBeVisible();
+  await expect(page.getByTestId('work-began')).toBeVisible();
+  await checkAccessibility();
+  await refused.getByRole('button', { name: 'Back to your request' }).click();
+  await expect(page.getByTestId('cancel-none')).toContainText(STARTED);
+  await expect(page.locator('#request-heading')).toBeFocused();
 });
 
 test('the one "Cancel" stays the same while a new time is sent and after it was refused', async ({
@@ -1720,12 +1906,12 @@ test('a new visit after a cancelled one is never headed "No visit is planned now
   await expect(title).toHaveText('Your appointment is scheduled');
 });
 
-for (const [workState, title, underWay] of [
+for (const [workState, title, started] of [
   ['IN_PROGRESS', "Your technician's visit", true],
   ['COMPLETED', "Your technician's visit is over", false],
   ['CANCELLED', "Your technician's visit", false],
 ] as const) {
-  test(`a refused cancel while the work is ${workState}: "on the way or has arrived" is said ${underWay ? '' : 'never '}then`, async ({
+  test(`a refused cancel while the work is ${workState}: "on the way or has arrived" is never said then${started ? ', but that work was started' : ''}`, async ({
     page,
     signInAs,
   }) => {
@@ -1742,7 +1928,8 @@ for (const [workState, title, underWay] of [
     await page.getByTestId('cancel-send').click();
     const refused = page.getByTestId('cancel-request-refused');
     await expect(refused).toHaveAttribute('data-kind', 'changed');
-    await expect(refused.getByText('is on the way or has arrived')).toHaveCount(underWay ? 1 : 0);
+    await expect(refused.getByText(STARTED)).toHaveCount(started ? 1 : 0);
+    await expect(refused).not.toContainText(/on the way|has arrived/);
   });
 }
 

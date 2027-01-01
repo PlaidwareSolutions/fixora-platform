@@ -5,7 +5,7 @@ import type { CancelRefusal } from '../../lib/tracking/use-request-cancel';
 import { CancelRequestView } from './cancel-request';
 
 const noop = () => undefined;
-const html = (refusal: CancelRefusal, underWay: boolean) =>
+const html = (refusal: CancelRefusal, underWay: boolean, began?: 'live' | 'before') =>
   renderToStaticMarkup(
     <CancelRequestView
       ends="visit"
@@ -14,6 +14,7 @@ const html = (refusal: CancelRefusal, underWay: boolean) =>
       sending={false}
       refusal={refusal}
       underWay={underWay}
+      began={began}
       reference={undefined}
       onStep={noop}
       onVisit={noop}
@@ -28,6 +29,24 @@ describe('a refused cancel of the whole request', () => {
     expect(said).toContain('only a person at Fixora can stop this visit now');
     expect(said).toContain('href="/support"');
     expect(html('changed', false)).not.toMatch(/on the way|has arrived/);
+  });
+  it('once work was started, says that and never that somebody is on the way', () => {
+    for (const began of ['live', 'before'] as const) {
+      const said = html('changed', began === 'live', began);
+      // "stop it" only where the work goes on
+      expect(said.includes('The work has started, so only a person at Fixora can stop it')).toBe(
+        began === 'live',
+      );
+      expect(said.includes('Work on this request was started, so you cannot cancel it here')).toBe(
+        began === 'before',
+      );
+      expect(said).toContain('href="/support"');
+      expect(said).not.toMatch(/on the way|has arrived/);
+    }
+    const refused = html('work_started', false);
+    expect(refused).toContain('Work on this request was started');
+    expect(refused).toContain('Nothing was changed.');
+    expect(refused).not.toMatch(/charged|on the way/);
   });
 });
 
@@ -76,10 +95,20 @@ describe('one "Cancel" for both', () => {
   });
   it('with neither says what to do instead, and nothing where that is not known', () => {
     expect(view({ reasons: [] })).toBe('');
-    for (const none of ['under_way', 'work_started', 'not_here'] as const) {
+    for (const none of [
+      'under_way',
+      'work_started',
+      'work_began',
+      'work_began_visit',
+      'start_not_known',
+      'start_not_known_visit',
+      'not_here',
+    ] as const) {
       const html = view({ reasons: [], none });
       expect(html).toContain('href="/support"');
       expect(html).not.toContain('<button');
+      expect(html).not.toMatch(/charge|cost|free/i);
+      expect(html.includes('can stop it now')).toBe(none === 'work_started');
       expect(html.includes('on the way')).toBe(none === 'under_way');
     }
   });

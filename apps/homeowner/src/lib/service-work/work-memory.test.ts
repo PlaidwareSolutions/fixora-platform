@@ -13,7 +13,7 @@ const work = (outcome: WorkOutcome): CurrentWorkOrder => ({
   id: R2,
   outcome,
   earlierIds: [],
-  neverStarted: false,
+  start: 'not_known',
 });
 
 describe('FIX-HO-011 review m4: the arrived card never comes back after work began', () => {

@@ -13,7 +13,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import { NOW } from './application.test-support.js';
+import { NO_WORK, NOW } from './application.test-support.js';
 import { createWorld } from './part-b.test-support.js';
 
 /**
@@ -65,7 +65,7 @@ describe('G-ID-009-4: the question to the homeowner in the app', { timeout: 120_
       }),
     );
   const read = (requestId: string, requester: string, mayCancel = true) =>
-    app.queries.getServiceRequest(requestId, { userId: requester, mayCancel });
+    app.queries.getServiceRequest(requestId, { userId: requester, mayCancel, readWork: NO_WORK });
   const questionId = async (requestId: string, requester: string): Promise<string> => {
     const { question } = await read(requestId, requester);
     if (question === undefined) throw new Error('no open question');
@@ -116,6 +116,7 @@ describe('G-ID-009-4: the question to the homeowner in the app', { timeout: 120_
         operationId: op(),
         requestId,
         reasonCode: 'NO_LONGER_NEEDED',
+        readWork: NO_WORK,
       }),
     );
   const assign = async (requestId: string) => {

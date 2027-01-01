@@ -682,3 +682,13 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 - **Section 8, `ListOpenDispatchExceptions` and `GetDispatchRequest`.** Both carry the same field, for every request under the rule, beside the recorded reason, which does not change in MANUAL_DISPATCH. The place of such a request in the list does not change either: it waits for a person.
 - **What does not change.** NO_WINDOWS stays the reason the automation records when it hands a request over. `AssignTechnician` still accepts a request whose times are over.
 - **What the fact does not say.** It speaks of the times alone, also when work on the request was started or completed before it came back to a person. Whoever shows the homeowner a way on from it in MANUAL_DISPATCH first reads from Service Execution that no work was started.
+
+# Amendment 2027-01-01: cancelling a request after its visit was ended (G-FUL-002-1; sections 7, 8 and 13)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03). It states the whole rule; where an earlier amendment says otherwise, this one holds. No command, state, event, error code, permission or migration is added. Plan: `docs/implementation/G-FUL-002-1-cancel-after-ended-visit-plan.md`.**
+
+- **Section 7, CancelServiceRequest.** It is refused while a visit is under way (VISIT_UNDER_WAY), and when work was started or completed for any assignment of the request (WORK_STARTED, WORK_COMPLETED): FULFILLMENT_PRECONDITION_NOT_MET with next_step CONTACT_FIXORA. When the state of the work cannot be read or is not known, it is refused with FULFILLMENT_PORT_UNAVAILABLE. Nothing is written. Without a work order, and while none was started, it is free.
+- **Where the fact comes from.** Service Execution owns it. The API route reads it and hands it over, as for the staff close (ADR-0011 S4). This domain declares no new port and reads no table of another domain.
+- **Section 8, `GetServiceRequest`.** The reasons for cancelling are empty whenever the command would refuse. The work is asked for only for the person who may cancel, and only when nothing else refuses.
+- **Section 13, Concurrency.** The work is read again as the last step of the command: a start that was committed meanwhile refuses the cancellation. A start that commits in the instant after that read stands beside the cancellation, and Service Execution tells staff, as for the other endings.
+- **What is not decided here.** How a request ends after started work once its visit was ended.

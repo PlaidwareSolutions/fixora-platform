@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { doc, schema, validate } from '../property-dashboard/contract-schema.test-support';
-import { WORK_OUTCOMES } from './work-status';
+import { WORK_OUTCOMES, workStarted } from './work-status';
 import {
+  type CurrentWorkOrder,
   MAX_WORK_DESCRIPTION,
   MAX_WORK_ORDERS,
   parseApprovalStatus,
   parseServiceScope,
-  noWorkStarted,
+  workStartOf,
   readCurrentWorkOrder,
   versionLabel,
 } from './read';
@@ -28,6 +29,42 @@ import {
 } from './fixtures.test-support';
 
 describe('FIX-HO-011 D-1: the current work order', () => {
+  const isNever = (work: CurrentWorkOrder) => workStartOf(work) === 'never';
+
+  it('work began: once one work order listed says so, whichever it is and whatever became of it', () => {
+    const says = (...orders: (readonly [string, string?])[]) =>
+      workStartOf(
+        readCurrentWorkOrder(
+          {
+            work_orders: orders.map(([state, start], i) => ({
+              ...workOrder(i === 0 ? WO : OLD_WO, state),
+              ...(start === undefined ? {} : { work_start: start }),
+            })),
+          },
+          REQUEST,
+        ),
+      );
+    for (const [state, outcome] of Object.entries(WORK_OUTCOMES)) {
+      const expected = workStarted(outcome) && outcome !== 'cancelled' ? 'begun' : undefined;
+      if (expected !== undefined) expect(says([state]), state).toBe(expected);
+      else expect(says([state]), state).not.toBe('begun');
+      // the server's own word wins over a state that says less
+      expect(says([state, 'STARTED']), state).toBe('begun');
+    }
+    for (const began of [['IN_PROGRESS'], ['COMPLETED'], ['CANCELLED', 'STARTED']] as const) {
+      for (const other of [
+        ['CREATED', 'NOT_STARTED'],
+        ['CANCELLED', 'NOT_KNOWN'],
+      ] as const) {
+        expect(says(began, other)).toBe('begun');
+        expect(says(other, began)).toBe('begun');
+      }
+    }
+    expect(says(['CANCELLED', 'NOT_KNOWN'], ['CREATED', 'NOT_STARTED'])).toBe('not_known');
+    expect(says(['CREATED', 'NOT_STARTED'], ['CANCELLED'])).toBe('not_known');
+    expect(says()).toBe('never');
+  });
+
   it('is the newest the server lists (oldest first): a superseded older order is never current', () => {
     const body = { work_orders: [workOrder(OLD_WO, 'CANCELLED'), workOrder(WO, 'CREATED')] };
     expect(validate(schema('HomeownerWorkOrderListResponse'), body)).toEqual([]);
@@ -36,7 +73,7 @@ describe('FIX-HO-011 D-1: the current work order', () => {
       id: WO,
       outcome: 'reviewing',
       earlierIds: [OLD_WO],
-      neverStarted: false,
+      start: 'not_known',
     });
   });
 
@@ -62,13 +99,13 @@ describe('FIX-HO-011 D-1: the current work order', () => {
       id: WO,
       outcome: 'neutral',
       earlierIds: [],
-      neverStarted: false,
+      start: 'not_known',
     });
   });
 
   it('no work was ever started: only when every work order listed is in a state before the start, or none is listed', () => {
     const says = (...states: string[]) =>
-      noWorkStarted(
+      isNever(
         readCurrentWorkOrder(
           { work_orders: states.map((s, i) => workOrder(i === 0 ? WO : OLD_WO, s)) },
           REQUEST,
@@ -85,8 +122,7 @@ describe('FIX-HO-011 D-1: the current work order', () => {
       expect(says(other, 'CREATED'), other).toBe(false);
       expect(says('CREATED', other), other).toBe(false);
     }
-    expect(noWorkStarted(undefined)).toBe(false);
-    expect(noWorkStarted({ kind: 'unreadable' })).toBe(false);
+    expect(workStartOf({ kind: 'unreadable' })).toBe('not_known');
   });
 
   it('with `work_start` the server says it also of a cancelled one; anything but NOT_STARTED, for any one of them, is no', () => {
@@ -95,7 +131,7 @@ describe('FIX-HO-011 D-1: the current work order', () => {
         ...workOrder(i === 0 ? WO : OLD_WO, state),
         ...(start === undefined ? {} : { work_start: start }),
       }));
-      return noWorkStarted(readCurrentWorkOrder({ work_orders }, REQUEST));
+      return isNever(readCurrentWorkOrder({ work_orders }, REQUEST));
     };
     const body = { work_orders: [{ ...workOrder(WO, 'CANCELLED'), work_start: 'NOT_STARTED' }] };
     expect(validate(schema('HomeownerWorkOrderListResponse'), body)).toEqual([]);

@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { fulfillmentDecisionRepository } from '../../infrastructure/repositories/fulfillment-decision-repository.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
-import { at } from './application.test-support.js';
+import { NO_WORK, at } from './application.test-support.js';
 import { type WorldOptions, createWorld } from './part-b.test-support.js';
 
 /**
@@ -303,6 +303,7 @@ describe('a job or a waiting request whose times have passed', () => {
         operationId: randomUUID(),
         requestId: job.requestId,
         reasonCode: 'OTHER',
+        readWork: NO_WORK,
       }),
     );
     expect((await expectNotPassed(job.requestId)).listed).toEqual([]);

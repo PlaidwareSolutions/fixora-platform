@@ -42,6 +42,7 @@ import {
   questionsOf,
 } from '../../domain/value-objects/homeowner-contact.js';
 import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
+import type { AssignmentWork } from '../../domain/value-objects/visit-work.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import {
@@ -54,6 +55,7 @@ import {
   lastQuestionOf,
 } from '../commands/homeowner-question-commands.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
+import { requireNoWork } from '../commands/no-work-started.js';
 import { CANCEL_REASONS_PROVISIONAL, homeownerCancellation } from '../commands/request-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
 import {
@@ -175,6 +177,29 @@ export interface ServiceRequestViewer {
   readonly userId: string;
   /** The caller holds the permission of the cancel route on this request. */
   readonly mayCancel: boolean;
+  /** What Service Execution says about the work of this request, handed over by the route (ADR-0011 S4). */
+  readonly readWork: () => Promise<readonly AssignmentWork[]>;
+}
+
+/**
+ * The read for a viewer, with the second half of the command's rule: nothing is offered once work started
+ * or when that cannot be known. The work is asked for only where cancelling is offered otherwise, and after
+ * the transaction of the read, so that no connection waits for another one.
+ */
+export async function offerNoCancelAfterStart(
+  runtime: FulfillmentRuntime,
+  found: HomeownerServiceRequestDto,
+  viewer: ServiceRequestViewer,
+): Promise<HomeownerServiceRequestDto> {
+  const reasons = found.allowed_actions?.cancel.reason_codes ?? [];
+  if (reasons.length === 0) return found;
+  try {
+    await requireNoWork(runtime, viewer.readWork);
+    return found;
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    return Object.freeze({ ...found, allowed_actions: { cancel: { reason_codes: [] } } });
+  }
 }
 
 async function cancelReasonsFor(

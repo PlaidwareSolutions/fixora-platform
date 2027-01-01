@@ -26,6 +26,7 @@ import {
 } from '../../domain/state-machines/service-request-operations.js';
 import { isCode, isDate, isRecord, isUuid, isZip } from '../../domain/value-objects/checks.js';
 import { STAFF_DISPATCH_ESCALATION_REASONS } from '../../domain/value-objects/staff-reasons.js';
+import type { AssignmentWork } from '../../domain/value-objects/visit-work.js';
 import {
   FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
   FULFILLMENT_OPEN_REQUEST_EXISTS,
@@ -38,6 +39,7 @@ import {
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import { BOOKING_BLOCKS_POLICY_NAME } from '../../policies/booking-blocks.js';
 import { blockContextOf } from '../../domain/state-machines/booking-blocks.js';
+import { requireNoWork } from './no-work-started.js';
 import { regionZoneOf } from './region-zone.js';
 import { schedulingContextOf } from './scheduling-context.js';
 import { escalateRequest, openOfferExists } from './escalation.js';
@@ -465,7 +467,8 @@ export const CANCEL_REASONS_PROVISIONAL = Object.freeze([
  *
  * G-FUL-002-1: free until the technician is on the way; from then on only staff end the visit
  * (`EndVisitUnderWay`), so the refusal says whom to ask. A visit stays ARRIVED after the work, so this
- * holds then too.
+ * holds then too. The second half of the rule is the work of every assignment of the request
+ * (`requireNoWork`), which the command and the read ask for.
  */
 export function homeownerCancellation(
   request: ServiceRequest,
@@ -483,8 +486,18 @@ export interface CancelServiceRequestInput {
   readonly operationId: string;
   readonly requestId: string;
   readonly reasonCode: string;
+  /** What Service Execution says about the work of this request, handed over by the route (ADR-0011 S4). */
+  readonly readWork: () => Promise<readonly AssignmentWork[]>;
 }
 
+/**
+ * The homeowner cancels the whole request, while no visit is under way and no work was ever started.
+ *
+ * The state of the work is read a second time as the last step, as the staff close does: a start that was
+ * committed in between refuses the cancellation and nothing is written. What is left is a start that
+ * commits in the instant after that read. Then both stand, and Service Execution, which looks after the
+ * ending was committed, tells staff (`WORK_STOPPED_UNFINISHED`).
+ */
 export async function cancelServiceRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
@@ -515,6 +528,7 @@ export async function cancelServiceRequest(
     const now = runtime.clock();
     const appointments = await runtime.appointments.listAppointmentsForRequest(tx, requestId);
     const move = homeownerCancellation(request, appointments);
+    await requireNoWork(runtime, input.readWork, 'CONTACT_FIXORA');
     // the claim: the request first, under the version read (plan section 5.2)
     const saved = await runtime.requests.saveServiceRequest(tx, move.change);
     const records: TransitionRecord[] = [move.transition];
@@ -562,6 +576,7 @@ export async function cancelServiceRequest(
       after: { state: saved.state, version: saved.version, authority: 'service-request.cancel' },
     });
     await handOver(runtime, tx, operation, records, actor);
+    await requireNoWork(runtime, input.readWork, 'CONTACT_FIXORA');
     return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
   });
 }

@@ -9,7 +9,7 @@ import { ROUTES } from '../../lib/routes';
 import { isActive, loadServiceWork } from '../../lib/service-work/load';
 import { STARTED_MEMORY, refreshesWork, startedFor } from '../../lib/service-work/work-memory';
 import { signoffWordingShown } from '../../lib/service-work/completion-actions';
-import { type CurrentWorkOrder, noWorkStarted } from '../../lib/service-work/read';
+import { type CurrentWorkOrder, type WorkStart, workStartOf } from '../../lib/service-work/read';
 import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
@@ -39,7 +39,7 @@ import { Protected } from '../protected';
 import { PaymentAskCard, PaymentWay, usePaymentAsk } from '../payment/payment-ask';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
-import { type CancelNone, CancelRequest } from './cancel-request';
+import { type Began, type CancelNone, CancelRequest, WorkBegan } from './cancel-request';
 import { KeepLooking } from './keep-looking';
 import { ReportedProblem } from './reported-problem';
 import { RequestSteps } from './request-steps';
@@ -251,20 +251,64 @@ function AppointmentPanel({
 }
 
 /**
- * Tells the page whether the read of the work says now that no work was ever started. That is false while it
- * loads, after a read that failed or was refused, and once the part that reads is gone.
+ * While the work goes on the card of the visit is gone. Only the visit itself says whether the work is done
+ * on it, or whether it is another visit that is still to come: read until it says "arrived".
  */
-function useNotStarted(
-  state: DataState<CurrentWorkOrder>,
-  onNotStarted: (known: boolean) => void,
-): void {
-  const known = state.phase === 'success' && !state.stale && noWorkStarted(state.data);
+function VisitOfWork({
+  requestId,
+  appointmentId,
+  tick,
+  onOutcome,
+}: {
+  readonly requestId: string;
+  readonly appointmentId: string;
+  readonly tick: number;
+  readonly onOutcome: (read: VisitRead | undefined, current: boolean) => void;
+}) {
+  const { api } = useServices();
+  const { state, retry } = useRevalidatingLoad(async (correlationId) => {
+    const answer = await api.call('getAppointment', { params: { appointmentId }, correlationId });
+    return answer.ok
+      ? ({ ok: true, data: { outcome: readAppointment(answer.data, requestId)?.outcome } } as const)
+      : answer;
+  }, `visit-of-work:${appointmentId}`);
+  const outcome = state.phase === 'success' ? state.data.outcome : undefined;
+  const readAt = useRef(tick);
   useEffect(() => {
-    onNotStarted(known);
+    if (tick !== readAt.current && outcome !== 'arrived') retry();
+    readAt.current = tick;
+    // a poll tick only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
+  useEffect(() => {
+    if (outcome !== undefined) onOutcome({ appointmentId, outcome }, true);
+  }, [appointmentId, outcome, onOutcome]);
+  return null;
+}
+
+/**
+ * Whether work was ever started, as the read of the work says now. `unread`: the read failed or was refused.
+ * Undefined while it loads, and for a "never" that is only the last one read; a start is never undone, so
+ * "begun" stands.
+ */
+type StartRead = WorkStart | 'unread' | undefined;
+type OnStart = (start: StartRead) => void;
+
+/** Tells the page; once the part that reads is gone nothing is known. */
+function useWorkStart(state: DataState<CurrentWorkOrder>, onStart: OnStart): void {
+  const read = state.phase === 'success' ? workStartOf(state.data) : undefined;
+  const start =
+    state.phase === 'error'
+      ? 'unread'
+      : state.phase === 'success' && state.stale && read === 'never'
+        ? undefined
+        : read;
+  useEffect(() => {
+    onStart(start);
     return () => {
-      onNotStarted(false);
+      onStart(undefined);
     };
-  }, [known, onNotStarted]);
+  }, [start, onStart]);
 }
 
 interface WorkRead {
@@ -283,14 +327,14 @@ function ServiceWork({
   requestId,
   tick,
   onWork,
-  onNotStarted,
+  onStart,
   steps,
   children,
 }: {
   readonly requestId: string;
   readonly tick: number;
   readonly onWork: (work: WorkRead) => void;
-  readonly onNotStarted: (known: boolean) => void;
+  readonly onStart: OnStart;
   /** The usual steps: after the work, so that what waits for the household comes first. */
   readonly steps: ReactNode;
   readonly children: (started: boolean) => ReactNode;
@@ -300,7 +344,7 @@ function ServiceWork({
     (correlationId, signal) => loadServiceWork(api, requestId, correlationId, signal),
     `service-work:${requestId}`,
   );
-  useNotStarted(state, onNotStarted);
+  useWorkStart(state, onStart);
   const work = state.phase === 'success' ? state.data : undefined;
   const ask = usePaymentAsk(work?.kind === 'work' ? work : undefined, tick);
   useEffect(() => {
@@ -369,12 +413,12 @@ function ServiceWork({
 function EndedWorkPayment({
   requestId,
   tick,
-  onNotStarted,
+  onStart,
 }: {
   readonly requestId: string;
   /** Moves when the work is to be read again; 0: not by itself. */
   readonly tick: number;
-  readonly onNotStarted: (known: boolean) => void;
+  readonly onStart: OnStart;
 }) {
   const { api } = useServices();
   const { state, retry } = useRevalidatingLoad(
@@ -390,7 +434,7 @@ function EndedWorkPayment({
     // a poll tick only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
-  useNotStarted(state, onNotStarted);
+  useWorkStart(state, onStart);
   // nobody is on the request, so the payment page takes no card, whatever the work order still says
   const ask = usePaymentAsk(work && { id: work.id, outcome: 'cancelled' });
   return work === undefined ? null : <PaymentWay requestId={requestId} ask={ask} />;
@@ -454,7 +498,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const [cancelAsked, setCancelAsked] = useState(0);
   const [work, setWork] = useState<WorkRead>({ stage: 'none', outcome: undefined });
   /** Known now, from the read of the work, whoever is on the request. */
-  const [notStarted, setNotStarted] = useState(false);
+  const [start, setStart] = useState<StartRead>(undefined);
   const reported = useRef<string | undefined>(undefined);
   const { propertyId, caseId } =
     state.phase === 'success' ? state.data : { propertyId: undefined, caseId: undefined };
@@ -523,6 +567,8 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   });
   const { cancelReasons } = state.data;
   const waits = state.data.outcome === 'manual';
+  const notStarted = start === 'never';
+  const began = start === 'begun';
   // A request can come back to a person, or go to a second technician, after its work began, or was even
   // done: "cancel it and send a new one" would be wrong then. While it waits the times are not spoken of
   // unless it is known that no work was started; with a technician the note leaves that advice out.
@@ -532,23 +578,34 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     isActive(state.data.outcome) && appointmentId !== undefined && work.stage === 'none';
   const visitOffer =
     hasCard && visitCancel?.appointmentId === appointmentId ? visitCancel.offer : undefined;
+  /** The work goes on at the visit the request names now, as both were read. */
+  const workIsLive =
+    state.data.outcome === 'scheduled' &&
+    work.stage === 'in_progress' &&
+    visit?.appointmentId === appointmentId &&
+    visit?.outcome === 'arrived';
+  const beganAs: Began | undefined =
+    began && visitStage !== 'done' ? (workIsLive ? 'live' : 'before') : undefined;
   /** Neither can be cancelled here, as the server says now; nothing is said while a part is not known. */
-  const cancelNone: CancelNone | undefined =
-    state.stale ||
-    cancelReasons.length > 0 ||
-    (isActive(state.data.outcome) && work.outcome === undefined)
-      ? undefined
-      : underWay
-        ? work.stage === 'in_progress'
-          ? 'work_started'
-          : visitCurrent
-            ? 'under_way'
-            : undefined
-        : (visitStage === 'planned' || visitStage === 'cancelled') &&
-            ['matching', 'manual', 'assigned', 'scheduled'].includes(state.data.outcome) &&
-            (appointmentId === undefined || (visitCurrent && visitOffer === 'no'))
-          ? 'not_here'
-          : undefined;
+  const cancelNone = ((): CancelNone | undefined => {
+    const { outcome: at } = state.data;
+    if (state.stale || cancelReasons.length > 0) return undefined;
+    if (isActive(at) ? work.outcome === undefined : waits && start === undefined) return undefined;
+    if (underWay && work.stage !== 'in_progress') return visitCurrent ? 'under_way' : undefined;
+    if (!['matching', 'manual', 'assigned', 'scheduled'].includes(at) || visitStage === 'done')
+      return undefined;
+    if (began) {
+      // the card of the visit says first whether that visit can be cancelled, or is under way
+      if (hasCard && visitOffer === undefined) return undefined;
+      if (visitOffer === 'offered') return 'work_began_visit';
+      return workIsLive ? 'work_started' : 'work_began';
+    }
+    if (visitStage === 'begun') return undefined;
+    const notKnown = at !== 'matching' && !notStarted;
+    if (isActive(at) && appointmentId !== undefined && !(visitCurrent && visitOffer === 'no'))
+      return notKnown && visitOffer === 'offered' ? 'start_not_known_visit' : undefined;
+    return notKnown ? 'start_not_known' : 'not_here';
+  })();
   // nothing is said to come next from a request that is only the last one read
   const steps = state.stale ? null : (
     <RequestSteps
@@ -586,6 +643,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
             : `read:${String(left)}`
         }
       />
+      {waits && began ? <WorkBegan /> : null}
       <KeepLooking
         requestId={requestId}
         questionId={state.data.questionId}
@@ -606,11 +664,19 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           requestId={requestId}
           tick={tick}
           onWork={setWork}
-          onNotStarted={setNotStarted}
+          onStart={setStart}
           steps={steps}
         >
           {(workStarted) => (
             <>
+              {appointmentId !== undefined && work.stage === 'in_progress' ? (
+                <VisitOfWork
+                  requestId={requestId}
+                  appointmentId={appointmentId}
+                  tick={tick}
+                  onOutcome={onVisit}
+                />
+              ) : null}
               {appointmentId === undefined || workStarted ? null : (
                 <AppointmentPanel
                   requestId={requestId}
@@ -635,8 +701,11 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           {steps}
           <EndedWorkPayment
             requestId={requestId}
-            tick={waits && state.data.timesPassed ? tick : 0}
-            onNotStarted={setNotStarted}
+            // without a reason to cancel the page has to say why: read until the start is known to it
+            tick={
+              waits && (state.data.timesPassed || (cancelReasons.length === 0 && !began)) ? tick : 0
+            }
+            onStart={setStart}
           />
         </>
       )}
@@ -662,6 +731,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
             onForm('visit', true);
           }}
           underWay={underWay}
+          began={beganAs}
           reads={{ failed: state.stale, running: reading }}
           yields={form === 'visit'}
           asked={requestCancelAsked}

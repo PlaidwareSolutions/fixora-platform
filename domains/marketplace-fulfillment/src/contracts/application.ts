@@ -140,6 +140,7 @@ import {
   getMatchCandidates,
   getServiceRequest,
   type ServiceRequestViewer,
+  offerNoCancelAfterStart,
   homeownerAppointmentView,
   technicianAppointmentView,
   getTechnicianEta,
@@ -801,7 +802,10 @@ export function composeFulfillmentApplication(
     return deps.database.transaction(work);
   };
   const queries: FulfillmentApplication['queries'] = Object.freeze({
-    getServiceRequest: (id, viewer) => read((tx) => getServiceRequest(runtime, tx, id, viewer)),
+    getServiceRequest: async (id, viewer) => {
+      const found = await read((tx) => getServiceRequest(runtime, tx, id, viewer));
+      return viewer === undefined ? found : offerNoCancelAfterStart(runtime, found, viewer);
+    },
     getMatchCandidates: (requestId) => read((tx) => getMatchCandidates(runtime, tx, requestId)),
     listMyServiceRequests: (userId) => read((tx) => listMyServiceRequests(runtime, tx, userId)),
     listCaseServiceRequests: (diagnosticCaseId, propertyId, userId) =>

@@ -73,7 +73,7 @@ describe('FIX-HO-011 D-10: the loads and their call bounds', () => {
     const answer = await loadServiceWork(api, REQUEST, C);
     expect(answer).toEqual({
       ok: true,
-      data: { kind: 'work', id: WO, outcome: 'in_progress', earlierIds: [], neverStarted: false },
+      data: { kind: 'work', id: WO, outcome: 'in_progress', earlierIds: [], start: 'begun' },
     });
     expect(calls).toEqual([
       { operation: 'listWorkOrdersForServiceRequest', params: { requestId: REQUEST } },
