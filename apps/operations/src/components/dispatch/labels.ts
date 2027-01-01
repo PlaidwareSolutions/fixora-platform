@@ -47,6 +47,12 @@ export const notNowReason = (code: string): string =>
 export const dispatchReason = (code: string): string =>
   Object.hasOwn(REASON, code) ? (REASON[code] ?? code) : readableCode(code);
 
+/** The customer's times are over, as either of the two things the server sends says it. */
+export const timesPassed = (request: {
+  readonly reason: string | null;
+  readonly times_passed?: boolean;
+}): boolean => request.times_passed === true || request.reason === ASSIGNED_TIMES_PASSED;
+
 /** The customer's times are over, beside a reason that does not say so itself; else nothing. */
 export const timesPassedNote = (request: {
   readonly reason: string | null;

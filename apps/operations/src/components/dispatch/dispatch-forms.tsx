@@ -468,15 +468,26 @@ const AFTER_TRY: Readonly<Record<ContactOutcome, string>> = Object.freeze({
   ASKED_TO_CLOSE: `The request is still open. To close it, use “${CLOSE_ASKED_TITLE}” below.`,
   WANTS_TO_GO_ON: 'The request stays open. Assign a technician.',
 });
+/** The same once the customer's times are over: a technician cannot help any more. */
+const AFTER_TRY_OVER: Readonly<Record<ContactOutcome, string>> = Object.freeze({
+  NOT_REACHED:
+    'The request stays open. Try again later. Do not assign a technician: the customer’s times have passed.',
+  ASKED_TO_CLOSE: AFTER_TRY.ASKED_TO_CLOSE,
+  WANTS_TO_GO_ON:
+    'The request stays open, but the customer’s times have passed, so no technician can set a visit. The customer can cancel it and send a new one.',
+});
 
 /** One try to reach the customer (G-FUL-002-1, Q7a): two choices, never a number or a note. */
 function RecordContactDecision({
   context,
   contacts,
+  timesPassed,
 }: {
   readonly context: DispatchContext;
   readonly contacts: readonly CustomerContact[] | undefined;
+  readonly timesPassed: boolean;
 }) {
+  const after = timesPassed ? AFTER_TRY_OVER : AFTER_TRY;
   const { deps, scope, requestId, onNotice, onDone } = context;
   // how many tries were on record when one was sent whose answer was lost
   const lost = `${scope}:contact-lost`;
@@ -505,7 +516,7 @@ function RecordContactDecision({
     setOutcome('');
     onNotice(undefined);
     onDone(
-      `The answer to your request was lost. The page was read again and shows a try like yours: ${said} Look at its time. If it is not yours, record yours again. ${AFTER_TRY[chosen.outcome]}`,
+      `The answer to your request was lost. The page was read again and shows a try like yours: ${said} Look at its time. If it is not yours, record yours again. ${after[chosen.outcome]}`,
     );
     // once for each time it is seen: what it does ends it
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -524,7 +535,7 @@ function RecordContactDecision({
           ? Promise.reject(new Error('no try was chosen'))
           : recordContact(deps, scope, requestId, chosen.channel, chosen.outcome)
       }
-      done={() => `Recorded: ${said} ${chosen === undefined ? '' : AFTER_TRY[chosen.outcome]}`}
+      done={() => `Recorded: ${said} ${chosen === undefined ? '' : after[chosen.outcome]}`}
       refused={(refusal) => {
         if (refusal.effect === 'retry' && contacts !== undefined && before === undefined)
           deps.drafts.set(lost, String(contacts.length));
@@ -637,7 +648,13 @@ const TIMES_PASSED = {
   after: 'The customer’s times have passed, so do not assign another technician: see below.',
   /** By the assign form, for as long as the server says it. */
   waiting:
-    'The customer’s times have passed, so no technician can set a visit: do not assign another one. The customer can cancel the request and send a new one. If they ask Fixora to close it, record that below, then close it on this page.',
+    'The customer’s times have passed, so no technician can set a visit: do not assign another one. The customer can cancel the request and send a new one. If they ask Fixora to close it, record that below, then close it on this page. Fixora refuses to close it once work has started or is completed.',
+  /** In place of the question if Fixora should keep looking. */
+  question:
+    'The customer’s times have passed, so they are not asked here if we should keep looking: no technician can set a visit.',
+  /** One asked before: their page may not show it any more. */
+  questionWaits:
+    ' A question asked before still waits, and you do not need its answer. If they ask Fixora to close the request, record that below: it ends the question.',
 } as const;
 
 /** G-OPSW-006-6: said before a takeover by an account that may not see the work orders. */
@@ -746,11 +763,18 @@ export function DispatchDecision({
         </>
       );
     case 'ask_customer':
-      return (
+      return timesPassed ? (
+        <p data-testid="no-question">
+          {TIMES_PASSED.question}
+          {question?.open === true ? TIMES_PASSED.questionWaits : null}
+        </p>
+      ) : (
         <AskCustomerDecision context={context} question={question} wish={customerWish(wishSent)} />
       );
     case 'record_contact':
-      return <RecordContactDecision context={context} contacts={contacts} />;
+      return (
+        <RecordContactDecision context={context} contacts={contacts} timesPassed={timesPassed} />
+      );
     case 'close_asked':
       return (
         <CloseAskedDecision

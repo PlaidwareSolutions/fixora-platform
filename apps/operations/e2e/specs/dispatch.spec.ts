@@ -352,6 +352,39 @@ test('the customer’s times have passed: the takeover never sends staff to assi
   noViolations(ds);
 });
 
+test('the times are over while a question waits: the customer is not asked again, and their wish to close ends the question and closes', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      timesOver: true,
+      question: { asked_at: '2026-11-20T12:00:00.000Z', answered_at: null, open: true },
+    }),
+  ];
+  await enter(page, ds, workbench(1));
+  const instead = page.getByTestId('no-question');
+  await expect(instead).toContainText('they are not asked here if we should keep looking');
+  await expect(instead).toContainText('record that below: it ends the question');
+  await expect(panel(page, 'ask-customer')).toHaveCount(0);
+  await expect(page.getByTestId('times-passed')).toContainText(
+    'Fixora refuses to close it once work has started or is completed.',
+  );
+  await axe(page);
+  // what follows a try never sends the person to a technician
+  await recordTry(page, 'Phone call', 'Not reached');
+  await decided(page, 'Do not assign a technician: the customer’s times have passed.');
+  await recordTry(page, 'Phone call', 'Reached: they still want the work');
+  await decided(page, 'The customer can cancel it and send a new one.');
+  await expect(page.locator('main')).not.toContainText('Assign a technician.');
+  await recordTry(page, 'Phone call', 'Reached: they asked Fixora to close the request');
+  await expect(instead).not.toContainText('ends the question');
+  await confirm(page, 'close-asked');
+  await decided(page, 'The request is closed, because the customer asked.');
+  expect(ds.find(requestId(1))?.state).toBe('CANCELLED');
+  noViolations(ds);
+});
+
 test('assigned here, taken over here: the page agrees with itself, without a visit named that never was', async ({
   page,
 }) => {

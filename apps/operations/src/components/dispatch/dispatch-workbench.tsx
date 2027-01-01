@@ -31,7 +31,7 @@ import {
   TECHNICIAN_LIST,
 } from './dispatch-notice';
 import { CustomerTries } from './customer-tries';
-import { dispatchReason, requestStateLabel, timesPassedNote } from './labels';
+import { dispatchReason, requestStateLabel, timesPassed, timesPassedNote } from './labels';
 import {
   Cell,
   DoneHere,
@@ -99,7 +99,9 @@ export function DispatchWorkbenchBody({
   const offers = throughCase ? stateOffers.filter((a) => a !== 'take_over') : stateOffers;
   // a refusal stands by the button it answers; when that panel is gone, above the actions
   const from = notice?.from;
-  const panels = offers.map(panelId);
+  const over = timesPassed(request);
+  // with the times over a sentence stands in place of the question: no refusal can be shown by it
+  const panels = offers.filter((a) => !(over && a === 'ask_customer')).map(panelId);
   if (panels.includes('assign')) panels.push(TECHNICIAN_LIST);
   if (context.caseLink === undefined) panels.push(OPEN_CASE);
   const placed = from !== undefined && panels.includes(from);
@@ -255,7 +257,7 @@ export function DispatchWorkbenchBody({
                 wish={request.homeowner_wish}
                 question={request.homeowner_question}
                 workOrdersHidden={workOrders === 'not_permitted'}
-                timesPassed={request.times_passed === true}
+                timesPassed={over}
               />
             ))}
           </section>

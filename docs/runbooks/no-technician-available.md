@@ -54,7 +54,8 @@ A technician has this job, but no visit was set before the homeowner's last time
 - **If they ask you to close it,** use "Take over the request" first. Then it waits for a person, and step 5 applies. While a technician has the job you cannot close it.
 - The entry leaves the list by itself when the homeowner cancels.
 - **The same note can stand beside another reason,** for example "No eligible technician was found": the times ran out while the request waited for you. Everything here applies, and there is nobody to take it over from.
-- **Do not ask in the app if Fixora should keep looking.** Looking further cannot help this request.
+- **Nobody is asked in the app if Fixora should keep looking.** Looking further cannot help this request, so the page offers no such question. One that was asked before does not hold you up: when they ask you to close the request, record that, and the question is over.
+- **Look at the work orders before anything else.** If work has started or is completed, Fixora refuses to close the request, and the homeowner's page does not tell them to send a new one. A completed job needs nobody: assign nobody and tell the lead. For started work, follow "After the work started" in `docs/runbooks/staff-script.md`.
 
 ## What you must not do
 
