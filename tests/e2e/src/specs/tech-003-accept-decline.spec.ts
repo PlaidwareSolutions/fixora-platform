@@ -276,9 +276,11 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
       read: (route) => answer(route, 200, { data: offer(state) }),
       decline: (route) => answer(route, 200, { data: { offer: offer('DECLINED') } }),
     });
-    const seed = async (): Promise<void> => {
+    const FIRST = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const SECOND = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2';
+    const seed = async (sendKey: string): Promise<void> => {
       await page.evaluate(
-        ([key, offerId, owner]) => {
+        ([key, offerId, owner, idempotencyKey]) => {
           localStorage.setItem(
             key,
             JSON.stringify({
@@ -288,7 +290,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
                   offerId,
                   ownerId: owner,
                   action: 'decline',
-                  idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                  idempotencyKey,
                   correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
                   createdAt: Date.now(),
                 },
@@ -296,11 +298,11 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
             }),
           );
         },
-        [INTENTS_KEY, OFFER, ownerId] as const,
+        [INTENTS_KEY, OFFER, ownerId, sendKey] as const,
       );
     };
     await page.goto(`/offers/${OFFER}`);
-    await seed();
+    await seed(FIRST);
     await page.reload();
     await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
       'We could not confirm your decline',
@@ -311,17 +313,24 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     state = 'WITHDRAWN';
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.locator('main')).toContainText('This offer was withdrawn');
+    await expect(page.locator('main')).toContainText('You were not assigned');
     expect(posts).toEqual([]);
     expect(await storedIntents(page)).toBeNull();
     // still offered: the check sends the SAME key, once
     state = 'OFFERED';
-    await seed();
+    // the one dropped before never comes back, even when an older tab writes it back
+    await seed(FIRST);
+    await page.reload();
+    await expect(page.getByTestId('decline')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await seed(SECOND);
     await page.reload();
     await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
     expect(posts).toEqual([]);
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="declined"]')).toBeVisible();
-    expect(posts.map((p) => p.key)).toEqual(['dddddddd-dddd-4ddd-8ddd-dddddddddddd']);
+    expect(posts.map((p) => p.key)).toEqual([SECOND]);
   });
 
   test('an offer refused at "Check with Fixora": nothing of it stays, nothing is sent, and the outcome is said to be open', async ({

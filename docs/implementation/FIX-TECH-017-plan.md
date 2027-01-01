@@ -263,15 +263,15 @@ R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begi
 | 8 | No storage at all | Sends can be answered and forgotten | K, B |
 | 9 | Reads refused, writes allowed | Not taken for "no storage" | K |
 | 10, 11 | The device is full, then has room | The send is kept after all; a full device still lets one go | K |
-| 12, 13 | Two tabs begin for the same thing at once | One is kept and sent | K |
+| 12, 13 | Two tabs begin for the same thing at once | At most one goes out. When each sees the other, both step back; nothing was sent and the words stay on the page | K |
 | 14 | A page loads while somebody else begins a send | Theirs stays | K |
 | 15 to 19 | The earlier build's record, a tab of that build, its load, the age of marks | As in 10.4 | K |
-| 20, 21 | A record or an entry that this build cannot read | It alone is removed, and the person is told | K |
+| 20, 21 | A record or an entry that this build cannot read | It alone is removed. The person is told of a record that cannot be read, of an entry that is not readable text, and of an unusable queued finding. An entry of another store that reads well but that its store cannot use, or that is too old, goes without a word | K |
 | 22 | Sign-out | Everything of the store goes | K |
 | 23 | The device becomes unreadable between two tries | No further try; kept | K |
 | 24 to 26 | A tap on one finding, a tap during the app's round, and the reverse | Each sends what it means, one round at a time | K |
 | 27 | Answered while nothing can be read or written | Not sent again by this page | K |
-| 28 | A finding is saved while nothing can be read | Not taken, the words stay; taken afterwards | K |
+| 28 | A finding is saved while nothing can be read | Not taken, the words stay; taken afterwards (one exception in 10.6) | K |
 | 29 | "Forget it" is refused while the device is online | The finding stays, and that tap does not lead to a send | B |
 
 ### 10.6 Limits
@@ -279,4 +279,14 @@ R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begi
 - **A new page on a device that refuses both reads and writes** cannot know of a send kept earlier. Rules 3 and 5 meet here: it works from memory and may give a second key. When the device answers again, both sends are kept and shown, the older first.
 - **A tab of the earlier build** does not see sends of this build. It may begin its own for the same thing; both are kept. Going back to the earlier build would leave newer sends unseen until this build returns.
 - **The browser's storage has no shared lock.** Removing from the earlier builds' record is still a read and a write with almost nothing between them, and two browser processes may see each other's write a moment late.
-- **A sign-out while the device refuses removals** leaves entries behind. They are shown to nobody else, and the next load by another person or the next sign-out removes them.
+- **A sign-out while the device refuses removals** leaves entries behind. Nothing of them is shown to, or sent for, another person. A load by another person removes what is left in the job, visit and offer stores, and the next sign-out on this build tries again for every store.
+- **G-TECH-017-3 (follow-up, privacy): queued findings left by such a sign-out.** A load by another person does not remove them, so their words stay in the device's storage until a later sign-out removes them or their own person sends or forgets them. Removing them at that load needs care: a queued finding was never sent, and the same state is left when a session merely ended. Its person may come back, and that work must not be lost. Owner: the lead.
+- **A sign-out in a tab of the earlier build** clears only the single record of that build. The entries of this build stay until a sign-out on this build, or as in the two points above.
+- **A send said to be "not taken" can still be stored**, when the device takes the write and then refuses both the read and the removal. This page never sends it and asks for its removal again at every later read. A page opened before that succeeds finds it as a kept send of the same person: it shows it, and a queued finding then goes out with the next round.
+- **`OfflineQueue.remove` and `forget` go by the id alone** and act on every person's queued finding with that id. Ids are made at random for each finding, so two people do not share one in practice; the other stores go by the person and the key.
+
+### 10.7 Evidence
+
+- The reported orders of events (`kept-sends-reported.test.ts`, 19 tests) all failed on the code before this change and pass with it.
+- Each rule was broken by hand once and a test failed: 25 breaks in the unit tests (the states, a begin, a removal, the marks, the names, the page's memory, the replay and the Sync Center) and two in the browser (the ids through the update gate, and the read after a stopped tap). The code was restored after each.
+- The browser tests found two things that the unit tests had not: the update gate dropped the ids of a tap, and the read after a stopped tap started a round of its own.
