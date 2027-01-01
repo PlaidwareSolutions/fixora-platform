@@ -114,7 +114,7 @@ export type CommandResult =
   | { readonly kind: 'refused' }
   /** No payment can be taken now (no provider, no entry, no price or no payee): a person can help. */
   | { readonly kind: 'not_available'; readonly about?: 'company' }
-  /** The device was offline before the send: nothing was sent (the only "nothing was sent" answer). */
+  /** The device was offline before the send and no earlier try is open: nothing was sent. */
   | { readonly kind: 'offline' }
   /**
    * Sent, but not settled: the answer was lost (a network error after the send, a timeout) or was a
@@ -158,6 +158,10 @@ export interface CommandDeps {
   readonly api: Pick<ApiClient, 'call'>;
   /** Whether the device believes it is online (`navigator.onLine`). */
   readonly online: () => boolean;
+  /** The step's last press that was sent, if any (`useCommandBook`). */
+  readonly last: (
+    step: string,
+  ) => { readonly payload: string; readonly outcome: CommandOutcome<unknown> } | undefined;
   /**
    * The command book's runner (one intent per step and payload, kept across failed attempts). After a version
    * conflict it answers only once the page was read again.
@@ -169,13 +173,28 @@ export interface CommandDeps {
   ) => Promise<CommandOutcome<unknown>>;
 }
 
+/**
+ * A press while the device is offline sends nothing. While an earlier try about the same thing has no
+ * answer, that is not all there is to say: the page keeps saying that it could not confirm.
+ */
+function pressedOffline(deps: CommandDeps, step: string, about: string): CommandResult {
+  const last = deps.last(step);
+  return last?.payload.startsWith(about) === true &&
+    !last.outcome.ok &&
+    mayBeCarriedOut(last.outcome)
+    ? { kind: 'unsettled', state: 'offline', reference: last.outcome.failure.correlationId }
+    : { kind: 'offline' };
+}
+/** Any try for this version of the payment, whatever the card or the approved scope. */
+const atVersion = (target: Target): string => `${String(target.version)}:`;
+
 /** Creates the payment (no payment yet, or after a failed one). Nothing is sent while offline. */
 export async function attemptCreate(
   deps: CommandDeps,
   workOrderId: string,
   after: string | null,
 ): Promise<CommandResult> {
-  if (!deps.online()) return { kind: 'offline' };
+  if (!deps.online()) return pressedOffline(deps, createStep(workOrderId), createPayload(after));
   const outcome = await deps.run(createStep(workOrderId), createPayload(after), (intent) =>
     sendCreate(deps.api, workOrderId, intent),
   );
@@ -189,7 +208,7 @@ export async function attemptAuthorize(
   seen: SeenScope,
   reference: string,
 ): Promise<CommandResult> {
-  if (!deps.online()) return { kind: 'offline' };
+  if (!deps.online()) return pressedOffline(deps, authorizeStep(target), atVersion(target));
   const outcome = await deps.run(
     authorizeStep(target),
     authorizePayload(target, seen, reference),
@@ -255,7 +274,7 @@ export async function attemptRaise(
   seen: SeenScope,
   reference?: string,
 ): Promise<CommandResult> {
-  if (!deps.online()) return { kind: 'offline' };
+  if (!deps.online()) return pressedOffline(deps, raiseStep(target), atVersion(target));
   const outcome = await deps.run(
     raiseStep(target),
     raisePayload(target, seen, reference),

@@ -59,7 +59,7 @@ async function book(answers: ApiResult<unknown>[]) {
   const session = await signedIn();
   const intents = createIntentBook();
   // as `useCommandBook`: with the same key, what was unclear stays so
-  const last = new Map<string, Awaited<ReturnType<CommandDeps['run']>>>();
+  const last = new Map<string, NonNullable<ReturnType<CommandDeps['last']>>>();
   const sent: { operation: string; input: Record<string, unknown> }[] = [];
   const api = {
     call: (operation: string, input: Record<string, unknown>) => {
@@ -76,6 +76,7 @@ async function book(answers: ApiResult<unknown>[]) {
     api,
     reread,
     online: () => true,
+    last: (step: string) => last.get(step),
     run: async (
       step: string,
       payload: string,
@@ -87,11 +88,11 @@ async function book(answers: ApiResult<unknown>[]) {
         send,
         refetch: reread,
         sleep: noSleep,
-        earlier: last.get(step),
+        earlier: last.get(step)?.outcome,
         ...(known === undefined ? {} : { intent: known }),
       });
       intents.record(step, payload, outcome);
-      last.set(step, outcome);
+      last.set(step, { payload, outcome });
       return outcome;
     },
   } satisfies CommandDeps & { readonly reread: () => Promise<void> };
@@ -283,6 +284,43 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
       const { deps } = await book(answers);
       expect((await attemptAuthorize(deps, target, V1, REF)).kind).toBe('refused');
     }
+  });
+
+  it('a press while offline is "unsettled" as long as an earlier try without an answer is open', async () => {
+    const gone = () => [lost('network'), lost('network'), lost('network')];
+    const away = <T extends CommandDeps>(deps: T): T => ({ ...deps, online: () => false });
+    const authorizing = await book(gone());
+    await attemptAuthorize(authorizing.deps, target, V1, REF);
+    expect(await attemptAuthorize(away(authorizing.deps), target, V1, REF)).toMatchObject({
+      kind: 'unsettled',
+      reference: C,
+    });
+    // another card or another approved price does not close it; another version of the payment does
+    for (const [scope, reference] of [
+      [V1, `${REF}-other`],
+      [PAY, REF],
+    ] as const)
+      expect((await attemptAuthorize(away(authorizing.deps), target, scope, reference)).kind).toBe(
+        'unsettled',
+      );
+    const moved = { ...target, version: target.version + 1 };
+    expect(await attemptAuthorize(away(authorizing.deps), moved, V1, REF)).toEqual({
+      kind: 'offline',
+    });
+    const creating = await book(gone());
+    await attemptCreate(creating.deps, WO, null);
+    expect((await attemptCreate(away(creating.deps), WO, null)).kind).toBe('unsettled');
+    expect(await attemptCreate(away(creating.deps), WO, PAY)).toEqual({ kind: 'offline' });
+    const raising = await book(gone());
+    await attemptRaise(raising.deps, target, V1);
+    expect((await attemptRaise(away(raising.deps), target, V1)).kind).toBe('unsettled');
+    // nothing more went out, and a refusal at once leaves nothing open
+    expect([authorizing.sent, creating.sent, raising.sent].map((s) => s.length)).toEqual([3, 3, 3]);
+    const refused = await book([failure(403, 'AUTH_FORBIDDEN')]);
+    await attemptAuthorize(refused.deps, target, V1, REF);
+    expect(await attemptAuthorize(away(refused.deps), target, V1, REF)).toEqual({
+      kind: 'offline',
+    });
   });
 
   it('only the pre-send offline check says nothing was sent; the unsettled words never do, and say not to enter the card again', () => {

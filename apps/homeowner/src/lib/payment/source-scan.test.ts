@@ -190,7 +190,14 @@ describe('FIX-HO-013 source scans', () => {
     // "nothing was sent" is the offline pre-check's alone
     const commands = named('lib/payment/commands.ts');
     // (Part 2: the card-entry request has the same pre-check, and moves no money; H-5: so has the raise)
-    expect(commands.match(/return \{ kind: 'offline' \}/g)).toHaveLength(4);
+    expect(
+      commands.match(
+        /if \(!deps\.online\(\)\)\s+return (?:pressedOffline\(deps, |\{ kind: 'offline' \})/g,
+      ),
+    ).toHaveLength(4);
+    // and only while no earlier try without an answer is open
+    expect(commands.match(/\{ kind: 'offline' \}/g)).toHaveLength(2);
+    expect(commands).toMatch(/mayBeCarriedOut\(last\.outcome\)\s+\? \{ kind: 'unsettled'/);
   });
 
   it('review round 2026-12-01 MINOR-4: where there is no card entry, nothing is offered or sent', () => {

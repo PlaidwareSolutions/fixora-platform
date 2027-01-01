@@ -698,6 +698,31 @@ test('review MAJOR-1: a lost answer whose send reached Fixora: the page keeps re
   expect(posts(stub, '/authorize/v2')).toHaveLength(sends);
 });
 
+test('a refusal after a try without an answer, and a press while offline after it, are both "could not confirm", never "nothing was sent"', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: created(PAY),
+    authorize: ['abort', { status: 403, code: 'AUTH_FORBIDDEN' }],
+  });
+  await page.goto(PAGE);
+  await enterCard(page);
+  const notice = page.getByTestId('payment-notice');
+  await expect(notice).toHaveAttribute('data-notice', 'unsettled');
+  await expect(notice).toContainText('could not confirm whether your authorization arrived');
+  await expect(page.locator('main')).not.toContainText(/nothing was sent/i);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(2);
+  await expect(page.getByTestId('payment-start')).toHaveText('Send the authorization again');
+  await page.context().setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+  await page.getByTestId('payment-start').click();
+  await expect(notice).toHaveAttribute('data-notice', 'unsettled');
+  await expect(page.locator('main')).not.toContainText(/nothing was sent/i);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(2);
+});
+
 test('AC-3: a decline shows nothing charged, the contact and a new card; the retry creates a new payment', async ({
   page,
   signInAs,

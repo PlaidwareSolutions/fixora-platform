@@ -263,7 +263,13 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     );
   }
   const data = state.data;
-  const deps = { api, online: () => navigator.onLine, run: commands.run, reread };
+  const deps = {
+    api,
+    online: () => navigator.onLine,
+    run: commands.run,
+    last: commands.last,
+    reread,
+  };
   /** What the page shows now of the approved scope: a hold is asked for exactly that. */
   const seen = data.kind === 'payment' ? data.scope?.id : undefined;
 
