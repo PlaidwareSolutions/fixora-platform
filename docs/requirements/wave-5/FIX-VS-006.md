@@ -75,7 +75,8 @@ Set by the plan following the FIX-VS-005 record.
   Evidence: `apps/api/src/vs-006-scope-change.integration.test.ts`, 20 tests, passed in CI run 52978685468 on `main` at `a69a60279` (job `integration (api-1)`): approval 2f and 2g, rejection 3a to 3d, stale 2e and 3a, two approvals at once 2f (`docs/implementation/FIX-VS-006-plan.md`, section 4). The Staging run is the other boxes.
 - [ ] Staging run passes in both browsers for both outcomes.
 - [ ] Forced-failure run reaches the fallback.
-- [ ] The approval event exists with its audit record; nothing in Wave 5 applies a payment adjustment.
+- [x] The approval event exists with its audit record; nothing in Wave 5 applies a payment adjustment.
+  Evidence: test 2h of the same file and run: one audit row for the approval, `SCOPE_CHANGE_APPROVED` with its approved total, and Commerce, told by the real worker, applies nothing. The job had no payment; the adjustment of a payment is FIX-VS-007's. `docs/implementation/FIX-VS-006-plan.md`, section 4, gives this box to Part 1; section 8, item 5 is a second reading on Staging.
 - [ ] Completion record states how the payment-adjustment half of the gate is carried (W5-C6).
 
 ## Tests

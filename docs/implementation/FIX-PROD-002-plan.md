@@ -61,20 +61,13 @@ content of events) were read again.
 | --- | --- |
 | AC-1 A threat model covers every trust boundary of the Production deployment and every pilot journey | Boundaries: met for the configuration (section 2 of the document); journeys: met for all eight (section 5; the payment journey on 2026-12-28) |
 | AC-2 Every Critical and High finding fixed (with a failing-first test) or accepted in writing | Open: no Critical; the Highs that are not closed wait on owner decisions (section 3) or are TM-A-08, 09, 51, 53, 54, 55 and 63; none accepted |
-| AC-3 The "before Production" items each have a finding with a decision | Met (document section 4) |
+| AC-3 The "before Production" items each have a finding with a decision | Partly: each has a finding (document section 4); the owner decisions are still awaited |
 | AC-4 The outside test's findings, if OD-W11-08 chose one | Not decided (OD-W11-08) |
 
-**AC-3 on 2027-01-01 (the case for a reviewer; the box stays unticked).** "The 'before Production' items of the
-required reading each have a finding with a decision."
-
-- **For ticking it:** section 4 of the document has a row for each of the four items the requirement names in its
-  primary flow, step 3: bucket-wide credentials (TM-I-03), the media worker (TM-I-04), beta checklist item 19 and
-  staff access rule R-1 (TM-I-12). Each row names what decides it.
-- **Against ticking it now:** for all four the "decision" is that an owner decides, or a requirement finishes, before
-  Production; until then the thing stays shut. No owner has answered yet. Step 3 also names the open
-  `/security-review` boxes of earlier requirements, and section 4 has no row for them.
-- **To decide:** whether "a decision" means a named decision that keeps the thing shut, or the owner's answer; and
-  whether the open `/security-review` boxes need a row first.
+**AC-3 on 2027-01-01: the box stays unticked.** Each of the four items the requirement names has a row in section 4
+of the document (TM-I-03, TM-I-04, TM-I-12), and each stays shut until its decision. Those decisions are still
+awaited, and a decision that is awaited is not a decision. Separate from this box: step 3 of the primary flow also
+names the open `/security-review` boxes of earlier requirements, and section 4 has no row for them yet.
 
 ## 4. Validation
 
