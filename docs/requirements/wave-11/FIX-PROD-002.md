@@ -1,6 +1,6 @@
 # FIX-PROD-002 - Security threat-model review and remediation
 
-**Status:** IN PROGRESS (Part 1 of 3, the infrastructure half, merged; Part 2, the application half, merged for seven journeys, the payment journey on branch `req/FIX-PROD-002-payment-journey`; Part 3, the look at Production as created, is open; plan `docs/implementation/FIX-PROD-002-plan.md`)
+**Status:** IN PROGRESS (Part 1 of 3, the infrastructure half, merged; Part 2, the application half, merged, the payment journey included; Part 3, the look at Production as created, is open; plan `docs/implementation/FIX-PROD-002-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 05 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The infrastructure half may start in group 1; the application half waits for the pilot's features.
 **Priority:** P0
