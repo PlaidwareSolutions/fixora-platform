@@ -4637,29 +4637,173 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       assert.deepEqual(sourceFindings(state), []);
     });
 
-    for (const [label, change, found] of [
-      ['follows a branch', { branch: 'main' }, ['RAILWAY_SOURCE', 'RAILWAY_DRIFT']],
-      ['waits for checks', { checkSuites: true }, ['RAILWAY_SOURCE']],
-    ]) {
-      test(`a live service that ${label} is a finding, and apply stops before any change`, () => {
-        const state = connected();
-        Object.assign(serviceConfig(state, 'technician-web').source, change);
-        // something else to write, so that "nothing was changed" is not true by chance
-        serviceConfig(state, 'fixora-api').deploy.healthcheckTimeout = 1;
-        assert.deepEqual(
-          sourceFindings(state),
-          found.map((code) => `${code} technician-web`),
-        );
-        const applied = direct('apply', state);
+    /** A state that is wrong in one way, with something else to write, so "nothing written" means it. */
+    const wrong = (change) => {
+      const state = connected();
+      serviceConfig(state, 'fixora-api').deploy.healthcheckTimeout = 1;
+      change(state);
+      return state;
+    };
+    const REFUSED = [
+      [
+        'follows a branch',
+        'technician-web',
+        (at) => (at.source.branch = 'main'),
+        /source\.branch is set/,
+      ],
+      [
+        'has an empty text as its branch',
+        'technician-web',
+        (at) => (at.source.branch = ''),
+        /source\.branch is set/,
+      ],
+      [
+        'waits for checks',
+        'technician-web',
+        (at) => (at.source.checkSuites = true),
+        /source\.checkSuites is set/,
+      ],
+      ...['triggers', 'autoDeploy', 'branches', 'Branch', 'image'].map((key) => [
+        `has the unknown key ${key}`,
+        'fixora-worker',
+        (at) => (at.source[key] = false),
+        new RegExp(`source\\.${key} is not known to be harmless`),
+      ]),
+      ...['main', ['main'], 7, true].map((source) => [
+        `answers ${JSON.stringify(source)} as its source`,
+        'fixora-api',
+        (at) => (at.source = source),
+        /source cannot be read/,
+      ]),
+      [
+        'is a database that follows a branch',
+        'postgres',
+        (at) => (at.source.branch = 'main'),
+        /source\.branch is set/,
+      ],
+      [
+        'is a database with an unknown key',
+        'redis',
+        (at) => (at.source.autoUpdates = {}),
+        /source\.autoUpdates is not/,
+      ],
+    ].map(([label, name, change, words]) => [
+      label,
+      name,
+      (state) => change(serviceConfig(state, name)),
+      words,
+    ]);
+    const settingsAre = (name, value) => (state) => {
+      state.config.services[state.services.find((service) => service.name === name).id] = value;
+    };
+    REFUSED.push(
+      ...[undefined, null, 'text', []].map((value) => [
+        `answers ${String(JSON.stringify(value))} as its settings`,
+        'homeowner-web',
+        settingsAre('homeowner-web', value),
+        /its settings cannot be read/,
+      ]),
+      [
+        'is not in the file and follows a branch',
+        'left-over',
+        (state) => {
+          state.services.push({ id: 'svc-left', name: 'left-over' });
+          state.config.services['svc-left'] = { source: { repo: 'a/b', branch: 'main' } };
+        },
+        /source\.branch is set/,
+      ],
+      [
+        'is only in the configuration',
+        'svc-hidden',
+        (state) => (state.config.services['svc-hidden'] = {}),
+        /not in the service list/,
+      ],
+      ...[null, 'text', []].map((value) => [
+        `cannot be seen: the services are ${JSON.stringify(value)}`,
+        'environment',
+        (state) => (state.config.services = value),
+        /its configuration cannot be read/,
+      ]),
+      ...[null, 'text', []].map((value) => [
+        `cannot be seen: the configuration is ${JSON.stringify(value)}`,
+        'environment',
+        (state) => (state.config = value),
+        /its configuration cannot be read/,
+      ]),
+    );
+    for (const [label, name, change, words] of REFUSED) {
+      test(`a live service that ${label}: apply writes nothing, plan and verify fail`, () => {
+        const applied = direct('apply', wrong(change));
         assert.equal(applied.error?.exitCode, 1, applied.output);
-        assert.match(
-          applied.error.message,
-          /^technician-web: would deploy by itself in Production/,
-        );
+        assert.ok(applied.error.message.startsWith(`${name}: `), applied.error.message);
+        assert.match(applied.error.message, words);
+        assert.match(applied.error.message, /nothing was changed$/);
         assert.deepEqual(applied.writes, []);
-        assert.match(direct('plan', state).output, /NOTE technician-web: would deploy by itself/);
+        const plan = direct('plan', wrong(change));
+        assert.equal(plan.code, 1, plan.output);
+        assert.match(plan.output, new RegExp(`FAIL ${name}: `));
+        const fake = fakeRailway(wrong(change), { linked: ids });
+        const found = verifyLive(readLive(fake.runner, ids), decided(), productionContext);
+        assert.equal(
+          found.filter(
+            (item) =>
+              item.code === 'RAILWAY_SOURCE' && item.service === name && words.test(item.message),
+          ).length,
+          1,
+        );
       });
     }
+
+    test('a source that is absent or null is "not connected", and a service not yet created is no problem', () => {
+      for (const source of [undefined, null, {}]) {
+        const state = connected();
+        serviceConfig(state, 'operations-web').source = source;
+        const applied = direct('apply', state);
+        assert.equal(applied.code, 1, applied.error?.message);
+        assert.match(applied.output, /INCOMPLETE operations-web: source is not connected/);
+      }
+      const state = connected();
+      const gone = state.services.findIndex((service) => service.name === 'management-web');
+      Reflect.deleteProperty(state.config.services, state.services[gone].id);
+      state.services.splice(gone, 1);
+      const applied = direct('apply', state);
+      assert.match(applied.output, /APPLY created management-web/, applied.error?.message);
+      assert.match(applied.output, /INCOMPLETE management-web: source is not connected/);
+    });
+
+    test('a branch that appears while apply writes is found on the last read, and apply does not say that nothing was changed', () => {
+      const state = wrong(() => undefined);
+      const applied = direct('apply', state, {
+        // `fail` sees every call: with the first edit somebody connects a branch
+        fail: (args) => {
+          if (isEdit(args)) serviceConfig(state, 'contractor-web').source.branch = 'main';
+          return false;
+        },
+      });
+      assert.equal(applied.writes.length, 1);
+      assert.equal(applied.error?.exitCode, 1, applied.output);
+      assert.match(applied.error.message, /^contractor-web: source\.branch is set/);
+      assert.match(applied.error.message, /may already have written settings$/);
+      assert.doesNotMatch(applied.error.message, /nothing was changed/);
+      assert.doesNotMatch(applied.output, /apply: done/);
+    });
+
+    test('Development still tells an absent branch from the one in its file', () => {
+      const manifest = copy();
+      const state = emptyState();
+      const fake = fakeRailway(state);
+      applyMode(fake.runner, IDS, manifest, context, () => undefined);
+      serviceConfig(state, 'fixora-api').source.triggers = [];
+      const before = verifyLive(readLive(fake.runner, IDS), manifest, context);
+      assert.ok(!before.some((item) => /source/.test(item.message)), JSON.stringify(before));
+      serviceConfig(state, 'fixora-api').source.branch = null;
+      const after = verifyLive(readLive(fake.runner, IDS), manifest, context);
+      assert.ok(after.some((item) => item.message === 'source.branch differs from the manifest'));
+      // `null` and "not there" are the same answer in Production only
+      delete byName(manifest, 'fixora-api').source.branch;
+      const unnamed = verifyLive(readLive(fake.runner, IDS), manifest, context);
+      assert.ok(unnamed.some((item) => item.message === 'source.branch differs from the manifest'));
+    });
 
     test('an undeclared public domain is named before anyone is told to connect a source', () => {
       const state = emptyState();

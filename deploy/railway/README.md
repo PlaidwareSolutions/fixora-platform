@@ -798,8 +798,9 @@ Production, a login or a key: those are the owner's (OD-W11-03, OD-W11-06, OD-W1
 
 **Production must never deploy on its own.** So no Production service follows a branch (G-DEP-008-3,
 plan `docs/implementation/G-DEP-008-3-plan.md`): `production.json` names the repository only, and
-`RAILWAY_SOURCE` refuses a branch or `checkSuites` there, in the file and on the live project. `apply`
-writes nothing to Production while a live service does either, and it never connects a source there,
+`RAILWAY_SOURCE` refuses a branch, `checkSuites` or an unknown source key there, in the file and on every
+live service, databases and unexpected ones too. `apply` writes nothing while one is found or an answer
+cannot be read, `plan` fails, and `apply` looks once more before it ends. It never connects a source there,
 because `railway service source connect` also creates a deployment trigger; it ends `INCOMPLETE` and
 names the services. **Not proven yet, for FIX-DEP-003 Part 2 on the real project:** how a repository is
 connected without a trigger, and that `railway deployment redeploy --commit <sha>` then releases the
@@ -844,7 +845,8 @@ owner's (spend, with FIX-DEP-003).
    repository owner merged. It prints these steps.
 3. **Backup:** a fresh Production backup (FIX-DATA-006 runbook), its time noted on the approval pull
    request.
-4. **Release:** the person OD-W11-15 names deploys the commit to every Production service. The API's
+4. **Verify, then release:** `node scripts/railway/apply.mjs verify --environment production` must pass
+   (G-DEP-008-3). Then the person OD-W11-15 names deploys the commit to every Production service. The API's
    pre-deploy migrates with the migration login; the API and the workers start only when the ledger
    holds every migration their build carries **and none newer** (D-3: `DATABASE_MIGRATION_AHEAD` in
    Production).

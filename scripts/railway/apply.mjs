@@ -84,6 +84,7 @@ import {
   PRODUCTION,
   RAILWAY_ENVIRONMENTS,
   automaticDeploySettings,
+  followsNoBranch,
   productionUnset,
   SEALED_SELECTORS,
   STORAGE_SEALED_NAMES,
@@ -622,7 +623,12 @@ export function readLive(runner, ids, { ingress = true } = {}) {
       tcpProxies: networkingCount(settings?.networking?.tcpProxies) + listed.tcpProxies,
     });
   }
-  return { services: byName, names: services.map((service) => service.name) };
+  return {
+    services: byName,
+    names: services.map((service) => service.name),
+    list: services,
+    config,
+  };
 }
 
 /** The resource ceilings Railway holds, in the manifest's `limits` shape (absent: `undefined`). */
@@ -709,7 +715,7 @@ export function normaliseLive(entry, desired) {
  * The differences the per-service rules do not pin exactly: the resource ceilings (every service),
  * then values, the branch and retries (code services).
  */
-function drift(live, desired) {
+function drift(live, desired, production) {
   const findings = [];
   const fail = (message) =>
     findings.push({ code: 'RAILWAY_DRIFT', service: desired.name, message });
@@ -722,9 +728,10 @@ function drift(live, desired) {
   }
   if (desired.template !== undefined) return findings;
   for (const path of ['source.repo', 'source.branch', 'deploy.restartPolicyMaxRetries']) {
+    const [now, wanted] = [getPath(live, path), getPath(desired, path)];
     // Production's file names no branch, and Railway may answer `null` or leave it out (G-DEP-008-3)
-    if ((getPath(live, path) ?? null) !== (getPath(desired, path) ?? null))
-      fail(`${path} differs from the manifest`);
+    if (production && path === 'source.branch' && (now ?? null) === (wanted ?? null)) continue;
+    if (now !== wanted) fail(`${path} differs from the manifest`);
   }
   for (const [key, value] of Object.entries(desired.variables)) {
     if (!Object.hasOwn(live.variables, key)) fail(`variable ${key} is missing`);
@@ -796,11 +803,12 @@ export function sealFirstRefusals(live, manifest) {
 export function verifyLive(live, manifest, context) {
   const scoped = { ...context, environment: manifest.environment.name };
   const findings = checkServiceSet(live.names, scoped);
+  const production = manifest.environment.name === PRODUCTION;
   for (const desired of manifest.services) {
     const entry = live.services.get(desired.name);
     if (entry === undefined) continue;
     const normalised = normaliseLive(entry, desired);
-    findings.push(...checkService(normalised, scoped), ...drift(normalised, desired));
+    findings.push(...checkService(normalised, scoped), ...drift(normalised, desired, production));
   }
   for (const name of live.names) {
     if (!scoped.declared.has(name)) {
@@ -809,6 +817,12 @@ export function verifyLive(live, manifest, context) {
         service: name,
         message: 'is not in the manifest',
       });
+    }
+  }
+  // the whole live answer, where `checkService` sees only the settings the manifest knows
+  for (const { service, message } of selfDeploying(live, manifest)) {
+    if (!findings.some((item) => item.service === service && item.message === message)) {
+      findings.push({ code: 'RAILWAY_SOURCE', service, message });
     }
   }
   return findings;
@@ -967,17 +981,50 @@ function settingActions(live, ids, manifest) {
 }
 
 /**
- * The code services of Production that Railway would deploy by itself (G-DEP-008-3), as live. Empty
- * for any other environment, whose services follow `main` by design (FIX-DEP-007 D1).
+ * Every live Production service that Railway would deploy by itself, or whose answer does not show
+ * that it would not (G-DEP-008-3), as `{ service, message }`: the eight code services, the databases,
+ * any other service, and one that only the configuration names (the list was read only in part). An answer that cannot be read is a
+ * problem, never "nothing found". Empty for any other environment, whose services follow `main` by
+ * design (FIX-DEP-007 D1).
  */
 function selfDeploying(live, manifest) {
   if (manifest.environment.name !== PRODUCTION) return [];
-  return manifest.services
-    .filter((service) => service.template === undefined)
-    .filter(
-      ({ name }) => automaticDeploySettings(live.services.get(name)?.settings?.source).length > 0,
-    )
-    .map(({ name }) => name);
+  if (!isObject(live.config) || !isObject(live.config.services)) {
+    return [{ service: 'environment', message: 'its configuration cannot be read (G-DEP-008-3)' }];
+  }
+  const settingsOf = live.config.services;
+  const code = new Set(
+    manifest.services.filter(({ template }) => template === undefined).map(({ name }) => name),
+  );
+  const listed = new Set(live.list.map(({ id }) => id));
+  const unlisted = Object.keys(settingsOf)
+    .filter((id) => !listed.has(id))
+    .map((id) => ({
+      service: id,
+      message: 'is in the configuration and not in the service list (G-DEP-008-3)',
+    }));
+  return [
+    ...live.list.flatMap(({ id, name }) => {
+      const settings = settingsOf[id];
+      if (!isObject(settings)) {
+        return [{ service: name, message: 'its settings cannot be read (G-DEP-008-3)' }];
+      }
+      return automaticDeploySettings(settings.source, { image: !code.has(name) }).map(
+        (problem) => ({ service: name, message: followsNoBranch(problem) }),
+      );
+    }),
+    ...unlisted,
+  ];
+}
+
+/** Stops `apply` on a Production service that may deploy by itself; `after` says what was written. */
+function refuseSelfDeploying(live, manifest, after) {
+  const problems = selfDeploying(live, manifest);
+  if (problems.length === 0) return;
+  throw new Refusal(
+    `${problems.map(({ service, message }) => `${service}: ${message}`).join('; ')}. ${SELF_DEPLOYING}; ${after}`,
+    1,
+  );
 }
 
 /**
@@ -1000,7 +1047,7 @@ function sourcesByHand(live, manifest) {
 const BY_HAND =
   'source is not connected: in Production apply connects none, because connecting lets Railway deploy by itself; a person connects it without a branch trigger, the workers after fixora-api (FIX-DEP-003 Part 2, G-DEP-008-3)';
 const SELF_DEPLOYING =
-  'would deploy by itself in Production: it follows a branch or waits for its checks. A person disconnects its source (railway service source disconnect --service <name>), then runs apply again (G-DEP-008-3)';
+  'A commit could reach Production without the approval: a person disconnects the source (railway service source disconnect --service <name>) or reads what Railway answered, then runs apply again';
 
 function sourceActions(live, ids, manifest) {
   if (manifest.environment.name === PRODUCTION) return [];
@@ -1146,10 +1193,14 @@ export function planMode(runner, live, ids, manifest, context, out) {
   }
   for (const line of lines) out(`${TAG} PLAN ${line}`);
   const following = selfDeploying(live, manifest);
-  if (following.length > 0) out(`${TAG} NOTE ${following.join(', ')}: ${SELF_DEPLOYING}`);
+  for (const { service, message } of following) out(`${TAG} FAIL ${service}: ${message}`);
   const byHand = sourcesByHand(live, manifest);
   if (byHand.length > 0) out(`${TAG} NOTE ${byHand.join(', ')}: ${BY_HAND}`);
   out(`${TAG} plan: ${String(lines.length)} call(s)`);
+  if (following.length > 0) {
+    out(`${TAG} ${SELF_DEPLOYING}; apply would stop before its first write`);
+    return 1;
+  }
   return 0;
 }
 
@@ -1229,10 +1280,7 @@ export function applyMode(runner, ids, manifest, context, out) {
   let live = reread();
 
   // G-DEP-008-3: nothing is written to Production while a commit could reach it by itself
-  const following = selfDeploying(live, manifest);
-  if (following.length > 0) {
-    throw new Refusal(`${following.join(', ')}: ${SELF_DEPLOYING}; nothing was changed`, 1);
-  }
+  refuseSelfDeploying(live, manifest, 'nothing was changed');
 
   // FIX-DIAG-009 D-15 (review M5): the switch is written `on` only once the owner's sealed R2
   // credentials are live; every other change applies as usual
@@ -1340,6 +1388,8 @@ export function applyMode(runner, ids, manifest, context, out) {
   }
 
   live = reread();
+  // G-DEP-008-3: once more on the last read; what was written above stays
+  refuseSelfDeploying(live, manifest, 'this run may already have written settings');
   const sources = sourceActions(live, ids, manifest);
   const connects = sources.some((action) =>
     action.steps.some((step) => step.args[0] === 'service' && step.args[2] === 'connect'),

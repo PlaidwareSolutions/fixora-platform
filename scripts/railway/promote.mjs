@@ -262,6 +262,7 @@ export function promotionSteps(record, pullNumber) {
   return [
     `approval: ${PROMOTIONS_DIR} record merged by the owner in #${String(pullNumber)} at ${record.approved_at}`,
     'backup: a fresh Production backup per the FIX-DATA-006 runbook, its time noted on the approval pull request',
+    'verify: node scripts/railway/apply.mjs verify --environment production; it must pass: no service deploys by itself, nothing differs from the file (G-DEP-008-3)',
     `release: the owner (or whom OD-W11-15 names) deploys ${record.commit} to every Production service; the fixora-api pre-deploy migrates with DATABASE_MIGRATION_URL (D-2)`,
     'gate: fixora-worker and fixora-ai-worker start only when the ledger holds every bundled migration and none newer (D-3)',
     'smoke: node scripts/railway/smoke.mjs --environment production --sha <commit> (FIX-DEP-003 hand-off H-1); a failure or exit 2 stops every further promotion until fixed or reverted',
