@@ -468,13 +468,18 @@ const AFTER_TRY: Readonly<Record<ContactOutcome, string>> = Object.freeze({
   ASKED_TO_CLOSE: `The request is still open. To close it, use “${CLOSE_ASKED_TITLE}” below.`,
   WANTS_TO_GO_ON: 'The request stays open. Assign a technician.',
 });
+/**
+ * The customer's way on, and when it is not one. It names no place on the page: an account that may not see
+ * the work orders reads there that it may not, and has to ask.
+ */
+const NEW_REQUEST =
+  'If no work order shows started or completed work, the customer can cancel the request and send a new one. If one does, do not advise that: tell your lead. If you cannot see the work orders, first ask a colleague who can.';
 /** The same once the customer's times are over: a technician cannot help any more. */
 const AFTER_TRY_OVER: Readonly<Record<ContactOutcome, string>> = Object.freeze({
   NOT_REACHED:
     'The request stays open. Try again later. Do not assign a technician: the customer’s times have passed.',
   ASKED_TO_CLOSE: AFTER_TRY.ASKED_TO_CLOSE,
-  WANTS_TO_GO_ON:
-    'The request stays open, but the customer’s times have passed, so no technician can set a visit. The customer can cancel it and send a new one.',
+  WANTS_TO_GO_ON: `The request stays open, but the customer’s times have passed, so no technician can set a visit. ${NEW_REQUEST}`,
 });
 
 /** One try to reach the customer (G-FUL-002-1, Q7a): two choices, never a number or a note. */
@@ -647,8 +652,7 @@ const TIMES_PASSED = {
     'the customer’s times have passed, so no other technician can set a visit on this request either.',
   after: 'The customer’s times have passed, so do not assign another technician: see below.',
   /** By the assign form, for as long as the server says it. */
-  waiting:
-    'The customer’s times have passed, so no technician can set a visit: do not assign another one. The customer can cancel the request and send a new one. If they ask Fixora to close it, record that below, then close it on this page. Fixora refuses to close it once work has started or is completed.',
+  waiting: `The customer’s times have passed, so no technician can set a visit: do not assign another one. ${NEW_REQUEST} If they ask Fixora to close it, record that below, then close it on this page. Fixora refuses to close it once work has started or is completed.`,
   /** In place of the question if Fixora should keep looking. */
   question:
     'The customer’s times have passed, so they are not asked here if we should keep looking: no technician can set a visit.',

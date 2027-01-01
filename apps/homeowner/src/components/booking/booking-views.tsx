@@ -473,16 +473,38 @@ export interface TimesPassed {
   readonly mayCancel: boolean;
   /** The diagnosis the request was made from: a new one starts there. */
   readonly caseId: string | undefined;
+  /**
+   * The server says now that no work on the request was ever started. Without it nobody is told to start
+   * again or that cancelling is free: what started work costs is not decided.
+   */
+  readonly notStarted: boolean;
 }
 
 function TimesPassedNote({
   mayCancel,
   caseId,
+  notStarted,
   technician,
 }: TimesPassed & {
   /** A technician has the job: the sentence about cancelling speaks of them. */
   readonly technician: boolean;
 }) {
+  if (!notStarted)
+    return (
+      <div data-testid="request-times-passed">
+        <p>
+          The times given for this request have passed, and no visit is booked. Your request is
+          still open.
+        </p>
+        <p>
+          To ask what happens next,{' '}
+          <Link className="in-text" href={ROUTES.support}>
+            contact support
+          </Link>
+          .
+        </p>
+      </div>
+    );
   return (
     <div data-testid="request-times-passed">
       {mayCancel ? (

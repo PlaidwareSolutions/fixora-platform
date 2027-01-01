@@ -150,7 +150,8 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
   );
 
   it('a request that waits for a person: times that are over are said beside its own reason and by the assign form, which stays', () => {
-    const said = 'do not assign another one. The customer can cancel the request';
+    const said =
+      'do not assign another one. If no work order shows started or completed work, the customer can cancel the request and send a new one. If one does, do not advise that: tell your lead. If you cannot see the work orders, first ask a colleague who can.';
     const refuses = 'Fixora refuses to close it once work has started or is completed.';
     const page = (times_passed?: true) =>
       body(

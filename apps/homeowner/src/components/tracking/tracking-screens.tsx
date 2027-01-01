@@ -9,10 +9,11 @@ import { ROUTES } from '../../lib/routes';
 import { isActive, loadServiceWork } from '../../lib/service-work/load';
 import { STARTED_MEMORY, refreshesWork, startedFor } from '../../lib/service-work/work-memory';
 import { signoffWordingShown } from '../../lib/service-work/completion-actions';
-import { noWorkStarted } from '../../lib/service-work/read';
+import { type CurrentWorkOrder, noWorkStarted } from '../../lib/service-work/read';
 import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
+import type { DataState } from '../../lib/property-dashboard/revalidating-load';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { POLL } from '../../lib/status/polling';
 import { actionRefusalOf } from '../../lib/tracking/action-refusal';
@@ -249,6 +250,23 @@ function AppointmentPanel({
   );
 }
 
+/**
+ * Tells the page whether the read of the work says now that no work was ever started. That is false while it
+ * loads, after a read that failed or was refused, and once the part that reads is gone.
+ */
+function useNotStarted(
+  state: DataState<CurrentWorkOrder>,
+  onNotStarted: (known: boolean) => void,
+): void {
+  const known = state.phase === 'success' && !state.stale && noWorkStarted(state.data);
+  useEffect(() => {
+    onNotStarted(known);
+    return () => {
+      onNotStarted(false);
+    };
+  }, [known, onNotStarted]);
+}
+
 interface WorkRead {
   readonly stage: WorkStage;
   /** Only what the server says now: `none` without a work order, absent while it is not known. */
@@ -265,12 +283,14 @@ function ServiceWork({
   requestId,
   tick,
   onWork,
+  onNotStarted,
   steps,
   children,
 }: {
   readonly requestId: string;
   readonly tick: number;
   readonly onWork: (work: WorkRead) => void;
+  readonly onNotStarted: (known: boolean) => void;
   /** The usual steps: after the work, so that what waits for the household comes first. */
   readonly steps: ReactNode;
   readonly children: (started: boolean) => ReactNode;
@@ -280,6 +300,7 @@ function ServiceWork({
     (correlationId, signal) => loadServiceWork(api, requestId, correlationId, signal),
     `service-work:${requestId}`,
   );
+  useNotStarted(state, onNotStarted);
   const work = state.phase === 'success' ? state.data : undefined;
   const ask = usePaymentAsk(work?.kind === 'work' ? work : undefined, tick);
   useEffect(() => {
@@ -344,9 +365,6 @@ function ServiceWork({
  * FIX-COM-005 box 4: nobody is on the request now, but its work may have ended after it was started, and
  * then the payment page says what was charged. The way there is shown where a work order existed, and not to a
  * reader the server refuses there.
- *
- * The same read tells the page whether it is known now that no work was started (`onNotStarted`). That is
- * false while it loads and after a read that failed or was refused.
  */
 function EndedWorkPayment({
   requestId,
@@ -372,13 +390,7 @@ function EndedWorkPayment({
     // a poll tick only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
-  const known = state.phase === 'success' && !state.stale && noWorkStarted(state.data);
-  useEffect(() => {
-    onNotStarted(known);
-    return () => {
-      onNotStarted(false);
-    };
-  }, [known, onNotStarted]);
+  useNotStarted(state, onNotStarted);
   // nobody is on the request, so the payment page takes no card, whatever the work order still says
   const ask = usePaymentAsk(work && { id: work.id, outcome: 'cancelled' });
   return work === undefined ? null : <PaymentWay requestId={requestId} ask={ask} />;
@@ -441,7 +453,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const [visitCancel, setVisitCancel] = useState<VisitCancel | undefined>(undefined);
   const [cancelAsked, setCancelAsked] = useState(0);
   const [work, setWork] = useState<WorkRead>({ stage: 'none', outcome: undefined });
-  /** Known now, from the read of the work, for a request nobody is on. */
+  /** Known now, from the read of the work, whoever is on the request. */
   const [notStarted, setNotStarted] = useState(false);
   const reported = useRef<string | undefined>(undefined);
   const { propertyId, caseId } =
@@ -511,8 +523,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   });
   const { cancelReasons } = state.data;
   const waits = state.data.outcome === 'manual';
-  // A request can come back to a person after its work began, or was even done: "cancel it and send a new
-  // one" would be wrong then, so while it waits this is said only when it is known that no work was started.
+  // A request can come back to a person, or go to a second technician, after its work began, or was even
+  // done: "cancel it and send a new one" would be wrong then. While it waits the times are not spoken of
+  // unless it is known that no work was started; with a technician the note leaves that advice out.
   const timesPassed = state.data.timesPassed && (!waits || notStarted);
   /** The visit's own card is on the page: work has not started. */
   const hasCard =
@@ -560,7 +573,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         tradeCode={state.data.tradeCode}
         home={home.state.phase === 'success' ? home.state.data : undefined}
         noVisit={state.data.noAppointment}
-        timesPassed={timesPassed ? { mayCancel: cancelReasons.length > 0, caseId } : undefined}
+        timesPassed={
+          timesPassed ? { mayCancel: cancelReasons.length > 0, caseId, notStarted } : undefined
+        }
         visitStage={visitStage}
         stale={state.stale}
         onRetry={retry}
@@ -587,7 +602,13 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         onReadAgain={retry}
       />
       {isActive(state.data.outcome) ? (
-        <ServiceWork requestId={requestId} tick={tick} onWork={setWork} steps={steps}>
+        <ServiceWork
+          requestId={requestId}
+          tick={tick}
+          onWork={setWork}
+          onNotStarted={setNotStarted}
+          steps={steps}
+        >
           {(workStarted) => (
             <>
               {appointmentId === undefined || workStarted ? null : (
