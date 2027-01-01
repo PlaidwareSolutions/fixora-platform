@@ -20,8 +20,8 @@ const REQUEST_STATE: Readonly<Record<string, string>> = Object.freeze({
 export const requestStateLabel = (state: string): string =>
   Object.hasOwn(REQUEST_STATE, state) ? (REQUEST_STATE[state] ?? state) : state;
 
-/** The server's reason for a job whose technician can set no visit any more: the customer's times are over. */
-export const ASSIGNED_TIMES_PASSED = 'ASSIGNED_TIMES_PASSED';
+/** The reason of a job with a technician that is listed for the customer's times alone. */
+const ASSIGNED_TIMES_PASSED = 'ASSIGNED_TIMES_PASSED';
 
 const REASON: Readonly<Record<string, string>> = Object.freeze({
   NO_ELIGIBLE_CANDIDATE: 'No eligible technician was found',
@@ -46,3 +46,12 @@ export const notNowReason = (code: string): string =>
 /** Why a request needs a person, in words. */
 export const dispatchReason = (code: string): string =>
   Object.hasOwn(REASON, code) ? (REASON[code] ?? code) : readableCode(code);
+
+/** The customer's times are over, beside a reason that does not say so itself; else nothing. */
+export const timesPassedNote = (request: {
+  readonly reason: string | null;
+  readonly times_passed?: boolean;
+}): string | undefined =>
+  request.times_passed === true && request.reason !== ASSIGNED_TIMES_PASSED
+    ? 'The customer’s times have passed'
+    : undefined;

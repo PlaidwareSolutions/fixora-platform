@@ -31,7 +31,7 @@ import {
   TECHNICIAN_LIST,
 } from './dispatch-notice';
 import { CustomerTries } from './customer-tries';
-import { ASSIGNED_TIMES_PASSED, dispatchReason, requestStateLabel } from './labels';
+import { dispatchReason, requestStateLabel, timesPassedNote } from './labels';
 import {
   Cell,
   DoneHere,
@@ -91,6 +91,7 @@ export function DispatchWorkbenchBody({
 }) {
   const { request, candidates, workOrders } = data;
   const stateOffers = dispatchOffer(request.state);
+  const timesNote = timesPassedNote(request);
   const { told = NOTHING_TOLD } = context;
   // G-OPSW-006-5 (option A): with a case linked, the takeover is done in the case, where it is a
   // recorded manual action; the direct takeover is withdrawn so the two cannot disagree
@@ -120,6 +121,7 @@ export function DispatchWorkbenchBody({
               <Fact label="ZIP">{request.postal_code ?? 'Not recorded'}</Fact>
               <Fact label="Recorded reason" testId="request-reason">
                 {request.reason === null ? 'None recorded' : dispatchReason(request.reason)}
+                {timesNote === undefined ? null : <p className="row-note">{timesNote}</p>}
               </Fact>
             </dl>
             {/* G-OPSW-006-3: no staff read tells these, so the person is told before a takeover */}
@@ -253,7 +255,7 @@ export function DispatchWorkbenchBody({
                 wish={request.homeowner_wish}
                 question={request.homeowner_question}
                 workOrdersHidden={workOrders === 'not_permitted'}
-                timesPassed={request.reason === ASSIGNED_TIMES_PASSED}
+                timesPassed={request.times_passed === true}
               />
             ))}
           </section>

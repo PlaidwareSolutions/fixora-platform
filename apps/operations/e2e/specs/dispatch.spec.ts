@@ -297,7 +297,7 @@ test('the takeover (AC-1): a request whose technician can no longer serve it is 
   noViolations(ds);
 });
 
-test('the customer’s times have passed: the takeover never sends staff to assign somebody else, and points to the close', async ({
+test('the customer’s times have passed: the takeover never sends staff to assign somebody else, and the page keeps saying why, also after a reload', async ({
   page,
 }) => {
   const ds = new DispatchStub();
@@ -305,6 +305,7 @@ test('the customer’s times have passed: the takeover never sends staff to assi
     serviceRequest(1, {
       state: 'ASSIGNED',
       reason: 'ASSIGNED_TIMES_PASSED',
+      timesOver: true,
       version: 4,
       candidates: [stubCandidate(1), stubCandidate(2, { rank: 2 })],
       assignment: {
@@ -325,12 +326,28 @@ test('the customer’s times have passed: the takeover never sends staff to assi
   await expect(statement).toContainText('no other technician can set a visit');
   await expect(statement).not.toContainText('assigned again');
   await takeOver.getByRole('button', { name: /^Confirm: / }).click();
-  await decided(page, 'no technician can set a visit: do not assign another one');
-  await decided(page, 'The customer can cancel the request and send a new one.');
+  await decided(page, 'do not assign another technician: see below');
   await expect(page.locator('main')).not.toContainText('Assign another technician below');
-  // where the message sends the person: both steps are on this page now
-  await expect(panel(page, 'record-contact')).toBeVisible();
-  await expect(panel(page, 'close-asked')).toBeVisible();
+  const notice = page.getByTestId('times-passed');
+  const says = async (): Promise<void> => {
+    await expect(page.getByTestId('request-reason')).toContainText('Staff took the request over');
+    await expect(page.getByTestId('request-reason')).toContainText('times have passed');
+    await expect(notice).toContainText('no technician can set a visit: do not assign another one');
+    await expect(notice).toContainText('The customer can cancel the request and send a new one.');
+    // where it sends the person: both steps are on this page. The assign form is not taken away
+    await expect(panel(page, 'record-contact')).toBeVisible();
+    await expect(panel(page, 'close-asked')).toBeVisible();
+    await expect(panel(page, 'assign')).toBeVisible();
+  };
+  await says();
+  await axe(page);
+  // somebody who opens it later reads the same, and the list names it
+  await page.reload();
+  await says();
+  await page.goto('/ops/dispatch');
+  const row = page.locator('[data-section="dispatch-list"] tbody tr');
+  await expect(row).toContainText('Staff took the request over');
+  await expect(row).toContainText('The customer’s times have passed');
   await axe(page);
   noViolations(ds);
 });

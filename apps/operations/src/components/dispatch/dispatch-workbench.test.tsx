@@ -149,6 +149,30 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     },
   );
 
+  it('a request that waits for a person: times that are over are said beside its own reason and by the assign form, which stays', () => {
+    const said = 'do not assign another one. The customer can cancel the request';
+    const page = (times_passed?: true) =>
+      body(
+        dispatchWorkbench({
+          request: exception({
+            state: 'MANUAL_DISPATCH',
+            reason: 'STAFF_TAKEOVER',
+            ...(times_passed === undefined ? {} : { times_passed }),
+          }),
+        }),
+      );
+    const over = page(true);
+    expect(over).toContain('Staff took the request over from its technician');
+    expect(over).toContain('<p class="row-note">The customer’s times have passed</p>');
+    expect(over).toContain(said);
+    expect(over.indexOf('data-testid="times-passed"')).toBeLessThan(over.indexOf('id="assign-'));
+    for (const action of ['assign', 'record-contact', 'close-asked'] as const)
+      expect(has(over, action), action).toBe(true);
+    const ahead = page();
+    expect(ahead).not.toContain(said);
+    expect(ahead).not.toContain('The customer’s times have passed');
+  });
+
   it('the codes are in the details for support and nowhere else', () => {
     const markup = body(
       dispatchWorkbench({

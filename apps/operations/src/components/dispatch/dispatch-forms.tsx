@@ -629,12 +629,14 @@ function CloseAskedDecision({
 /** The id of an action's panel. */
 export const panelId = (action: DispatchAction): string => action.replaceAll('_', '-');
 
-/** A takeover of a job whose times are over: assigning again would lead straight back to it. */
+/** The customer's times are over: assigning somebody would lead straight back to it. */
 const TIMES_PASSED = {
   /** Said before the takeover, in place of "the request is assigned again". */
   before:
     'the customer’s times have passed, so no other technician can set a visit on this request either.',
-  after:
+  after: 'The customer’s times have passed, so do not assign another technician: see below.',
+  /** By the assign form, for as long as the server says it. */
+  waiting:
     'The customer’s times have passed, so no technician can set a visit: do not assign another one. The customer can cancel the request and send a new one. If they ask Fixora to close it, record that below, then close it on this page.',
 } as const;
 
@@ -664,7 +666,7 @@ export function DispatchDecision({
   readonly wish?: string | undefined;
   readonly question?: CustomerQuestion | undefined;
   readonly workOrdersHidden?: boolean;
-  /** The server's reason for the request, as shown: the customer's times are over. */
+  /** The server says that the customer's times are over: no technician can set a visit. */
   readonly timesPassed?: boolean;
 }) {
   const { deps, scope, requestId } = context;
@@ -733,7 +735,16 @@ export function DispatchDecision({
         </Decision>
       );
     case 'assign':
-      return <AssignDecision context={context} candidates={candidates} />;
+      return (
+        <>
+          {timesPassed ? (
+            <p className="notice" data-testid="times-passed">
+              {TIMES_PASSED.waiting}
+            </p>
+          ) : null}
+          <AssignDecision context={context} candidates={candidates} />
+        </>
+      );
     case 'ask_customer':
       return (
         <AskCustomerDecision context={context} question={question} wish={customerWish(wishSent)} />

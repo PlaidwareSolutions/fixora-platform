@@ -86,6 +86,8 @@ export interface StubRequest {
   jobFailed: boolean;
   /** Its technician was suspended or blocked (an ASSIGNED or SCHEDULED request is then listed). */
   flagged: boolean;
+  /** The server's clock is past the customer's last time. */
+  timesOver: boolean;
   /** An offer is open (an OFFERING request is then not listed). */
   liveOffer: boolean;
   candidates: StubCandidate[];
@@ -152,6 +154,7 @@ export function serviceRequest(n: number, overrides: Partial<StubRequest> = {}):
     version: 5,
     jobFailed: false,
     flagged: false,
+    timesOver: false,
     liveOffer: false,
     candidates: [],
     assignment: null,
@@ -297,6 +300,9 @@ export class DispatchStub {
       trade_code: r.trade_code,
       postal_code: r.postal_code,
       reason: r.reason,
+      ...(r.timesOver && ['ASSIGNED', 'SCHEDULED', 'MANUAL_DISPATCH'].includes(r.state)
+        ? { times_passed: true }
+        : {}),
       version: r.version,
     };
   }
@@ -624,7 +630,8 @@ export class DispatchStub {
         r.visits = [];
         r.flagged = false;
         r.liveOffer = false;
-        this.move(r, 'MANUAL_DISPATCH', body.reason_code);
+        // the chosen reason is recorded elsewhere; the request reads that staff took it over
+        this.move(r, 'MANUAL_DISPATCH', 'STAFF_TAKEOVER');
         return ok({
           request: this.view(r),
           ended_assignment: {
