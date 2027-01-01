@@ -1,4 +1,4 @@
-import { defineError } from '@fixora/platform-errors';
+import { defineError, isAppError } from '@fixora/platform-errors';
 
 const OWNER = 'FIX-DIAG-007';
 
@@ -87,6 +87,31 @@ export const AI_ORCHESTRATOR_NO_PROVIDER = defineError({
   message: 'The case may be analysed, but no AI provider is configured.',
   owner: 'FIX-DIAG-009',
 });
+
+/** What a failed provider call is called in the log when its code is not one of the list below. */
+export const PROVIDER_CALL_FAILURE_UNKNOWN = 'UNKNOWN';
+
+/**
+ * G-PROD-004-4: the only codes a failed provider call may put in the log. They tell an outage from a
+ * request the provider rejects and from a case with nothing to send.
+ */
+const PROVIDER_CALL_FAILURES: readonly string[] = Object.freeze([
+  AI_PROVIDER_TIMEOUT.code,
+  AI_PROVIDER_FAILED.code,
+  AI_PROVIDER_REJECTED.code,
+  AI_PROVIDER_NO_INPUT.code,
+]);
+
+/**
+ * The code of a failed provider call, for the log: one of the closed list, or `UNKNOWN`. Nothing else
+ * of the error is used: not its message, its cause, its class name or a code nobody listed here, since
+ * each could carry the provider's own words or a customer's.
+ */
+export function providerCallFailureCode(error: unknown): string {
+  return isAppError(error) && PROVIDER_CALL_FAILURES.includes(error.code)
+    ? error.code
+    : PROVIDER_CALL_FAILURE_UNKNOWN;
+}
 
 export const AI_ORCHESTRATOR_ERRORS = Object.freeze([
   AI_ORCHESTRATOR_WAITING,

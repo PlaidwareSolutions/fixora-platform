@@ -26,6 +26,7 @@ import {
   AI_ORCHESTRATOR_WAITING,
   AI_PROVIDER_BUSY,
   AI_PROVIDER_TIMEOUT,
+  providerCallFailureCode,
 } from './errors.js';
 import { readCost, readUsage, validateProviderAnswer } from './output.js';
 import type {
@@ -268,10 +269,15 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
   const sleep = options.sleep ?? sleepFor;
   const actor = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
 
-  const noted = (step: OrchestratorStep, outcome: string): void => {
+  /** `failure` is for the log line only (G-PROD-004-4); the labels of the counter stay as they are. */
+  const noted = (step: OrchestratorStep, outcome: string, failure?: string): void => {
     try {
       steps.add(1, { step, outcome });
-      logger.info('orchestrator step', { step, outcome });
+      logger.info('orchestrator step', {
+        step,
+        outcome,
+        ...(failure === undefined ? {} : { failure }),
+      });
     } catch {
       // telemetry never fails the work it observes
     }
@@ -333,7 +339,11 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
         } catch {
           // telemetry never fails the work it observes
         }
-        noted('RunMultimodalAnalysis', timedOut ? 'timeout' : 'error');
+        noted(
+          'RunMultimodalAnalysis',
+          timedOut ? 'timeout' : 'error',
+          providerCallFailureCode(error),
+        );
         // a request the provider will never accept is not sent again (it would only spend)
         if (isAppError(error) && !error.retryable) break;
       }

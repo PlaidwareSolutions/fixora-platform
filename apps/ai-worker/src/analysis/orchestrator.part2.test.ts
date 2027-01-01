@@ -12,7 +12,12 @@ import { createMemoryRedisStore } from '@fixora/platform-queues/testing';
 import { SecretValue } from '@fixora/platform-config';
 import { describe, expect, test } from 'vitest';
 
-import { AI_PROVIDER_REJECTED as rejectedDefinition } from './errors.js';
+import {
+  AI_PROVIDER_BUSY,
+  AI_PROVIDER_FAILED,
+  AI_PROVIDER_NO_INPUT,
+  AI_PROVIDER_REJECTED as rejectedDefinition,
+} from './errors.js';
 import { type Behaviour, createFakeProvider } from '../test-support/analysis-fakes.js';
 import { createOrchestrator } from './orchestrator.js';
 import type { AnalysisVersionSource } from './ports.js';
@@ -136,6 +141,7 @@ function rig(
     recorded,
     providerCalls,
     warnings,
+    logged: () => sink.records,
     metric,
     store,
     lease,
@@ -606,5 +612,75 @@ describe('FIX-DIAG-011 D-17: every send runs as the active AI rollout, read just
     expect(routed).toHaveLength(1);
     expect(reads).toBe(0);
     expect(r.provider.calls()).toBe(0);
+  });
+});
+
+describe('G-PROD-004-4: the log names the code of a failed provider call, and nothing else of it', () => {
+  const SECRET = 'leak-canary the kitchen of a customer';
+  const callLines = (r: ReturnType<typeof rig>) =>
+    r
+      .logged()
+      .filter((l) => l.message === 'orchestrator step' && l.step === 'RunMultimodalAnalysis')
+      .map((l) => ({ outcome: l.outcome, failure: l.failure }));
+  /** A run whose provider fails every call with `error`. */
+  const failing = async (error: Error) => {
+    const r = rig();
+    r.provider.analyze = () => Promise.reject(error);
+    await run(r);
+    return r;
+  };
+
+  test.each([
+    ['an outage', AI_PROVIDER_FAILED, 3],
+    ['a rejected request', rejectedDefinition, 1],
+    ['a case with nothing to send', AI_PROVIDER_NO_INPUT, 1],
+  ] as const)('%s is named, once for each attempt', async (_name, definition, attempts) => {
+    const r = await failing(new AppError(definition, { cause: new Error(SECRET) }));
+    expect(callLines(r)).toEqual(
+      Array.from({ length: attempts }, () => ({ outcome: 'error', failure: definition.code })),
+    );
+    expect(JSON.stringify(r.logged())).not.toContain('leak-canary');
+  });
+
+  test('a call that never answers is named as a timeout', async () => {
+    const r = rig({ behaviours: [{ kind: 'hang' }, { kind: 'hang' }, { kind: 'hang' }] });
+    await run(r);
+    expect(callLines(r)).toEqual(
+      Array.from({ length: 3 }, () => ({ outcome: 'timeout', failure: 'AI_PROVIDER_TIMEOUT' })),
+    );
+  });
+
+  const UNLISTED: readonly (readonly [string, () => Error])[] = [
+    ['a plain error', () => new Error(SECRET)],
+    ['a class named after the content', () => Object.assign(new Error('x'), { name: SECRET })],
+    ['a code of its own', () => Object.assign(new Error('x'), { code: SECRET })],
+    ['a bare text', () => SECRET as unknown as Error],
+    ['a code of ours that is not on the list', () => new AppError(AI_PROVIDER_BUSY)],
+    [
+      'an unlisted code with content in it',
+      () => new AppError({ ...AI_PROVIDER_FAILED, code: SECRET }),
+    ],
+  ];
+
+  test.each(UNLISTED)('%s is only UNKNOWN', async (_name, make) => {
+    const r = await failing(make());
+    const lines = callLines(r);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toEqual({ outcome: 'error', failure: 'UNKNOWN' });
+    expect(JSON.stringify(r.logged())).not.toContain('leak-canary');
+  });
+
+  test('a call that is answered names no failure, and the counter gets no new label', async () => {
+    const good = rig();
+    await run(good);
+    expect(good.logged().some((l) => 'failure' in l)).toBe(false);
+    const bad = await failing(new AppError(AI_PROVIDER_FAILED));
+    const counted = bad.metric('diagnosis.orchestrator_steps');
+    expect(counted.length).toBeGreaterThan(0);
+    for (const m of counted) {
+      if (m.kind !== 'metric') continue;
+      expect(Object.keys(m.labels).sort()).toEqual(['outcome', 'step']);
+      expect(['error', 'failure_recorded']).toContain(m.labels.outcome);
+    }
   });
 });
