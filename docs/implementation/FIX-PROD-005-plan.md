@@ -333,3 +333,9 @@ It named twelve tables without a line. The ids of accounts in them are of staff 
 | `home.service_region_coverage_versions` | `recorded_by_id` |
 | `platform.business_setting_changes` | `drafted_by`, `validated_by`, `approved_by`, `closed_by` |
 | `risk.policy_versions` | `created_by_actor_id`, `approved_by_actor_id` |
+
+## 21. Every domain answered (2027-01-01, G-SVC-DEL-2)
+
+One case is added to the drill, after the erasure. For every run of the person's erasure, the domains whose own pass erases (6), Trust & Risk, which decides, and the domains that wrote a report (6) are together every directory under `domains/`. And each table of a reporting domain in which the search still finds the person is named in that domain's report.
+
+Broken on purpose, each caught: one reporter left out of the run; one table left out of Commerce's report. **Not shown:** that the worker of an environment runs these consumers.

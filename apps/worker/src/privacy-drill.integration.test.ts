@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 
 import {
   createDeclaredPolicies,
@@ -187,6 +188,26 @@ type Expected = Record<string, NeedleKind[]>;
 const lines = Object.entries(REGISTER);
 const kindsOf = (left: readonly Leftover[]): NeedleKind[] =>
   NEEDLE_KINDS.filter((kind) => left.some((entry) => entry.kind === kind));
+/**
+ * Who answers an erasure (G-SVC-DEL-2): a domain whose own pass erases (`runErasurePasses` runs each),
+ * Trust & Risk, which decides, or a domain that reports what it still holds. Together they are every
+ * domain directory, so a new domain fails the drill until it is one of them.
+ */
+const ERASING_DOMAINS = [
+  'customer-identity',
+  'diagnosis-ai',
+  'home-intelligence',
+  'engagement',
+  'growth',
+  'intelligence',
+] as const;
+const DECIDING_DOMAIN = 'trust-risk';
+const DOMAINS = readdirSync(new URL('../../../domains/', import.meta.url), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map(({ name }) => name)
+  .sort();
+const HELD_DOMAIN_COUNT = DOMAINS.length - ERASING_DOMAINS.length - 1;
+
 const expected = (keep: (entry: Leftover) => boolean): Expected =>
   Object.fromEntries(
     [
@@ -1070,6 +1091,32 @@ describe('FIX-PROD-005: the privacy drill', () => {
     const otherAfter = await search(other);
     expect(otherAfter[0]).toEqual(otherBefore[0]);
     expect(otherAfter[2]).toEqual(otherBefore[2]);
+  });
+
+  test('every domain answered the erasure: it erased, decided, or reported each of its tables that is left (G-SVC-DEL-2)', async () => {
+    const reports = await rows<{ domain: string; generation: string; tables: { table: string }[] }>(
+      `SELECT after_summary->>'domain' AS domain, after_summary->>'generation' AS generation,
+              after_summary->'tables' AS tables
+         FROM platform.audit_events
+        WHERE action = 'account-erasure.held' AND resource_type = 'user' AND resource_id = $1
+        ORDER BY 1`,
+      [me.userId],
+    );
+    // the held run before this one and the run that erased: each reporter answers every generation
+    const generations = [...new Set(reports.map(({ generation }) => generation))];
+    expect(generations.length).toBeGreaterThan(0);
+    for (const generation of generations) {
+      const answered = reports.filter((r) => r.generation === generation).map((r) => r.domain);
+      expect([...answered, ...ERASING_DOMAINS, DECIDING_DOMAIN].sort()).toEqual(DOMAINS);
+    }
+    // what is left in a table of a reporting domain is a table its report names
+    const named = new Set(reports.flatMap(({ tables }) => tables.map(({ table }) => table)));
+    const schemas = new Set([...named].map((table) => table.split('.')[0]));
+    schemas.delete('platform');
+    expect(schemas.size).toBeGreaterThanOrEqual(HELD_DOMAIN_COUNT);
+    const left = Object.keys(await found(me)).filter((place) => schemas.has(place.split('.')[0]));
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.filter((table) => !named.has(table))).toEqual([]);
   });
 
   test('the search reports leftovers planted on purpose: a table, a hashed value in Redis, a file', async () => {

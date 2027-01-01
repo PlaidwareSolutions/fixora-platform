@@ -14,7 +14,8 @@
  *
  * What it does not prove: that a consumer is composed in `fixora-worker` or behaves correctly (the
  * domains' own suites and the worker suites do), that a participant erases everything it holds, or
- * that an exempt domain's data is handled. The gap stays open. Runs under `pnpm test` and
+ * that an exempt domain's data is handled. That each of today's domains answers a run is proven by the
+ * privacy drill (`apps/worker/src/privacy-drill.integration.test.ts`). Runs under `pnpm test` and
  * `pnpm test:contract`.
  */
 import { readFileSync, readdirSync } from 'node:fs';
