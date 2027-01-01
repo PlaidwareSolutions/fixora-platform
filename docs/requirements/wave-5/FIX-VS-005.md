@@ -74,7 +74,8 @@ Set by the plan following the FIX-VS-001, FIX-VS-003 and FIX-VS-004 records.
 
 ## Acceptance Criteria
 
-- [ ] CI run of the full journey passes.
+- [x] CI run of the full journey passes.
+  Evidence: `apps/api/src/vs-005-service-execution.integration.test.ts`, 19 tests, passed in CI run 52978685468 on `main` at `a69a60279` (job `integration (api-2)`); which test is which step: `docs/implementation/FIX-VS-005-plan.md`, section 4. The Staging run is the other boxes.
 - [ ] Staging run passes in both browsers.
 - [ ] Forced-failure run reaches the fallback and ends in a recorded manual resolution.
 - [ ] Completion with evidence missing is refused on Staging.

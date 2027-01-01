@@ -72,7 +72,8 @@ The forced-outage run ends in the interim fallback (OD-W10-14) with its audit re
 
 ## Acceptance Criteria
 
-- [ ] Part 1 passes in CI on the exact head.
+- [x] Part 1 passes in CI on the exact head.
+  Evidence: `apps/api/src/vs-012-partner-integration.integration.test.ts`, 11 tests, passed in CI run 52978685468 on `main` at `a69a60279` (job `integration (api-2)`). Part 2 on Staging is open.
 - [ ] Part 2 passes on Staging, through the real Management screen with no mocked server, with a recorded run.
 - [ ] During the forced outage the homeowner journey completes and the core records match a run without the outage.
 - [ ] No secret and no personal data appear in any recorded payload, log or screen of the run.

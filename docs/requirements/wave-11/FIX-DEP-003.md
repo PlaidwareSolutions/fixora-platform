@@ -81,8 +81,10 @@ Set by the plan, following the FIX-DEP-001 and FIX-DEP-002 records (`apply` is i
 
 ## Acceptance Criteria
 
-- [ ] The Production manifests exist with `null` IDs and pass the rules; a manifest sharing any ID, reference or secret with Development or Staging is refused (tested).
-- [ ] `apply` refuses Production while any ID is `null`, and while any of `region`, `budget`, `providerBackups` and `pitr` is unset (each tested).
+- [x] The Production manifests exist with `null` IDs and pass the rules; a manifest sharing any ID, reference or secret with Development or Staging is refused (tested).
+  Evidence: `deploy/railway/production.json`, `deploy/cloudflare/production.json`, `deploy/cloudflare/r2/production.json`; `scripts/railway/manifest.test.mjs` ("passes every rule with every ID, region, budget and backup decision null (AC-1)", "every adapter is off and nothing is shared with a test environment (AC-4)" and the refused changes beside them), `scripts/cloudflare/cloudflare.test.mjs`, `scripts/cloudflare/r2.test.mjs`; passed in CI run 52978685468 on `main` at `a69a60279` (job `static`).
+- [x] `apply` refuses Production while any ID is `null`, and while any of `region`, `budget`, `providerBackups` and `pitr` is unset (each tested).
+  Evidence: `scripts/railway/manifest.test.mjs`, "apply refuses Production (exit 2, no call) while any ID is null (AC-2)" and "... while the owner's decisions are unset (AC-2)", which unsets each of the four by itself; the same run and job.
 - [ ] Part 2 only: after the owner's creation, `verify` reports no drift and every sealed name present.
 - [ ] Every adapter reads `none` or refusing in Production after `apply`.
 

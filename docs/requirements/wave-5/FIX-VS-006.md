@@ -71,7 +71,8 @@ Set by the plan following the FIX-VS-005 record.
 
 ## Acceptance Criteria
 
-- [ ] CI run passes for approval, rejection, stale conflict and concurrent approval.
+- [x] CI run passes for approval, rejection, stale conflict and concurrent approval.
+  Evidence: `apps/api/src/vs-006-scope-change.integration.test.ts`, 20 tests, passed in CI run 52978685468 on `main` at `a69a60279` (job `integration (api-1)`): approval 2f and 2g, rejection 3a to 3d, stale 2e and 3a, two approvals at once 2f (`docs/implementation/FIX-VS-006-plan.md`, section 4). The Staging run is the other boxes.
 - [ ] Staging run passes in both browsers for both outcomes.
 - [ ] Forced-failure run reaches the fallback.
 - [ ] The approval event exists with its audit record; nothing in Wave 5 applies a payment adjustment.

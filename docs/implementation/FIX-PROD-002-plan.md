@@ -64,6 +64,18 @@ content of events) were read again.
 | AC-3 The "before Production" items each have a finding with a decision | Met (document section 4) |
 | AC-4 The outside test's findings, if OD-W11-08 chose one | Not decided (OD-W11-08) |
 
+**AC-3 on 2027-01-01 (the case for a reviewer; the box stays unticked).** "The 'before Production' items of the
+required reading each have a finding with a decision."
+
+- **For ticking it:** section 4 of the document has a row for each of the four items the requirement names in its
+  primary flow, step 3: bucket-wide credentials (TM-I-03), the media worker (TM-I-04), beta checklist item 19 and
+  staff access rule R-1 (TM-I-12). Each row names what decides it.
+- **Against ticking it now:** for all four the "decision" is that an owner decides, or a requirement finishes, before
+  Production; until then the thing stays shut. No owner has answered yet. Step 3 also names the open
+  `/security-review` boxes of earlier requirements, and section 4 has no row for them.
+- **To decide:** whether "a decision" means a named decision that keeps the thing shut, or the owner's answer; and
+  whether the open `/security-review` boxes need a row first.
+
 ## 4. Validation
 
 `pnpm run format:check`, the secrets scan and `node scripts/progress-metrics.mjs --check`; CI's docs

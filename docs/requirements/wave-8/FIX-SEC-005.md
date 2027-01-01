@@ -78,9 +78,12 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-11 (from FIX-SEC-004): in both applications the browser holds an HttpOnly first-party cookie and no script-readable provider session; the API receives `Authorization: Bearer` from the server only; a browser test proves the provider cookies are not readable by `document.cookie` after sign-in.
-- [ ] AC-12 (from FIX-SEC-004): each application's state-changing routes carry the CSRF control, and the cookie is removed at sign-out and on a refusal for age.
-- [ ] The written Constitution and Initial Deployment Specification check is in the plan with its result (no new deployable, or the owner asked).
+- [x] AC-11 (from FIX-SEC-004): in both applications the browser holds an HttpOnly first-party cookie and no script-readable provider session; the API receives `Authorization: Bearer` from the server only; a browser test proves the provider cookies are not readable by `document.cookie` after sign-in.
+  Evidence: `apps/operations/e2e/specs/session-transport.spec.ts` and `apps/management/e2e/specs/session-transport.spec.ts`, "AC-11", passed in CI run 52978685468 on `main` at `a69a60279` (jobs `browser (4)` and `browser (3)`); `docs/implementation/FIX-SEC-005-plan.md`, sections 5 and 12.4. The identity provider is a stand-in in these tests; the real one is AC-14, which is open.
+- [x] AC-12 (from FIX-SEC-004): each application's state-changing routes carry the CSRF control, and the cookie is removed at sign-out and on a refusal for age.
+  Evidence: the same two files, the tests named "AC-12" (a foreign or missing origin, sign-out, the refusal for age), the same run and jobs.
+- [x] The written Constitution and Initial Deployment Specification check is in the plan with its result (no new deployable, or the owner asked).
+  Evidence: `docs/implementation/FIX-SEC-005-plan.md`, section 2. Result: no new deployable is needed for either application, and the owner is not asked for one.
 - [ ] AC-14 (from FIX-SEC-004, extended): live proof against the real identity provider project for both applications (sign-in, enrolment, challenge, a refusal for a session older than the limit, and the HttpOnly session), recorded once the owner's variables, the Part 2 setting and the OD-W8-13 actions exist; until then the record says live was not verified and R-1 stands.
 
 ## Tests

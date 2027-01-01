@@ -55,6 +55,18 @@ No route, migration, contract, event, permission, system actor or ADR is needed.
 | Forced-failure run reaches the fallback | 2c and 3c reach the named engineer's lists in CI; **the Staging run is Part 2** | 1 in CI; 2 |
 | Completion record states how the payment-adjustment half is carried (W5-C6) | section 7 now; the completion record at Part 2 | 1 and 2 |
 
+**The fourth box on 2027-01-01 (the case for a reviewer; the box stays unticked).** "The approval event exists with
+its audit record; nothing in Wave 5 applies a payment adjustment."
+
+- **For ticking it:** test 2h reads the one audit row of the approval and `SCOPE_CHANGE_APPROVED` with its approved
+  total, and waits until the real worker has given the event to Commerce, whose consumer answers `skipped`; 2h and 5c
+  find no Commerce payment and no Commerce event for the two jobs. All 20 tests passed in CI run 52978685468 on `main`
+  at `a69a60279`.
+- **Against ticking it now:** section 8, item 5, reads the same facts again on Staging. The sentence says "in Wave 5",
+  and Commerce has been built since: `skipped` is the answer for a job without a payment. On a job with a payment the
+  adjustment is FIX-VS-007's.
+- **To decide:** whether the CI proof is enough for this box, or the Staging reading is part of it.
+
 ## 5. Open decisions and gaps (nothing invented)
 
 | ID | State here |
