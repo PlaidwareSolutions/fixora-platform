@@ -46,7 +46,10 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  * REAL `fixora-worker` process that carries the technician's record to the home, as in
  * `vs-008-twin-learning.integration.test.ts`. Only the label reader is scripted: it answers by what it
  * finds in the picture it was sent, so an answer also shows which photo arrived. Synthetic pictures and
- * numbers only. Needs `pnpm build`, `DATABASE_URL` and `REDIS_URL`; fails closed without them.
+ * numbers only. Tests 2 to 7 build on each other: when several fail, look at the first failure.
+ * The worker runs only while a test needs it (started in tests 2 and 5, stopped before any count of
+ * rows and before the last search), so a late event never looks like a row a read left behind.
+ * Needs `pnpm build`, `DATABASE_URL` and `REDIS_URL`; fails closed without them.
  */
 const creator = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' };
 const approver = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e2f' };
@@ -83,10 +86,14 @@ const photoOf = (picture: string): string =>
     ...Buffer.from(picture),
     ...[0xff, 0xd9],
   ]).toString('base64');
-/** Each form a store could hold some bytes in: as they are, as hex, and as base64 at any offset. */
+/**
+ * Each form a store could hold some bytes in: as they are, as hex, as a list of numbers (a `Buffer`
+ * written as JSON, which `jsonb` spaces out), and as base64 at any offset.
+ */
 const formsOf = (text: string): string[] => [
   text,
   Buffer.from(text).toString('hex'),
+  ...[',', ', '].map((between) => [...Buffer.from(text)].join(between)),
   ...[0, 1, 2].map((offset) =>
     Buffer.from('~'.repeat(offset) + text)
       .toString('base64')
@@ -155,6 +162,8 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
 
   /** What the reader was sent, as text: the picture is ASCII, so a test can look into it. */
   const sent: string[] = [];
+  /** What stood on the queue while the worker carried the job's events; a finished job leaves it. */
+  const queuedOnTheWay: string[] = [];
   const reader = createScriptedLabelReader((photo, _signal, used) => {
     const bytes = Buffer.from(photo.bytes).toString('latin1');
     sent.push(bytes);
@@ -401,7 +410,23 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
       if (keys.length > 0) await client.del(...keys);
     });
 
+  /** The jobs on the queue, as text. */
+  const queueText = () =>
+    withRedis(async (client) => {
+      const texts: string[] = [];
+      for (const key of await client.keys(QUEUE_KEYS)) {
+        if ((await client.type(key)) === 'hash')
+          texts.push(JSON.stringify(await client.hgetall(key)));
+      }
+      return texts.join('\n');
+    });
+
   // ---- the worker -------------------------------------------------------------------------------
+  /** Nothing but the API writes from here on: the process is gone, not only quiet. */
+  async function stopTheWorker(): Promise<void> {
+    await w().stop();
+    expect(w().running).toBe(false);
+  }
   /** A restart runs every scheduled job once, so the matching does not wait for its time. */
   async function matchNow(): Promise<void> {
     const before = w().lines.length;
@@ -795,6 +820,7 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
       ),
     );
 
+    expect(w().running, 'the worker has not been started yet').toBe(false);
     const before = await rows();
     const read = ok(await readAtHome(owner));
     expect(read.data).toEqual(proposed(FURNACE));
@@ -836,6 +862,7 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
 
   test('2. on a job at that home the technician photographs a label, and the part is recorded only when they save it', async () => {
     await startTheJob();
+    await stopTheWorker(); // the events of the job wait for test 5
     sent.length = 0;
     const before = await rows();
     const read = ok(await readOnTheJob(technician));
@@ -876,7 +903,7 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
       expect(answer(await readOnTheJob(who)), who.name).toEqual([403, 'AUTH_FORBIDDEN']);
     for (const read of [readAtHome, readOnTheJob]) expect((await read(nobody)).status).toBe(401);
     expect(sent).toEqual([]);
-    expect(Object.keys(await rows(before))).not.toContain('diagnosis.label_read_calls');
+    expect(await rows(before)).toEqual({});
     expect(await tablesHolding(PHOTO_TRACES)).toEqual([]);
   }, 60_000);
 
@@ -946,6 +973,12 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
     const done = await work('technician completes the work', 'completeWork', '/complete');
     expect(done.data.work_order).toMatchObject({ state: 'COMPLETED' });
 
+    // now the worker carries everything the job left: seen on the queue first, then applied
+    await w().start();
+    await until('the part on the queue', async () => {
+      queuedOnTheWay.push(await queueText());
+      return queuedOnTheWay.at(-1)?.includes(partId) === true;
+    });
     await consumed(C.link, (await eventOf(T.requested, 'service_request_id', requestId)).id);
     const partEvent = await eventOf(T.part, 'installed_part_id', partId);
     for (const consumer of [C.part, C.facts]) await consumed(consumer, partEvent.id);
@@ -1036,6 +1069,7 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
   }, 60_000);
 
   test('7. nothing of a photo and nothing that was only read is left: not in a table, the storage, the queue or a log', async () => {
+    await stopTheWorker();
     // the search finds what is there, in text, in JSON and in bytes; otherwise "not found" says nothing
     expect(await tablesHolding([BLOWER.saved.serial])).toEqual(
       expect.arrayContaining(['home.equipment_identifiers', 'service.installed_parts']),
@@ -1046,14 +1080,32 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
         formsOf(text).some((form) => photos.includes(form)),
         text,
       ).toBe(true);
-    await a().admin.rows('CREATE TABLE platform.vs013_probe (held bytea)');
+    // a photo as bytes, and as a `Buffer` written as JSON, kept as text and as `jsonb`
+    const photo = photoOf(FURNACE.picture);
+    const numbers = JSON.stringify({ photo: Buffer.from(photo, 'base64') });
+    for (const [type, value, held] of [
+      ['bytea', "decode($1, 'base64')", photo],
+      ['text', '$1', numbers],
+      ['jsonb', '$1::jsonb', numbers],
+    ] as const) {
+      await a().admin.rows(`CREATE TABLE platform.vs013_probe (held ${type})`);
+      try {
+        await a().admin.rows(`INSERT INTO platform.vs013_probe VALUES (${value})`, [held]);
+        for (const text of [FURNACE.picture, PLACE])
+          expect(await tablesHolding(formsOf(text)), `${type} ${text}`).toEqual([
+            'platform.vs013_probe',
+          ]);
+      } finally {
+        await a().admin.rows('DROP TABLE platform.vs013_probe');
+      }
+    }
+    const probe = QUEUE_KEYS.replace('*', 'vs013-probe');
+    await withRedis((client) => client.hset(probe, 'data', numbers));
     try {
-      await a().admin.rows("INSERT INTO platform.vs013_probe VALUES (decode($1, 'base64'))", [
-        photoOf(FURNACE.picture),
-      ]);
-      expect(await tablesHolding(PHOTO_TRACES)).toEqual(['platform.vs013_probe']);
+      const withProbe = await queueText();
+      expect(formsOf(FURNACE.picture).some((form) => withProbe.includes(form))).toBe(true);
     } finally {
-      await a().admin.rows('DROP TABLE platform.vs013_probe');
+      await withRedis((client) => client.del(probe));
     }
 
     expect(await tablesHolding([...PHOTO_TRACES, ...ONLY_READ])).toEqual([]);
@@ -1061,15 +1113,8 @@ describe('FIX-VS-013 part 1, the label half: from two label photos to one home r
     const { store } = a().diagnosis;
     expect([...store.issued(), ...store.deleted(), ...workPhotos.deleted()]).toEqual([]);
     expect(workPhotos.issued().filter(({ method }) => method === 'PUT')).toHaveLength(1);
-    const queued = await withRedis(async (client) => {
-      const texts: string[] = [];
-      for (const key of await client.keys(QUEUE_KEYS)) {
-        if ((await client.type(key)) === 'hash')
-          texts.push(JSON.stringify(await client.hgetall(key)));
-      }
-      return texts.join('\n');
-    });
-    expect(queued).toContain(partId);
+    // the queue now, and as it was in test 5, where the part was seen on it
+    const queued = [...queuedOnTheWay, await queueText()].join('\n');
     const logs = JSON.stringify(a().sink.records) + w().text();
     expect(logs).toContain('equipment-label-reads');
     for (const text of [...PHOTO_TRACES, ...ONLY_READ]) {

@@ -19,7 +19,7 @@
 | D-2 | What is scripted | The label reader only. It answers by the picture it receives, so an answer also shows which photo arrived. The real adapter with a scripted provider has its own suite (`label-provider.integration.test.ts`) | One fixed answer |
 | D-3 | Consent | The real ledger, given and withdrawn by the homeowner through the account routes. One option of the test harness composes the bootstrap's own adapter | The harness's fake |
 | D-4 | "Both as saved" | Two items of one home: a furnace the homeowner adds, and an air conditioner the technician fits a part to. Each person corrects one number first, so that a value as read cannot pass for the saved one | One item for both: the technician's numbers then take the place of the homeowner's, by design |
-| D-5 | "No photo stays" | Every row of every table is searched as text for the two pictures and for the phone's own note, plain, as hex and as base64 at any offset; then the object stores, the queue and the logs. A probe with the photo's bytes shows that the search finds them | Counting rows only |
+| D-5 | "No photo stays" | Every row of every table is searched as text for the two pictures and for the phone's own note, plain, as hex, as a list of numbers and as base64 at any offset; then the object stores, the queue and the logs. Probes with the photo as bytes and as a `Buffer` written as JSON, in a table and on the queue, show that the search finds them | Counting rows only |
 | D-6 | Relation, consent, switch | The refusals of the requirement's Authorization section. "Switched off" is the missing approved rollout, as in any real environment today | A second API without a reader, which `label-read.integration.test.ts` has |
 
 No application code changes. A fault of the product would be repaired in its own commit; none was found.
@@ -31,7 +31,7 @@ No application code changes. A fault of the product would be repaired in its own
 | The journey passes in CI | 1 (homeowner), 2 (technician), 5 (the home shows both) |
 | Traced by correlation id | 6: each read leads to its audit row and person; the technician's save leads to its event, the worker and the facts of the home |
 | With the provider off every form is completed by typing | 4, for the two forms of the label half |
-| No label photo remains | 7 |
+| No label photo remains | 7 (3 for the refused ones) |
 | No value reached a record without a person saving it | 1 and 2 (a read adds the audit row, the call and its cost, and no other row), 5 and 7 (a value that was read and corrected is nowhere) |
 | Authorization | 3: another household, the technician on the homeowner's route, the homeowner and a colleague on the job's route, and nobody signed in |
 
@@ -40,6 +40,8 @@ No application code changes. A fault of the product would be repaired in its own
 - The voice half, and with it the finding by voice in the primary flow. It waits for FIX-PLAT-012, FIX-DIAG-014, FIX-TECH-024 and FIX-HO-024.
 - Staging, a real provider, and real photos (Part 2; OD-W12-05, OD-W12-08, OD-W12-10).
 - The screens: their own specs do, with a scripted read. The history of the home names the part and its source; its numbers stand on the item.
+- Places the search for remains does not look into: Redis keys other than the hashes of the queue; jobs that finished more than 60 seconds before the queue was read (test 5 reads it while the worker carries the job's events, test 7 once more); files on disk; metrics and what a program writes to the console outside its log; the list of objects of the store beyond those it issued or deleted; the logs of a real provider.
+- Forms it does not look for: a picture that was compressed, encrypted or split, and bytes written as an object with one key per byte.
 - How often a person may ask, and the limits of cost: `label-read.integration.test.ts` and `label-provider.integration.test.ts`.
 
 ## 5. Broken by hand (2027-01-01, once each, then restored)
@@ -55,3 +57,12 @@ No application code changes. A fault of the product would be repaired in its own
 | The phone's note travels with the photo | 1, 2 |
 | The part's serial number does not reach the home | 5 |
 | The worker gets another correlation id | 6 |
+
+After the review (2027-01-01):
+
+| Broken or disturbed | Result |
+| --- | --- |
+| The worker paused while the job's last events wait, in the suite as it was | 2, 4, 5, 6 and 7 failed: late events counted as rows of the read |
+| The same pause in the suite as it is now, and the worker stopped 0.4 s of every 0.5 s | Every test passes: the worker is stopped before rows are counted |
+| The search does not know bytes written as a list of numbers | 7 |
+| One more row, in a table of no concern, while reads are refused | 3 |
