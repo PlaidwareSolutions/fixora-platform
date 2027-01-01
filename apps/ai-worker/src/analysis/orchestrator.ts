@@ -332,18 +332,15 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
         }
         return { kind: 'answer', answer };
       } catch (error) {
-        const timedOut = isAppError(error) && error.code === AI_PROVIDER_TIMEOUT.code;
+        const failure = providerCallFailureCode(error);
+        const timedOut = failure === AI_PROVIDER_TIMEOUT.code;
         reason = timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR';
         try {
           callDuration.record(Date.now() - started, { outcome: timedOut ? 'timeout' : 'error' });
         } catch {
           // telemetry never fails the work it observes
         }
-        noted(
-          'RunMultimodalAnalysis',
-          timedOut ? 'timeout' : 'error',
-          providerCallFailureCode(error),
-        );
+        noted('RunMultimodalAnalysis', timedOut ? 'timeout' : 'error', failure);
         // a request the provider will never accept is not sent again (it would only spend)
         if (isAppError(error) && !error.retryable) break;
       }

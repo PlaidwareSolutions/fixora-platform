@@ -670,6 +670,49 @@ describe('G-PROD-004-4: the log names the code of a failed provider call, and no
     expect(JSON.stringify(r.logged())).not.toContain('leak-canary');
   });
 
+  /** An `AppError` whose `code` is what `read` answers, as a subclass and as a proxy. */
+  const answering = (read: () => string): readonly (readonly [string, Error])[] => {
+    class Changing extends AppError {
+      override get code(): string {
+        return read();
+      }
+    }
+    return [
+      ['a subclass', new Changing(AI_PROVIDER_FAILED)],
+      [
+        'a proxy',
+        new Proxy(new AppError(AI_PROVIDER_FAILED), {
+          get: (target, key) =>
+            key === 'code' ? read() : (Reflect.get(target, key, target) as unknown),
+        }),
+      ],
+    ];
+  };
+
+  test('a code that changes after the first reading is never repeated', async () => {
+    for (const index of [0, 1]) {
+      let reads = 0;
+      const read = (): string => (reads++ % 2 === 0 ? AI_PROVIDER_FAILED.code : SECRET);
+      const [name, error] = answering(read)[index] ?? [];
+      if (error === undefined) throw new Error('no such case');
+      const r = await failing(error);
+      expect(callLines(r).length, name).toBeGreaterThan(0);
+      expect(JSON.stringify(r.logged()), name).not.toContain('leak-canary');
+    }
+  });
+
+  test('a code that throws when it is read is UNKNOWN, and the case still ends as a failed call', async () => {
+    for (const [name, error] of answering(() => {
+      throw new Error(SECRET);
+    })) {
+      const r = await failing(error);
+      const lines = callLines(r);
+      expect(lines.length, name).toBeGreaterThan(0);
+      for (const line of lines) expect(line).toEqual({ outcome: 'error', failure: 'UNKNOWN' });
+      expect(JSON.stringify(r.logged()), name).not.toContain('leak-canary');
+    }
+  });
+
   test('a call that is answered names no failure, and the counter gets no new label', async () => {
     const good = rig();
     await run(good);

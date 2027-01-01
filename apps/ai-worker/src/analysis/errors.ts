@@ -108,9 +108,14 @@ const PROVIDER_CALL_FAILURES: readonly string[] = Object.freeze([
  * each could carry the provider's own words or a customer's.
  */
 export function providerCallFailureCode(error: unknown): string {
-  return isAppError(error) && PROVIDER_CALL_FAILURES.includes(error.code)
-    ? error.code
-    : PROVIDER_CALL_FAILURE_UNKNOWN;
+  try {
+    // read once, and the list's own entry is returned: a code that answers differently the second
+    // time, or that throws, puts nothing in the log
+    const code: unknown = isAppError(error) ? error.code : undefined;
+    return PROVIDER_CALL_FAILURES.find((known) => known === code) ?? PROVIDER_CALL_FAILURE_UNKNOWN;
+  } catch {
+    return PROVIDER_CALL_FAILURE_UNKNOWN;
+  }
 }
 
 export const AI_ORCHESTRATOR_ERRORS = Object.freeze([

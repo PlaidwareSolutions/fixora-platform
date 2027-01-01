@@ -48,8 +48,9 @@ No customer-facing result is ever made up: a case the AI cannot analyse goes to 
    in `ai-media` for the provider instead of going to a person (the AI worker's jobs of the two diagnosis
    events wait there while processing is off; the case timeline is not affected). It is a variable of
    `fixora-ai-worker`: the change redeploys that service, and the manifest has to say the same.
-3. **`AI_PROVIDER_REJECTED` on many cases:** the provider refuses the key or the request. Check the key
-   first; otherwise it is a Fixora change or a provider change, and the fix is a code change.
+3. **`AI_PROVIDER_REJECTED` on many cases:** the provider refuses the key or the request, or Fixora's
+   own check refused it before sending (too much text, no versions). Check the key first; otherwise it
+   is a Fixora change or a provider change, and the fix is a code change.
    **`AI_PROVIDER_NO_INPUT` on many cases:** the cases have no usable picture or transcript, so look at
    the media steps, not at the provider. Never edit a case by hand.
 
