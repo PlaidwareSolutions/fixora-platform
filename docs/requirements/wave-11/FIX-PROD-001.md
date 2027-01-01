@@ -83,7 +83,7 @@ Set by the plan, following the FIX-DATA-006 record (marked scratch databases onl
 
 - [ ] A provider backup of Production is restored into a scratch target and checked; the scratch target is dropped (evidence recorded).
 - [ ] The restore duration is recorded as the RTO input; the production-readiness specification's recovery section exists with the owner's values or "Not set". The section exists (`docs/05-platform/production-readiness-specification.md`); the duration waits for a real backup.
-- [x] The drill refuses an in-place restore and any target that is not marked scratch (tested). Proven for the tool as it is (`scripts/recovery/restore-drill.test.mjs`, `production-restore.integration.mjs`); read again when the Production calls of Part 2 exist.
+- [ ] The drill refuses an in-place restore and any target that is not marked scratch (tested). The rules are written and tested on containers (`scripts/recovery/restore-drill.test.mjs`, `production-restore.integration.mjs`). Not ticked: a real drill of Production exists only with Part 2, and this is read again then.
 - [ ] The test-environment standing approval is reviewed and its outcome recorded.
 
 ## Tests
