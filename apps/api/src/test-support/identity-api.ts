@@ -109,6 +109,7 @@ import {
   createDiagnosisBookingReader,
   createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
+  createMediaConsentAdapter,
 } from '../composition/diagnosis.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
@@ -583,6 +584,11 @@ export interface StartIdentityApiOptions {
   readonly databaseUrl?: string;
   /** FIX-DIAG-013: a fake label reader and its limits; absent, "not available", as every deployable. */
   readonly labelReading?: LabelReadingComposition;
+  /**
+   * FIX-VS-013: Diagnosis reads the media consents a person gave through the account routes, by the
+   * bootstrap's own adapter; absent, a fake whose consents a test sets by hand.
+   */
+  readonly diagnosisRealConsent?: boolean;
   /** FIX-OPSW-005 AC-18: the Diagnosis application with its release gates on; the alpha when absent. */
   readonly diagnosisRelease?: boolean;
   /** FIX-OPSW-005 AC-18: Supply's trades as a test scripts them; the real adapter when absent. */
@@ -1064,6 +1070,9 @@ export async function startIdentityApi(
     ...(options.objectStore === undefined ? {} : { store: options.objectStore }),
     ...(options.diagnosisWithoutStore === true ? { store: 'none' as const } : {}),
     ...(options.labelReading === undefined ? {} : { labelReading: options.labelReading }),
+    ...(options.diagnosisRealConsent === true
+      ? { consent: createMediaConsentAdapter(identityFacade) }
+      : {}),
     ...(options.diagnosisRelease === true
       ? { release: { databaseUrl: options.databaseUrl ?? testDatabaseUrl() } }
       : {}),
