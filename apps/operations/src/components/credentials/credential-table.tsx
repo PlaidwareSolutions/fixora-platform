@@ -9,14 +9,16 @@ import { CredentialEvidence } from './credential-evidence';
 import { CredentialDecision, type DecisionContext } from './decision-forms';
 import { CREDENTIAL_KIND, CREDENTIAL_STATUS, CREDENTIAL_TONE } from './labels';
 import { Coded, Fact } from '../blocks';
+import { readableCode } from '../../lib/words';
 
 /**
  * The credentials of a technician or of a company with the audited document read and the decisions
  * the status allows (FIX-OPSW-007 D-4, D-6); the same on the technician's and the company's page.
  */
 
+/** The code as words, then its kind; the code itself is under "Reference and version". */
 const credentialLabel = (credential: SupplyCredentialResponse): string =>
-  `${CREDENTIAL_KIND[credential.kind]} ${credential.credential_code}`;
+  `${readableCode(credential.credential_code)} (${CREDENTIAL_KIND[credential.kind].toLowerCase()})`;
 
 export function CredentialTable({
   title,
@@ -64,6 +66,9 @@ export function CredentialTable({
               <details className="support">
                 <summary>Reference and version</summary>
                 <dl className="facts">
+                  <Fact label="Credential code">
+                    <code>{credential.credential_code}</code>
+                  </Fact>
                   <Fact label="Credential reference">
                     <code>{credential.id}</code>
                   </Fact>

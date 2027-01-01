@@ -161,7 +161,8 @@ describe('credentials (D-4, D-6; AC-3)', () => {
       }),
     );
     expect(markup).toContain('data-testid="technician-credentials-none"');
-    expect(markup).toContain('Insurance FIXTURE_LICENCE');
+    expect(markup).toContain('Fixture licence (insurance)');
+    expect(markup).toContain('<code>FIXTURE_LICENCE</code>');
     expect(has(markup, `start-verification-${CREDENTIAL_ID}`)).toBe(true);
   });
 

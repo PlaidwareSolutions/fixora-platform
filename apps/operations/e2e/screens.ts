@@ -387,7 +387,7 @@ export const SCREENS: readonly ScreenRow[] = [
       ]),
     ],
     recordText: [
-      'FIXTURE_LICENCE_1',
+      { sent: 'FIXTURE_LICENCE_1', shown: 'Fixture licence 1' },
       'FIXTURE_BLOCKED',
       'FIXTURE_SKILL_ONE',
       { sent: '2026-12-28', shown: 'Dec 28, 2026' },
