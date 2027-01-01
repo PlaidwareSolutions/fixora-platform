@@ -13,8 +13,8 @@ import '@fixora/design-system/workspace.css';
 import './phone.css';
 import './screens.css';
 
+// no title here: the app frame names the page of the address (`lib/page-titles.ts`)
 export const metadata: Metadata = {
-  title: 'Fixora',
   description: 'Fixora for homeowners.',
   // FIX-HO-018: the manifest is linked by `app/manifest.ts`; iOS reads its own tags and icon
   icons: {
