@@ -48,11 +48,13 @@ If the homeowner reports a gas smell, smoke, fire, water near electricity or any
 
 A technician has this job, but no visit was set before the homeowner's last time ended. No visit can be set on this request any more, by anybody.
 
-- **Do not assign a technician again,** not even after a takeover: the next one cannot set a visit either. The page says so when you take the request over. Afterwards it shows only that staff took it over, so write the reason down in the case.
+- **Do not assign a technician again,** not even after a takeover: the next one cannot set a visit either. After a takeover the page of the request keeps saying so, by the assign form. The form still works: do not use it.
 - **Promise no time.** New times need a new request. The homeowner's page tells them so: they cancel this request and send a new one from their diagnosis result.
 - **Fixora holds no phone number of the homeowner,** so you cannot call them from the record. If they contact you, say what their page says.
 - **If they ask you to close it,** use "Take over the request" first. Then it waits for a person, and step 5 applies. While a technician has the job you cannot close it.
 - The entry leaves the list by itself when the homeowner cancels.
+- **The same note can stand beside another reason,** for example "No eligible technician was found": the times ran out while the request waited for you. Everything here applies, and there is nobody to take it over from.
+- **Do not ask in the app if Fixora should keep looking.** Looking further cannot help this request.
 
 ## What you must not do
 

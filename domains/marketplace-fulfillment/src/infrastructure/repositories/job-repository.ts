@@ -153,16 +153,17 @@ export interface JobRepository {
     },
   ): Promise<readonly RequestStub[]>;
   /**
-   * THE rule of a job whose times are over: its request is in one of `states` with a live assignment,
-   * that assignment has no open visit (none outside `closedVisitStates`), and the last of the homeowner's
-   * times ended at or before `now`. A time that has not ended counts, also when no visit fits into what is
-   * left of it. `requestId` asks it of one request. The staff list, the staff read and the homeowner's
-   * read all ask here.
+   * THE rule of a request whose times are over: the last of the homeowner's times ended at or before
+   * `now`, and no visit stands. A request in one of `assignedStates` has a live assignment without an open
+   * visit (none outside `closedVisitStates`); one in `waitingStates` waits for a person, with no assignment.
+   * A time that has not ended counts, also when no visit fits into what is left of it. `requestId` asks it
+   * of one request. The staff list, the staff read and the homeowner's read all ask here.
    */
-  listAssignedWithTimesPassed(
+  listWithTimesPassed(
     tx: Transaction,
     input: {
-      readonly states: readonly ServiceRequestState[];
+      readonly assignedStates: readonly ServiceRequestState[];
+      readonly waitingStates: readonly ServiceRequestState[];
       readonly closedVisitStates: readonly AppointmentState[];
       readonly now: Date;
       readonly limit: number;
@@ -434,10 +435,10 @@ export function createJobRepository(): JobRepository {
       return Object.freeze(rows.map(toStub));
     },
 
-    async listAssignedWithTimesPassed(tx, input) {
-      const operation = 'listAssignedWithTimesPassed';
+    async listWithTimesPassed(tx, input) {
+      const operation = 'listWithTimesPassed';
       assertTransaction(tx, operation);
-      assertStates(input.states, operation);
+      assertStates([...input.assignedStates, ...input.waitingStates], operation);
       assertThat(isDate(input.now), operation, 'now', 'a valid Date');
       const { requestId = null } = input;
       assertThat(
@@ -451,15 +452,25 @@ export function createJobRepository(): JobRepository {
       const { rows } = await tx.query<RequestStubRow>(
         `SELECT r.id, r.state, r.state_changed_at
          FROM fulfillment.service_requests r
-         JOIN fulfillment.assignments a ON a.service_request_id = r.id AND a.ended_at IS NULL
-         WHERE r.state = ANY($1::text[])
-           AND ($5::uuid IS NULL OR r.id = $5)
-           AND NOT EXISTS (SELECT 1 FROM fulfillment.appointments p
-                           WHERE p.assignment_id = a.id AND NOT p.state = ANY($2::text[]))
+         WHERE ($5::uuid IS NULL OR r.id = $5)
+           AND (r.state = ANY($6::text[])
+                OR r.state = ANY($1::text[])
+                   AND EXISTS (SELECT 1 FROM fulfillment.assignments a
+                               WHERE a.service_request_id = r.id AND a.ended_at IS NULL
+                                 AND NOT EXISTS (SELECT 1 FROM fulfillment.appointments p
+                                                 WHERE p.assignment_id = a.id
+                                                   AND NOT p.state = ANY($2::text[]))))
            AND (SELECT max(w.ends_at) FROM fulfillment.request_availability_windows w
                 WHERE w.service_request_id = r.id) <= $3
          ORDER BY r.state_changed_at, r.id LIMIT $4`,
-        [[...input.states], [...input.closedVisitStates], input.now, limit, requestId],
+        [
+          [...input.assignedStates],
+          [...input.closedVisitStates],
+          input.now,
+          limit,
+          requestId,
+          [...input.waitingStates],
+        ],
       );
       return Object.freeze(rows.map(toStub));
     },

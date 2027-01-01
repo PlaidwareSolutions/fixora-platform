@@ -28,7 +28,7 @@ const THE_END = at('2026-11-12T17:00:00.000Z');
 const DAYS_LATER = at('2026-11-20T12:00:00Z');
 const REASON = 'ASSIGNED_TIMES_PASSED';
 
-describe('an assigned job whose times have passed', () => {
+describe('a job or a waiting request whose times have passed', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
   const world = createWorld({ db, bare, outbox });
   const { inTx, user, setNow } = world;
@@ -51,12 +51,13 @@ describe('an assigned job whose times have passed', () => {
     const list = (await queries.listOpenDispatchExceptions()).filter(
       (one) => one.service_request_id === requestId,
     );
-    const home = await queries.getServiceRequest(requestId);
-    return {
-      listed: list.map((one) => one.reason),
-      staff: (await queries.getDispatchRequest(requestId)).reason,
-      homeowner: Object.hasOwn(home, 'times_passed') ? home.times_passed : 'absent',
-    };
+    const staff = await queries.getDispatchRequest(requestId);
+    const fact = (one: { readonly times_passed?: true }) =>
+      Object.hasOwn(one, 'times_passed') ? one.times_passed : 'absent';
+    // the two staff reads and the homeowner's never differ about the fact
+    const homeowner = fact(await queries.getServiceRequest(requestId));
+    expect([fact(staff), ...list.map(fact)]).toEqual([homeowner, ...list.map(() => homeowner)]);
+    return { listed: list.map((one) => one.reason), staff: staff.reason, homeowner };
   };
   const PASSED = { listed: [REASON], staff: REASON, homeowner: true };
   const expectNotPassed = async (requestId: string) => {
@@ -141,6 +142,15 @@ describe('an assigned job whose times have passed', () => {
       }),
     );
   };
+  const assignTo = (requestId: string, assigneeTechnicianId: string) =>
+    inTx((tx) =>
+      app().commands.assignTechnician(tx, {
+        actor: user(randomUUID()),
+        operationId: randomUUID(),
+        requestId,
+        assigneeTechnicianId,
+      }),
+    );
   const noLongerAllowed = (requestId: string, technicianId: string, evaluatedAt: Date) =>
     inTx((tx) =>
       fulfillmentDecisionRepository.appendDecision(tx, {
@@ -158,14 +168,7 @@ describe('an assigned job whose times have passed', () => {
     // the takeover cancels the first visit
     await takeOver(job.requestId);
     const next = world.technician();
-    await inTx((tx) =>
-      app().commands.assignTechnician(tx, {
-        actor: user(randomUUID()),
-        operationId: randomUUID(),
-        requestId: job.requestId,
-        assigneeTechnicianId: next.technicianId,
-      }),
-    );
+    await assignTo(job.requestId, next.technicianId);
     await visitInTheMorning({ ...job, userId: next.userId });
     setNow(DAYS_LATER);
     expect((await expectNotPassed(job.requestId)).listed).toEqual([]);
@@ -191,13 +194,77 @@ describe('an assigned job whose times have passed', () => {
     expect(ages).toEqual([...ages].sort());
   });
 
-  test('staff take the job over: it waits for a person for that reason, once, and the homeowner is told nothing of times', async () => {
+  test('staff take the job over: it waits for a person because of the takeover, once, and everybody still reads that the times are over', async () => {
     const job = await assigned();
     setNow(DAYS_LATER);
     expect(await says(job.requestId)).toEqual(PASSED);
     await takeOver(job.requestId);
     expect((await world.loadRequest(job.requestId)).state).toBe('MANUAL_DISPATCH');
-    expect((await expectNotPassed(job.requestId)).listed).toHaveLength(1);
+    const reason = 'STAFF_TAKEOVER';
+    expect(await says(job.requestId)).toEqual({
+      listed: [reason],
+      staff: reason,
+      homeowner: true,
+    });
+    // given to somebody else all the same: the fact stays, and the reason is the times again
+    await assignTo(job.requestId, world.technician().technicianId);
+    expect(await says(job.requestId)).toEqual(PASSED);
+  });
+
+  /** A request that waits for a person, sent there by staff. */
+  const waiting = async (windows: readonly (typeof FIRST_DAY)[]): Promise<string> => {
+    const { requestId } = await world.seedOffering([world.technician().technicianId], {
+      windows,
+      offers: false,
+    });
+    await inTx((tx) =>
+      app().commands.escalateManualDispatch(tx, {
+        actor: user(randomUUID()),
+        operationId: randomUUID(),
+        requestId,
+        reasonCode: 'TECHNICIAN_UNRESPONSIVE',
+      }),
+    );
+    return requestId;
+  };
+  const WAITS = { listed: ['TECHNICIAN_UNRESPONSIVE'], staff: 'TECHNICIAN_UNRESPONSIVE' };
+
+  test('a request that waits for a person: until the last time ends nothing is said, from that instant on it is, beside its own reason', async () => {
+    const requestId = await waiting([FIRST_DAY]);
+    for (const [now, homeowner] of [
+      [world.now, 'absent'],
+      [JUST_BEFORE_THE_END, 'absent'],
+      [THE_END, true],
+      [DAYS_LATER, true],
+    ] as const) {
+      setNow(now);
+      expect(await says(requestId), now.toISOString()).toEqual({ ...WAITS, homeowner });
+    }
+  });
+
+  test('a request that waits for a person: one of several times still ahead is enough to say nothing', async () => {
+    const requestId = await waiting([NEXT_DAY, FIRST_DAY]);
+    setNow(THE_END);
+    expect(await says(requestId)).toEqual({ ...WAITS, homeowner: 'absent' });
+    setNow(new Date(NEXT_DAY.endsAt.getTime() - 1));
+    expect(await says(requestId)).toEqual({ ...WAITS, homeowner: 'absent' });
+    setNow(NEXT_DAY.endsAt);
+    expect(await says(requestId)).toEqual({ ...WAITS, homeowner: true });
+  });
+
+  test('a request that waits for a person without any time on record is not called over', async () => {
+    const requestId = await waiting([]);
+    setNow(DAYS_LATER);
+    expect(await says(requestId)).toEqual({ ...WAITS, homeowner: 'absent' });
+  });
+
+  test('a request the automation still has is not called over: it hands it to a person itself', async () => {
+    const { requestId } = await world.seedOffering([world.technician().technicianId], {
+      windows: [FIRST_DAY],
+      offers: false,
+    });
+    setNow(DAYS_LATER);
+    await expectNotPassed(requestId);
   });
 
   test('the homeowner cancels: it leaves the list', async () => {

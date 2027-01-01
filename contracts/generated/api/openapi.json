@@ -60686,7 +60686,7 @@
             }
           },
           "times_passed": {
-            "description": "Sent, and true, only while a technician has the job, no visit is booked and every time the homeowner gave has ended, by the clock of the server: no visit can be set for this request any more. New times need a new request.",
+            "description": "Sent, and true, only while a technician has the job or the request waits for a person, no visit is booked and every time the homeowner gave has ended, by the clock of the server: no visit can be set for this request any more. New times need a new request.",
             "type": "boolean",
             "const": true
           },
@@ -60974,6 +60974,11 @@
               "string",
               "null"
             ]
+          },
+          "times_passed": {
+            "description": "Sent, and true, only while a technician has the job or the request waits for a person, no visit is booked and every time the homeowner gave has ended, by the clock of the server: no technician can set a visit any more. It stands beside the recorded reason.",
+            "type": "boolean",
+            "const": true
           },
           "version": {
             "type": "integer"

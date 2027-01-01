@@ -2734,6 +2734,7 @@ export type DispatchRequestResponse = {
   readonly trade_code: string;
   readonly postal_code: string | null;
   readonly reason: string | null;
+  readonly times_passed?: true;
   readonly version: number;
   readonly homeowner_contacts?: readonly HomeownerContact[];
   readonly homeowner_wish?: "NOT_SAID" | "ASKED_TO_CLOSE" | "WANTS_TO_GO_ON";

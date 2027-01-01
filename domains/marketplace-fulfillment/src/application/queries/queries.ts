@@ -96,17 +96,22 @@ const JOB_FAILED_REASON_CODE = 'JOB_FAILED';
  */
 export const LIST_LIMIT = 50;
 
+/** Where a request waits for a person: nobody has it and no visit is on it. */
+const WAITING_STATES: readonly ServiceRequestState[] = ['MANUAL_DISPATCH'];
+
 /**
- * The jobs with a technician, no open visit and no homeowner time left, by the server's clock: the
- * scheduling command refuses every window for them. Read when asked, so nothing is stored or cleared.
+ * The requests with no open visit and no homeowner time left, by the server's clock: the scheduling
+ * command refuses every window for them. Without a `requestId` only the jobs with a technician, which are
+ * listed for that alone. Read when asked, so nothing is stored or cleared.
  */
 const timesPassed = (
   runtime: FulfillmentRuntime,
   tx: Transaction,
   requestId?: string,
 ): Promise<readonly { readonly id: string }[]> =>
-  runtime.jobs.listAssignedWithTimesPassed(tx, {
-    states: ASSIGNED_STATES,
+  runtime.jobs.listWithTimesPassed(tx, {
+    assignedStates: ASSIGNED_STATES,
+    waitingStates: requestId === undefined ? [] : WAITING_STATES,
     closedVisitStates: APPOINTMENT_MACHINE.terminal,
     now: runtime.clock(),
     limit: LIST_LIMIT,
@@ -118,7 +123,7 @@ const hasTimesPassed = async (
   tx: Transaction,
   request: ServiceRequest,
 ): Promise<boolean> =>
-  ASSIGNED_STATES.includes(request.state) &&
+  [...ASSIGNED_STATES, ...WAITING_STATES].includes(request.state) &&
   (await timesPassed(runtime, tx, request.id)).length > 0;
 
 /**
@@ -276,6 +281,8 @@ export interface DispatchExceptionDto {
   readonly postal_code: string | null;
   /** The closed reason of the latest recorded decision, or `null`. */
   readonly reason: string | null;
+  /** Every time the homeowner gave is over and no visit stands, so none can be set; else absent. */
+  readonly times_passed?: true;
   readonly version: number;
 }
 
@@ -314,21 +321,25 @@ async function dispatchView(
       (d) =>
         d.decisionCode === 'MANUAL_DISPATCH' || d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE,
     ) ?? decisions.at(-1);
-  // what the technician may not do comes first: a takeover answers both
-  const passed =
-    latest?.decisionCode !== ASSIGNED_TECHNICIAN_UNAVAILABLE &&
-    (await hasTimesPassed(runtime, tx, request));
+  const passed = await hasTimesPassed(runtime, tx, request);
+  // the reason of a job with a technician, unless its technician may not do it any more: a takeover
+  // answers both. What brought a request to a person stays its reason
+  const byTimes =
+    passed &&
+    ASSIGNED_STATES.includes(request.state) &&
+    latest?.decisionCode !== ASSIGNED_TECHNICIAN_UNAVAILABLE;
   return Object.freeze({
     service_request_id: request.id,
     state: request.state,
     state_changed_at: request.stateChangedAt.toISOString(),
     trade_code: request.tradeCode,
     postal_code: request.postalCode,
-    reason: passed
+    reason: byTimes
       ? ASSIGNED_TIMES_PASSED
       : latest === undefined
         ? null
         : (latest.reasonCodes[0] ?? latest.decisionCode),
+    ...(passed ? { times_passed: true as const } : {}),
     version: request.version,
   });
 }

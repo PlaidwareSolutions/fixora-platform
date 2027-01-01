@@ -41,4 +41,4 @@ It is the recorded reason when the automation hands a request to a person becaus
 
 - `assigned-times-passed.integration.test.ts` (Fulfillment, PostgreSQL): a request in MANUAL_DISPATCH with one time still ahead, one millisecond before the end, at the end, several times, and no time at all; the reason kept beside the fact; a takeover, and a second assignment.
 - `fulfillment-visit-read.integration.test.ts` (API): the field for the requester and a member. The contract holds the optional field on the staff read.
-- Operations: `dispatch-workbench.test.tsx`; browser: `dispatch.spec.ts` (after a takeover, after a reload). Homeowner app: `booking-views.test.tsx`; browser: `ho-009-tracking.spec.ts`.
+- Operations: `dispatch-workbench.test.tsx`; browser: `dispatch.spec.ts` (after a takeover, after a reload, in the list). Homeowner app: `booking-views.test.tsx`; browser: `ho-009-tracking.spec.ts`.

@@ -672,3 +672,12 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 - **Section 8, `ListOpenDispatchExceptions` and `GetDispatchRequest`.** Such a request is listed and read with the reason ASSIGNED_TIMES_PASSED. A reason recorded because the assigned technician may not do the job any more comes before it. The list keeps its limit of 50. When more requests qualify, one that is listed only under this rule gives way to every other, so that it never hides one; within the limit the order stays oldest first.
 - **Section 8, `GetServiceRequest`.** The household's read carries the field times_passed (true) while the rule holds, and no such field otherwise.
 - **What is not decided here.** New times on the same request (OD-FUL-007-01) and how soon staff must act.
+
+# Amendment 2027-01-01: the times have passed while a request waits for a person (reads only)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as a lead decision under the part-owner's standing instruction to take the recommended option. It extends the amendment above; one optional field is added to a staff read, and no command, state, event, error code, reason code, permission or migration. Plan: `docs/implementation/times-passed-while-waiting-plan.md`.**
+
+- **The rule, extended.** It also holds for a request in MANUAL_DISPATCH when the last of the homeowner's times ended at or before now, by the server's clock. No time on record is not "over".
+- **Section 8, `GetServiceRequest`.** The field times_passed is also sent in MANUAL_DISPATCH.
+- **Section 8, `ListOpenDispatchExceptions` and `GetDispatchRequest`.** Both carry the same field, for every request under the rule, beside the recorded reason, which does not change in MANUAL_DISPATCH. The place of such a request in the list does not change either: it waits for a person.
+- **What does not change.** NO_WINDOWS stays the reason the automation records when it hands a request over. `AssignTechnician` still accepts a request whose times are over.
